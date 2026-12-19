@@ -1,5 +1,7 @@
-add_executable(hello
+add_executable(hello WIN32
     main.cpp
+    game.cpp
+    scene_menu.cpp
 )
 
 target_link_libraries(hello PRIVATE

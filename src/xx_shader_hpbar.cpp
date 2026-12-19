@@ -1,4 +1,6 @@
 #include "xx_gamebase.h"
+#include "shaders/hpbar.vs.h"
+#include "shaders/hpbar.ps.h"
 
 namespace xx {
 
@@ -13,58 +15,9 @@ void Shader_HPBarData::Fill(XY p, XY s, RGBA8 b, RGBA8 bg, RGBA8 fg, float v) {
 
 void Shader_HPBar::Init() {
     static constexpr XY corners[4] = { {0, 0}, {0, 1}, {1, 0}, {1, 1} };
-    static constexpr std::string_view vs = R"(
-cbuffer View : register(b0) {
-    float2 uCxy;
-    float2 _pad;
-}
-
-struct I {
-    float2 corner : POSITION;
-    float4 posSize : POSSIZE;
-    float4 border : BORDER;
-    float4 background : BACKGROUND;
-    float4 foreground : FOREGROUND;
-    float value : VALUE;
-};
-
-struct O {
-    float4 position : SV_POSITION;
-    float2 uv : TEXCOORD0;
-    nointerpolation float2 size : TEXCOORD1;
-    nointerpolation float4 border : COLOR0;
-    nointerpolation float4 background : COLOR1;
-    nointerpolation float4 foreground : COLOR2;
-    nointerpolation float value : TEXCOORD2;
-};
-
-O main(I i) {
-    O o;
-    o.position = float4((i.posSize.xy + i.posSize.zw * i.corner) * uCxy, 0, 1);
-    o.uv = i.posSize.zw * i.corner;
-    o.size = i.posSize.zw;
-    o.border = i.border;
-    o.background = i.background;
-    o.foreground = i.foreground;
-    o.value = i.value;
-    return o;
-})";
-    static constexpr std::string_view ps = R"(
-struct I {
-    float4 position : SV_POSITION;
-    float2 uv : TEXCOORD0;
-    nointerpolation float2 size : TEXCOORD1;
-    nointerpolation float4 border : COLOR0;
-    nointerpolation float4 background : COLOR1;
-    nointerpolation float4 foreground : COLOR2;
-    nointerpolation float value : TEXCOORD2;
-};
-
-float4 main(I i) : SV_TARGET {
-    if (i.uv.x < 2 || i.uv.x >= i.size.x - 2 || i.uv.y < 2 || i.uv.y >= i.size.y - 2) return i.border;
-    return i.uv.x / i.size.x <= i.value ? i.foreground : i.background;
-})";
-    pipeline.Init(vs, ps, {
+    pipeline.Init(g_shader_hpbar_vs, g_shader_hpbar_ps, {
+        DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+    }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, false, 0},
         {"POSSIZE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, true, 1},
         {"BORDER", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 16, true, 1},

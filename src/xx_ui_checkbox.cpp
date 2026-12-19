@@ -1,6 +1,5 @@
 ﻿#pragma once
 #include "xx_ui_checkbox.h"
-#include "xx_gamebase.h"
 
 namespace xx {
 

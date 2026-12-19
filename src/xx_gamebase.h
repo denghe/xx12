@@ -1,9 +1,8 @@
 ﻿#pragma once
-#include "xx_gl.h"
+#include "xx_dx12.h"
 #include "xx_platform.h"
 #include "xx_string.h"
 #include "xx_gamepad.h"
-#include "xx_dx.h"
 #include "xx_grid2dbox.h"
 #include "xx_node.h"
 #include "xx_ui_defaults.h"

@@ -2,7 +2,7 @@
 #include "xx_data.h"
 #include "xx_ptr.h"
 #include "xx_prims.h"
-#include "xx_gl.h"
+#include "xx_dx12.h"
 
 namespace xx {
 	

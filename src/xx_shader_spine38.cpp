@@ -1,49 +1,15 @@
 #include "xx_gamebase.h"
+#include "shaders/spine38.vs.h"
+#include "shaders/spine38.ps.h"
 
 namespace xx {
 void Shader_Spine::Init() {
-    static constexpr std::string_view vs = R"(
-cbuffer View : register(b0) {
-    float2 uCxy;
-    float2 _pad;
-}
-
-Texture2D tex0 : register(t0);
-
-struct I {
-    float4 posUv : POSITION;
-    float4 color : COLOR;
-};
-
-struct O {
-    float4 position : SV_POSITION;
-    float4 color : COLOR0;
-    float2 uv : TEXCOORD0;
-};
-
-O main(I i) {
-    O o;
-    o.position = float4(i.posUv.xy * uCxy, 0, 1);
-    uint w, h;
-    tex0.GetDimensions(w, h);
-    o.uv = i.posUv.zw / float2(w, h);
-    o.color = i.color;
-    return o;
-})";
-    static constexpr std::string_view ps = R"(
-Texture2D tex0 : register(t0);
-SamplerState samp0 : register(s0);
-
-struct I {
-    float4 position : SV_POSITION;
-    float4 color : COLOR0;
-    float2 uv : TEXCOORD0;
-};
-
-float4 main(I i) : SV_TARGET {
-    return i.color * tex0.Sample(samp0, i.uv);
-})";
-    pipeline.Init(vs, ps, {
+    pipeline.Init(g_shader_spine38_vs, g_shader_spine38_ps, {
+        DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        DX12Binding::Sampler(0, D3D12_SHADER_VISIBILITY_PIXEL),
+    }, {
         {"POSITION",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,0,false,0},
         {"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,0,16,false,0}
     }, sizeof(Shader_SpineData));

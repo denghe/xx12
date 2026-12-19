@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "xx_gl.h"
+#include "xx_dx12.h"
 #include "xx_list.h"
 #include "xx_ptr.h"
 
@@ -27,6 +27,8 @@ namespace xx {
         uint16_t lineHeight{};
         std::string fullPath;	// for display
 
+        void Clear(bool clearTexs_ = true);
+
         // Load a binary .fnt file and its PNG textures.
         // return 0: success
         int32_t Init(std::string_view fn_, bool autoLoadTexture_ = true);
@@ -47,6 +49,13 @@ namespace xx {
 
         // Sum glyph advances in UTF-32 text.
         float TextWidth(std::u32string_view text, float fontSize_) const;
+
+#ifdef _WIN32
+        // Fill this BMFont atlas from a Windows system font via GDI (premultiplied alpha).
+        void FillSystemFont(int32_t fontSize, std::u32string_view chars, wchar_t const* faceName = L"Microsoft YaHei");
+        // Overload that reads a UTF-8 character whitelist file.
+        void FillSystemFont(int32_t fontSize, std::filesystem::path const& whitelistPath, wchar_t const* faceName = L"Microsoft YaHei");
+#endif
     };
 
 }

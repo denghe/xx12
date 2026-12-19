@@ -1,10 +1,8 @@
 ﻿#pragma once
 #include "xx_ui_scrollview.h"
 #include "xx_ui_logview.h"
-#include "xx_gamebase.h"
 #include "xx_ui_button.h"
 #include "xx_ui_background.h"
-#include "xx_glfw.h"
 
 namespace xx {
 

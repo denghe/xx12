@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "xx_gl.h"
+#include "xx_dx12.h"
 #include "xx_prims.h"
 
 namespace xx {

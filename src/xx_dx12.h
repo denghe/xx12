@@ -7,12 +7,12 @@
 #define NOMINMAX
 #endif
 
+#include "xx_data.h"
 #include "xx_log.h"
 #include "xx_prims.h"
 
 #include <d3d12.h>
 #include <dxgi1_6.h>
-#include <d3dcompiler.h>
 #include <wrl/client.h>
 
 #include <array>
@@ -118,6 +118,13 @@ namespace xx {
     void DX12Resolve(DX12Texture const& dst, DX12Texture const& src);
     void DX12BindTexture(UINT slot, DX12Texture const& texture, D3D12_SAMPLER_DESC const& sampler,
         DXGI_FORMAT viewFormat = DXGI_FORMAT_UNKNOWN);
+    struct DX12BindlessIndices {
+        uint32_t srv{};
+        uint32_t sampler{};
+    };
+    void DX12BeginBindlessBatch(UINT reserveDescriptors);
+    DX12BindlessIndices DX12RegisterBindlessTexture(DX12Texture const& texture, D3D12_SAMPLER_DESC const& sampler,
+        DXGI_FORMAT viewFormat = DXGI_FORMAT_UNKNOWN);
     void DX12UnbindShaderResources();
 
     struct DX12Buffer {
@@ -129,13 +136,51 @@ namespace xx {
         void CopyFrom(DX12Buffer const& src, UINT bytes, UINT dstOffset = 0, UINT srcOffset = 0);
     };
 
+    struct DX12Bytecode {
+        void const* data{};
+        size_t size{};
+        constexpr DX12Bytecode() = default;
+        template<size_t N>
+        constexpr DX12Bytecode(unsigned char const (&bytes)[N]) : data(bytes), size(N) {}
+        constexpr DX12Bytecode(void const* d, size_t s) : data(d), size(s) {}
+    };
+
+    struct DX12Binding {
+        D3D12_ROOT_PARAMETER_TYPE type{};
+        D3D12_DESCRIPTOR_RANGE_TYPE rangeType{};
+        UINT slot{};
+        UINT space{};
+        UINT count{ 1 };
+        D3D12_SHADER_VISIBILITY visibility{ D3D12_SHADER_VISIBILITY_ALL };
+        static constexpr DX12Binding CBV(UINT slot, D3D12_SHADER_VISIBILITY vis = D3D12_SHADER_VISIBILITY_VERTEX, UINT space = 0) {
+            return { D3D12_ROOT_PARAMETER_TYPE_CBV, D3D12_DESCRIPTOR_RANGE_TYPE_CBV, slot, space, 1, vis };
+        }
+        static constexpr DX12Binding SRV(UINT slot, D3D12_SHADER_VISIBILITY vis = D3D12_SHADER_VISIBILITY_VERTEX, UINT space = 0) {
+            return { D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_DESCRIPTOR_RANGE_TYPE_SRV, slot, space, 1, vis };
+        }
+        static constexpr DX12Binding Texture(UINT slot, D3D12_SHADER_VISIBILITY vis = D3D12_SHADER_VISIBILITY_PIXEL, UINT space = 0) {
+            return { D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, D3D12_DESCRIPTOR_RANGE_TYPE_SRV, slot, space, 1, vis };
+        }
+        static constexpr DX12Binding Sampler(UINT slot, D3D12_SHADER_VISIBILITY vis = D3D12_SHADER_VISIBILITY_PIXEL, UINT space = 0) {
+            return { D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, slot, space, 1, vis };
+        }
+        static constexpr DX12Binding BindlessTextures(UINT slot = 0, UINT space = 1, D3D12_SHADER_VISIBILITY vis = D3D12_SHADER_VISIBILITY_ALL) {
+            return { D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, D3D12_DESCRIPTOR_RANGE_TYPE_SRV, slot, space, UINT_MAX, vis };
+        }
+        static constexpr DX12Binding BindlessSamplers(UINT slot = 0, UINT space = 1, D3D12_SHADER_VISIBILITY vis = D3D12_SHADER_VISIBILITY_PIXEL) {
+            return { D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, slot, space, 2048u, vis };
+        }
+    };
+
     struct DX12Pipeline {
         DX12Pipeline();
         ~DX12Pipeline();
         DX12Pipeline(DX12Pipeline&&) noexcept;
         DX12Pipeline& operator=(DX12Pipeline&&) noexcept;
-        void Init(std::string_view vertexHlsl, std::string_view pixelHlsl,
-            std::initializer_list<DX12InputElement> elements = {}, UINT vertexStride = 0, UINT instanceStride = 0);
+        void Init(DX12Bytecode vs, DX12Bytecode ps,
+            std::initializer_list<DX12Binding> bindings = {},
+            std::initializer_list<DX12InputElement> elements = {},
+            UINT vertexStride = 0, UINT instanceStride = 0);
         void UpdateVertices(void const* data, UINT count);
         void UpdateInstances(void const* data, UINT count);
         void UpdateIndices(uint16_t const* data, UINT count);
@@ -145,6 +190,7 @@ namespace xx {
         void SetInstanceBuffer(DX12Buffer const& buffer, UINT firstInstance = 0);
         void SetIndexBuffer(DX12Buffer const& buffer, DXGI_FORMAT format);
         void SetBuffer(UINT slot, DX12Buffer const& buffer);
+        void SetBufferData(UINT slot, void const* data, UINT byteSize);
         void SetConstants(UINT slot, void const* data, UINT byteSize, bool setVertex = true, bool setPixel = true);
         void Bind(D3D_PRIMITIVE_TOPOLOGY topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         void Draw(UINT vertexCount, UINT instanceCount = 1, UINT firstVertex = 0);
@@ -157,7 +203,7 @@ namespace xx {
 
     // Structured buffers at t0..t1 and u0..u3, optional b0.
     struct DX12Compute {
-        void Init(std::string_view source);
+        void Init(DX12Bytecode cs);
         void Dispatch(UINT x, UINT y, std::initializer_list<DX12Buffer> srvs,
             std::initializer_list<DX12Buffer> uavs, void const* constants = nullptr, UINT bytes = 0);
         // Dispatch using a GPU-written D3D12_DISPATCH_ARGUMENTS buffer.
@@ -182,5 +228,144 @@ namespace xx {
         UINT count{};
         UINT64 pending{};
     };
+
+    // Shared entry points (merged from xx_dx.h).
+    using DXOutputMode = DX12OutputMode;
+    using DXOutputConfig = DX12OutputConfig;
+    using DXOutputInfo = DX12OutputInfo;
+    using DXInputElement = DX12InputElement;
+    using DXPipeline = DX12Pipeline;
+    inline constexpr char const* DXName = "D3D12";
+
+    inline char const* DXOutputModeName(DXOutputMode mode) { return DX12OutputModeName(mode); }
+    inline bool DXInit(void* hwnd, int width, int height, DXOutputConfig const& config = {}) {
+        return DX12Init(hwnd, width, height, config);
+    }
+    inline void DXResize(int width, int height) { DX12Resize(width, height); }
+    inline void DXRefreshOutput() { DX12RefreshOutput(); }
+    inline bool DXSetOutputMode(DXOutputMode mode) { return DX12SetOutputMode(mode); }
+    inline DXOutputInfo DXGetOutputInfo() { return DX12GetOutputInfo(); }
+    inline void DXSetVSync(bool enabled) { DX12SetVSync(enabled); }
+    inline void DXSetPaperWhite(float nits) { DX12SetPaperWhite(nits); }
+    inline void DXCompose() { DX12Compose(); }
+    inline auto DXGetOutputTexture() { return DX12GetOutputTexture(); }
+    inline void DXClear(RGBA8 color) { DX12Clear(color); }
+    inline void DXViewport(int width, int height, int x = 0, int y = 0) {
+        DX12Viewport(width, height, x, y);
+    }
+    inline void DXPresent() { DX12Present(); }
+    inline void DXShutdown() { DX12Shutdown(); }
+    inline auto DXGetDevice() { return DX12GetDevice(); }
+    inline void DXSetBlend(std::array<uint32_t, 3> const& args) { DX12SetBlend(args); }
+    inline void DXBindBackBuffer() { DX12BindBackBuffer(); }
+    inline void DXGetRenderTargetSize(int& width, int& height) { DX12GetRenderTargetSize(width, height); }
+    inline void DXSetScissorEnabled(bool enabled) { DX12SetScissorEnabled(enabled); }
+    inline void DXSetScissorRect(int x, int y, int width, int height) {
+        DX12SetScissorRect(x, y, width, height);
+    }
+    inline bool DXDepthTestSupported() { return DX12DepthTestSupported(); }
+    inline bool DXDepthTestBegin(float clearDepth = 1.f) { return DX12DepthTestBegin(clearDepth); }
+    inline void DXDepthTestEnd() { DX12DepthTestEnd(); }
+    inline void DXUnbindShaderResources() { DX12UnbindShaderResources(); }
+
+    // Narrow compatibility constants and texture/framebuffer wrappers (merged from xx_gl.h).
+    inline constexpr uint32_t GL_ZERO = 0;
+    inline constexpr uint32_t GL_ONE = 1;
+    inline constexpr uint32_t GL_SRC_COLOR = 0x0300;
+    inline constexpr uint32_t GL_ONE_MINUS_SRC_COLOR = 0x0301;
+    inline constexpr uint32_t GL_SRC_ALPHA = 0x0302;
+    inline constexpr uint32_t GL_ONE_MINUS_SRC_ALPHA = 0x0303;
+    inline constexpr uint32_t GL_DST_ALPHA = 0x0304;
+    inline constexpr uint32_t GL_ONE_MINUS_DST_ALPHA = 0x0305;
+    inline constexpr uint32_t GL_DST_COLOR = 0x0306;
+    inline constexpr uint32_t GL_ONE_MINUS_DST_COLOR = 0x0307;
+    inline constexpr uint32_t GL_SRC_ALPHA_SATURATE = 0x0308;
+    inline constexpr uint32_t GL_FUNC_ADD = 0x8006;
+    inline constexpr uint32_t GL_FUNC_SUBTRACT = 0x800A;
+    inline constexpr uint32_t GL_FUNC_REVERSE_SUBTRACT = 0x800B;
+    inline constexpr uint32_t GL_MIN = 0x8007;
+    inline constexpr uint32_t GL_MAX = 0x8008;
+    inline constexpr uint32_t GL_NEAREST = 0x2600;
+    inline constexpr uint32_t GL_LINEAR = 0x2601;
+    inline constexpr uint32_t GL_REPEAT = 0x2901;
+    inline constexpr uint32_t GL_CLAMP_TO_EDGE = 0x812F;
+    inline constexpr uint32_t GL_RGB = 0x1907;
+    inline constexpr uint32_t GL_RGBA = 0x1908;
+
+    struct GLTexture {
+        DX12Texture texture;
+        D3D12_SAMPLER_DESC sampler{};
+        XY size{};
+
+        GLTexture() = default;
+        GLTexture(GLTexture const&) = delete;
+        GLTexture& operator=(GLTexture const&) = delete;
+        GLTexture(GLTexture&&) noexcept = default;
+        GLTexture& operator=(GLTexture&&) noexcept = default;
+
+        UVRect Rect() const { return { 0, 0, static_cast<uint16_t>(size.x), static_cast<uint16_t>(size.y) }; }
+        operator XY () const { return size; }
+        operator XYu () const { return size; }
+        operator UVRect () const { return Rect(); }
+        operator GLTexture* () { return this; }
+        operator GLTexture const* () const { return this; }
+
+        void Make(XY size_, bool hasAlpha_ = true);
+        void SetParm(uint32_t minFilter, uint32_t magFilter, uint32_t sWrap, uint32_t tWrap);
+        void SetParm(uint32_t minmagFilter = GL_NEAREST, uint32_t stWrap = GL_CLAMP_TO_EDGE);
+        void TryGenerateMipmap();
+    };
+
+    inline void DX12BindTexture(UINT slot, GLTexture const& texture) {
+        DX12BindTexture(slot, texture.texture, texture.sampler);
+    }
+
+    inline void DXBindTexture(UINT slot, GLTexture const& texture) {
+        DX12BindTexture(slot, texture);
+    }
+
+    inline DX12BindlessIndices DX12RegisterBindlessTexture(GLTexture const& texture) {
+        return DX12RegisterBindlessTexture(texture.texture, texture.sampler);
+    }
+
+    using TextureHandle = GLTexture*;
+
+    struct GLVertTexture : GLTexture {
+        int32_t numVerts{}, numFrames{};
+        GLVertTexture() = default;
+        GLVertTexture(GLVertTexture const&) = delete;
+        GLVertTexture& operator=(GLVertTexture const&) = delete;
+        GLVertTexture(GLVertTexture&&) noexcept = default;
+        GLVertTexture& operator=(GLVertTexture&&) noexcept = default;
+    };
+
+    struct GLTiledTexture : GLTexture {
+        XYi mapSize{};
+        GLTiledTexture() = default;
+        GLTiledTexture(GLTiledTexture const&) = delete;
+        GLTiledTexture& operator=(GLTiledTexture const&) = delete;
+        GLTiledTexture(GLTiledTexture&&) noexcept = default;
+        GLTiledTexture& operator=(GLTiledTexture&&) noexcept = default;
+    };
+
+    struct GLFrameBuffer {
+        DX12Texture view;
+    };
+
+    inline void DXClearTarget(decltype(GLFrameBuffer::view) const& view, float const* color) {
+        DX12ClearTarget(view, color);
+    }
+
+    GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat);
+    GLTexture LoadGLTexture(void* buf, size_t len, bool pngAutoPremultiplyAlpha = false);
+    GLTexture LoadGLTexture(Span data, bool pngAutoPremultiplyAlpha = false);
+    GLFrameBuffer MakeGLFrameBuffer();
+    void BindGLFrameBufferTexture(GLFrameBuffer& framebuffer, GLTexture& texture);
+    void UnbindGLFrameBuffer();
+    // Read a top-left-origin RGBA8 rectangle into tightly packed, top-to-bottom rows.
+    void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int width, int height);
+
+    GLVertTexture LoadGLVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames);
+    GLTiledTexture LoadGLTiledTexture(std::array<uint8_t, 2>* data, int width, int height, XYi mapSize);
 }
 

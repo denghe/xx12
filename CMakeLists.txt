@@ -71,16 +71,66 @@ add_subdirectory(spine-runtimes-cpp-38 EXCLUDE_FROM_ALL)
 
 # --- xx12 base library ---
 
+# Locate Windows SDK dxc.exe for build-time SM 6.0 (DXIL) shader compilation.
+if(WIN32)
+    if(DEFINED CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION)
+        set(_xx12_sdk_ver "${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
+    else()
+        file(GLOB _xx12_sdk_dirs "C:/Program Files (x86)/Windows Kits/10/bin/10.*")
+        if(_xx12_sdk_dirs)
+            list(SORT _xx12_sdk_dirs)
+            list(GET _xx12_sdk_dirs -1 _xx12_sdk_latest)
+            get_filename_component(_xx12_sdk_ver "${_xx12_sdk_latest}" NAME)
+        endif()
+    endif()
+    if(DEFINED _xx12_sdk_ver AND EXISTS "C:/Program Files (x86)/Windows Kits/10/bin/${_xx12_sdk_ver}/x64/dxc.exe")
+        set(XX12_DXC_EXECUTABLE "C:/Program Files (x86)/Windows Kits/10/bin/${_xx12_sdk_ver}/x64/dxc.exe")
+    else()
+        find_program(XX12_DXC_EXECUTABLE dxc REQUIRED)
+    endif()
+
+    set(XX12_SHADER_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
+    file(MAKE_DIRECTORY "${XX12_SHADER_GEN_DIR}")
+    file(GLOB XX12_SHADER_FILES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/*.vs.hlsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/*.ps.hlsl"
+    )
+    set(XX12_SHADER_HEADERS "")
+    foreach(_hlsl IN LISTS XX12_SHADER_FILES)
+        get_filename_component(_name "${_hlsl}" NAME_WE)
+        if(_hlsl MATCHES "\\.vs\\.hlsl$")
+            set(_stage "vs")
+            set(_profile "vs_6_0")
+        else()
+            set(_stage "ps")
+            set(_profile "ps_6_0")
+        endif()
+        set(_out_h "${XX12_SHADER_GEN_DIR}/${_name}.${_stage}.h")
+        set(_sym "g_shader_${_name}_${_stage}")
+        add_custom_command(
+            OUTPUT "${_out_h}"
+            COMMAND "${XX12_DXC_EXECUTABLE}" -T ${_profile} -E main -O3 -Fh "${_out_h}" -Vn "${_sym}" "${_hlsl}"
+            DEPENDS "${_hlsl}"
+            COMMENT "Compiling shader ${_name}.${_stage}.hlsl (${_profile})"
+            VERBATIM
+        )
+        list(APPEND XX12_SHADER_HEADERS "${_out_h}")
+    endforeach()
+endif()
+
 file(GLOB XX12_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
 )
 
-# xx_dx12.cpp is unity-included by xx_dx.cpp.
 # xx_ime_mac.cpp is macOS-only.
-list(FILTER XX12_SOURCES EXCLUDE REGEX "src/(xx_dx12|xx_ime_mac)\\.cpp$")
+list(FILTER XX12_SOURCES EXCLUDE REGEX "src/xx_ime_mac\\.cpp$")
 
-add_library(xx12 STATIC ${XX12_SOURCES})
+add_library(xx12 STATIC ${XX12_SOURCES} ${XX12_SHADER_HEADERS})
 add_library(xx12::xx12 ALIAS xx12)
+
+target_include_directories(xx12 PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}/generated
+)
 
 target_include_directories(xx12 PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -116,7 +166,6 @@ target_link_libraries(xx12 PUBLIC
     spine
     d3d12
     dxgi
-    d3dcompiler
     dinput8
     dxguid
     xinput

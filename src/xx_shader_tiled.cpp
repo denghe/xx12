@@ -1,4 +1,6 @@
 #include "xx_gamebase.h"
+#include "shaders/tiled.vs.h"
+#include "shaders/tiled.ps.h"
 
 namespace xx {
 
@@ -11,71 +13,14 @@ void Shader_TiledData::Fill(XY p, XY s, XY ts, XY ms) {
 
 void Shader_Tiled::Init() {
     static constexpr XY corners[4] = { {0, 0}, {0, 1}, {1, 0}, {1, 1} };
-    static constexpr std::string_view vs = R"(
-cbuffer View : register(b0) {
-    float2 uCxy;
-    float2 _pad;
-}
-
-Texture2D samples : register(t0);
-
-struct I {
-    float2 corner : POSITION;
-    float4 posScale : POSSCALE;
-    float4 tileMap : TILEMAP;
-};
-
-struct O {
-    float4 position : SV_POSITION;
-    float2 outUv : TEXCOORD0;
-    nointerpolation float4 tileSizeOutSize : TEXCOORD1;
-    nointerpolation float2 invTextureSize : TEXCOORD2;
-};
-
-O main(I i) {
-    O o;
-    float2 tile = i.tileMap.xy;
-    float2 map = i.tileMap.zw;
-    float2 size = map * tile;
-    float2 uv = size * i.corner;
-    float2 off = -size * .5;
-    o.position = float4((i.posScale.xy + uv + off) * i.posScale.zw * uCxy, 0, 1);
-    o.outUv = uv;
-    o.tileSizeOutSize = float4(tile, size);
-    uint w, h;
-    samples.GetDimensions(w, h);
-    o.invTextureSize = 1.0 / float2(w, h);
-    return o;
-})";
-    static constexpr std::string_view ps = R"(
-Texture2D samples : register(t0);
-SamplerState sampleSamp : register(s0);
-Texture2D<uint2> mapData : register(t1);
-SamplerState mapSamp : register(s1);
-
-struct I {
-    float4 position : SV_POSITION;
-    float2 outUv : TEXCOORD0;
-    nointerpolation float4 tileSizeOutSize : TEXCOORD1;
-    nointerpolation float2 invTextureSize : TEXCOORD2;
-};
-
-float4 main(I i) : SV_TARGET {
-    float2 tile = i.tileSizeOutSize.xy;
-    float2 size = i.tileSizeOutSize.zw;
-    int2 index = int2(i.outUv / tile);
-    index.y = int(size.y / tile.y) - 1 - index.y;
-    uint2 d = mapData.Load(int3(index, 0));
-    float mul = float(d.y) / 255;
-    float2 tuv = i.outUv - float2(index) * tile;
-    float2 uv = float2(
-        tuv.x * .999999 + d.x * tile.x,
-        (tile.y - (tuv.y - tile.y * floor(tuv.y / tile.y))) * .999999
-    );
-    float4 c = samples.Sample(sampleSamp, uv * i.invTextureSize);
-    return c * mul;
-})";
-    pipeline.Init(vs, ps, {
+    pipeline.Init(g_shader_tiled_vs, g_shader_tiled_ps, {
+        DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        DX12Binding::Sampler(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        DX12Binding::Texture(1, D3D12_SHADER_VISIBILITY_PIXEL),
+        DX12Binding::Sampler(1, D3D12_SHADER_VISIBILITY_PIXEL),
+    }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, false, 0},
         {"POSSCALE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, true, 1},
         {"TILEMAP", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, true, 1}

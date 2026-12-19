@@ -1,10 +1,8 @@
-#include "xx_file.h"
 #include "xx_zstd.h"
 #include "xx_opus.h"
 #include "xx_embeds.h"
 #include "xx_gamebase.h"
 #include "xx_console.h"
-#include "xx_ui_scrollview.h"
 #include <typeinfo>
 
 #ifdef _WIN32

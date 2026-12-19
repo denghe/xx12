@@ -1,7 +1,5 @@
 ﻿#pragma once
 #include "xx_ui_slider.h"
-#include "xx_gamebase.h"
-#include "xx_glfw.h"
 
 namespace xx {
 

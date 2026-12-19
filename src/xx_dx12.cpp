@@ -1,11 +1,13 @@
 #include "xx_dx12.h"
+#include "shaders/compositor.vs.h"
+#include "shaders/compositor.ps.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <format>
 #include <vector>
-#include <d3d12shader.h>
 #include <d3d12sdklayers.h>
+#include <stb_image.h>
 
 namespace xx {
     struct DX12Resource {
@@ -332,49 +334,6 @@ namespace {
         case 0x8008: return D3D12_BLEND_OP_MAX;
         default: XX_THROW(std::format("Unsupported legacy blend operation: {}", value));
         }
-    }
-
-    std::string NumberedSource(std::string_view source) {
-        std::string result;
-        result.reserve(source.size() + 32);
-        size_t line = 1;
-        size_t begin = 0;
-        for (;;) {
-            auto end = source.find('\n', begin);
-            result += std::to_string(line++);
-            result += ": ";
-            if (end == std::string_view::npos) {
-                result.append(source.data() + begin, source.size() - begin);
-                break;
-            }
-            result.append(source.data() + begin, end - begin);
-            result += '\n';
-            begin = end + 1;
-        }
-        return result;
-    }
-
-    ComPtr<ID3DBlob> Compile(std::string_view source, char const* target) {
-        UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
-#if defined(_DEBUG)
-        flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
-#else
-        flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
-#endif
-        ComPtr<ID3DBlob> code;
-        ComPtr<ID3DBlob> errors;
-        auto hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main", target,
-            flags, 0, &code, &errors);
-        if (FAILED(hr)) {
-            std::string diagnostics = errors
-                ? std::string(static_cast<char const*>(errors->GetBufferPointer()), errors->GetBufferSize())
-                : "no compiler diagnostics";
-            auto message = std::format("D3DCompile {} failed: {}", target, diagnostics);
-            auto logMessage = std::format("{}\nshader source:\n{}", message, NumberedSource(source));
-            XX_LOG_ERROR(logMessage);
-            throw std::move(message);
-        }
-        return code;
     }
 
     void ReadRows(ID3D12Resource* buffer, void* dst, UINT pitch, UINT srcPitch, UINT bytes, UINT rows) {
@@ -803,55 +762,66 @@ namespace {
         D3D_SHADER_INPUT_TYPE type;
         UINT slot;
         D3D12_SHADER_VISIBILITY visibility;
+        bool unbounded{};
+        UINT space{};
+    };
+}
+
+void DX12BeginBindlessBatch(UINT reserveDescriptors) {
+    BindHeaps(reserveDescriptors);
+}
+
+DX12BindlessIndices DX12RegisterBindlessTexture(DX12Texture const& texture, D3D12_SAMPLER_DESC const& sampler,
+    DXGI_FORMAT format) {
+    if (!texture || texture.resource == dx->target.resource)
+        XX_THROW("Invalid texture binding or sampling from active target");
+    auto& page = BindHeaps(0);
+    TextureBinding binding{ texture, sampler, format == DXGI_FORMAT_UNKNOWN ? texture.resource->desc.Format : format };
+    auto srvGpu = TextureView(page, binding);
+    auto sampGpu = SamplerView(page, binding);
+    auto srvBase = page.views->GetGPUDescriptorHandleForHeapStart().ptr;
+    auto sampBase = page.samplers->GetGPUDescriptorHandleForHeapStart().ptr;
+    return {
+        static_cast<uint32_t>((srvGpu.ptr - srvBase) / dx->viewStep),
+        static_cast<uint32_t>((sampGpu.ptr - sampBase) / dx->samplerStep)
     };
 }
 
 struct DX12Pipeline::Impl {
-    ComPtr<ID3DBlob> vs, ps;
+    DX12Bytecode vs, ps;
     ComPtr<ID3D12RootSignature> root;
     std::vector<D3D12_INPUT_ELEMENT_DESC> layout;
     std::vector<std::string> semantics;
-    std::vector<Binding> bindings;
+    std::vector<DX12Binding> bindings;
     bool usesHeap{};
+    bool hasUnbounded{};
     D3D_PRIMITIVE_TOPOLOGY topology{ D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST };
     struct Variant { GraphicsState state; ComPtr<ID3D12PipelineState> pso; UINT64 submission{}; };
     std::vector<Variant> variants;
     Stream vertices, instances, indices{ {}, {}, 2 };
     std::array<Slice, constantCount> vertexConstants, pixelConstants;
     std::array<DX12Buffer, textureCount> buffers;
-
-    void Reflect(ID3DBlob* shader, D3D12_SHADER_VISIBILITY stage) {
-        ComPtr<ID3D12ShaderReflection> reflection;
-        CheckDX(D3DReflect(shader->GetBufferPointer(), shader->GetBufferSize(), IID_PPV_ARGS(&reflection)), "D3DReflect");
-        D3D12_SHADER_DESC desc{};
-        CheckDX(reflection->GetDesc(&desc), "Get shader description");
-        for (UINT i = 0; i < desc.BoundResources; ++i) {
-            D3D12_SHADER_INPUT_BIND_DESC input{};
-            CheckDX(reflection->GetResourceBindingDesc(i, &input), "Reflect binding");
-            if (input.BindCount != 1 || input.Space || input.BindPoint >= (input.Type == D3D_SIT_CBUFFER ? constantCount : textureCount))
-                XX_THROW("Unsupported shader register, space or descriptor array");
-            bindings.push_back({ input.Type, input.BindPoint, stage });
-        }
-    }
+    std::array<Slice, textureCount> bufferSlices;
 
     void MakeRoot() {
-        Reflect(vs.Get(), D3D12_SHADER_VISIBILITY_VERTEX);
-        Reflect(ps.Get(), D3D12_SHADER_VISIBILITY_PIXEL);
         std::vector<D3D12_ROOT_PARAMETER> params(bindings.size());
         std::vector<D3D12_DESCRIPTOR_RANGE> ranges(bindings.size());
         for (size_t i = 0; i < bindings.size(); ++i) {
-            auto [type, slot, stage] = bindings[i];
+            auto const& b = bindings[i];
             auto& param = params[i];
-            param.ShaderVisibility = stage;
-            if (type == D3D_SIT_CBUFFER || type == D3D_SIT_STRUCTURED) {
-                param.ParameterType = type == D3D_SIT_CBUFFER ? D3D12_ROOT_PARAMETER_TYPE_CBV : D3D12_ROOT_PARAMETER_TYPE_SRV;
-                param.Descriptor.ShaderRegister = slot;
-            } else if (type == D3D_SIT_TEXTURE || type == D3D_SIT_SAMPLER) {
+            param.ParameterType = b.type;
+            param.ShaderVisibility = b.visibility;
+            if (b.type == D3D12_ROOT_PARAMETER_TYPE_CBV || b.type == D3D12_ROOT_PARAMETER_TYPE_SRV) {
+                param.Descriptor.ShaderRegister = b.slot;
+                param.Descriptor.RegisterSpace = b.space;
+            } else if (b.type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
                 usesHeap = true;
-                ranges[i] = { type == D3D_SIT_TEXTURE ? D3D12_DESCRIPTOR_RANGE_TYPE_SRV : D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, slot };
-                param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+                if (b.count != 1) hasUnbounded = true;
+                ranges[i] = { b.rangeType, b.count, b.slot, b.space };
                 param.DescriptorTable = { 1, &ranges[i] };
-            } else XX_THROW("Unsupported graphics shader resource");
+            } else {
+                XX_THROW("Unsupported graphics shader resource");
+            }
         }
         root = RootSignature(params, true);
     }
@@ -868,8 +838,8 @@ struct DX12Pipeline::Impl {
         for (auto& v : variants) if (v.state == state) return v;
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = root.Get();
-        desc.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
-        desc.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
+        desc.VS = { vs.data, vs.size };
+        desc.PS = { ps.data, ps.size };
         desc.InputLayout = { layout.data(), UINT(layout.size()) };
         desc.BlendState.RenderTarget[0] = state.blend;
         desc.SampleMask = UINT_MAX;
@@ -902,20 +872,28 @@ struct DX12Pipeline::Impl {
         }
         list->SetPipelineState(variant.pso.Get());
         list->SetGraphicsRootSignature(root.Get());
-        auto page = usesHeap ? &BindHeaps() : nullptr;
+        auto page = usesHeap ? &BindHeaps(hasUnbounded ? 0u : textureCount) : nullptr;
         for (UINT i = 0; i < bindings.size(); ++i) {
-            auto [type, slot, stage] = bindings[i];
-            if (type == D3D_SIT_CBUFFER) {
-                auto& slice = (stage == D3D12_SHADER_VISIBILITY_VERTEX ? vertexConstants : pixelConstants)[slot];
+            auto const& b = bindings[i];
+            if (b.type == D3D12_ROOT_PARAMETER_TYPE_CBV) {
+                auto& slice = (b.visibility == D3D12_SHADER_VISIBILITY_PIXEL ? pixelConstants : vertexConstants)[b.slot];
                 if (!slice.page) XX_THROW("Unbound graphics constants");
                 list->SetGraphicsRootConstantBufferView(i, UseSlice(slice));
-            } else if (type == D3D_SIT_STRUCTURED) {
-                if (!buffers[slot]) XX_THROW("Unbound structured buffer");
-                auto buffer = UseResource(*buffers[slot].resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
-                list->SetGraphicsRootShaderResourceView(i, buffer->GetGPUVirtualAddress());
+            } else if (b.type == D3D12_ROOT_PARAMETER_TYPE_SRV) {
+                if (bufferSlices[b.slot].page) {
+                    list->SetGraphicsRootShaderResourceView(i, UseSlice(bufferSlices[b.slot]));
+                } else {
+                    if (!buffers[b.slot]) XX_THROW("Unbound structured buffer");
+                    auto buffer = UseResource(*buffers[b.slot].resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                    list->SetGraphicsRootShaderResourceView(i, buffer->GetGPUVirtualAddress());
+                }
+            } else if (b.count != 1) {
+                list->SetGraphicsRootDescriptorTable(i, b.rangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SRV
+                    ? page->views->GetGPUDescriptorHandleForHeapStart()
+                    : page->samplers->GetGPUDescriptorHandleForHeapStart());
             } else {
-                auto& binding = dx->textures[slot];
-                list->SetGraphicsRootDescriptorTable(i, type == D3D_SIT_TEXTURE
+                auto& binding = dx->textures[b.slot];
+                list->SetGraphicsRootDescriptorTable(i, b.rangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SRV
                     ? TextureView(*page, binding) : SamplerView(*page, binding));
             }
         }
@@ -940,12 +918,15 @@ DX12Pipeline::DX12Pipeline(DX12Pipeline&&) noexcept = default;
 DX12Pipeline& DX12Pipeline::operator=(DX12Pipeline&&) noexcept = default;
 void DX12Pipeline::Reset() { impl.reset(); }
 
-void DX12Pipeline::Init(std::string_view vertexHlsl, std::string_view pixelHlsl,
-    std::initializer_list<DX12InputElement> elements, UINT vertexStride, UINT instanceStride) {
+void DX12Pipeline::Init(DX12Bytecode vs, DX12Bytecode ps,
+    std::initializer_list<DX12Binding> bindings,
+    std::initializer_list<DX12InputElement> elements,
+    UINT vertexStride, UINT instanceStride) {
     if (!DX12GetDevice()) XX_THROW("DX12Pipeline requires DX12Init");
     auto p = std::make_unique<Impl>();
-    p->vs = Compile(vertexHlsl, "vs_5_0");
-    p->ps = Compile(pixelHlsl, "ps_5_0");
+    p->vs = vs;
+    p->ps = ps;
+    p->bindings.assign(bindings.begin(), bindings.end());
     p->MakeRoot();
     p->semantics.reserve(elements.size());
     for (auto& e : elements) {
@@ -976,7 +957,17 @@ void DX12Pipeline::SetIndexBuffer(DX12Buffer const& buffer, DXGI_FORMAT format) 
     if (format != DXGI_FORMAT_R16_UINT && format != DXGI_FORMAT_R32_UINT) XX_THROW("Invalid index format");
     impl->indices = { {}, buffer, format == DXGI_FORMAT_R16_UINT ? 2u : 4u };
 }
-void DX12Pipeline::SetBuffer(UINT slot, DX12Buffer const& buffer) { impl->buffers.at(slot) = buffer; }
+void DX12Pipeline::SetBuffer(UINT slot, DX12Buffer const& buffer) {
+    impl->buffers.at(slot) = buffer;
+    impl->bufferSlices.at(slot) = {};
+}
+void DX12Pipeline::SetBufferData(UINT slot, void const* data, UINT bytes) {
+    if (!data || !bytes) XX_THROW("Invalid DX12 buffer data");
+    auto slice = ReserveUpload(bytes);
+    memcpy(slice.Data(), data, bytes);
+    impl->buffers.at(slot) = {};
+    impl->bufferSlices.at(slot) = slice;
+}
 void DX12Pipeline::SetConstants(UINT slot, void const* data, UINT bytes, bool setVertex, bool setPixel) {
     auto slice = UploadConstants(data, bytes);
     if (setVertex) impl->vertexConstants.at(slot) = slice;
@@ -992,7 +983,7 @@ void DX12Pipeline::DrawIndexed(UINT count, UINT instances, UINT start) {
     Commands()->DrawIndexedInstanced(count, instances, start, 0, 0);
 }
 
-void DX12Compute::Init(std::string_view source) {
+void DX12Compute::Init(DX12Bytecode cs) {
     if (!dx->computeRoot) {
         std::vector<D3D12_ROOT_PARAMETER> params(7);
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -1002,10 +993,9 @@ void DX12Compute::Init(std::string_view source) {
         }
         dx->computeRoot = RootSignature(params, false);
     }
-    auto code = Compile(source, "cs_5_0");
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = dx->computeRoot.Get();
-    desc.CS = { code->GetBufferPointer(), code->GetBufferSize() };
+    desc.CS = { cs.data, cs.size };
     CheckDX(dx->device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&pso)), "CreateComputePipelineState");
 }
 
@@ -1294,6 +1284,13 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         D3D12_FEATURE_DATA_FEATURE_LEVELS info{ UINT(std::size(levels)), levels };
         CheckDX(dx->device->CheckFeatureSupport(D3D12_FEATURE_FEATURE_LEVELS, &info, sizeof(info)), "Feature level");
         dx->level = info.MaxSupportedFeatureLevel;
+        D3D12_FEATURE_DATA_SHADER_MODEL sm{ D3D_SHADER_MODEL_6_0 };
+        if (FAILED(dx->device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm)))
+            || sm.HighestShaderModel < D3D_SHADER_MODEL_6_0) {
+            XX_LOG_ERROR("DX12 device does not support Shader Model 6.0");
+            DX12Shutdown();
+            return false;
+        }
         D3D12_COMMAND_QUEUE_DESC queue{};
         CheckDX(dx->device->CreateCommandQueue(&queue, IID_PPV_ARGS(&dx->queue)), "CreateCommandQueue");
         dx->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -1328,31 +1325,11 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         sampler.MaxLOD = D3D12_FLOAT32_MAX;
         sampler.MaxAnisotropy = 1;
         sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-        dx->compositor.Init(R"(
-struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD; };
-Output main(uint id : SV_VertexID) {
-    float2 positions[3] = { float2(-1, -1), float2(-1, 3), float2(3, -1) };
-    Output o;
-    o.position = float4(positions[id], 0, 1);
-    o.uv = positions[id] * float2(0.5, -0.5) + 0.5;
-    return o;
-})", R"(
-Texture2D<float4> Scene : register(t0);
-SamplerState SceneSampler : register(s0);
-cbuffer OutputConfig : register(b0) {
-    float paperScale;
-    float hdrEnabled;
-    float2 padding;
-};
-float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD) : SV_TARGET {
-    float3 color = Scene.Sample(SceneSampler, uv).rgb;
-    if (hdrEnabled > 0.5) {
-        float3 low = color / 12.92;
-        float3 high = pow(max((color + 0.055) / 1.055, 0.0), 2.4);
-        color = lerp(low, high, step(0.04045, color)) * paperScale;
-    }
-    return float4(color, 1.0);
-})");
+        dx->compositor.Init(g_shader_compositor_vs, g_shader_compositor_ps, {
+            DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
+            DX12Binding::Texture(0),
+            DX12Binding::Sampler(0),
+        });
         DX12SetBlend({ 1, 0x0303, 0x8006 });
     }
     catch (...) {
@@ -1443,6 +1420,168 @@ void DX12Shutdown() {
     catch (...) { XX_LOG_ERROR("DX12 shutdown failed to drain queue"); }
     delete dx;
     dx = nullptr;
+}
+
+// --- GL compatibility helpers (merged from xx_gl.cpp) ---
+namespace {
+
+    D3D12_FILTER GLToFilter(uint32_t filter) {
+        switch (filter) {
+        case GL_NEAREST: return D3D12_FILTER_MIN_MAG_MIP_POINT;
+        case GL_LINEAR: return D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        default: throw std::format("Unsupported texture filter: {}", filter);
+        }
+    }
+
+    D3D12_TEXTURE_ADDRESS_MODE GLToAddress(uint32_t mode) {
+        switch (mode) {
+        case GL_REPEAT: return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        case GL_CLAMP_TO_EDGE: return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        default: throw std::format("Unsupported texture address mode: {}", mode);
+        }
+    }
+
+    void GLCreateSampler(GLTexture& texture, uint32_t minFilter, uint32_t magFilter, uint32_t sWrap, uint32_t tWrap) {
+        auto& desc = texture.sampler;
+        desc.Filter = GLToFilter(minFilter);
+        if (magFilter != minFilter) {
+            GLToFilter(magFilter);
+            desc.Filter = minFilter == GL_NEAREST ? D3D12_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT
+                                                  : D3D12_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR;
+        }
+        desc.AddressU = GLToAddress(sWrap);
+        desc.AddressV = GLToAddress(tWrap);
+        desc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        desc.MipLODBias = 0;
+        desc.MaxAnisotropy = 1;
+        desc.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        desc.MinLOD = 0;
+        desc.MaxLOD = D3D12_FLOAT32_MAX;
+    }
+
+    void GLCreateTexture(GLTexture& out, int width, int height, DXGI_FORMAT format,
+        void const* data, UINT rowPitch, bool renderTarget) {
+        if (width <= 0 || height <= 0) throw std::string("Invalid texture dimensions");
+        out.texture.Init(width, height, format, renderTarget);
+        if (data) out.texture.Upload(data, rowPitch);
+        out.size = { static_cast<float>(width), static_cast<float>(height) };
+        GLCreateSampler(out, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
+    }
+
+}
+
+void GLTexture::Make(XY size_, bool /*hasAlpha*/) {
+    assert(!texture);
+    GLCreateTexture(*this, static_cast<int>(size_.x), static_cast<int>(size_.y),
+        DXGI_FORMAT_R8G8B8A8_UNORM, nullptr, 0, true);
+    size = size_;
+}
+
+void GLTexture::SetParm(uint32_t minFilter, uint32_t magFilter, uint32_t sWrap, uint32_t tWrap) {
+    GLCreateSampler(*this, minFilter, magFilter, sWrap, tWrap);
+}
+
+void GLTexture::SetParm(uint32_t minmagFilter, uint32_t stWrap) {
+    SetParm(minmagFilter, minmagFilter, stWrap, stWrap);
+}
+
+void GLTexture::TryGenerateMipmap() {
+}
+
+GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat) {
+    constexpr int maxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+    if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension) throw std::string("Invalid texture dimensions");
+    GLTexture texture;
+    if (!data) {
+        texture.Make({ static_cast<float>(width), static_cast<float>(height) }, true);
+        return texture;
+    }
+    std::vector<uint8_t> rgba;
+    auto src = static_cast<uint8_t const*>(data);
+    if (colorFormat == GL_RGB) {
+        rgba.resize(size_t(width) * height * 4);
+        for (int i = 0; i < width * height; ++i) {
+            rgba[i * 4 + 0] = src[i * 3 + 0];
+            rgba[i * 4 + 1] = src[i * 3 + 1];
+            rgba[i * 4 + 2] = src[i * 3 + 2];
+            rgba[i * 4 + 3] = 255;
+        }
+        src = rgba.data();
+    } else if (colorFormat != GL_RGBA) {
+        throw std::string("Unsupported pixel source format");
+    }
+    GLCreateTexture(texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, src, width * 4, false);
+    return texture;
+}
+
+GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) {
+    if (!buf_ || len_ < 4) throw std::string("Image data is too short");
+    std::string_view buf(static_cast<char const*>(buf_), len_);
+
+    bool isPng = buf.starts_with("\x89\x50\x4e\x47\x0d\x0a\x1a\x0a"sv);
+    bool isJpg = buf.starts_with("\xFF\xD8"sv);
+    if (isPng || isJpg) {
+        int width{}, height{}, components{};
+        auto image = stbi_load_from_memory(reinterpret_cast<stbi_uc const*>(buf.data()), static_cast<int>(buf.size()),
+            &width, &height, &components, 4);
+        if (!image) throw std::format("stb_image decode failed: {}", stbi_failure_reason() ? stbi_failure_reason() : "unknown error");
+        auto cleanup = MakeScopeGuard([image] { stbi_image_free(image); });
+        if (isPng && pngAutoPremultiplyAlpha_) {
+            for (size_t i = 0; i < size_t(width) * height * 4; i += 4) {
+                auto alpha = image[i + 3];
+                image[i + 0] = static_cast<uint8_t>(image[i + 0] * alpha / 255u);
+                image[i + 1] = static_cast<uint8_t>(image[i + 1] * alpha / 255u);
+                image[i + 2] = static_cast<uint8_t>(image[i + 2] * alpha / 255u);
+            }
+        }
+        GLTexture texture;
+        GLCreateTexture(texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, image, width * 4, false);
+        return texture;
+    }
+
+    throw std::string("Unsupported image format");
+}
+
+GLTexture LoadGLTexture(Span data, bool pngAutoPremultiplyAlpha) {
+    return LoadGLTexture(data.buf, data.len, pngAutoPremultiplyAlpha);
+}
+
+GLFrameBuffer MakeGLFrameBuffer() {
+    return {};
+}
+
+void BindGLFrameBufferTexture(GLFrameBuffer& framebuffer, GLTexture& texture) {
+    framebuffer.view = texture.texture;
+    DX12BindRenderTarget(framebuffer.view);
+}
+
+void UnbindGLFrameBuffer() {
+    DXBindBackBuffer();
+}
+
+void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int width, int height) {
+    if (!texture.texture || width <= 0 || height <= 0) return;
+    auto desc = texture.texture.GetDesc();
+    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || x < 0 || y < 0 ||
+        uint64_t(x) + width > desc.Width || uint64_t(y) + height > desc.Height)
+        throw std::string("Invalid RGBA8 framebuffer readback");
+    target.Resize(size_t(width) * height * 4);
+    texture.texture.Read(target.buf, width * 4, x, y, width, height);
+}
+
+GLVertTexture LoadGLVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames) {
+    GLVertTexture texture;
+    GLCreateTexture(texture, width, height, DXGI_FORMAT_R32G32B32A32_FLOAT, data, width * 16, false);
+    texture.numVerts = numVerts;
+    texture.numFrames = numFrames;
+    return texture;
+}
+
+GLTiledTexture LoadGLTiledTexture(std::array<uint8_t, 2>* data, int width, int height, XYi mapSize) {
+    GLTiledTexture texture;
+    GLCreateTexture(texture, width, height, DXGI_FORMAT_R8G8_UINT, data, width * 2, false);
+    texture.mapSize = mapSize;
+    return texture;
 }
 }
 

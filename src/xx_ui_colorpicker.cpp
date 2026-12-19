@@ -1,8 +1,5 @@
 #pragma once
 #include "xx_ui_colorpicker.h"
-#include "xx_ui_utils.h"
-#include "xx_gamebase.h"
-#include "xx_glfw.h"
 
 namespace xx {
 

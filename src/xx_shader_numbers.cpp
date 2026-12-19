@@ -1,4 +1,6 @@
 #include "xx_gamebase.h"
+#include "shaders/numbers.vs.h"
+#include "shaders/numbers.ps.h"
 
 namespace xx {
 
@@ -41,56 +43,11 @@ int32_t Shader_NumbersData::Fill(XY p, XY s, RGBA8 c, int32_t n, bool includeSig
 
 void Shader_Numbers::Init() {
     static constexpr XY corners[4] = { {0, 0}, {0, 1}, {1, 0}, {1, 1} };
-    static constexpr std::string_view vs = R"(
-cbuffer View : register(b0) {
-    float2 uCxy;
-    float2 _pad;
-}
-
-struct I {
-    float2 corner : POSITION;
-    float4 posScale : POSSCALE;
-    float4 color : COLOR;
-    uint4 numbers : NUMBERS;
-};
-
-struct O {
-    float4 position : SV_POSITION;
-    float2 uv : TEXCOORD0;
-    float4 color : COLOR0;
-    nointerpolation uint4 numbers : TEXCOORD1;
-};
-
-O main(I i) {
-    O o;
-    float len = float(i.numbers.w >> 24);
-    float2 sz = float2(9 * len, 13);
-    o.position = float4((i.posScale.xy + sz * i.corner * i.posScale.zw) * uCxy, 0, 1);
-    o.color = i.color;
-    o.uv = float2(9 * len * i.corner.x, 13 - 13 * i.corner.y);
-    o.numbers = i.numbers;
-    return o;
-})";
-    static constexpr std::string_view ps = R"(
-Texture2D tex0 : register(t0);
-SamplerState samp0 : register(s0);
-
-struct I {
-    float4 position : SV_POSITION;
-    float2 uv : TEXCOORD0;
-    float4 color : COLOR0;
-    nointerpolation uint4 numbers : TEXCOORD1;
-};
-
-float4 main(I i) : SV_TARGET {
-    uint nchar = uint(i.uv.x / 9);
-    uint row = nchar >> 2;
-    uint col = nchar - (row << 2);
-    uint n = (i.numbers[row] >> (col << 3)) & 255;
-    float2 uv = float2(10 * n + i.uv.x - nchar * 9, i.uv.y) / float2(120, 13);
-    return i.color * tex0.Sample(samp0, uv);
-})";
-    pipeline.Init(vs, ps, {
+    pipeline.Init(g_shader_numbers_vs, g_shader_numbers_ps, {
+        DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        DX12Binding::Sampler(0, D3D12_SHADER_VISIBILITY_PIXEL),
+    }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, false, 0},
         {"POSSCALE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, true, 1},
         {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 16, true, 1},

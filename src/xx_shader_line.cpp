@@ -1,40 +1,13 @@
 #include "xx_gamebase.h"
+#include "shaders/line.vs.h"
+#include "shaders/line.ps.h"
 
 namespace xx {
 
 void Shader_Line::Init() {
-    static constexpr std::string_view vs = R"(
-cbuffer View : register(b0) {
-    float2 uCxy;
-    float2 _pad;
-}
-
-struct I {
-    float2 pos : POSITION;
-    float4 color : COLOR;
-};
-
-struct O {
-    float4 position : SV_POSITION;
-    float4 color : COLOR0;
-};
-
-O main(I i) {
-    O o;
-    o.position = float4(i.pos * uCxy, 0, 1);
-    o.color = i.color;
-    return o;
-})";
-    static constexpr std::string_view ps = R"(
-struct I {
-    float4 position : SV_POSITION;
-    float4 color : COLOR0;
-};
-
-float4 main(I i) : SV_TARGET {
-    return i.color;
-})";
-    pipeline.Init(vs, ps, {
+    pipeline.Init(g_shader_line_vs, g_shader_line_ps, {
+        DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+    }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, false, 0},
         {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 8, false, 0}
     }, sizeof(Shader_LineData));

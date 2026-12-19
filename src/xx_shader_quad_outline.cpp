@@ -1,4 +1,6 @@
 #include "xx_gamebase.h"
+#include "shaders/quad_outline.vs.h"
+#include "shaders/quad_outline.ps.h"
 
 namespace xx {
 
@@ -20,79 +22,12 @@ void Shader_QuadOutlineData::Fill(UVRect rect, XY pos_, XY anchor_, XY scale_, f
 }
 
 void Shader_QuadOutline::Init() {
-    static constexpr std::string_view vs = R"(
-cbuffer View : register(b0) {
-    float2 uCxy;
-    float2 _pad;
-}
-
-Texture2D tex0 : register(t0);
-
-struct I {
-    float2 corner : POSITION;
-    float4 posAnchor : POSANCHOR;
-    float4 scaleRotation : SCALE;
-    float4 color : COLOR;
-    uint4 rect : RECT;
-    float4 outlineColor : OUTCOLOR;
-    float2 thickness : THICK;
-};
-
-struct O {
-    float4 position : SV_POSITION;
-    float2 uv : TEXCOORD0;
-    nointerpolation float cp : TEXCOORD1;
-    nointerpolation float4 color : COLOR0;
-    nointerpolation float4 outlineColor : COLOR1;
-    nointerpolation float2 thickness : TEXCOORD2;
-};
-
-O main(I i) {
-    O o;
-    float2 wh = i.scaleRotation.xy * float2(i.rect.zw);
-    float s, c;
-    sincos(i.scaleRotation.z, s, c);
-    float2 d = (i.corner - i.posAnchor.zw) * wh;
-    float2 p = i.posAnchor.xy + float2(
-        d.x * c - d.y * s,
-        d.x * s + d.y * c);
-    o.position = float4(p * uCxy, 0, 1);
-    uint w, h;
-    tex0.GetDimensions(w, h);
-    float2 sz = float2(w, h);
-    o.uv = float2(i.rect.x + i.corner.x * i.rect.z, i.rect.y + i.rect.w - i.corner.y * i.rect.w) / sz;
-    o.cp = i.scaleRotation.w;
-    o.color = i.color;
-    o.outlineColor = i.outlineColor;
-    o.thickness = i.thickness / sz;
-    return o;
-})";
-    static constexpr std::string_view ps = R"(
-Texture2D tex0 : register(t0);
-SamplerState samp0 : register(s0);
-
-struct I {
-    float4 position : SV_POSITION;
-    float2 uv : TEXCOORD0;
-    nointerpolation float cp : TEXCOORD1;
-    nointerpolation float4 color : COLOR0;
-    nointerpolation float4 outlineColor : COLOR1;
-    nointerpolation float2 thickness : TEXCOORD2;
-};
-
-float4 main(I i) : SV_TARGET {
-    float2 t = i.thickness;
-    float a = 0;
-    a += i.color.a * tex0.Sample(samp0, i.uv + float2(-t.x, t.y)).a;
-    a += i.color.a * tex0.Sample(samp0, i.uv + float2(t.x, t.y)).a;
-    a += i.color.a * tex0.Sample(samp0, i.uv + float2(t.x, -t.y)).a;
-    a += i.color.a * tex0.Sample(samp0, i.uv + float2(-t.x, -t.y)).a;
-    float4 c = i.color * tex0.Sample(samp0, i.uv);
-    c = float4(saturate((c.rgb + 0.00001) * i.cp), saturate(c.a));
-    a = saturate(a) - c.a;
-    return a > 0.5 ? i.outlineColor : c;
-})";
-    pipeline.Init(vs, ps, {
+    pipeline.Init(g_shader_quad_outline_vs, g_shader_quad_outline_ps, {
+        DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        DX12Binding::Sampler(0, D3D12_SHADER_VISIBILITY_PIXEL),
+    }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, false, 0},
         {"POSANCHOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Shader_QuadOutlineData, pos), true, 1},
         {"SCALE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Shader_QuadOutlineData, scale), true, 1},

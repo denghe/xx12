@@ -1,9 +1,28 @@
 ﻿#include "xx_bmfont.h"
 #include "xx_file.h"
 #include "xx_gamebase.h"
+#include <unordered_set>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace xx {
 	
+    void BMFont::Clear(bool clearTexs_) {
+        memset(charArray.data(), 0, sizeof(charArray));
+        charMap.clear();
+        kernings.clear();
+        if (clearTexs_) {
+            texs.Clear();
+        }
+        texFNs.Clear();
+        paddingLeft = paddingTop = paddingRight = paddingBottom = 0;
+        fontSize = 0;
+        lineHeight = 0;
+        fullPath.clear();
+    }
+
     // Load a binary .fnt file and its PNG textures.
     // return 0: success
     int32_t BMFont::Init(std::string_view fn_, bool autoLoadTexture_) {
@@ -19,21 +38,10 @@ namespace xx {
     // Load font data from memory and optionally load its textures.
     // Set autoLoadTexture_ to false to use textures supplied in texs.
     int32_t BMFont::Init(uint8_t const* buf_, size_t len_, std::string fullPath_, bool autoLoadTexture_) {
-        fullPath.clear();
         Data_r d{ buf_, len_ };
 
         // Reset the previous font data before loading.
-        memset(charArray.data(), 0, sizeof(charArray));
-        charMap.clear();
-        kernings.clear();
-        if (autoLoadTexture_) {
-            texs.Clear();
-        }
-        paddingLeft = paddingTop = paddingRight = paddingBottom = 0;
-        fontSize = 0;
-        lineHeight = 0;
-
-        texFNs.Clear();
+        Clear(autoLoadTexture_);
         uint16_t pages{};
 
         (void)d.ReadJump(4);  // skip BMF\x3
@@ -195,15 +203,7 @@ namespace xx {
 
     // Initialize the font and its textures from frames.
     void BMFont::Init(Frame const* frames_, int32_t frameCount_, int32_t const* charCodes_) {
-        memset(charArray.data(), 0, sizeof(charArray));
-        charMap.clear();
-        kernings.clear();
-        texs.Clear();
-        texFNs.Clear();
-        paddingLeft = paddingTop = paddingRight = paddingBottom = 0;
-        fontSize = 0;
-        lineHeight = 0;
-        fullPath.clear();
+        Clear();
 
 		for (int32_t i = 0; i < frameCount_; ++i) {
 			auto& c = charMap[charCodes_[i]];
@@ -262,5 +262,178 @@ namespace xx {
         for (auto c : text) width += GlyphWidth(c, fontSize_);
         return width;
     }
+
+#ifdef _WIN32
+    void BMFont::FillSystemFont(int32_t fontSize, std::u32string_view chars, wchar_t const* faceName) {
+        Clear();
+        this->fontSize = static_cast<int16_t>(fontSize);
+
+        HDC hdc = CreateCompatibleDC(nullptr);
+        if (!hdc) return;
+        auto dcGuard = MakeScopeGuard([hdc] { DeleteDC(hdc); });
+
+        HFONT hFont = CreateFontW(
+            -fontSize, 0, 0, 0, FW_NORMAL,
+            FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET,
+            OUT_TT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY,
+            DEFAULT_PITCH | FF_DONTCARE,
+            faceName);
+        if (!hFont) return;
+        auto fontGuard = MakeScopeGuard([hFont] { DeleteObject(hFont); });
+
+        HGDIOBJ oldFont = SelectObject(hdc, hFont);
+        auto oldFontGuard = MakeScopeGuard([hdc, oldFont] { SelectObject(hdc, oldFont); });
+
+        TEXTMETRICW tm{};
+        GetTextMetricsW(hdc, &tm);
+        lineHeight = static_cast<uint16_t>(std::max<LONG>(tm.tmHeight, fontSize));
+
+        // Deduplicate BMP codepoints while preserving order.
+        std::vector<char32_t> uniqueChars;
+        std::unordered_set<char32_t> seen;
+        uniqueChars.reserve(chars.size());
+        for (char32_t ch : chars) {
+            if (ch == U'\r' || ch == U'\n' || ch == U'\t' || ch == 0xFEFF || ch > 0xFFFF) continue;
+            if (seen.insert(ch).second) uniqueChars.push_back(ch);
+        }
+        if (seen.insert(U' ').second) uniqueChars.push_back(U' ');
+
+        constexpr int32_t cPageSize = 4096;
+        constexpr int32_t cPad = 2;
+        std::vector<uint8_t> pageBuf(static_cast<size_t>(cPageSize) * cPageSize * 4, 0);
+        int32_t penX = cPad;
+        int32_t penY = cPad;
+        int32_t rowH = 0;
+
+        std::vector<std::pair<char32_t, uint8_t>> glyphPages;
+        glyphPages.reserve(uniqueChars.size());
+
+        auto flushPage = [&](bool clearAfter) -> uint8_t {
+            auto tex = MakeShared<GLTexture>(
+                LoadGLTexture(pageBuf.data(), cPageSize, cPageSize, GL_RGBA));
+            tex->SetParm(GL_LINEAR, GL_CLAMP_TO_EDGE);
+            auto pageIdx = static_cast<uint8_t>(texs.len);
+            texs.Emplace(std::move(tex));
+            if (clearAfter) {
+                std::fill(pageBuf.begin(), pageBuf.end(), uint8_t{ 0 });
+            }
+            penX = cPad;
+            penY = cPad;
+            rowH = 0;
+            return pageIdx;
+        };
+
+        MAT2 mat2{};
+        mat2.eM11.value = 1;
+        mat2.eM22.value = 1;
+
+        size_t const initialScratch = std::max<size_t>(65536, static_cast<size_t>(std::max(fontSize, 1)) * std::max(fontSize, 1) * 2);
+        std::vector<uint8_t> grayBuf(initialScratch);
+
+        for (char32_t ch : uniqueChars) {
+            GLYPHMETRICS gm{};
+            // Fast path: single GetGlyphOutlineW call into preallocated scratch buffer.
+            DWORD got = GetGlyphOutlineW(
+                hdc, static_cast<UINT>(ch), GGO_GRAY8_BITMAP,
+                &gm, static_cast<DWORD>(grayBuf.size()), grayBuf.data(), &mat2);
+            if (got == GDI_ERROR) {
+                DWORD needed = GetGlyphOutlineW(
+                    hdc, static_cast<UINT>(ch), GGO_GRAY8_BITMAP,
+                    &gm, 0, nullptr, &mat2);
+                if (needed == GDI_ERROR) continue;
+                if (needed > 0) {
+                    if (needed > grayBuf.size()) grayBuf.resize(needed);
+                    got = GetGlyphOutlineW(
+                        hdc, static_cast<UINT>(ch), GGO_GRAY8_BITMAP,
+                        &gm, needed, grayBuf.data(), &mat2);
+                    if (got == GDI_ERROR) continue;
+                } else {
+                    got = 0;
+                }
+            }
+
+            BMFontChar bc{};
+            bc.xadvance = static_cast<int16_t>(gm.gmCellIncX);
+
+            if (got == 0 || gm.gmBlackBoxX == 0 || gm.gmBlackBoxY == 0) {
+                // Empty glyph (e.g. space): keep (x=1,y=0,w=1,h=1) so BMFont::Get treats it as present.
+                bc.x = 1;
+                bc.y = 0;
+                bc.width = 1;
+                bc.height = 1;
+                bc.xoffset = 0;
+                bc.yoffset = 0;
+                bc.page = 0;
+                charMap[static_cast<uint32_t>(ch)] = bc;
+                if (ch < 256) charArray[ch] = bc;
+                glyphPages.emplace_back(ch, uint8_t{ 0 });
+                continue;
+            }
+
+            int32_t gw = static_cast<int32_t>(gm.gmBlackBoxX);
+            int32_t gh = static_cast<int32_t>(gm.gmBlackBoxY);
+            if (penX + gw + cPad > cPageSize) {
+                penX = cPad;
+                penY += rowH + cPad;
+                rowH = 0;
+            }
+            if (penY + gh + cPad > cPageSize) {
+                uint8_t completedPage = flushPage(true);
+                for (auto& [pch, pg] : glyphPages) {
+                    if (pg == 255) pg = completedPage;
+                }
+            }
+
+            int32_t srcStride = (gw + 3) & ~3;
+            for (int32_t y = 0; y < gh; ++y) {
+                uint8_t const* srcRow = grayBuf.data() + static_cast<size_t>(y) * srcStride;
+                uint8_t* dstRow = pageBuf.data() + (static_cast<size_t>(penY + y) * cPageSize + penX) * 4;
+                for (int32_t x = 0; x < gw; ++x) {
+                    uint8_t a = static_cast<uint8_t>(std::min<uint32_t>(255, static_cast<uint32_t>(srcRow[x]) * 255u / 64u));
+                    dstRow[x * 4 + 0] = a;
+                    dstRow[x * 4 + 1] = a;
+                    dstRow[x * 4 + 2] = a;
+                    dstRow[x * 4 + 3] = a;
+                }
+            }
+
+            bc.x = static_cast<uint16_t>(penX);
+            bc.y = static_cast<uint16_t>(penY);
+            bc.width = static_cast<uint16_t>(gw);
+            bc.height = static_cast<uint16_t>(gh);
+            bc.xoffset = static_cast<int16_t>(gm.gmptGlyphOrigin.x);
+            // BMText draws with bottom-left anchor in Y-up space at offset.y = -yoffset * scale.
+            // Place glyph bottom at (tmDescent + bearingY - gh) above the line box bottom.
+            bc.yoffset = static_cast<int16_t>(gh - gm.gmptGlyphOrigin.y - tm.tmDescent);
+            bc.page = 255;
+            charMap[static_cast<uint32_t>(ch)] = bc;
+            if (ch < 256) charArray[ch] = bc;
+            glyphPages.emplace_back(ch, uint8_t{ 255 });
+
+            penX += gw + cPad;
+            rowH = std::max(rowH, gh);
+        }
+
+        uint8_t lastPage = flushPage(false);
+        for (auto& [pch, pg] : glyphPages) {
+            uint8_t finalPage = (pg == 255) ? lastPage : pg;
+            auto& c = charMap[static_cast<uint32_t>(pch)];
+            c.page = finalPage;
+            c.texId = texs[finalPage].pointer;
+            if (pch < 256) charArray[pch] = c;
+        }
+    }
+
+    void BMFont::FillSystemFont(int32_t fontSize, std::filesystem::path const& whitelistPath, wchar_t const* faceName) {
+        auto bytes = ReadAllBytes(whitelistPath);
+        std::u32string u32;
+        StringU8ToU32(u32, std::string_view(reinterpret_cast<char const*>(bytes.buf), bytes.len));
+        FillSystemFont(fontSize, std::u32string_view(u32), faceName);
+        fullPath = whitelistPath.string();
+    }
+#endif
 
 }
