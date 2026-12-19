@@ -149,6 +149,19 @@ file(GLOB XX12_SOURCES CONFIGURE_DEPENDS
 add_library(xx12 STATIC ${XX12_SOURCES} ${XX12_SHADER_HEADERS})
 add_library(xx12::xx12 ALIAS xx12)
 
+option(XX12_UNITY_BUILD "Enable unity build for xx12 library" ON)
+if(XX12_UNITY_BUILD)
+    set_target_properties(xx12 PROPERTIES
+        UNITY_BUILD ON
+        UNITY_BUILD_BATCH_SIZE 8
+    )
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/xx_stbimage.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/xx_rectpacker.cpp
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+    )
+endif()
+
 target_include_directories(xx12 PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
