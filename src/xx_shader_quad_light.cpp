@@ -29,7 +29,7 @@ void Shader_QuadLight::Init() {
 void Shader_QuadLight::Begin() {
     assert(!GameBase::instance->shader && !lastTexture && !lastLightTexture && !count);
     pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-    SetCxy(GameBase::instance->windowSize, GameBase::instance->flipY);
+    SetCxy(GameBase::instance->windowSize);
 }
 
 void Shader_QuadLight::End() {

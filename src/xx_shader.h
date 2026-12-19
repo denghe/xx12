@@ -17,8 +17,8 @@ namespace xx {
         virtual void Begin() = 0;
         virtual void End() = 0;
 
-        void SetCxy(XY windowSize, float flipY) {
-            float cxy[2] = { 2.f / windowSize.x, 2.f / windowSize.y * flipY };
+        void SetCxy(XY windowSize) {
+            float cxy[2] = { 2.f / windowSize.x, 2.f / windowSize.y };
             pipeline.SetConstants(0, cxy, sizeof(cxy));
         }
         void BindTexture(UINT slot, TextureHandle texture) {

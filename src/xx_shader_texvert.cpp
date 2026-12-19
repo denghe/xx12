@@ -20,7 +20,7 @@ void Shader_TexVert::Init() {
 void Shader_TexVert::Begin() {
     assert(!GameBase::instance->shader && !lastTexture && !lastVertTexture && count == 0);
     pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    SetCxy(GameBase::instance->windowSize, GameBase::instance->flipY);
+    SetCxy(GameBase::instance->windowSize);
 }
 
 void Shader_TexVert::End() {

@@ -61,7 +61,6 @@ namespace xx {
         XY worldMinXY{}, worldMaxXY{};						// Node world bounds: worldMinXY = -windowSize / 2, worldMaxXY = windowSize / 2.
         XY size{}, size_2{};								// actual design size
         float scale{};										// Base scale: actual design size * base scale = physical resolution.
-        float flipY{ 1 };									// view Y multiplier; DX uses 1 for both window and render targets
 
         /*
          screen anchor points

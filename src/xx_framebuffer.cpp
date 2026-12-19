@@ -20,7 +20,6 @@ void FrameBuffer::Begin(Shared<Texture>& t, std::optional<RGBA8> const& c) {
     target = t.pointer;
     g.SetWindowSize(t->size);
     // D3D render targets and sampled textures share the top-left origin.
-    g.flipY = 1;
     BindFrameBufferTexture(fb, *t);
     g.Viewport();
     if (c) g.Clear(*c);
@@ -36,7 +35,6 @@ void FrameBuffer::End(Data* store) {
     DX12BindRenderTarget(previousTarget);
     previousTarget = {};
     g.SetWindowSize(bakWndSiz);
-    g.flipY = 1;
     DX12Viewport(previousViewport);
     DX12SetScissorRect(previousRect.left, previousRect.top,
         previousRect.right - previousRect.left, previousRect.bottom - previousRect.top);

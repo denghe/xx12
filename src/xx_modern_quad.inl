@@ -169,7 +169,7 @@ struct ModernQuad::Impl {
         if (table) list->SetGraphicsRootShaderResourceView(2, table);
         auto& g = *GameBase::instance;
         struct View { XY cxy, offset; UINT count, first, materials, side; };
-        View view{ { 2.f / g.windowSize.x, 2.f / g.windowSize.y * g.flipY }, offset, count, 0, UINT(materials.size()), side };
+        View view{ { 2.f / g.windowSize.x, 2.f / g.windowSize.y }, offset, count, 0, UINT(materials.size()), side };
         constexpr UINT groupSize = 32, chunk = 65535 * groupSize;
         for (; view.first < count; view.first += chunk) {
             list->SetGraphicsRoot32BitConstants(0, 8, &view, 0);
@@ -249,7 +249,7 @@ struct ModernQuad::Impl {
         auto target = dx->target.GetDesc();
         UINT width = UINT(target.Width), height = target.Height;
         if (s.format != DXGI_FORMAT_R8G8B8A8_UNORM || s.samples != 1 || s.depth || dx->scissorEnabled
-            || s.cull != D3D12_CULL_MODE_NONE || g.flipY != 1 || (width | height) % 2
+            || s.cull != D3D12_CULL_MODE_NONE || (width | height) % 2
             || v.TopLeftX || v.TopLeftY || v.Width != width || v.Height != height
             || g.windowSize.x != width || g.windowSize.y != height
             || !b.BlendEnable || b.SrcBlend != D3D12_BLEND_ONE || b.DestBlend != D3D12_BLEND_INV_SRC_ALPHA

@@ -40,7 +40,7 @@ void Shader_QuadEx::Init() {
 void Shader_QuadEx::Begin() {
     assert(!GameBase::instance->shader);
     pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-    SetCxy(GameBase::instance->windowSize, GameBase::instance->flipY);
+    SetCxy(GameBase::instance->windowSize);
 }
 
 void Shader_QuadEx::End() {
