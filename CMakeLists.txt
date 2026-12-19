@@ -210,6 +210,7 @@ target_link_libraries(xx12 PUBLIC
     user32
     gdi32
     dwrite
+    windowscodecs
     shell32
 )
 

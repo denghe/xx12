@@ -427,7 +427,8 @@ namespace xx {
         scheduler.WaitforTask(&rasterTask);
 
         constexpr int32_t cPageSize = 4096;
-        constexpr int32_t cPad = 2;
+        constexpr int32_t cPad = 8;
+        constexpr uint32_t cMipLevels = 4; // 128 -> 64 -> 32 -> 16
         std::vector<uint8_t> pageBuf(static_cast<size_t>(cPageSize) * cPageSize, 0);
         int32_t penX = cPad;
         int32_t penY = cPad;
@@ -438,7 +439,7 @@ namespace xx {
 
         auto flushPage = [&](bool clearAfter) -> uint8_t {
             auto tex = MakeShared<GLTexture>(
-                LoadGLTexture(pageBuf.data(), cPageSize, cPageSize, GL_RED));
+                LoadGLTexture(pageBuf.data(), cPageSize, cPageSize, GL_RED, cMipLevels));
             tex->SetParm(GL_LINEAR, GL_CLAMP_TO_EDGE);
             auto pageIdx = static_cast<uint8_t>(texs.len);
             texs.Emplace(std::move(tex));

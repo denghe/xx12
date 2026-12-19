@@ -7,7 +7,7 @@
 #include <format>
 #include <vector>
 #include <d3d12sdklayers.h>
-#include <stb_image.h>
+#include <wincodec.h>
 
 namespace xx {
     struct DX12Resource {
@@ -347,11 +347,11 @@ namespace {
         buffer->Unmap(0, &noWrite);
     }
 
-    D3D12_TEXTURE_COPY_LOCATION TextureFootprint(D3D12_RESOURCE_DESC desc, UINT pitch, UINT& bytes) {
+    D3D12_TEXTURE_COPY_LOCATION TextureFootprint(D3D12_RESOURCE_DESC desc, UINT pitch, UINT& bytes, UINT mipLevel = 0) {
         D3D12_TEXTURE_COPY_LOCATION location{};
         location.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         UINT64 rowSize{}, size{};
-        dx->device->GetCopyableFootprints(&desc, 0, 1, 0, &location.PlacedFootprint, nullptr, &rowSize, &size);
+        dx->device->GetCopyableFootprints(&desc, mipLevel, 1, 0, &location.PlacedFootprint, nullptr, &rowSize, &size);
         if (desc.SampleDesc.Count != 1 || pitch < rowSize || !rowSize || size > UINT_MAX)
             XX_THROW("Invalid DX12 texture copy layout");
         bytes = UINT(rowSize);
@@ -388,14 +388,15 @@ namespace {
     }
 }
 
-void DX12Texture::Init(UINT width, UINT height, DXGI_FORMAT format, bool renderTarget, UINT samples, RGBA8 clearColor) {
+void DX12Texture::Init(UINT width, UINT height, DXGI_FORMAT format, bool renderTarget, UINT samples, RGBA8 clearColor, UINT mipLevels) {
     if (!DX12GetDevice() || !width || !height || !samples) XX_THROW("Invalid DX12 texture creation");
     auto next = std::make_shared<DX12Resource>();
     auto& d = next->desc;
     d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     d.Width = width;
     d.Height = height;
-    d.MipLevels = d.DepthOrArraySize = 1;
+    d.MipLevels = static_cast<UINT16>(std::max(1u, mipLevels));
+    d.DepthOrArraySize = 1;
     d.Format = format;
     d.SampleDesc.Count = samples;
     if (format == DXGI_FORMAT_D32_FLOAT || format == DXGI_FORMAT_D24_UNORM_S8_UINT) {
@@ -411,18 +412,21 @@ void DX12Texture::Init(UINT width, UINT height, DXGI_FORMAT format, bool renderT
 
 D3D12_RESOURCE_DESC DX12Texture::GetDesc() const { return resource ? resource->desc : D3D12_RESOURCE_DESC{}; }
 
-void DX12Texture::Upload(void const* data, UINT pitch) {
-    if (!resource || !data) XX_THROW("Invalid texture upload");
+void DX12Texture::Upload(void const* data, UINT pitch, UINT mipLevel) {
+    if (!resource || !data || mipLevel >= resource->desc.MipLevels) XX_THROW("Invalid texture upload");
     UINT bytes{};
-    auto src = TextureFootprint(resource->desc, pitch, bytes);
+    auto src = TextureFootprint(resource->desc, pitch, bytes, mipLevel);
     auto stride = src.PlacedFootprint.Footprint.RowPitch;
-    auto rows = resource->desc.Height;
+    auto rows = std::max(1u, resource->desc.Height >> mipLevel);
     auto slice = ReserveUpload(stride * (rows - 1) + bytes, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
     for (UINT i = 0; i < rows; ++i)
         memcpy(slice.Data() + size_t(i) * stride, static_cast<uint8_t const*>(data) + size_t(i) * pitch, bytes);
     src.pResource = slice.page->buffer.Get();
     src.PlacedFootprint.Offset = slice.offset;
-    D3D12_TEXTURE_COPY_LOCATION dst{ UseResource(*resource, D3D12_RESOURCE_STATE_COPY_DEST) };
+    D3D12_TEXTURE_COPY_LOCATION dst{};
+    dst.pResource = UseResource(*resource, D3D12_RESOURCE_STATE_COPY_DEST);
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.SubresourceIndex = mipLevel;
     Commands()->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
 }
 
@@ -698,7 +702,7 @@ namespace {
                 : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             desc.Format = binding.format;
             desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            desc.Texture2D.MipLevels = 1;
+            desc.Texture2D.MipLevels = resource.desc.MipLevels;
             auto offset = page.used++ * dx->viewStep;
             auto handle = page.views->GetCPUDescriptorHandleForHeapStart();
             handle.ptr += offset;
@@ -1462,10 +1466,10 @@ namespace {
     }
 
     void GLCreateTexture(GLTexture& out, int width, int height, DXGI_FORMAT format,
-        void const* data, UINT rowPitch, bool renderTarget) {
+        void const* data, UINT rowPitch, bool renderTarget, UINT mipLevels = 1) {
         if (width <= 0 || height <= 0) throw std::string("Invalid texture dimensions");
-        out.texture.Init(width, height, format, renderTarget);
-        if (data) out.texture.Upload(data, rowPitch);
+        out.texture.Init(width, height, format, renderTarget, 1, {}, mipLevels);
+        if (data) out.texture.Upload(data, rowPitch, 0);
         out.size = { static_cast<float>(width), static_cast<float>(height) };
         GLCreateSampler(out, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
     }
@@ -1490,7 +1494,7 @@ void GLTexture::SetParm(uint32_t minmagFilter, uint32_t stWrap) {
 void GLTexture::TryGenerateMipmap() {
 }
 
-GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat) {
+GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat, uint32_t mipLevels) {
     constexpr int maxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
     if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension) throw std::string("Invalid texture dimensions");
     GLTexture texture;
@@ -1499,7 +1503,40 @@ GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat)
         return texture;
     }
     if (colorFormat == GL_RED) {
-        GLCreateTexture(texture, width, height, DXGI_FORMAT_R8_UNORM, data, width, false);
+        uint32_t maxMips = 1;
+        for (int s = std::max(width, height); s > 1; s >>= 1) ++maxMips;
+        uint32_t mips = std::clamp(mipLevels, 1u, maxMips);
+        GLCreateTexture(texture, width, height, DXGI_FORMAT_R8_UNORM, data, width, false, mips);
+        if (mips > 1) {
+            std::vector<uint8_t> prev;
+            std::vector<uint8_t> curr;
+            uint8_t const* src = static_cast<uint8_t const*>(data);
+            int srcW = width;
+            int srcH = height;
+            for (uint32_t level = 1; level < mips; ++level) {
+                int dstW = std::max(1, srcW >> 1);
+                int dstH = std::max(1, srcH >> 1);
+                curr.resize(static_cast<size_t>(dstW) * dstH);
+                for (int y = 0; y < dstH; ++y) {
+                    int sy0 = std::min(y * 2, srcH - 1);
+                    int sy1 = std::min(y * 2 + 1, srcH - 1);
+                    uint8_t const* r0 = src + static_cast<size_t>(sy0) * srcW;
+                    uint8_t const* r1 = src + static_cast<size_t>(sy1) * srcW;
+                    uint8_t* dstRow = curr.data() + static_cast<size_t>(y) * dstW;
+                    for (int x = 0; x < dstW; ++x) {
+                        int sx0 = std::min(x * 2, srcW - 1);
+                        int sx1 = std::min(x * 2 + 1, srcW - 1);
+                        uint32_t sum = r0[sx0] + r0[sx1] + r1[sx0] + r1[sx1];
+                        dstRow[x] = static_cast<uint8_t>((sum + 2u) >> 2);
+                    }
+                }
+                texture.texture.Upload(curr.data(), static_cast<UINT>(dstW), level);
+                prev.swap(curr);
+                src = prev.data();
+                srcW = dstW;
+                srcH = dstH;
+            }
+        }
         return texture;
     }
     std::vector<uint8_t> rgba;
@@ -1522,26 +1559,58 @@ GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat)
 
 GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) {
     if (!buf_ || len_ < 4) throw std::string("Image data is too short");
+    if (len_ > UINT_MAX) throw std::string("Image data is too large");
     std::string_view buf(static_cast<char const*>(buf_), len_);
 
     bool isPng = buf.starts_with("\x89\x50\x4e\x47\x0d\x0a\x1a\x0a"sv);
     bool isJpg = buf.starts_with("\xFF\xD8"sv);
     if (isPng || isJpg) {
-        int width{}, height{}, components{};
-        auto image = stbi_load_from_memory(reinterpret_cast<stbi_uc const*>(buf.data()), static_cast<int>(buf.size()),
-            &width, &height, &components, 4);
-        if (!image) throw std::format("stb_image decode failed: {}", stbi_failure_reason() ? stbi_failure_reason() : "unknown error");
-        auto cleanup = MakeScopeGuard([image] { stbi_image_free(image); });
-        if (isPng && pngAutoPremultiplyAlpha_) {
-            for (size_t i = 0; i < size_t(width) * height * 4; i += 4) {
-                auto alpha = image[i + 3];
-                image[i + 0] = static_cast<uint8_t>(image[i + 0] * alpha / 255u);
-                image[i + 1] = static_cast<uint8_t>(image[i + 1] * alpha / 255u);
-                image[i + 2] = static_cast<uint8_t>(image[i + 2] * alpha / 255u);
-            }
+        HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (FAILED(comHr) && comHr != RPC_E_CHANGED_MODE) {
+            throw std::format("CoInitializeEx failed: 0x{:08X}", static_cast<uint32_t>(comHr));
         }
+
+        Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+        CheckDX(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&factory)), "Create WIC imaging factory");
+
+        Microsoft::WRL::ComPtr<IWICStream> stream;
+        CheckDX(factory->CreateStream(&stream), "Create WIC stream");
+        CheckDX(stream->InitializeFromMemory(static_cast<BYTE*>(buf_), static_cast<DWORD>(len_)),
+            "Initialize WIC stream from memory");
+
+        Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
+        CheckDX(factory->CreateDecoderFromStream(stream.Get(), nullptr,
+            WICDecodeMetadataCacheOnLoad, &decoder), "Create WIC decoder");
+
+        Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
+        CheckDX(decoder->GetFrame(0, &frame), "Get WIC frame");
+
+        UINT width{}, height{};
+        CheckDX(frame->GetSize(&width, &height), "Get WIC frame size");
+        constexpr UINT maxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+        if (!width || !height || width > maxDimension || height > maxDimension) {
+            throw std::string("Invalid texture dimensions");
+        }
+
+        WICPixelFormatGUID const dstFormat = (isPng && pngAutoPremultiplyAlpha_)
+            ? GUID_WICPixelFormat32bppPRGBA
+            : GUID_WICPixelFormat32bppRGBA;
+
+        Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
+        CheckDX(factory->CreateFormatConverter(&converter), "Create WIC format converter");
+        CheckDX(converter->Initialize(frame.Get(), dstFormat,
+            WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom),
+            "Initialize WIC format converter");
+
+        UINT rowPitch = width * 4;
+        std::vector<uint8_t> pixels(static_cast<size_t>(rowPitch) * height);
+        CheckDX(converter->CopyPixels(nullptr, rowPitch,
+            static_cast<UINT>(pixels.size()), pixels.data()), "Copy WIC pixels");
+
         GLTexture texture;
-        GLCreateTexture(texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, image, width * 4, false);
+        GLCreateTexture(texture, static_cast<int>(width), static_cast<int>(height),
+            DXGI_FORMAT_R8G8B8A8_UNORM, pixels.data(), rowPitch, false);
         return texture;
     }
 

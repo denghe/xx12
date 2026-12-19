@@ -105,9 +105,9 @@ namespace xx {
         std::shared_ptr<DX12Resource> resource;
         explicit operator bool() const { return !!resource; }
         void Init(UINT width, UINT height, DXGI_FORMAT format, bool renderTarget = false, UINT samples = 1,
-            RGBA8 clearColor = {});
+            RGBA8 clearColor = {}, UINT mipLevels = 1);
         D3D12_RESOURCE_DESC GetDesc() const;
-        void Upload(void const* data, UINT rowPitch);
+        void Upload(void const* data, UINT rowPitch, UINT mipLevel = 0);
         void Read(void* dst, UINT rowPitch, UINT x, UINT y, UINT width, UINT height) const;
     };
     // Release copies of the swapchain texture before resize or output changes.
@@ -357,7 +357,7 @@ namespace xx {
         DX12ClearTarget(view, color);
     }
 
-    GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat);
+    GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat, uint32_t mipLevels = 1);
     GLTexture LoadGLTexture(void* buf, size_t len, bool pngAutoPremultiplyAlpha = false);
     GLTexture LoadGLTexture(Span data, bool pngAutoPremultiplyAlpha = false);
     GLFrameBuffer MakeGLFrameBuffer();
