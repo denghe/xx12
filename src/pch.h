@@ -4,7 +4,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <wrl/client.h>
-#include <d3d11.h>
+#include <d3d12.h>
 #include <d3dcompiler.h>
 #include <wincodec.h>
 #include <xaudio2.h>

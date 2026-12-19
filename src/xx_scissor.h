@@ -32,12 +32,7 @@ namespace xx {
 			XY windowSize{};
 			std::array<uint32_t, 3> blend{};
 			RECT rect{};
-#if XX_DX_VERSION == 11
-			D3D11_VIEWPORT viewport{};
-			UINT rectCount{}, viewportCount{};
-#else
 			D3D12_VIEWPORT viewport{};
-#endif
 			bool enabled{}, offset{};
 		};
 		std::vector<SavedState> savedStates;

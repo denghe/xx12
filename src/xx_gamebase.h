@@ -298,13 +298,13 @@ namespace xx {
         void SleepSecs(double secs);    // example: SleepSecs(cDelta - (xx::PlatformTime() - time));
 
 
-        // Supports Ogg and WAV files.
-        Shared<SoLoud::Wav> LoadSoundSource(std::string_view fn, bool looping = false);
-        Shared<SoLoud::Wav> LoadSoundSourceFromData(uint8_t* buf, size_t len, bool looping = false);
-        Shared<SoLoud::Wav> LoadSoundSourceFromData(Span data_, bool looping = false);
+        // Supports Opus and WAV files.
+        Shared<SoundSource> LoadSoundSource(std::string_view fn, bool looping = false);
+        Shared<SoundSource> LoadSoundSourceFromData(uint8_t* buf, size_t len, bool looping = false);
+        Shared<SoundSource> LoadSoundSourceFromData(Span data_, bool looping = false);
         unsigned int GetActiveVoiceCount();
-        SoLoud::handle PlayAudio(Shared<SoLoud::Wav> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f);
-        SoLoud::handle PlayMusic(Shared<SoLoud::Wav> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f, bool loop_ = true);
+        SoundHandle PlayAudio(Shared<SoundSource> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f);
+        SoundHandle PlayMusic(Shared<SoundSource> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f, bool loop_ = true);
         void SetMasterVolume(float v_);  // global volume control, 0~1
         void SetAudioVolume(float v_);   // Volume multiplier used by PlayAudio().
         void SetMusicVolume(float v_);   // Volume multiplier used by PlayMusic().

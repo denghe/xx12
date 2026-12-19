@@ -1,60 +1,45 @@
 #pragma once
 
-// CMake exports this setting to all consumers of xx. Standalone builds default to DX12.
-#ifndef XX_DX_VERSION
-#define XX_DX_VERSION 12
-#endif
-
-#if XX_DX_VERSION == 11
-#include "xx_dx11.h"
-#define XX_DX_API(name) DX11##name
-#elif XX_DX_VERSION == 12
 #include "xx_dx12.h"
-#define XX_DX_API(name) DX12##name
-#else
-#error XX_DX_VERSION must be 11 or 12
-#endif
 #include "xx_prims.h"
 
 namespace xx {
-    // Shared entry points only. Native resources stay in the selected backend's API.
-    using DXOutputMode = XX_DX_API(OutputMode);
-    using DXOutputConfig = XX_DX_API(OutputConfig);
-    using DXOutputInfo = XX_DX_API(OutputInfo);
-    using DXInputElement = XX_DX_API(InputElement);
-    using DXPipeline = XX_DX_API(Pipeline);
-    inline constexpr char const* DXName = XX_DX_VERSION == 11 ? "D3D11" : "D3D12";
+    // Shared entry points only. Native resources stay in the DX12 API.
+    using DXOutputMode = DX12OutputMode;
+    using DXOutputConfig = DX12OutputConfig;
+    using DXOutputInfo = DX12OutputInfo;
+    using DXInputElement = DX12InputElement;
+    using DXPipeline = DX12Pipeline;
+    inline constexpr char const* DXName = "D3D12";
 
-    inline char const* DXOutputModeName(DXOutputMode mode) { return XX_DX_API(OutputModeName)(mode); }
+    inline char const* DXOutputModeName(DXOutputMode mode) { return DX12OutputModeName(mode); }
     inline bool DXInit(void* hwnd, int width, int height, DXOutputConfig const& config = {}) {
-        return XX_DX_API(Init)(hwnd, width, height, config);
+        return DX12Init(hwnd, width, height, config);
     }
-    inline void DXResize(int width, int height) { XX_DX_API(Resize)(width, height); }
-    inline void DXRefreshOutput() { XX_DX_API(RefreshOutput)(); }
-    inline bool DXSetOutputMode(DXOutputMode mode) { return XX_DX_API(SetOutputMode)(mode); }
-    inline DXOutputInfo DXGetOutputInfo() { return XX_DX_API(GetOutputInfo)(); }
-    inline void DXSetVSync(bool enabled) { XX_DX_API(SetVSync)(enabled); }
-    inline void DXSetPaperWhite(float nits) { XX_DX_API(SetPaperWhite)(nits); }
-    inline void DXCompose() { XX_DX_API(Compose)(); }
-    inline auto DXGetOutputTexture() { return XX_DX_API(GetOutputTexture)(); }
-    inline void DXClear(RGBA8 color) { XX_DX_API(Clear)(color); }
+    inline void DXResize(int width, int height) { DX12Resize(width, height); }
+    inline void DXRefreshOutput() { DX12RefreshOutput(); }
+    inline bool DXSetOutputMode(DXOutputMode mode) { return DX12SetOutputMode(mode); }
+    inline DXOutputInfo DXGetOutputInfo() { return DX12GetOutputInfo(); }
+    inline void DXSetVSync(bool enabled) { DX12SetVSync(enabled); }
+    inline void DXSetPaperWhite(float nits) { DX12SetPaperWhite(nits); }
+    inline void DXCompose() { DX12Compose(); }
+    inline auto DXGetOutputTexture() { return DX12GetOutputTexture(); }
+    inline void DXClear(RGBA8 color) { DX12Clear(color); }
     inline void DXViewport(int width, int height, int x = 0, int y = 0) {
-        XX_DX_API(Viewport)(width, height, x, y);
+        DX12Viewport(width, height, x, y);
     }
-    inline void DXPresent() { XX_DX_API(Present)(); }
-    inline void DXShutdown() { XX_DX_API(Shutdown)(); }
-    inline auto DXGetDevice() { return XX_DX_API(GetDevice)(); }
-    inline void DXSetBlend(std::array<uint32_t, 3> const& args) { XX_DX_API(SetBlend)(args); }
-    inline void DXBindBackBuffer() { XX_DX_API(BindBackBuffer)(); }
-    inline void DXGetRenderTargetSize(int& width, int& height) { XX_DX_API(GetRenderTargetSize)(width, height); }
-    inline void DXSetScissorEnabled(bool enabled) { XX_DX_API(SetScissorEnabled)(enabled); }
+    inline void DXPresent() { DX12Present(); }
+    inline void DXShutdown() { DX12Shutdown(); }
+    inline auto DXGetDevice() { return DX12GetDevice(); }
+    inline void DXSetBlend(std::array<uint32_t, 3> const& args) { DX12SetBlend(args); }
+    inline void DXBindBackBuffer() { DX12BindBackBuffer(); }
+    inline void DXGetRenderTargetSize(int& width, int& height) { DX12GetRenderTargetSize(width, height); }
+    inline void DXSetScissorEnabled(bool enabled) { DX12SetScissorEnabled(enabled); }
     inline void DXSetScissorRect(int x, int y, int width, int height) {
-        XX_DX_API(SetScissorRect)(x, y, width, height);
+        DX12SetScissorRect(x, y, width, height);
     }
-    inline bool DXDepthTestSupported() { return XX_DX_API(DepthTestSupported)(); }
-    inline bool DXDepthTestBegin(float clearDepth = 1.f) { return XX_DX_API(DepthTestBegin)(clearDepth); }
-    inline void DXDepthTestEnd() { XX_DX_API(DepthTestEnd)(); }
-    inline void DXUnbindShaderResources() { XX_DX_API(UnbindShaderResources)(); }
+    inline bool DXDepthTestSupported() { return DX12DepthTestSupported(); }
+    inline bool DXDepthTestBegin(float clearDepth = 1.f) { return DX12DepthTestBegin(clearDepth); }
+    inline void DXDepthTestEnd() { DX12DepthTestEnd(); }
+    inline void DXUnbindShaderResources() { DX12UnbindShaderResources(); }
 }
-
-#undef XX_DX_API

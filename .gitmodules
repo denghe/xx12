@@ -25,3 +25,6 @@
 [submodule "stb"]
 	path = stb
 	url = https://github.com/nothings/stb.git
+[submodule "spine-runtimes-cpp-38"]
+	path = spine-runtimes-cpp-38
+	url = https://github.com/denghe/spine-runtimes-cpp-38.git

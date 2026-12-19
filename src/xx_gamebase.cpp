@@ -4,7 +4,6 @@
 #include "xx_embeds.h"
 #include "xx_gamebase.h"
 #include "xx_console.h"
-#include "xx_spine.h"
 #include "xx_ui_scrollview.h"
 #include <typeinfo>
 
@@ -344,24 +343,29 @@ namespace xx {
 
 
 
-	Shared<SoLoud::Wav> GameBase::LoadSoundSourceFromData(uint8_t* buf, size_t len, bool looping) {
+	Shared<SoundSource> GameBase::LoadSoundSourceFromData(uint8_t* buf, size_t len, bool looping) {
 		assert(!IsZstdCompressedData(buf, len));
-		auto rtv = MakeShared<SoLoud::Wav>();
-		auto numChannels = LoadOpusMemory(tmpFloats, buf, len);
-		assert(numChannels > 0);
-		auto r = rtv->loadRawWaveInterleaved(tmpFloats.buf, tmpFloats.len, numChannels);
-		assert(!r);
+		auto rtv = MakeShared<SoundSource>();
+		if (len >= 12 && std::memcmp(buf, "RIFF", 4) == 0 && std::memcmp(buf + 8, "WAVE", 4) == 0) {
+			auto ok = rtv->LoadWavMemory(buf, len);
+			assert(ok);
+		} else {
+			auto numChannels = LoadOpusMemory(tmpFloats, buf, len);
+			assert(numChannels > 0);
+			auto r = rtv->LoadRawWaveInterleaved(tmpFloats.buf, tmpFloats.len, numChannels);
+			assert(!r);
+		}
 		if (looping) {
-			rtv->setLooping(true);
+			rtv->SetLooping(true);
 		}
 		return rtv;
 	}
 
-	Shared<SoLoud::Wav> GameBase::LoadSoundSourceFromData(Span data_, bool looping) {
+	Shared<SoundSource> GameBase::LoadSoundSourceFromData(Span data_, bool looping) {
 		return LoadSoundSourceFromData(data_.buf, data_.len, looping);
 	}
 
-	Shared<SoLoud::Wav> GameBase::LoadSoundSource(std::string_view fn, bool looping) {
+	Shared<SoundSource> GameBase::LoadSoundSource(std::string_view fn, bool looping) {
 		auto d = LoadFileData(fn);
 		assert(d);
 		return LoadSoundSourceFromData(d.buf, d.len, looping);
@@ -371,12 +375,12 @@ namespace xx {
 		return sound.GetActiveVoiceCount();
 	}
 
-	SoLoud::handle GameBase::PlayAudio(Shared<SoLoud::Wav> const& ss_, float volume_, float pan_, float speed_) {
+	SoundHandle GameBase::PlayAudio(Shared<SoundSource> const& ss_, float volume_, float pan_, float speed_) {
 		if (mute || audioVolume < 0.01f) return 0;
 		return sound.Play(ss_, volume_ * audioVolume, pan_, speed_);
 	}
 
-	SoLoud::handle GameBase::PlayMusic(Shared<SoLoud::Wav> const& ss_, float volume_, float pan_, float speed_, bool loop_) {
+	SoundHandle GameBase::PlayMusic(Shared<SoundSource> const& ss_, float volume_, float pan_, float speed_, bool loop_) {
 		if (mute) volume_ = 0.f;
 		return sound.PlayBGM(ss_, volume_ * musicVolume, pan_, speed_, loop_);
 	}
@@ -384,7 +388,7 @@ namespace xx {
 
 	void GameBase::SetMasterVolume(float v_) {
 		masterVolume = v_;
-		sound.soloud->setGlobalVolume(v_);
+		sound.SetGlobalVolume(v_);
 	}
 	void GameBase::SetAudioVolume(float v_) {
 		audioVolume = v_;
@@ -1031,9 +1035,7 @@ namespace xx {
 		if (client.width <= 0 || client.height <= 0) return __LINE__;
 		windowSize = { (float)client.width, (float)client.height };
 		ResizeCalc();
-#if XX_DX_VERSION == 12
 		outputConfig.clearColor = clearColor;
-#endif
 		if (!DXInit(wnd->NativeHandle(), client.width, client.height, outputConfig)) {
 			printf("%s initialization failed\n", DXName);
 			return __LINE__;

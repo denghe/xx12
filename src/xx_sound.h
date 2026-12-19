@@ -1,45 +1,85 @@
 ﻿#pragma once
 #include "xx_ptr.h"
 #include "xx_queue.h"
-#include <soloud.h>
-#include <soloud_wav.h>
+#include <cstdint>
+#include <filesystem>
+#include <unordered_map>
+#include <vector>
+#include <wrl/client.h>
+#include <xaudio2.h>
 
 namespace xx {
+
+	using SoundHandle = uint64_t;
+
+	struct SoundSource {
+		WAVEFORMATEX fmt{};
+		std::vector<uint8_t> pcm;
+		bool looping{};
+
+		bool Valid() const { return !pcm.empty(); }
+		bool LoadWav(std::filesystem::path const& path);
+		bool LoadWavMemory(void const* buf, size_t len);
+		// Returns 0 on success, nonzero on invalid input.
+		int LoadRawWaveInterleaved(float const* samples, size_t totalFloats, int numChannels, uint32_t sampleRate = 48000);
+		void SetLooping(bool b) { looping = b; }
+	};
+
 	struct Sound {
-		Shared<SoLoud::Soloud> soloud;
-		// Maximum concurrent playbacks per file; the overall voice limit is MAX_ACTIVE_VOICE_COUNT.
+		// Maximum concurrent playbacks per sound source.
 		int32_t playConcurrentCount{ 16 };
-		// May need to be cleared when a SoLoud::Wav is released.
-		std::unordered_map<SoLoud::Wav*, Queue<SoLoud::handle>> playingWavs;
+		std::unordered_map<SoundSource*, Queue<SoundHandle>> playingWavs;
 		struct {
-			SoLoud::handle h{};
-			Weak<SoLoud::Wav> w;
-			float volume{};
+			SoundHandle h{};
+			Weak<SoundSource> w;
+			float volume{ 1.f };
 			float pan{};
-			float speed{};
+			float speed{ 1.f };
 			bool loop{};
 		} bgm;
 
-		void Init();
-		// Check for changes to the default device and reinitialize automatically.
-		// Return a nonzero value if reinitialization occurred.
+		Sound() = default;
+		~Sound();
+
+		bool Init(bool headless = false);
+		void Shutdown();
 		int32_t Update();
 
-		// for audio
-		// Play with a limit on concurrent instances.
-		SoLoud::handle Play(SoLoud::Wav* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
-		SoLoud::handle PlayDirect(SoLoud::Wav* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
-		void Stop(SoLoud::handle const& h);
-		void StopAll(bool _includeBGM = true);
+		// Play with a limit on concurrent instances per SoundSource.
+		SoundHandle Play(SoundSource* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
+		SoundHandle PlayDirect(SoundSource* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
+		void Stop(SoundHandle h);
+		void StopAll(bool includeBGM = true);
 
-		// for background music
-		SoLoud::handle PlayBGM(SoLoud::Wav* w, float volume = 1.f, float pan = 0.f, float speed = 1.f, bool loop = true);
+		// Background music
+		SoundHandle PlayBGM(SoundSource* w, float volume = 1.f, float pan = 0.f, float speed = 1.f, bool loop = true);
 		void StopBGM();
 		void SetBGMVolume(float v);
 
-		// Wrappers for SoLoud functions.
+		void SetGlobalVolume(float v);
 		void SetPauseAll(bool b);
 		unsigned int GetActiveVoiceCount();
+		bool IsEnabled() const { return m_enabled; }
+
+	private:
+		struct ActiveVoice {
+			SoundHandle h{};
+			IXAudio2SourceVoice* voice{};
+			bool isBgm{};
+		};
+
+		void ReclaimFinishedVoices();
+		SoundHandle StartVoice(SoundSource* w, float volume, float pan, float speed, bool loop, bool isBgm);
+		void ApplyPan(IXAudio2SourceVoice* voice, uint16_t srcChannels, float pan);
+
+		bool m_enabled = false;
+		Microsoft::WRL::ComPtr<IXAudio2> m_xaudio;
+		IXAudio2MasteringVoice* m_master = nullptr;
+		XAUDIO2_VOICE_DETAILS m_masterDetails{};
+		std::vector<ActiveVoice> m_voices;
+		SoundHandle m_nextHandle = 1;
+		float m_globalVolume = 1.f;
+		bool m_paused = false;
 	};
 
 }
