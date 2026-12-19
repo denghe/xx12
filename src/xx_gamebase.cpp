@@ -51,10 +51,6 @@ namespace xx {
             size.y = windowSize.y / scale;
         }
         size_2 = size * 0.5f;
-
-        p7 = { 0, 0 };        p8 = { size_2.x, 0 };        p9 = { size.x, 0 };
-        p4 = { 0, size_2.y }; p5 = { size_2.x, size_2.y }; p6 = { size.x, size_2.y };
-        p1 = { 0, size.y };   p2 = { size_2.x, size.y };   p3 = { size.x, size.y };
     };
 
     // for framebuffer only

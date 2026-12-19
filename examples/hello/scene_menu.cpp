@@ -4,8 +4,8 @@
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
-	ui->Make<xx::Label>()->Init(1, { gg.p5.x, gg.p5.y - 290 }, gg.a5, 48).SetText("Main Menu");
-	ui->Make<xx::Label>()->Init(1, { gg.p5.x, gg.p5.y + 350 }, gg.a5, 17).SetText("Esc: Exit from main menu");
+	ui->Make<xx::Label>()->Init(1, gg.size_2.AddY(-290), 0.5f, 48).SetText("Main Menu");
+	ui->Make<xx::Label>()->Init(1, gg.size_2.AddY(350), 0.5f, 17).SetText("Esc: Exit from main menu");
 }
 
 void SceneMenu::Draw() {
