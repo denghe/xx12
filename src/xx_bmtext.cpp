@@ -54,7 +54,7 @@ namespace xx {
 			auto& c = chars.Emplace();
 			c.texId = g->texId;
 			c.uvRect = { g->x, g->y, g->width, g->height };
-			c.offset = { x + g->xoffset * baseScale, -g->yoffset * baseScale };
+			c.offset = { x + g->xoffset * baseScale, g->yoffset * baseScale };
 			auto topRight = c.offset + XY{ g->width, g->height } * baseScale;
 			if (chars.len == 1) {
 				glyphMin = c.offset;

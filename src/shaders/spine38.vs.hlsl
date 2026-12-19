@@ -18,7 +18,7 @@ struct O {
 
 O main(I i) {
     O o;
-    o.position = float4(i.posUv.xy * uCxy, 0, 1);
+    o.position = float4(i.posUv.xy * uCxy + float2(-1, 1), 0, 1);
     uint w, h;
     tex0.GetDimensions(w, h);
     o.uv = i.posUv.zw / float2(w, h);

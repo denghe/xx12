@@ -331,7 +331,7 @@ namespace xx {
 			q.anchor = 0;
 			q.texRect = { r->x, r->y, r->width, r->height };
 			q.pos = origin + XY{ (float)(advances[i] - scrollX + r->xoffset * layoutScale),
-				lineHeight - (r->yoffset + r->height) * s } * worldScale;
+				r->yoffset * s } * worldScale;
 			q.scale = worldScale * s;
 			if (TextInputClipQuad(q, contentMin, contentMax)) {
 				glyphs.push_back({ r->texId, q });

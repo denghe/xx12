@@ -25,6 +25,6 @@ O main(I i, uint vertexId : SV_VertexID) {
     uint w, h;
     tex0.GetDimensions(w, h);
     o.uv = xyuv.zw / float2(w, h);
-    o.position = float4((i.posScale.xy + xyuv.xy * i.posScale.zw) * uCxy, 0, 1);
+    o.position = float4((i.posScale.xy + xyuv.xy * i.posScale.zw) * uCxy + float2(-1, 1), 0, 1);
     return o;
 }

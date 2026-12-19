@@ -1671,7 +1671,3 @@ TiledTexture LoadTiledTexture(std::array<uint8_t, 2>* data, int width, int heigh
     return texture;
 }
 }
-
-#if defined(XX_ENABLE_MODERN_QUAD)
-#include "xx_modern_quad.inl"
-#endif

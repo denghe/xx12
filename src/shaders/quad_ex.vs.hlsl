@@ -31,8 +31,8 @@ O main(I i) {
     float2 p = i.posAnchor.xy + float2(
         d.x * c - d.y * s,
         d.x * s + d.y * c);
-    o.position = float4(p * uCxy, 0, 1);
-    o.uv = (float2(i.corner.x * i.rect.z, i.rect.w - i.corner.y * i.rect.w) + i.tilingOffset.zw) * i.tilingOffset.xy / float2(i.rect.zw);
+    o.position = float4(p * uCxy + float2(-1, 1), 0, 1);
+    o.uv = (i.corner * float2(i.rect.zw) + i.tilingOffset.zw) * i.tilingOffset.xy / float2(i.rect.zw);
     uint w, h;
     tex0.GetDimensions(w, h);
     o.rect = float4(i.rect) / float2(w, h).xyxy;

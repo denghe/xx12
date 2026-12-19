@@ -137,8 +137,8 @@ namespace xx {
 		auto screenSize = g.worldMaxXY - g.worldMinXY;
 		if (worldScale.x <= 0 || worldScale.y <= 0 || size.x <= 0 || size.y <= 0
 			|| screenSize.x <= 0 || screenSize.y <= 0) return false;
-		auto below = std::clamp(worldMinXY.y - g.worldMinXY.y, 0.f, screenSize.y);
-		auto above = std::clamp(g.worldMaxXY.y - worldMaxXY.y, 0.f, screenSize.y);
+		auto above = std::clamp(worldMinXY.y - g.worldMinXY.y, 0.f, screenSize.y);
+		auto below = std::clamp(g.worldMaxXY.y - worldMaxXY.y, 0.f, screenSize.y);
 		popupAbove = above > below;
 		totalSize = { size.x, size.y * items.len };
 		auto height = std::min({ totalSize.y * worldScale.y, screenSize.y * 0.5f, popupAbove ? above : below });
@@ -146,8 +146,8 @@ namespace xx {
 		auto width = std::min(worldSize.x, screenSize.x);
 		if (height <= 0 || width <= 0) return false;
 		auto left = std::clamp(worldMinXY.x, g.worldMinXY.x, g.worldMaxXY.x - width);
-		auto bottom = popupAbove ? std::clamp(worldMaxXY.y, g.worldMinXY.y, g.worldMaxXY.y)
-			: std::clamp(worldMinXY.y, g.worldMinXY.y, g.worldMaxXY.y) - height;
+		auto top = popupAbove ? std::clamp(worldMinXY.y, g.worldMinXY.y, g.worldMaxXY.y) - height
+			: std::clamp(worldMaxXY.y, g.worldMinXY.y, g.worldMaxXY.y);
 
 		auto layer = popupLayer.Lock();
 		auto root = layer->parent.TryGetPointer();
@@ -158,7 +158,7 @@ namespace xx {
 		layer->FillTrans();
 		auto& view = RefPopupScrollView();
 		auto topOffset = view.children[0]->position.y - view.basePos.y - view.dragLimit.y;
-		view.position = XY{ left, bottom } / worldScale;
+		view.position = XY{ left, top } / worldScale;
 		view.size = XY{ width, height } / worldScale;
 		totalSize.x = view.size.x;
 		view.children[0]->size = totalSize;

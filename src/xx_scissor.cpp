@@ -29,8 +29,8 @@ void Scissor::Begin(float x, float y, float w, float h, bool offset) {
     saved.offset = offset;
     saved.enabled = DX12GetScissor(saved.rect, saved.viewport);
     savedStates.push_back(saved);
-    auto sx = static_cast<int>(saved.viewport.TopLeftX + g.worldMaxXY.x + x);
-    auto sy = static_cast<int>(saved.viewport.TopLeftY + g.worldMaxXY.y - y - h);
+    auto sx = static_cast<int>(saved.viewport.TopLeftX + x);
+    auto sy = static_cast<int>(saved.viewport.TopLeftY + y);
     RECT rect{ sx, sy, sx + std::max(0, static_cast<int>(w)), sy + std::max(0, static_cast<int>(h)) };
     if (saved.enabled) rect = IntersectScissorRects(saved.rect, rect);
     if (offset) {

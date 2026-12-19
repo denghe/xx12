@@ -21,9 +21,9 @@ O main(I i) {
     O o;
     float len = float(i.numbers.w >> 24);
     float2 sz = float2(9 * len, 13);
-    o.position = float4((i.posScale.xy + sz * i.corner * i.posScale.zw) * uCxy, 0, 1);
+    o.position = float4((i.posScale.xy + sz * i.corner * i.posScale.zw) * uCxy + float2(-1, 1), 0, 1);
     o.color = i.color;
-    o.uv = float2(9 * len * i.corner.x, 13 - 13 * i.corner.y);
+    o.uv = float2(9 * len * i.corner.x, 13 * i.corner.y);
     o.numbers = i.numbers;
     return o;
 }

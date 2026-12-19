@@ -58,7 +58,7 @@ namespace xx {
         XY designSize{ 1920, 1080 };						// Design resolution; can be initialized by the user.
         XY windowSize{ designSize };						// Physical resolution; can be initialized by the user.
         bool hiddenWindow{};                                // Create the main window without showing it (silent/headless runs).
-        XY worldMinXY{}, worldMaxXY{};						// Node world bounds: worldMinXY = -windowSize / 2, worldMaxXY = windowSize / 2.
+        XY worldMinXY{}, worldMaxXY{};						// Node world bounds: worldMinXY = (0, 0), worldMaxXY = windowSize (top-left origin, Y down).
         XY size{}, size_2{};								// actual design size
         float scale{};										// Base scale: actual design size * base scale = physical resolution.
 
@@ -74,9 +74,9 @@ namespace xx {
    │ 1             2             3 │
    └───────────────────────────────┘
 */
-        static constexpr XY a7{ 0, 1 }, a8{ 0.5, 1 }, a9{ 1, 1 };
+        static constexpr XY a7{ 0, 0 }, a8{ 0.5, 0 }, a9{ 1, 0 };
         static constexpr XY a4{ 0, 0.5f }, a5{ 0.5, 0.5f }, a6{ 1, 0.5f };
-        static constexpr XY a1{ 0, 0 }, a2{ 0.5, 0 }, a3{ 1, 0 };
+        static constexpr XY a1{ 0, 1 }, a2{ 0.5, 1 }, a3{ 1, 1 };
         XY p7{}, p8{}, p9{};
         XY p4{}, p5{}, p6{};
         XY p1{}, p2{}, p3{};

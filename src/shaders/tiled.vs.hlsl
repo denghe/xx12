@@ -25,7 +25,7 @@ O main(I i) {
     float2 size = map * tile;
     float2 uv = size * i.corner;
     float2 off = -size * .5;
-    o.position = float4((i.posScale.xy + uv + off) * i.posScale.zw * uCxy, 0, 1);
+    o.position = float4((i.posScale.xy + uv + off) * i.posScale.zw * uCxy + float2(-1, 1), 0, 1);
     o.outUv = uv;
     o.tileSizeOutSize = float4(tile, size);
     uint w, h;

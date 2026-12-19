@@ -30,11 +30,11 @@ namespace xx {
 	}
 
 	XY Camera::ToScreenPos(XY logicPos_) const {
-		return (logicPos_ - original - offset).FlipY() * scale;
+		return (logicPos_ - original - offset) * scale;
 	}
 
 	XY Camera::ToLogicPos(XY screenPos_) const {
-		return { screenPos_.x * _1_scale + original.x + offset.x, -screenPos_.y * _1_scale + original.y + offset.y };
+		return { screenPos_.x * _1_scale + original.x + offset.x, screenPos_.y * _1_scale + original.y + offset.y };
 	}
 
 }

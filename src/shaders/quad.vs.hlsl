@@ -36,13 +36,13 @@ O main(I i) {
     float2 p = i.posAnchor.xy + float2(
         off.x * c - off.y * s,
         off.x * s + off.y * c);
-    o.position = float4(p * uCxy, 0, 1);
+    o.position = float4(p * uCxy + float2(-1, 1), 0, 1);
     o.color = i.color;
     o.colorplus = i.scaleRotation.w;
     TexInfo ti = texIndices[i.instanceId];
     o.texInfo = uint2(ti.srv, ti.samp);
     uint w, h;
     textures[NonUniformResourceIndex(ti.srv)].GetDimensions(w, h);
-    o.uv = float2(i.rect.x + i.corner.x * i.rect.z, i.rect.y + i.rect.w - i.corner.y * i.rect.w) / float2(w, h);
+    o.uv = float2(i.rect.x + i.corner.x * i.rect.z, i.rect.y + i.corner.y * i.rect.w) / float2(w, h);
     return o;
 }

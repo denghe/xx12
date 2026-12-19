@@ -15,7 +15,7 @@ struct O {
 
 O main(I i) {
     O o;
-    o.position = float4(i.pos * uCxy, 0, 1);
+    o.position = float4(i.pos * uCxy + float2(-1, 1), 0, 1);
     o.color = i.color;
     return o;
 }

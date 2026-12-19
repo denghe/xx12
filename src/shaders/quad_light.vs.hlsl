@@ -29,10 +29,10 @@ O main(I i) {
     float2 p = i.posAnchor.xy + float2(
         d.x * c - d.y * s,
         d.x * s + d.y * c);
-    o.position = float4(p * uCxy, 0, 1);
+    o.position = float4(p * uCxy + float2(-1, 1), 0, 1);
     uint w, h;
     tex0.GetDimensions(w, h);
-    o.uv = float2(i.rect.x + i.corner.x * i.rect.z, i.rect.y + i.rect.w - i.corner.y * i.rect.w) / float2(w, h);
+    o.uv = float2(i.rect.x + i.corner.x * i.rect.z, i.rect.y + i.corner.y * i.rect.w) / float2(w, h);
     o.color = i.color;
     o.colorplus = i.scaleRotation.w;
     return o;

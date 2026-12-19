@@ -203,18 +203,17 @@ namespace xx {
         auto panelSize = XY{ width, height };
 
         root->size = panelSize;
-        root->anchor = { 0, 1 };
+        root->anchor = { 0, 0 };
         // A root node's position is in world (physical) units; only its size and children
-        // are design units scaled by root->scale. p7 is a design corner, so it would drift
-        // away from the window corner as soon as scale != 1.
-        root->position = { g.worldMinXY.x + cMargin * g.scale, g.worldMaxXY.y - cMargin * g.scale };
+        // are design units scaled by root->scale.
+        root->position = { g.worldMinXY.x + cMargin * g.scale, g.worldMinXY.y + cMargin * g.scale };
         backdrop->Init(cZ, { 0, 0 }, { 0, 0 }, g.uiTextInputRect, panelSize, false, ImageRadians::Zero, cPanelColor);
         panel->InitDerived<ConsolePanel>(cZ + 1, { 0, 0 }, { 0, 0 }, 1, panelSize);
-        logs->Init(cZ + 2, { cPadding, height - cPadding }, { 0, 1 }, 1, inner, std::max(1, maxLines), logDefaults);
+        logs->Init(cZ + 2, { cPadding, cPadding }, { 0, 0 }, 1, inner, std::max(1, maxLines), logDefaults);
         auto copyWidth = std::min(cCopyWidth, inner.x * 0.5f);
         auto inputWidth = std::max(1.f, inner.x - copyWidth - cPadding);
-        input->Init(cZ + 3, { cPadding, cPadding }, { 0, 0 }, { inputWidth, cInputHeight }, fontSize, inputDefaults);
-        copyButton->position = { width - cPadding, cPadding };
+        input->Init(cZ + 3, { cPadding, height - cPadding - cInputHeight }, { 0, 0 }, { inputWidth, cInputHeight }, fontSize, inputDefaults);
+        copyButton->position = { width - cPadding, height - cPadding - cInputHeight };
         copyButton->size = { copyWidth, cInputHeight };
         auto& copyText = copyButton->RefText();
         copyText.anchor = { .5f, .5f };

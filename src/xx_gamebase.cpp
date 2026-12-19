@@ -38,8 +38,8 @@ namespace xx {
 
     // Recalculate layout after a window resize.
     void GameBase::ResizeCalc() {
-        worldMinXY = -windowSize * 0.5f;
-        worldMaxXY = windowSize * 0.5f;
+        worldMinXY = { 0, 0 };
+        worldMaxXY = windowSize;
         if (windowSize.x / designSize.x > windowSize.y / designSize.y) {
             scale = windowSize.y / designSize.y;
             size.y = designSize.y;
@@ -52,9 +52,9 @@ namespace xx {
         }
         size_2 = size * 0.5f;
 
-        p7 = { -size_2.x, +size_2.y }; p8 = { 0, +size_2.y }; p9 = { +size_2.x, +size_2.y };
-        p4 = { -size_2.x, 0 }; p5 = { 0, 0 }; p6 = { +size_2.x, 0 };
-        p1 = { -size_2.x, -size_2.y }; p2 = { 0, -size_2.y }; p3 = { +size_2.x, -size_2.y };
+        p7 = { 0, 0 };        p8 = { size_2.x, 0 };        p9 = { size.x, 0 };
+        p4 = { 0, size_2.y }; p5 = { size_2.x, size_2.y }; p6 = { size.x, size_2.y };
+        p1 = { 0, size.y };   p2 = { size_2.x, size.y };   p3 = { size.x, size.y };
     };
 
     // for framebuffer only
@@ -466,7 +466,7 @@ namespace xx {
 
 	bool GameBase::QueryUIHover(Node const* node_, bool reuse) const {
 		if (!IsUIInputAllowed(node_) || !node_->PosInArea(mousePos)) return false;
-		auto point = uiGrid.worldSize * .5f + mousePos;
+		auto point = mousePos;
 		if (point.x < 0 || point.y < 0 || point.x >= uiGrid.worldSize.x || point.y >= uiGrid.worldSize.y) return false;
 		auto cell = (point * uiGrid._1_cellSize).As<int32_t>();
 		if (reuse && uiHoverCacheValid && uiHoverCachePosition == mousePos
@@ -527,7 +527,7 @@ namespace xx {
 		}
 
 		// search
-		uiGrid.ForeachPoint(uiGrid.worldSize * 0.5f + mousePos);
+		uiGrid.ForeachPoint(mousePos);
 
 		// search results -> tmpZNodes
 		for (auto& i : uiGrid.results) {
@@ -566,7 +566,7 @@ namespace xx {
 			SetUIKeyboardHandler({});
 		}
 		// search
-		uiGrid.ForeachPoint(uiGrid.worldSize * 0.5f + mousePos);
+		uiGrid.ForeachPoint(mousePos);
 
 		// search results -> tmpZNodes
 		for (auto& i : uiGrid.results) {
@@ -1000,7 +1000,7 @@ namespace xx {
 			else if (action == GLFW_PRESS) HandleMouseButtonPressed(button);
 		};
 		callbacks.mouseMove = [this](double x, double y) {
-			HandleMouseMove(XY{float(x) - windowSize.x * 0.5f, windowSize.y * 0.5f - float(y)});
+			HandleMouseMove(XY{ float(x), float(y) });
 		};
 		callbacks.wheel = [this](double x, double y) { HandleMouseWheel(x, y); };
 		callbacks.refresh = [this] {

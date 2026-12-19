@@ -24,7 +24,7 @@ struct O {
 
 O main(I i) {
     O o;
-    o.position = float4((i.posSize.xy + i.posSize.zw * i.corner) * uCxy, 0, 1);
+    o.position = float4((i.posSize.xy + i.posSize.zw * i.corner) * uCxy + float2(-1, 1), 0, 1);
     o.uv = i.posSize.zw * i.corner;
     o.size = i.posSize.zw;
     o.border = i.border;

@@ -515,7 +515,7 @@ namespace xx {
         BringToFront();
         if (btnId_ == GLFW_MOUSE_BUTTON_LEFT && state != State::Maximized && !modal) {
             auto& g = *GameBase::instance;
-            if (ToLocalPos(g.mousePos).y >= size.y - std::max(24.f, chrome.titleHeight)) {
+            if (ToLocalPos(g.mousePos).y <= std::max(24.f, chrome.titleHeight)) {
                 if (auto h = g.uiHandler.Lock(); h && h->IsBaseOf<InteractionNode>())
                     static_cast<InteractionNode*>(h.pointer)->LostFocus();
                 dragging = true;

@@ -225,8 +225,7 @@ namespace xx {
 
 	void MouseEventHandlerNode::TransUpdate() {
 		auto& g = GameBase::instance->uiGrid;
-		auto w2 = g.worldSize * 0.5f;
-		FromTo<XY> aabb{ worldMinXY + w2, worldMaxXY + w2 };
+		FromTo<XY> aabb{ worldMinXY, worldMaxXY };
 
 		if (g.TryLimitAABB(aabb)) {
 			if (indexAtUiGrid != -1) {

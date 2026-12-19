@@ -407,9 +407,9 @@ namespace xx {
                     res.w = gw;
                     res.h = gh;
                     res.xoffset = static_cast<int16_t>(bounds.left);
-                    // BMText draws with bottom-left anchor in Y-up space at offset.y = -yoffset * scale.
-                    // bounds.bottom is positive below baseline, so place glyph bottom at (descentPx - bounds.bottom).
-                    res.yoffset = static_cast<int16_t>(bounds.bottom - descentPx);
+                    // BMText draws with top-left anchor in Y-down space at offset.y = yoffset * scale.
+                    // bounds.top is negative above baseline, so place glyph top at (ascentPx + bounds.top).
+                    res.yoffset = static_cast<int16_t>(ascentPx + bounds.top);
                     res.valid = true;
                     res.empty = false;
 
