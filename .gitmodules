@@ -1,0 +1,27 @@
+[submodule "lmdb"]
+	path = lmdb
+	url = https://github.com/denghe/lmdb.git
+[submodule "zstd"]
+	path = zstd
+	url = https://github.com/facebook/zstd.git
+[submodule "DirectXMath"]
+	path = DirectXMath
+	url = https://github.com/microsoft/DirectXMath.git
+[submodule "opus"]
+	path = opus
+	url = https://github.com/xiph/opus.git
+[submodule "opusfile"]
+	path = opusfile
+	url = https://github.com/xiph/opusfile.git
+[submodule "ogg"]
+	path = ogg
+	url = https://github.com/xiph/ogg.git
+[submodule "box2d"]
+	path = box2d
+	url = https://github.com/erincatto/box2d.git
+[submodule "enkiTS"]
+	path = enkiTS
+	url = https://github.com/dougbinks/enkiTS.git
+[submodule "stb"]
+	path = stb
+	url = https://github.com/nothings/stb.git
