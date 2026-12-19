@@ -693,7 +693,9 @@ namespace {
         auto obj = UseResource(resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
         if (resource.descriptorPage != page.id || resource.viewFormat != binding.format) {
             D3D12_SHADER_RESOURCE_VIEW_DESC desc{};
-            desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            desc.Shader4ComponentMapping = (binding.format == DXGI_FORMAT_R8_UNORM)
+                ? D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0, 0, 0, 0)
+                : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             desc.Format = binding.format;
             desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
             desc.Texture2D.MipLevels = 1;
@@ -1494,6 +1496,10 @@ GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat)
     GLTexture texture;
     if (!data) {
         texture.Make({ static_cast<float>(width), static_cast<float>(height) }, true);
+        return texture;
+    }
+    if (colorFormat == GL_RED) {
+        GLCreateTexture(texture, width, height, DXGI_FORMAT_R8_UNORM, data, width, false);
         return texture;
     }
     std::vector<uint8_t> rgba;

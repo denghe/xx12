@@ -290,6 +290,7 @@ namespace xx {
     inline constexpr uint32_t GL_REPEAT = 0x2901;
     inline constexpr uint32_t GL_CLAMP_TO_EDGE = 0x812F;
     inline constexpr uint32_t GL_RGB = 0x1907;
+    inline constexpr uint32_t GL_RED = 0x1903;
     inline constexpr uint32_t GL_RGBA = 0x1908;
 
     struct GLTexture {

@@ -196,6 +196,7 @@ target_link_libraries(xx12 PUBLIC
     ole32
     user32
     gdi32
+    dwrite
     shell32
 )
 

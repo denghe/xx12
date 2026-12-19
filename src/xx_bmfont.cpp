@@ -5,6 +5,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <dwrite.h>
+#include <TaskScheduler.h>
 #endif
 
 namespace xx {
@@ -268,28 +270,43 @@ namespace xx {
         Clear();
         this->fontSize = static_cast<int16_t>(fontSize);
 
-        HDC hdc = CreateCompatibleDC(nullptr);
-        if (!hdc) return;
-        auto dcGuard = MakeScopeGuard([hdc] { DeleteDC(hdc); });
+        Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                reinterpret_cast<IUnknown**>(factory.GetAddressOf())))) {
+            return;
+        }
 
-        HFONT hFont = CreateFontW(
-            -fontSize, 0, 0, 0, FW_NORMAL,
-            FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET,
-            OUT_TT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            ANTIALIASED_QUALITY,
-            DEFAULT_PITCH | FF_DONTCARE,
-            faceName);
-        if (!hFont) return;
-        auto fontGuard = MakeScopeGuard([hFont] { DeleteObject(hFont); });
+        Microsoft::WRL::ComPtr<IDWriteFontCollection> collection;
+        if (FAILED(factory->GetSystemFontCollection(&collection))) return;
 
-        HGDIOBJ oldFont = SelectObject(hdc, hFont);
-        auto oldFontGuard = MakeScopeGuard([hdc, oldFont] { SelectObject(hdc, oldFont); });
+        UINT32 familyIndex = 0;
+        BOOL exists = FALSE;
+        if (faceName && faceName[0]) {
+            collection->FindFamilyName(faceName, &familyIndex, &exists);
+        }
+        if (!exists) familyIndex = 0;
 
-        TEXTMETRICW tm{};
-        GetTextMetricsW(hdc, &tm);
-        lineHeight = static_cast<uint16_t>(std::max<LONG>(tm.tmHeight, fontSize));
+        Microsoft::WRL::ComPtr<IDWriteFontFamily> family;
+        if (FAILED(collection->GetFontFamily(familyIndex, &family))) return;
+
+        Microsoft::WRL::ComPtr<IDWriteFont> font;
+        if (FAILED(family->GetFirstMatchingFont(
+                DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL,
+                &font))) {
+            return;
+        }
+
+        Microsoft::WRL::ComPtr<IDWriteFontFace> fontFace;
+        if (FAILED(font->CreateFontFace(&fontFace))) return;
+
+        DWRITE_FONT_METRICS fontMetrics{};
+        fontFace->GetMetrics(&fontMetrics);
+        float const scale = static_cast<float>(fontSize) / static_cast<float>(fontMetrics.designUnitsPerEm);
+        int32_t const ascentPx = static_cast<int32_t>(std::ceil(fontMetrics.ascent * scale));
+        int32_t const descentPx = static_cast<int32_t>(std::ceil(fontMetrics.descent * scale));
+        lineHeight = static_cast<uint16_t>(std::max(ascentPx + descentPx, fontSize));
 
         // Deduplicate BMP codepoints while preserving order.
         std::vector<char32_t> uniqueChars;
@@ -301,9 +318,117 @@ namespace xx {
         }
         if (seen.insert(U' ').second) uniqueChars.push_back(U' ');
 
+        struct GlyphResult {
+            uint32_t threadIdx{};
+            size_t offset{};
+            int32_t w{};
+            int32_t h{};
+            int16_t xadvance{};
+            int16_t xoffset{};
+            int16_t yoffset{};
+            bool valid{};
+            bool empty{};
+        };
+
+        std::vector<GlyphResult> results(uniqueChars.size());
+
+        enki::TaskScheduler scheduler;
+        scheduler.Initialize();
+        uint32_t const numThreads = scheduler.GetNumTaskThreads();
+        std::vector<std::vector<uint8_t>> threadArenas(numThreads);
+        std::vector<std::vector<uint8_t>> threadScratch(numThreads);
+        size_t const estArenaBytes = (uniqueChars.size() / std::max(numThreads, 1u) + 1)
+            * static_cast<size_t>(std::max(fontSize, 1)) * std::max(fontSize, 1);
+        for (uint32_t t = 0; t < numThreads; ++t) {
+            threadArenas[t].reserve(estArenaBytes);
+            threadScratch[t].resize(static_cast<size_t>(std::max(fontSize, 1)) * std::max(fontSize, 1) * 6);
+        }
+
+        enki::TaskSet rasterTask(static_cast<uint32_t>(uniqueChars.size()),
+            [&](enki::TaskSetPartition range, uint32_t threadIdx) {
+                auto& arena = threadArenas[threadIdx];
+                auto& grayBuf = threadScratch[threadIdx];
+                float const zeroAdvance = 0.0f;
+                DWRITE_GLYPH_OFFSET const zeroOffset{ 0.0f, 0.0f };
+
+                for (uint32_t idx = range.start; idx < range.end; ++idx) {
+                    char32_t ch = uniqueChars[idx];
+                    UINT32 cp = static_cast<UINT32>(ch);
+                    UINT16 glyphIndex = 0;
+                    if (FAILED(fontFace->GetGlyphIndices(&cp, 1, &glyphIndex))) continue;
+                    if (glyphIndex == 0 && ch != U' ') continue;
+
+                    DWRITE_GLYPH_METRICS gm{};
+                    if (FAILED(fontFace->GetDesignGlyphMetrics(&glyphIndex, 1, &gm, FALSE))) continue;
+
+                    GlyphResult& res = results[idx];
+                    res.xadvance = static_cast<int16_t>(std::lround(gm.advanceWidth * scale));
+
+                    DWRITE_GLYPH_RUN run{};
+                    run.fontFace = fontFace.Get();
+                    run.fontEmSize = static_cast<float>(fontSize);
+                    run.glyphCount = 1;
+                    run.glyphIndices = &glyphIndex;
+                    run.glyphAdvances = &zeroAdvance;
+                    run.glyphOffsets = &zeroOffset;
+                    run.isSideways = FALSE;
+                    run.bidiLevel = 0;
+
+                    Microsoft::WRL::ComPtr<IDWriteGlyphRunAnalysis> analysis;
+                    HRESULT hr = factory->CreateGlyphRunAnalysis(
+                        &run, 1.0f, nullptr,
+                        DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                        0.0f, 0.0f, &analysis);
+                    if (FAILED(hr) || !analysis) continue;
+
+                    RECT bounds{};
+                    if (FAILED(analysis->GetAlphaTextureBounds(DWRITE_TEXTURE_CLEARTYPE_3x1, &bounds))) continue;
+
+                    int32_t gw = bounds.right - bounds.left;
+                    int32_t gh = bounds.bottom - bounds.top;
+                    if (gw <= 0 || gh <= 0) {
+                        res.valid = true;
+                        res.empty = true;
+                        continue;
+                    }
+
+                    size_t pixelCount = static_cast<size_t>(gw) * gh;
+                    size_t needed = pixelCount * 3;
+                    if (needed > grayBuf.size()) grayBuf.resize(needed);
+                    if (FAILED(analysis->CreateAlphaTexture(
+                            DWRITE_TEXTURE_CLEARTYPE_3x1, &bounds,
+                            grayBuf.data(), static_cast<UINT32>(needed)))) {
+                        continue;
+                    }
+
+                    res.threadIdx = threadIdx;
+                    res.offset = arena.size();
+                    res.w = gw;
+                    res.h = gh;
+                    res.xoffset = static_cast<int16_t>(bounds.left);
+                    // BMText draws with bottom-left anchor in Y-up space at offset.y = -yoffset * scale.
+                    // bounds.bottom is positive below baseline, so place glyph bottom at (descentPx - bounds.bottom).
+                    res.yoffset = static_cast<int16_t>(bounds.bottom - descentPx);
+                    res.valid = true;
+                    res.empty = false;
+
+                    arena.resize(res.offset + pixelCount);
+                    uint8_t* dst = arena.data() + res.offset;
+                    uint8_t const* src = grayBuf.data();
+                    for (size_t i = 0; i < pixelCount; ++i) {
+                        uint32_t sum = src[i * 3 + 0] + src[i * 3 + 1] + src[i * 3 + 2];
+                        dst[i] = static_cast<uint8_t>((sum + 1u) / 3u);
+                    }
+                }
+            });
+
+        scheduler.AddTaskSetToPipe(&rasterTask);
+        scheduler.WaitforTask(&rasterTask);
+
         constexpr int32_t cPageSize = 4096;
         constexpr int32_t cPad = 2;
-        std::vector<uint8_t> pageBuf(static_cast<size_t>(cPageSize) * cPageSize * 4, 0);
+        std::vector<uint8_t> pageBuf(static_cast<size_t>(cPageSize) * cPageSize, 0);
         int32_t penX = cPad;
         int32_t penY = cPad;
         int32_t rowH = 0;
@@ -313,7 +438,7 @@ namespace xx {
 
         auto flushPage = [&](bool clearAfter) -> uint8_t {
             auto tex = MakeShared<GLTexture>(
-                LoadGLTexture(pageBuf.data(), cPageSize, cPageSize, GL_RGBA));
+                LoadGLTexture(pageBuf.data(), cPageSize, cPageSize, GL_RED));
             tex->SetParm(GL_LINEAR, GL_CLAMP_TO_EDGE);
             auto pageIdx = static_cast<uint8_t>(texs.len);
             texs.Emplace(std::move(tex));
@@ -326,39 +451,15 @@ namespace xx {
             return pageIdx;
         };
 
-        MAT2 mat2{};
-        mat2.eM11.value = 1;
-        mat2.eM22.value = 1;
-
-        size_t const initialScratch = std::max<size_t>(65536, static_cast<size_t>(std::max(fontSize, 1)) * std::max(fontSize, 1) * 2);
-        std::vector<uint8_t> grayBuf(initialScratch);
-
-        for (char32_t ch : uniqueChars) {
-            GLYPHMETRICS gm{};
-            // Fast path: single GetGlyphOutlineW call into preallocated scratch buffer.
-            DWORD got = GetGlyphOutlineW(
-                hdc, static_cast<UINT>(ch), GGO_GRAY8_BITMAP,
-                &gm, static_cast<DWORD>(grayBuf.size()), grayBuf.data(), &mat2);
-            if (got == GDI_ERROR) {
-                DWORD needed = GetGlyphOutlineW(
-                    hdc, static_cast<UINT>(ch), GGO_GRAY8_BITMAP,
-                    &gm, 0, nullptr, &mat2);
-                if (needed == GDI_ERROR) continue;
-                if (needed > 0) {
-                    if (needed > grayBuf.size()) grayBuf.resize(needed);
-                    got = GetGlyphOutlineW(
-                        hdc, static_cast<UINT>(ch), GGO_GRAY8_BITMAP,
-                        &gm, needed, grayBuf.data(), &mat2);
-                    if (got == GDI_ERROR) continue;
-                } else {
-                    got = 0;
-                }
-            }
+        for (size_t idx = 0; idx < uniqueChars.size(); ++idx) {
+            GlyphResult const& res = results[idx];
+            if (!res.valid) continue;
+            char32_t ch = uniqueChars[idx];
 
             BMFontChar bc{};
-            bc.xadvance = static_cast<int16_t>(gm.gmCellIncX);
+            bc.xadvance = res.xadvance;
 
-            if (got == 0 || gm.gmBlackBoxX == 0 || gm.gmBlackBoxY == 0) {
+            if (res.empty) {
                 // Empty glyph (e.g. space): keep (x=1,y=0,w=1,h=1) so BMFont::Get treats it as present.
                 bc.x = 1;
                 bc.y = 0;
@@ -373,48 +474,38 @@ namespace xx {
                 continue;
             }
 
-            int32_t gw = static_cast<int32_t>(gm.gmBlackBoxX);
-            int32_t gh = static_cast<int32_t>(gm.gmBlackBoxY);
-            if (penX + gw + cPad > cPageSize) {
+            if (penX + res.w + cPad > cPageSize) {
                 penX = cPad;
                 penY += rowH + cPad;
                 rowH = 0;
             }
-            if (penY + gh + cPad > cPageSize) {
+            if (penY + res.h + cPad > cPageSize) {
                 uint8_t completedPage = flushPage(true);
                 for (auto& [pch, pg] : glyphPages) {
                     if (pg == 255) pg = completedPage;
                 }
             }
 
-            int32_t srcStride = (gw + 3) & ~3;
-            for (int32_t y = 0; y < gh; ++y) {
-                uint8_t const* srcRow = grayBuf.data() + static_cast<size_t>(y) * srcStride;
-                uint8_t* dstRow = pageBuf.data() + (static_cast<size_t>(penY + y) * cPageSize + penX) * 4;
-                for (int32_t x = 0; x < gw; ++x) {
-                    uint8_t a = static_cast<uint8_t>(std::min<uint32_t>(255, static_cast<uint32_t>(srcRow[x]) * 255u / 64u));
-                    dstRow[x * 4 + 0] = a;
-                    dstRow[x * 4 + 1] = a;
-                    dstRow[x * 4 + 2] = a;
-                    dstRow[x * 4 + 3] = a;
-                }
+            uint8_t const* srcPixels = threadArenas[res.threadIdx].data() + res.offset;
+            for (int32_t y = 0; y < res.h; ++y) {
+                uint8_t const* srcRow = srcPixels + static_cast<size_t>(y) * res.w;
+                uint8_t* dstRow = pageBuf.data() + static_cast<size_t>(penY + y) * cPageSize + penX;
+                std::memcpy(dstRow, srcRow, static_cast<size_t>(res.w));
             }
 
             bc.x = static_cast<uint16_t>(penX);
             bc.y = static_cast<uint16_t>(penY);
-            bc.width = static_cast<uint16_t>(gw);
-            bc.height = static_cast<uint16_t>(gh);
-            bc.xoffset = static_cast<int16_t>(gm.gmptGlyphOrigin.x);
-            // BMText draws with bottom-left anchor in Y-up space at offset.y = -yoffset * scale.
-            // Place glyph bottom at (tmDescent + bearingY - gh) above the line box bottom.
-            bc.yoffset = static_cast<int16_t>(gh - gm.gmptGlyphOrigin.y - tm.tmDescent);
+            bc.width = static_cast<uint16_t>(res.w);
+            bc.height = static_cast<uint16_t>(res.h);
+            bc.xoffset = res.xoffset;
+            bc.yoffset = res.yoffset;
             bc.page = 255;
             charMap[static_cast<uint32_t>(ch)] = bc;
             if (ch < 256) charArray[ch] = bc;
             glyphPages.emplace_back(ch, uint8_t{ 255 });
 
-            penX += gw + cPad;
-            rowH = std::max(rowH, gh);
+            penX += res.w + cPad;
+            rowH = std::max(rowH, res.h);
         }
 
         uint8_t lastPage = flushPage(false);
