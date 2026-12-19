@@ -7,3 +7,5 @@ add_executable(hello WIN32
 target_link_libraries(hello PRIVATE
     xx12::xx12
 )
+
+target_precompile_headers(hello REUSE_FROM xx12)

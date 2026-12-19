@@ -1,4 +1,15 @@
 cmake_minimum_required(VERSION 3.25)
+
+option(XX12_USE_COMPILER_CACHE "Use sccache or ccache as compiler launcher if available" ON)
+if(XX12_USE_COMPILER_CACHE AND NOT CMAKE_C_COMPILER_LAUNCHER AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(_xx12_compiler_cache NAMES sccache ccache)
+    if(_xx12_compiler_cache)
+        message(STATUS "Using compiler cache: ${_xx12_compiler_cache}")
+        set(CMAKE_C_COMPILER_LAUNCHER "${_xx12_compiler_cache}" CACHE STRING "" FORCE)
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${_xx12_compiler_cache}" CACHE STRING "" FORCE)
+    endif()
+endif()
+
 project(xx12 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -69,6 +80,19 @@ add_subdirectory(enkiTS EXCLUDE_FROM_ALL)
 # spine-runtimes-cpp-38
 add_subdirectory(spine-runtimes-cpp-38 EXCLUDE_FROM_ALL)
 
+# Speed up clean builds of stable third-party libraries via unity build.
+option(XX12_THIRDPARTY_UNITY_BUILD "Enable unity build for stable third-party targets" ON)
+if(XX12_THIRDPARTY_UNITY_BUILD)
+    foreach(_tp_target spine box2d opusfile)
+        if(TARGET ${_tp_target})
+            set_target_properties(${_tp_target} PROPERTIES
+                UNITY_BUILD ON
+                UNITY_BUILD_BATCH_SIZE 16
+            )
+        endif()
+    endforeach()
+endif()
+
 # --- xx12 base library ---
 
 # Locate Windows SDK dxc.exe for build-time SM 6.0 (DXIL) shader compilation.
@@ -121,9 +145,6 @@ endif()
 file(GLOB XX12_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
 )
-
-# xx_ime_mac.cpp is macOS-only.
-list(FILTER XX12_SOURCES EXCLUDE REGEX "src/xx_ime_mac\\.cpp$")
 
 add_library(xx12 STATIC ${XX12_SOURCES} ${XX12_SHADER_HEADERS})
 add_library(xx12::xx12 ALIAS xx12)
