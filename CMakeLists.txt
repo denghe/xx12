@@ -113,13 +113,16 @@ if(WIN32)
         find_program(XX12_DXC_EXECUTABLE dxc REQUIRED)
     endif()
 
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
     set(XX12_SHADER_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
     file(MAKE_DIRECTORY "${XX12_SHADER_GEN_DIR}")
     file(GLOB XX12_SHADER_FILES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/*.vs.hlsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/*.ps.hlsl"
     )
-    set(XX12_SHADER_HEADERS "")
+    set(XX12_SHADER_CSOS "")
+    set(XX12_SHADER_HEADERS "${XX12_SHADER_GEN_DIR}/pack.h")
     foreach(_hlsl IN LISTS XX12_SHADER_FILES)
         get_filename_component(_name "${_hlsl}" NAME_WE)
         if(_hlsl MATCHES "\\.vs\\.hlsl$")
@@ -129,17 +132,25 @@ if(WIN32)
             set(_stage "ps")
             set(_profile "ps_6_0")
         endif()
+        set(_out_cso "${XX12_SHADER_GEN_DIR}/${_name}.${_stage}.cso")
         set(_out_h "${XX12_SHADER_GEN_DIR}/${_name}.${_stage}.h")
-        set(_sym "g_shader_${_name}_${_stage}")
         add_custom_command(
-            OUTPUT "${_out_h}"
-            COMMAND "${XX12_DXC_EXECUTABLE}" -T ${_profile} -E main -O3 -Fh "${_out_h}" -Vn "${_sym}" "${_hlsl}"
+            OUTPUT "${_out_cso}"
+            COMMAND "${XX12_DXC_EXECUTABLE}" -T ${_profile} -E main -O3 -Qstrip_reflect -Fo "${_out_cso}" "${_hlsl}"
             DEPENDS "${_hlsl}"
             COMMENT "Compiling shader ${_name}.${_stage}.hlsl (${_profile})"
             VERBATIM
         )
+        list(APPEND XX12_SHADER_CSOS "${_out_cso}")
         list(APPEND XX12_SHADER_HEADERS "${_out_h}")
     endforeach()
+    add_custom_command(
+        OUTPUT ${XX12_SHADER_HEADERS}
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_shaders.py" "${XX12_SHADER_GEN_DIR}" ${XX12_SHADER_CSOS}
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_shaders.py" ${XX12_SHADER_CSOS}
+        COMMENT "Packing and compressing DXIL shaders with zstd"
+        VERBATIM
+    )
 endif()
 
 file(GLOB XX12_SOURCES CONFIGURE_DEPENDS
@@ -158,6 +169,7 @@ if(XX12_UNITY_BUILD)
     set_source_files_properties(
         ${CMAKE_CURRENT_SOURCE_DIR}/src/xx_stbimage.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/xx_rectpacker.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/xx_zstd_compress.cpp
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
     )
 endif()

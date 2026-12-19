@@ -34,6 +34,7 @@
 
 #include "xx_includes.h"
 #include "xx_gamepad.h"
+#include "xx_zstd.h"
 #include "../deps/xx_gamepad_mappings.h"
 
 #if defined(_WIN32) && !defined(XX_GAMEPAD_NO_WIN32)
@@ -406,8 +407,22 @@ void RefreshMappings() {
 
 void LoadMappings() {
     context.mappings.clear();
+    Data raw;
+    try {
+        ZstdDecompress(Span(const_cast<uint8_t*>(gamepad_mappings::zst), sizeof(gamepad_mappings::zst)), raw);
+    } catch (std::exception const& e) {
+        Diagnose(std::format("Built-in mappings decompress failed: {}", e.what()));
+        return;
+    }
+    std::string_view text(reinterpret_cast<char const*>(raw.buf), raw.len);
     int accepted = 0, rejected = 0;
-    for (char const* line : gamepad_mappings::lines) {
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        std::string_view line = (end == std::string_view::npos) ? text.substr(pos) : text.substr(pos, end - pos);
+        pos = (end == std::string_view::npos) ? text.size() : end + 1;
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (line.empty() || line.front() == '#') continue;
         Mapping mapping;
         if (ParseMapping(line, mapping) == ParseResult::Ok) {
             StoreMapping(std::move(mapping));

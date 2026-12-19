@@ -41,7 +41,7 @@ namespace xx {
 		// if (vertexEffect != NULL)
 
 		RGBA8 color{};
-		GLTexture* texture{};
+		Texture* texture{};
 		for (size_t i = 0, e = skeleton.getSlots().size(); i < e; ++i) {
 			auto&& slot = *skeleton.getDrawOrder()[i];
 			auto&& attachment = slot.getAttachment();
@@ -80,7 +80,7 @@ namespace xx {
 				uvs = &regionAttachment->getUVs();
 				indices = &quadIndices;
 				indicesCount = 6;
-				texture = (GLTexture*)((spine::AtlasRegion*)regionAttachment->getRendererObject())->page->getRendererObject();
+				texture = (Texture*)((spine::AtlasRegion*)regionAttachment->getRendererObject())->page->getRendererObject();
 			}
 			else if (attachmentRTTI.isExactly(spine::MeshAttachment::rtti)) {
 				auto&& mesh = (spine::MeshAttachment*)attachment;
@@ -93,7 +93,7 @@ namespace xx {
 				}
 
 				worldVertices.setSize(mesh->getWorldVerticesLength(), 0);
-				texture = (GLTexture*)((spine::AtlasRegion*)mesh->getRendererObject())->page->getRendererObject();
+				texture = (Texture*)((spine::AtlasRegion*)mesh->getRendererObject())->page->getRendererObject();
 				mesh->computeWorldVertices(slot, 0, mesh->getWorldVerticesLength(), worldVertices.buffer(), 0, 2);
 				verticesCount = mesh->getWorldVerticesLength() >> 1;
 				uvs = &mesh->getUVs();
@@ -115,14 +115,14 @@ namespace xx {
 			color.a = (uint8_t)(skc.a * slc.a * attachmentColor->a * 255);
 
 			// normal, additive, multiply, screen
-			static const constexpr std::array<std::pair<uint32_t, uint32_t>, 4> nonpmaBlendFuncs{ std::pair<uint32_t, uint32_t>
-			{ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA }, { GL_SRC_ALPHA, GL_ONE }, { GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA }, { GL_ONE, GL_ONE_MINUS_SRC_COLOR } };
+			static const constexpr std::array<std::pair<BlendFactor, BlendFactor>, 4> nonpmaBlendFuncs{ std::pair<BlendFactor, BlendFactor>
+			{ BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha }, { BlendFactor::SrcAlpha, BlendFactor::One }, { BlendFactor::DstColor, BlendFactor::OneMinusSrcAlpha }, { BlendFactor::One, BlendFactor::OneMinusSrcColor } };
 
 			// pma: normal, additive, multiply, screen
-			static const constexpr std::array<std::pair<uint32_t, uint32_t>, 4> pmaBlendFuncs{ std::pair<uint32_t, uint32_t>
-			{ GL_ONE, GL_ONE_MINUS_SRC_ALPHA }, { GL_ONE, GL_ONE }, { GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA }, { GL_ONE, GL_ONE_MINUS_SRC_COLOR } };
+			static const constexpr std::array<std::pair<BlendFactor, BlendFactor>, 4> pmaBlendFuncs{ std::pair<BlendFactor, BlendFactor>
+			{ BlendFactor::One, BlendFactor::OneMinusSrcAlpha }, { BlendFactor::One, BlendFactor::One }, { BlendFactor::DstColor, BlendFactor::OneMinusSrcAlpha }, { BlendFactor::One, BlendFactor::OneMinusSrcColor } };
 
-			std::pair<uint32_t, uint32_t> blend;
+			std::pair<BlendFactor, BlendFactor> blend;
 			auto bm = slot.getData().getBlendMode();
 			if (!usePremultipliedAlpha) {
 				blend = nonpmaBlendFuncs[bm];
@@ -130,7 +130,7 @@ namespace xx {
 			else {
 				blend = pmaBlendFuncs[bm];
 			}
-			eg->GLBlendFunc({ blend.first, blend.second, GL_FUNC_ADD });
+			eg->BlendFunc({ blend.first, blend.second, BlendOp::Add });
 
 
 			if (clipper.isClipping()) {
@@ -239,11 +239,11 @@ namespace xx {
 		return animationState.addAnimation(trackIndex, anim, loop, delay);
 	}
 
-	GLVertTexture SpinePlayer::AnimToTexture(std::string_view animName, float frameDelay) {
+	VertTexture SpinePlayer::AnimToTexture(std::string_view animName, float frameDelay) {
 		return AnimToTexture(animationStateData.getSkeletonData()->findAnimation(animName), frameDelay);
 	}
 
-	GLVertTexture SpinePlayer::AnimToTexture(spine::Animation* anim, float frameDelay) {
+	VertTexture SpinePlayer::AnimToTexture(spine::Animation* anim, float frameDelay) {
 		auto eg = GameBase::instance;
 		auto bak = eg->blend;
 		SetPosition(0, 0).SetAnimation(0, anim, true);
@@ -286,8 +286,8 @@ namespace xx {
 		}
 		shader.count = 0;
 		shader.lastTexture = nullptr;
-		eg->GLBlendFunc(bak);
-		return xx::LoadGLVertTexture(d.get(), texWidth, texHeight, vc, numFrames);
+		eg->BlendFunc(bak);
+		return xx::LoadVertTexture(d.get(), texWidth, texHeight, vc, numFrames);
 	}
 
 	/*****************************************************************************************************************************************************************************************/
@@ -311,8 +311,8 @@ namespace xx {
 		auto&& iter = gSpineEnv.textures.find(fn);
 		auto&& tex = iter->second;
 		tex->SetParm(
-			page.magFilter == spine::TextureFilter_Linear ? GL_LINEAR : GL_NEAREST,
-			(page.uWrap == spine::TextureWrap_Repeat && page.vWrap == spine::TextureWrap_Repeat) ? GL_REPEAT : GL_CLAMP_TO_EDGE
+			page.magFilter == spine::TextureFilter_Linear ? TextureFilter::Linear : TextureFilter::Nearest,
+			(page.uWrap == spine::TextureWrap_Repeat && page.vWrap == spine::TextureWrap_Repeat) ? TextureWrap::Repeat : TextureWrap::Clamp
 		);
 
 		page.width = (int32_t)tex->size.x;
@@ -325,8 +325,8 @@ namespace xx {
 
 	void SpineTextureLoader::unload(void* texture) {
 		// Unsafe: release the texture reference through a temporary Shared.
-		xx::Shared<xx::GLTexture> tex;
-		tex.pointer = (xx::GLTexture*)texture;
+		xx::Shared<xx::Texture> tex;
+		tex.pointer = (xx::Texture*)texture;
 	}
 
 	/*****************************************************************************************************************************************************************************************/
@@ -352,7 +352,7 @@ namespace xx {
 		textures.clear();
 	}
 
-	void SpineEnv::Load(bool skeletonFileIsJson, std::string const& baseFileNameWithPath, spine::SkeletonData*& sd, xx::Shared<xx::GLTexture>& tex, float scale) {
+	void SpineEnv::Load(bool skeletonFileIsJson, std::string const& baseFileNameWithPath, spine::SkeletonData*& sd, xx::Shared<xx::Texture>& tex, float scale) {
 		assert(spine::SpineExtension::getInstance());	// The Spine extension must be initialized.
 		auto fnTex = baseFileNameWithPath + ".png";
 		auto fnAtlas = baseFileNameWithPath + ".atlas";

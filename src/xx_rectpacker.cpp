@@ -33,7 +33,7 @@ namespace xx {
         if (r == 0) return __LINE__;
 
         // Render the rectangles into a texture.
-        Shared<GLTexture> t;
+        Shared<Texture> t;
         t.Emplace()->Make(texSize_);
         FrameBuffer{}.Init().DrawTo(t, {}, [&] {
             XY basePos{ -texSize_.x / 2, -texSize_.y / 2 };
@@ -75,7 +75,7 @@ namespace xx {
         return 0;
     }
 
-    GLTexture& RectPacker::Tex() {
+    Texture& RectPacker::Tex() {
         return *fs[0]->tex;
     }
 }

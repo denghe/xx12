@@ -34,14 +34,4 @@ namespace xx {
         }
     }
 
-    // .exe + 320k
-    void ZstdCompress(std::string_view const& src, Data& dst, int level, bool doShrink) {
-        auto req = ZSTD_compressBound(src.size());
-        dst.Resize(req);
-        dst.len = ZSTD_compress(dst.buf, dst.cap, src.data(), src.size(), level);
-        if (doShrink) {
-            dst.Shrink();
-        }
-    }
-
 }

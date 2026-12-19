@@ -19,7 +19,7 @@ struct Game : xx::GameBaseEx {
 	} wavs;
 
 	void Init() override;
-	void GLInit() override;
+	void GfxInit() override;
 	void Update() override;
 	void Draw() override;
 	void Delay() override;

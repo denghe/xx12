@@ -55,13 +55,58 @@ namespace xx {
     DX12OutputInfo DX12GetOutputInfo();
     void DX12SetVSync(bool enabled);
     void DX12SetPaperWhite(float nits);
+    enum class BlendFactor : uint8_t {
+        Zero,
+        One,
+        SrcColor,
+        OneMinusSrcColor,
+        SrcAlpha,
+        OneMinusSrcAlpha,
+        DstAlpha,
+        OneMinusDstAlpha,
+        DstColor,
+        OneMinusDstColor,
+        SrcAlphaSaturate,
+    };
+
+    enum class BlendOp : uint8_t {
+        Add,
+        Subtract,
+        ReverseSubtract,
+        Min,
+        Max,
+    };
+
+    struct BlendState {
+        BlendFactor src{ BlendFactor::One };
+        BlendFactor dst{ BlendFactor::OneMinusSrcAlpha };
+        BlendOp op{ BlendOp::Add };
+        bool operator==(BlendState const&) const = default;
+    };
+
+    enum class TextureFilter : uint8_t {
+        Nearest,
+        Linear,
+    };
+
+    enum class TextureWrap : uint8_t {
+        Clamp,
+        Repeat,
+    };
+
+    enum class TextureFormat : uint8_t {
+        R8,
+        RGB8,
+        RGBA8,
+    };
+
     // Compose into the real swapchain buffer without presenting (also for readback).
     void DX12Compose();
     void DX12Clear(RGBA8 color);
     void DX12Viewport(int width, int height, int x = 0, int y = 0);
     void DX12Present();
     void DX12Shutdown();
-    void DX12SetBlend(std::array<uint32_t, 3> const& args);
+    void DX12SetBlend(BlendState const& state);
 
     void DX12BindBackBuffer();
     void DX12GetRenderTargetSize(int& width, int& height);
@@ -144,6 +189,7 @@ namespace xx {
         constexpr DX12Bytecode(unsigned char const (&bytes)[N]) : data(bytes), size(N) {}
         constexpr DX12Bytecode(void const* d, size_t s) : data(d), size(s) {}
     };
+    DX12Bytecode DX12GetShaderBytecode(size_t offset, size_t size);
 
     struct DX12Binding {
         D3D12_ROOT_PARAMETER_TYPE type{};
@@ -256,7 +302,7 @@ namespace xx {
     inline void DXPresent() { DX12Present(); }
     inline void DXShutdown() { DX12Shutdown(); }
     inline auto DXGetDevice() { return DX12GetDevice(); }
-    inline void DXSetBlend(std::array<uint32_t, 3> const& args) { DX12SetBlend(args); }
+    inline void DXSetBlend(BlendState const& state) { DX12SetBlend(state); }
     inline void DXBindBackBuffer() { DX12BindBackBuffer(); }
     inline void DXGetRenderTargetSize(int& width, int& height) { DX12GetRenderTargetSize(width, height); }
     inline void DXSetScissorEnabled(bool enabled) { DX12SetScissorEnabled(enabled); }
@@ -268,105 +314,80 @@ namespace xx {
     inline void DXDepthTestEnd() { DX12DepthTestEnd(); }
     inline void DXUnbindShaderResources() { DX12UnbindShaderResources(); }
 
-    // Narrow compatibility constants and texture/framebuffer wrappers (merged from xx_gl.h).
-    inline constexpr uint32_t GL_ZERO = 0;
-    inline constexpr uint32_t GL_ONE = 1;
-    inline constexpr uint32_t GL_SRC_COLOR = 0x0300;
-    inline constexpr uint32_t GL_ONE_MINUS_SRC_COLOR = 0x0301;
-    inline constexpr uint32_t GL_SRC_ALPHA = 0x0302;
-    inline constexpr uint32_t GL_ONE_MINUS_SRC_ALPHA = 0x0303;
-    inline constexpr uint32_t GL_DST_ALPHA = 0x0304;
-    inline constexpr uint32_t GL_ONE_MINUS_DST_ALPHA = 0x0305;
-    inline constexpr uint32_t GL_DST_COLOR = 0x0306;
-    inline constexpr uint32_t GL_ONE_MINUS_DST_COLOR = 0x0307;
-    inline constexpr uint32_t GL_SRC_ALPHA_SATURATE = 0x0308;
-    inline constexpr uint32_t GL_FUNC_ADD = 0x8006;
-    inline constexpr uint32_t GL_FUNC_SUBTRACT = 0x800A;
-    inline constexpr uint32_t GL_FUNC_REVERSE_SUBTRACT = 0x800B;
-    inline constexpr uint32_t GL_MIN = 0x8007;
-    inline constexpr uint32_t GL_MAX = 0x8008;
-    inline constexpr uint32_t GL_NEAREST = 0x2600;
-    inline constexpr uint32_t GL_LINEAR = 0x2601;
-    inline constexpr uint32_t GL_REPEAT = 0x2901;
-    inline constexpr uint32_t GL_CLAMP_TO_EDGE = 0x812F;
-    inline constexpr uint32_t GL_RGB = 0x1907;
-    inline constexpr uint32_t GL_RED = 0x1903;
-    inline constexpr uint32_t GL_RGBA = 0x1908;
-
-    struct GLTexture {
+    struct Texture {
         DX12Texture texture;
         D3D12_SAMPLER_DESC sampler{};
         XY size{};
 
-        GLTexture() = default;
-        GLTexture(GLTexture const&) = delete;
-        GLTexture& operator=(GLTexture const&) = delete;
-        GLTexture(GLTexture&&) noexcept = default;
-        GLTexture& operator=(GLTexture&&) noexcept = default;
+        Texture() = default;
+        Texture(Texture const&) = delete;
+        Texture& operator=(Texture const&) = delete;
+        Texture(Texture&&) noexcept = default;
+        Texture& operator=(Texture&&) noexcept = default;
 
         UVRect Rect() const { return { 0, 0, static_cast<uint16_t>(size.x), static_cast<uint16_t>(size.y) }; }
         operator XY () const { return size; }
         operator XYu () const { return size; }
         operator UVRect () const { return Rect(); }
-        operator GLTexture* () { return this; }
-        operator GLTexture const* () const { return this; }
+        operator Texture* () { return this; }
+        operator Texture const* () const { return this; }
 
         void Make(XY size_, bool hasAlpha_ = true);
-        void SetParm(uint32_t minFilter, uint32_t magFilter, uint32_t sWrap, uint32_t tWrap);
-        void SetParm(uint32_t minmagFilter = GL_NEAREST, uint32_t stWrap = GL_CLAMP_TO_EDGE);
+        void SetParm(TextureFilter minFilter, TextureFilter magFilter, TextureWrap sWrap, TextureWrap tWrap);
+        void SetParm(TextureFilter minmagFilter = TextureFilter::Nearest, TextureWrap stWrap = TextureWrap::Clamp);
         void TryGenerateMipmap();
     };
 
-    inline void DX12BindTexture(UINT slot, GLTexture const& texture) {
+    inline void DX12BindTexture(UINT slot, Texture const& texture) {
         DX12BindTexture(slot, texture.texture, texture.sampler);
     }
 
-    inline void DXBindTexture(UINT slot, GLTexture const& texture) {
+    inline void DXBindTexture(UINT slot, Texture const& texture) {
         DX12BindTexture(slot, texture);
     }
 
-    inline DX12BindlessIndices DX12RegisterBindlessTexture(GLTexture const& texture) {
+    inline DX12BindlessIndices DX12RegisterBindlessTexture(Texture const& texture) {
         return DX12RegisterBindlessTexture(texture.texture, texture.sampler);
     }
 
-    using TextureHandle = GLTexture*;
+    using TextureHandle = Texture*;
 
-    struct GLVertTexture : GLTexture {
+    struct VertTexture : Texture {
         int32_t numVerts{}, numFrames{};
-        GLVertTexture() = default;
-        GLVertTexture(GLVertTexture const&) = delete;
-        GLVertTexture& operator=(GLVertTexture const&) = delete;
-        GLVertTexture(GLVertTexture&&) noexcept = default;
-        GLVertTexture& operator=(GLVertTexture&&) noexcept = default;
+        VertTexture() = default;
+        VertTexture(VertTexture const&) = delete;
+        VertTexture& operator=(VertTexture const&) = delete;
+        VertTexture(VertTexture&&) noexcept = default;
+        VertTexture& operator=(VertTexture&&) noexcept = default;
     };
 
-    struct GLTiledTexture : GLTexture {
+    struct TiledTexture : Texture {
         XYi mapSize{};
-        GLTiledTexture() = default;
-        GLTiledTexture(GLTiledTexture const&) = delete;
-        GLTiledTexture& operator=(GLTiledTexture const&) = delete;
-        GLTiledTexture(GLTiledTexture&&) noexcept = default;
-        GLTiledTexture& operator=(GLTiledTexture&&) noexcept = default;
+        TiledTexture() = default;
+        TiledTexture(TiledTexture const&) = delete;
+        TiledTexture& operator=(TiledTexture const&) = delete;
+        TiledTexture(TiledTexture&&) noexcept = default;
+        TiledTexture& operator=(TiledTexture&&) noexcept = default;
     };
 
-    struct GLFrameBuffer {
+    struct FrameBufferObj {
         DX12Texture view;
     };
 
-    inline void DXClearTarget(decltype(GLFrameBuffer::view) const& view, float const* color) {
+    inline void DXClearTarget(decltype(FrameBufferObj::view) const& view, float const* color) {
         DX12ClearTarget(view, color);
     }
 
-    GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat, uint32_t mipLevels = 1);
-    GLTexture LoadGLTexture(void* buf, size_t len, bool pngAutoPremultiplyAlpha = false);
-    GLTexture LoadGLTexture(Span data, bool pngAutoPremultiplyAlpha = false);
-    GLFrameBuffer MakeGLFrameBuffer();
-    void BindGLFrameBufferTexture(GLFrameBuffer& framebuffer, GLTexture& texture);
-    void UnbindGLFrameBuffer();
+    Texture LoadTexture(void* data, int width, int height, TextureFormat colorFormat, uint32_t mipLevels = 1);
+    Texture LoadTexture(void* buf, size_t len, bool pngAutoPremultiplyAlpha = false);
+    Texture LoadTexture(Span data, bool pngAutoPremultiplyAlpha = false);
+    FrameBufferObj MakeFrameBuffer();
+    void BindFrameBufferTexture(FrameBufferObj& framebuffer, Texture& texture);
+    void UnbindFrameBuffer();
     // Read a top-left-origin RGBA8 rectangle into tightly packed, top-to-bottom rows.
-    void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int width, int height);
+    void FrameBufferSaveTo(Data& target, Texture& texture, int x, int y, int width, int height);
 
-    GLVertTexture LoadGLVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames);
-    GLTiledTexture LoadGLTiledTexture(std::array<uint8_t, 2>* data, int width, int height, XYi mapSize);
+    VertTexture LoadVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames);
+    TiledTexture LoadTiledTexture(std::array<uint8_t, 2>* data, int width, int height, XYi mapSize);
 }
 

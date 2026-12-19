@@ -36,7 +36,7 @@ namespace xx {
 	}
 
 	void EffectText::Draw(Shader_Numbers& shader_, Camera& cam_) {
-		data.pos = cam_.ToGLPos(pos);
+		data.pos = cam_.ToScreenPos(pos);
 		data.scale = cam_.scale * scale;
 		shader_.Draw(data);
 	}

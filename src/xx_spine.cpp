@@ -128,7 +128,7 @@ namespace xx {
 		, float timeBegin_
 		, float timeEnd_
 	) {
-		Shared<GLTexture> t;
+		Shared<Texture> t;
 		spine::SkeletonData* s{};
 		if (auto&& iter = gSpineEnv.skeletonDatas.find(filePrefix + ".skel"); iter != gSpineEnv.skeletonDatas.end()) {
 			s = iter->second.get();

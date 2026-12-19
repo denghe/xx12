@@ -395,7 +395,7 @@ namespace xx {
 		auto a = uint8_t(255.f * std::abs(brightness) * std::clamp(alpha, 0.f, 1.f));
 		if (!a) return;
 		// The default UI blend expects premultiplied white.
-		uint8_t rgb = brightness < 0 ? 0 : g.blend[0] == GL_SRC_ALPHA ? 255 : a;
+		uint8_t rgb = brightness < 0 ? 0 : g.blend.src == BlendFactor::SrcAlpha ? 255 : a;
 		g.Quad().Draw(frame, frame.uvRect, lo, 0, (hi - lo) / frame.Size(), 0, 1.f, { rgb, rgb, rgb, a });
 	}
 

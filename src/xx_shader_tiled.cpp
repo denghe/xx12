@@ -52,7 +52,7 @@ void Shader_Tiled::Commit() {
     count = 0;
 }
 
-Shader_TiledData* Shader_Tiled::Alloc(TextureHandle tex, GLTiledTexture* tiled) {
+Shader_TiledData* Shader_Tiled::Alloc(TextureHandle tex, TiledTexture* tiled) {
     assert(GameBase::instance->shader == this && tex && tiled);
     if (count + 1 > bufLen || (lastTexture && lastTexture != tex) || (lastTiledTexture && lastTiledTexture != tiled)) Commit();
     lastTexture = tex;
@@ -62,7 +62,7 @@ Shader_TiledData* Shader_Tiled::Alloc(TextureHandle tex, GLTiledTexture* tiled) 
     return out;
 }
 
-Shader_TiledData* Shader_Tiled::Alloc(Shared<GLTexture> const& sample, Shared<GLTiledTexture> const& tiled) {
+Shader_TiledData* Shader_Tiled::Alloc(Shared<Texture> const& sample, Shared<TiledTexture> const& tiled) {
     return Alloc(sample.pointer, tiled.pointer);
 }
 

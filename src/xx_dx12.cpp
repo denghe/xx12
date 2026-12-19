@@ -1,4 +1,6 @@
 #include "xx_dx12.h"
+#include "xx_zstd.h"
+#include "shaders/pack.h"
 #include "shaders/compositor.vs.h"
 #include "shaders/compositor.ps.h"
 #include <algorithm>
@@ -308,31 +310,31 @@ void DX12WaitIdle() {
 }
 
 namespace {
-    D3D12_BLEND ToBlendFactor(uint32_t value) {
+    D3D12_BLEND ToBlendFactor(BlendFactor value) {
         switch (value) {
-        case 0: return D3D12_BLEND_ZERO;
-        case 1: return D3D12_BLEND_ONE;
-        case 0x0302: return D3D12_BLEND_SRC_ALPHA;
-        case 0x0303: return D3D12_BLEND_INV_SRC_ALPHA;
-        case 0x0304: return D3D12_BLEND_DEST_ALPHA;
-        case 0x0305: return D3D12_BLEND_INV_DEST_ALPHA;
-        case 0x0306: return D3D12_BLEND_DEST_COLOR;
-        case 0x0307: return D3D12_BLEND_INV_DEST_COLOR;
-        case 0x0300: return D3D12_BLEND_SRC_COLOR;
-        case 0x0301: return D3D12_BLEND_INV_SRC_COLOR;
-        case 0x0308: return D3D12_BLEND_SRC_ALPHA_SAT;
-        default: XX_THROW(std::format("Unsupported legacy blend factor: {}", value));
+        case BlendFactor::Zero: return D3D12_BLEND_ZERO;
+        case BlendFactor::One: return D3D12_BLEND_ONE;
+        case BlendFactor::SrcAlpha: return D3D12_BLEND_SRC_ALPHA;
+        case BlendFactor::OneMinusSrcAlpha: return D3D12_BLEND_INV_SRC_ALPHA;
+        case BlendFactor::DstAlpha: return D3D12_BLEND_DEST_ALPHA;
+        case BlendFactor::OneMinusDstAlpha: return D3D12_BLEND_INV_DEST_ALPHA;
+        case BlendFactor::DstColor: return D3D12_BLEND_DEST_COLOR;
+        case BlendFactor::OneMinusDstColor: return D3D12_BLEND_INV_DEST_COLOR;
+        case BlendFactor::SrcColor: return D3D12_BLEND_SRC_COLOR;
+        case BlendFactor::OneMinusSrcColor: return D3D12_BLEND_INV_SRC_COLOR;
+        case BlendFactor::SrcAlphaSaturate: return D3D12_BLEND_SRC_ALPHA_SAT;
+        default: XX_THROW(std::format("Unsupported blend factor: {}", static_cast<uint8_t>(value)));
         }
     }
 
-    D3D12_BLEND_OP ToBlendOp(uint32_t value) {
+    D3D12_BLEND_OP ToBlendOp(BlendOp value) {
         switch (value) {
-        case 0x8006: return D3D12_BLEND_OP_ADD;
-        case 0x800A: return D3D12_BLEND_OP_SUBTRACT;
-        case 0x800B: return D3D12_BLEND_OP_REV_SUBTRACT;
-        case 0x8007: return D3D12_BLEND_OP_MIN;
-        case 0x8008: return D3D12_BLEND_OP_MAX;
-        default: XX_THROW(std::format("Unsupported legacy blend operation: {}", value));
+        case BlendOp::Add: return D3D12_BLEND_OP_ADD;
+        case BlendOp::Subtract: return D3D12_BLEND_OP_SUBTRACT;
+        case BlendOp::ReverseSubtract: return D3D12_BLEND_OP_REV_SUBTRACT;
+        case BlendOp::Min: return D3D12_BLEND_OP_MIN;
+        case BlendOp::Max: return D3D12_BLEND_OP_MAX;
+        default: XX_THROW(std::format("Unsupported blend operation: {}", static_cast<uint8_t>(value)));
         }
     }
 
@@ -576,7 +578,7 @@ void DX12SetRasterizer(D3D12_CULL_MODE cull, bool frontCCW, bool multisample) {
 
 void DX12SetBlendDesc(D3D12_RENDER_TARGET_BLEND_DESC const& desc) { dx->graphics.blend = desc; }
 
-void DX12SetBlend(std::array<uint32_t, 3> const& args) {
+void DX12SetBlend(BlendState const& state) {
     if (!dx) return;
     auto alpha = [](D3D12_BLEND factor) {
         switch (factor) {
@@ -588,9 +590,9 @@ void DX12SetBlend(std::array<uint32_t, 3> const& args) {
         }
     };
     D3D12_RENDER_TARGET_BLEND_DESC desc{};
-    desc.SrcBlend = ToBlendFactor(args[0]);
-    desc.DestBlend = ToBlendFactor(args[1]);
-    desc.BlendOp = ToBlendOp(args[2]);
+    desc.SrcBlend = ToBlendFactor(state.src);
+    desc.DestBlend = ToBlendFactor(state.dst);
+    desc.BlendOp = ToBlendOp(state.op);
     desc.BlendEnable = !(desc.SrcBlend == D3D12_BLEND_ONE && desc.DestBlend == D3D12_BLEND_ZERO
         && desc.BlendOp == D3D12_BLEND_OP_ADD);
     desc.SrcBlendAlpha = alpha(desc.SrcBlend);
@@ -923,6 +925,16 @@ DX12Pipeline::~DX12Pipeline() = default;
 DX12Pipeline::DX12Pipeline(DX12Pipeline&&) noexcept = default;
 DX12Pipeline& DX12Pipeline::operator=(DX12Pipeline&&) noexcept = default;
 void DX12Pipeline::Reset() { impl.reset(); }
+
+DX12Bytecode DX12GetShaderBytecode(size_t offset, size_t size) {
+    static Data const unpacked = [] {
+        Data d;
+        ZstdDecompress(Span(const_cast<uint8_t*>(shader_pack::zst), sizeof(shader_pack::zst)), d);
+        return d;
+    }();
+    if (offset + size > unpacked.len) XX_THROW("Invalid shader pack slice");
+    return { unpacked.buf + offset, size };
+}
 
 void DX12Pipeline::Init(DX12Bytecode vs, DX12Bytecode ps,
     std::initializer_list<DX12Binding> bindings,
@@ -1336,7 +1348,7 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
             DX12Binding::Texture(0),
             DX12Binding::Sampler(0),
         });
-        DX12SetBlend({ 1, 0x0303, 0x8006 });
+        DX12SetBlend({ BlendFactor::One, BlendFactor::OneMinusSrcAlpha, BlendOp::Add });
     }
     catch (...) {
         DX12Shutdown();
@@ -1398,7 +1410,7 @@ void DX12Compose() {
     if (!output) return;
     auto blend = dx->graphics.blend;
     DX12BindRenderTarget(output);
-    DX12SetBlend({ 1, 0, 0x8006 });
+    DX12SetBlend({ BlendFactor::One, BlendFactor::Zero, BlendOp::Add });
     dx->compositor.Bind();
     float constants[]{ dx->paperWhiteNits / 80.f, dx->hdrActive ? 1.f : 0.f, 0, 0 };
     dx->compositor.SetConstants(0, constants, sizeof(constants));
@@ -1428,35 +1440,35 @@ void DX12Shutdown() {
     dx = nullptr;
 }
 
-// --- GL compatibility helpers (merged from xx_gl.cpp) ---
+// --- Texture / framebuffer helpers ---
 namespace {
 
-    D3D12_FILTER GLToFilter(uint32_t filter) {
+    D3D12_FILTER ToFilter(TextureFilter filter) {
         switch (filter) {
-        case GL_NEAREST: return D3D12_FILTER_MIN_MAG_MIP_POINT;
-        case GL_LINEAR: return D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        default: throw std::format("Unsupported texture filter: {}", filter);
+        case TextureFilter::Nearest: return D3D12_FILTER_MIN_MAG_MIP_POINT;
+        case TextureFilter::Linear: return D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        default: throw std::format("Unsupported texture filter: {}", static_cast<uint8_t>(filter));
         }
     }
 
-    D3D12_TEXTURE_ADDRESS_MODE GLToAddress(uint32_t mode) {
+    D3D12_TEXTURE_ADDRESS_MODE ToAddress(TextureWrap mode) {
         switch (mode) {
-        case GL_REPEAT: return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        case GL_CLAMP_TO_EDGE: return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        default: throw std::format("Unsupported texture address mode: {}", mode);
+        case TextureWrap::Repeat: return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        case TextureWrap::Clamp: return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        default: throw std::format("Unsupported texture address mode: {}", static_cast<uint8_t>(mode));
         }
     }
 
-    void GLCreateSampler(GLTexture& texture, uint32_t minFilter, uint32_t magFilter, uint32_t sWrap, uint32_t tWrap) {
+    void CreateSampler(Texture& texture, TextureFilter minFilter, TextureFilter magFilter, TextureWrap sWrap, TextureWrap tWrap) {
         auto& desc = texture.sampler;
-        desc.Filter = GLToFilter(minFilter);
+        desc.Filter = ToFilter(minFilter);
         if (magFilter != minFilter) {
-            GLToFilter(magFilter);
-            desc.Filter = minFilter == GL_NEAREST ? D3D12_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT
-                                                  : D3D12_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR;
+            ToFilter(magFilter);
+            desc.Filter = minFilter == TextureFilter::Nearest ? D3D12_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT
+                                                              : D3D12_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR;
         }
-        desc.AddressU = GLToAddress(sWrap);
-        desc.AddressV = GLToAddress(tWrap);
+        desc.AddressU = ToAddress(sWrap);
+        desc.AddressV = ToAddress(tWrap);
         desc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         desc.MipLODBias = 0;
         desc.MaxAnisotropy = 1;
@@ -1465,48 +1477,48 @@ namespace {
         desc.MaxLOD = D3D12_FLOAT32_MAX;
     }
 
-    void GLCreateTexture(GLTexture& out, int width, int height, DXGI_FORMAT format,
+    void CreateTexture(Texture& out, int width, int height, DXGI_FORMAT format,
         void const* data, UINT rowPitch, bool renderTarget, UINT mipLevels = 1) {
         if (width <= 0 || height <= 0) throw std::string("Invalid texture dimensions");
         out.texture.Init(width, height, format, renderTarget, 1, {}, mipLevels);
         if (data) out.texture.Upload(data, rowPitch, 0);
         out.size = { static_cast<float>(width), static_cast<float>(height) };
-        GLCreateSampler(out, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
+        CreateSampler(out, TextureFilter::Nearest, TextureFilter::Nearest, TextureWrap::Clamp, TextureWrap::Clamp);
     }
 
 }
 
-void GLTexture::Make(XY size_, bool /*hasAlpha*/) {
+void Texture::Make(XY size_, bool /*hasAlpha*/) {
     assert(!texture);
-    GLCreateTexture(*this, static_cast<int>(size_.x), static_cast<int>(size_.y),
+    CreateTexture(*this, static_cast<int>(size_.x), static_cast<int>(size_.y),
         DXGI_FORMAT_R8G8B8A8_UNORM, nullptr, 0, true);
     size = size_;
 }
 
-void GLTexture::SetParm(uint32_t minFilter, uint32_t magFilter, uint32_t sWrap, uint32_t tWrap) {
-    GLCreateSampler(*this, minFilter, magFilter, sWrap, tWrap);
+void Texture::SetParm(TextureFilter minFilter, TextureFilter magFilter, TextureWrap sWrap, TextureWrap tWrap) {
+    CreateSampler(*this, minFilter, magFilter, sWrap, tWrap);
 }
 
-void GLTexture::SetParm(uint32_t minmagFilter, uint32_t stWrap) {
+void Texture::SetParm(TextureFilter minmagFilter, TextureWrap stWrap) {
     SetParm(minmagFilter, minmagFilter, stWrap, stWrap);
 }
 
-void GLTexture::TryGenerateMipmap() {
+void Texture::TryGenerateMipmap() {
 }
 
-GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat, uint32_t mipLevels) {
+Texture LoadTexture(void* data, int width, int height, TextureFormat colorFormat, uint32_t mipLevels) {
     constexpr int maxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
     if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension) throw std::string("Invalid texture dimensions");
-    GLTexture texture;
+    Texture texture;
     if (!data) {
         texture.Make({ static_cast<float>(width), static_cast<float>(height) }, true);
         return texture;
     }
-    if (colorFormat == GL_RED) {
+    if (colorFormat == TextureFormat::R8) {
         uint32_t maxMips = 1;
         for (int s = std::max(width, height); s > 1; s >>= 1) ++maxMips;
         uint32_t mips = std::clamp(mipLevels, 1u, maxMips);
-        GLCreateTexture(texture, width, height, DXGI_FORMAT_R8_UNORM, data, width, false, mips);
+        CreateTexture(texture, width, height, DXGI_FORMAT_R8_UNORM, data, width, false, mips);
         if (mips > 1) {
             std::vector<uint8_t> prev;
             std::vector<uint8_t> curr;
@@ -1541,7 +1553,7 @@ GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat,
     }
     std::vector<uint8_t> rgba;
     auto src = static_cast<uint8_t const*>(data);
-    if (colorFormat == GL_RGB) {
+    if (colorFormat == TextureFormat::RGB8) {
         rgba.resize(size_t(width) * height * 4);
         for (int i = 0; i < width * height; ++i) {
             rgba[i * 4 + 0] = src[i * 3 + 0];
@@ -1550,14 +1562,14 @@ GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat,
             rgba[i * 4 + 3] = 255;
         }
         src = rgba.data();
-    } else if (colorFormat != GL_RGBA) {
+    } else if (colorFormat != TextureFormat::RGBA8) {
         throw std::string("Unsupported pixel source format");
     }
-    GLCreateTexture(texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, src, width * 4, false);
+    CreateTexture(texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, src, width * 4, false);
     return texture;
 }
 
-GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) {
+Texture LoadTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) {
     if (!buf_ || len_ < 4) throw std::string("Image data is too short");
     if (len_ > UINT_MAX) throw std::string("Image data is too large");
     std::string_view buf(static_cast<char const*>(buf_), len_);
@@ -1608,8 +1620,8 @@ GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) 
         CheckDX(converter->CopyPixels(nullptr, rowPitch,
             static_cast<UINT>(pixels.size()), pixels.data()), "Copy WIC pixels");
 
-        GLTexture texture;
-        GLCreateTexture(texture, static_cast<int>(width), static_cast<int>(height),
+        Texture texture;
+        CreateTexture(texture, static_cast<int>(width), static_cast<int>(height),
             DXGI_FORMAT_R8G8B8A8_UNORM, pixels.data(), rowPitch, false);
         return texture;
     }
@@ -1617,24 +1629,24 @@ GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) 
     throw std::string("Unsupported image format");
 }
 
-GLTexture LoadGLTexture(Span data, bool pngAutoPremultiplyAlpha) {
-    return LoadGLTexture(data.buf, data.len, pngAutoPremultiplyAlpha);
+Texture LoadTexture(Span data, bool pngAutoPremultiplyAlpha) {
+    return LoadTexture(data.buf, data.len, pngAutoPremultiplyAlpha);
 }
 
-GLFrameBuffer MakeGLFrameBuffer() {
+FrameBufferObj MakeFrameBuffer() {
     return {};
 }
 
-void BindGLFrameBufferTexture(GLFrameBuffer& framebuffer, GLTexture& texture) {
+void BindFrameBufferTexture(FrameBufferObj& framebuffer, Texture& texture) {
     framebuffer.view = texture.texture;
     DX12BindRenderTarget(framebuffer.view);
 }
 
-void UnbindGLFrameBuffer() {
+void UnbindFrameBuffer() {
     DXBindBackBuffer();
 }
 
-void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int width, int height) {
+void FrameBufferSaveTo(Data& target, Texture& texture, int x, int y, int width, int height) {
     if (!texture.texture || width <= 0 || height <= 0) return;
     auto desc = texture.texture.GetDesc();
     if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || x < 0 || y < 0 ||
@@ -1644,17 +1656,17 @@ void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int wid
     texture.texture.Read(target.buf, width * 4, x, y, width, height);
 }
 
-GLVertTexture LoadGLVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames) {
-    GLVertTexture texture;
-    GLCreateTexture(texture, width, height, DXGI_FORMAT_R32G32B32A32_FLOAT, data, width * 16, false);
+VertTexture LoadVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames) {
+    VertTexture texture;
+    CreateTexture(texture, width, height, DXGI_FORMAT_R32G32B32A32_FLOAT, data, width * 16, false);
     texture.numVerts = numVerts;
     texture.numFrames = numFrames;
     return texture;
 }
 
-GLTiledTexture LoadGLTiledTexture(std::array<uint8_t, 2>* data, int width, int height, XYi mapSize) {
-    GLTiledTexture texture;
-    GLCreateTexture(texture, width, height, DXGI_FORMAT_R8G8_UINT, data, width * 2, false);
+TiledTexture LoadTiledTexture(std::array<uint8_t, 2>* data, int width, int height, XYi mapSize) {
+    TiledTexture texture;
+    CreateTexture(texture, width, height, DXGI_FORMAT_R8G8_UINT, data, width * 2, false);
     texture.mapSize = mapSize;
     return texture;
 }

@@ -40,7 +40,7 @@ namespace xx {
 
         // Override these callbacks as needed.
         virtual void Init() {}
-        virtual void GLInit() {}
+        virtual void GfxInit() {}
         virtual void Update() {}
         // Update logic and layout before this optional rendering phase.
         virtual void Draw() {}
@@ -85,9 +85,9 @@ namespace xx {
 
         DXOutputConfig outputConfig;                    // initial presentation settings
         RGBA8 clearColor{};									// for glClearColor
-        //std::array<uint32_t, 3> blendDefault{ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD };
-		std::array<uint32_t, 3> blendDefault{ GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD };            // premultiplied alpha
-        std::array<uint32_t, 3> blend{ blendDefault };
+        //BlendState blendDefault{ BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha, BlendOp::Add };
+		BlendState blendDefault{ BlendFactor::One, BlendFactor::OneMinusSrcAlpha, BlendOp::Add };            // premultiplied alpha
+        BlendState blend{ blendDefault };
 
         float time{}, delta{};								// Typically used for UI logic.
         int32_t drawVerts{}, drawCall{}, drawFPS{};			// counters
@@ -130,7 +130,7 @@ namespace xx {
         List<Weak<Node>> uiLayoutUpdates;
         List<Weak<Node>> uiModalStack;
         Frame uiTextInputRect;
-        ColorPickerFrames uiColorPickerFrames;              // Initialized before GLInit; can be packed with other UI frames.
+        ColorPickerFrames uiColorPickerFrames;              // Initialized before GfxInit; can be packed with other UI frames.
         Frame uiCursor;                                     // Reset to the arrow before UI updates; when tex is non-null, hide the system cursor and draw this frame.
         Frame uiCursor_arrow, uiCursor_hand;                // Set by the user.
 
@@ -165,7 +165,7 @@ namespace xx {
 
         // Embedded resources.
         struct {
-            GLTexture png_numbers;
+            Texture png_numbers;
         } embed;
 
         void ExecuteDelayUpdates();
@@ -235,21 +235,21 @@ namespace xx {
         Data LoadDataFromData(Span d);
 
         // Decompress automatically when needed.
-        Shared<GLTexture> LoadTextureFromData(void* buf_, size_t len_, bool pngAutoPremultiplyAlpl_a = true);
-        Shared<GLTexture> LoadTextureFromData(Span d, bool pngAutoPremultiplyAlpla_ = true);
+        Shared<Texture> LoadTextureFromData(void* buf_, size_t len_, bool pngAutoPremultiplyAlpl_a = true);
+        Shared<Texture> LoadTextureFromData(Span d, bool pngAutoPremultiplyAlpla_ = true);
 
-        Shared<GLTexture> LoadTexture(std::string_view fn_, bool pngAutoPremultiplyAlpla_ = true);
+        Shared<Texture> LoadTexture(std::string_view fn_, bool pngAutoPremultiplyAlpla_ = true);
 
 #if 0
 		void FixAMDGraphicsCardBugs();
 #endif
         void ResizeCalc();  // Recalculate layout after a window resize.
         void SetWindowSize(XY siz); // for framebuffer only
-        void GLViewport();
-        void GLClear(RGBA8 c);
-        void SetDefaultGLClearColor(RGBA8 c = {});
-        void GLBlendFunc(std::array<uint32_t, 3> const& args);
-        void GLBlendFunc();
+        void Viewport();
+        void Clear(RGBA8 c);
+        void SetDefaultClearColor(RGBA8 c = {});
+        void BlendFunc(BlendState const& state);
+        void BlendFunc();
         void SetBlendPremultipliedAlpha(bool e_ = true);
         void SetDefaultBlendPremultipliedAlpha(bool e_ = true);
 
@@ -289,7 +289,7 @@ namespace xx {
 
         void SetMousePointerVisible(bool visible_);
         // Set client size limits and enlarge an undersized window. Omitted size uses designSize.
-        // Call after window creation (e.g. GLInit).
+        // Call after window creation (e.g. GfxInit).
         void SetMinimumWindowSize(XY size_ = {});
         void SetFullScreenMode(XY size_ = {});
         void SetWindowMode(XY size_ = {});

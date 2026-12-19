@@ -10,7 +10,7 @@ void Game::Init() {
 	CoutN(std::filesystem::current_path());
 }
 
-void Game::GLInit() {
+void Game::GfxInit() {
 	SetMinimumWindowSize();
 
 	// Build 128px BMFont from Windows system font using embedded 3500.txt whitelist.

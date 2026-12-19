@@ -29,12 +29,12 @@ namespace xx {
 		_1_scale = 1.f / scale;
 	}
 
-	XY Camera::ToGLPos(XY logicPos_) const {
+	XY Camera::ToScreenPos(XY logicPos_) const {
 		return (logicPos_ - original - offset).FlipY() * scale;
 	}
 
-	XY Camera::ToLogicPos(XY glPos_) const {
-		return { glPos_.x * _1_scale + original.x + offset.x, -glPos_.y * _1_scale + original.y + offset.y };
+	XY Camera::ToLogicPos(XY screenPos_) const {
+		return { screenPos_.x * _1_scale + original.x + offset.x, -screenPos_.y * _1_scale + original.y + offset.y };
 	}
 
 }

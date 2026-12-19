@@ -7,7 +7,7 @@ namespace xx {
 	
     // Frame part 1
     struct FrameTex {
-        Shared<GLTexture> tex;
+        Shared<Texture> tex;
     };
 
     // Frame part 2
@@ -38,13 +38,13 @@ namespace xx {
         operator XY const& () const;
         operator bool () const;
         XY Size() const;
-        void operator=(Shared<GLTexture> t);
+        void operator=(Shared<Texture> t);
 
-        Frame(Shared<GLTexture> t);
-        Frame(Shared<GLTexture> t, int32_t x, int32_t y, int32_t w, int32_t h, XY a = 0.5f, int32_t e = 0);
+        Frame(Shared<Texture> t);
+        Frame(Shared<Texture> t, int32_t x, int32_t y, int32_t w, int32_t h, XY a = 0.5f, int32_t e = 0);
 
         XY CalcTrimAnchor(XY a) const;
-        void Fill(Shared<GLTexture> const& t_, FrameData const& d_);
+        void Fill(Shared<Texture> const& t_, FrameData const& d_);
         void Clear();
     };
 

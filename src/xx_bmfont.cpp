@@ -438,9 +438,9 @@ namespace xx {
         glyphPages.reserve(uniqueChars.size());
 
         auto flushPage = [&](bool clearAfter) -> uint8_t {
-            auto tex = MakeShared<GLTexture>(
-                LoadGLTexture(pageBuf.data(), cPageSize, cPageSize, GL_RED, cMipLevels));
-            tex->SetParm(GL_LINEAR, GL_CLAMP_TO_EDGE);
+            auto tex = MakeShared<Texture>(
+                LoadTexture(pageBuf.data(), cPageSize, cPageSize, TextureFormat::R8, cMipLevels));
+            tex->SetParm(TextureFilter::Linear, TextureWrap::Clamp);
             auto pageIdx = static_cast<uint8_t>(texs.len);
             texs.Emplace(std::move(tex));
             if (clearAfter) {

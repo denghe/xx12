@@ -41,7 +41,7 @@ void Shader_TexVert::Commit() {
     count = 0;
 }
 
-Shader_TexVertData* Shader_TexVert::Alloc(Shared<GLTexture> tex, Shared<GLVertTexture> const& vertTex, int32_t num_) {
+Shader_TexVertData* Shader_TexVert::Alloc(Shared<Texture> tex, Shared<VertTexture> const& vertTex, int32_t num_) {
     assert(GameBase::instance->shader == this && tex && vertTex && num_ > 0 && num_ <= maxNums);
     auto texture = tex.pointer;
     auto vertexTexture = vertTex.pointer;

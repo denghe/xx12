@@ -13,7 +13,7 @@ namespace xx {
         void End() override;
         void Commit();
         Shader_QuadData* Alloc(TextureHandle texture, TextureHandle lightTexture, int32_t num_);
-        void Draw(Shared<GLTexture> tex, Shared<GLTexture> lightTex, RGBA8 color = RGBA8_White, float colorplus = 1.f);
+        void Draw(Shared<Texture> tex, Shared<Texture> lightTex, RGBA8 color = RGBA8_White, float colorplus = 1.f);
     };
 
 }

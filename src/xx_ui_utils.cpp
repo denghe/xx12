@@ -8,7 +8,7 @@ namespace xx {
 		ColorPickerFrames rtv;
 
 		uint8_t white[4]{ 255, 255, 255, 255 };
-		rtv.white = MakeShared<GLTexture>(LoadGLTexture(white, 1, 1, GL_RGBA));
+		rtv.white = MakeShared<Texture>(LoadTexture(white, 1, 1, TextureFormat::RGBA8));
 
 		// Premultiplied white with an alpha ramp; the quad shader multiplies
 		// the tint with it, so a black tint darkens and a color tint fades in.
@@ -18,8 +18,8 @@ namespace xx {
 			rampH[i * 4 + 0] = rampH[i * 4 + 1] = rampH[i * 4 + 2] = a;
 			rampH[i * 4 + 3] = a;
 		}
-		rtv.rampH = MakeShared<GLTexture>(LoadGLTexture(rampH.data(), cRampSize, 1, GL_RGBA));
-		rtv.rampH.tex->SetParm(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
+		rtv.rampH = MakeShared<Texture>(LoadTexture(rampH.data(), cRampSize, 1, TextureFormat::RGBA8));
+		rtv.rampH.tex->SetParm(TextureFilter::Linear, TextureFilter::Linear, TextureWrap::Clamp, TextureWrap::Clamp);
 
 		// Row 0 is the top of the quad: transparent at the top, opaque at the bottom.
 		std::vector<uint8_t> rampV(size_t(cRampSize) * 4);
@@ -28,8 +28,8 @@ namespace xx {
 			rampV[i * 4 + 0] = rampV[i * 4 + 1] = rampV[i * 4 + 2] = a;
 			rampV[i * 4 + 3] = a;
 		}
-		rtv.rampV = MakeShared<GLTexture>(LoadGLTexture(rampV.data(), 1, cRampSize, GL_RGBA));
-		rtv.rampV.tex->SetParm(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
+		rtv.rampV = MakeShared<Texture>(LoadTexture(rampV.data(), 1, cRampSize, TextureFormat::RGBA8));
+		rtv.rampV.tex->SetParm(TextureFilter::Linear, TextureFilter::Linear, TextureWrap::Clamp, TextureWrap::Clamp);
 
 		std::vector<uint8_t> hue(size_t(cRampSize) * 4);
 		for (int32_t i = 0; i < cRampSize; ++i) {
@@ -39,8 +39,8 @@ namespace xx {
 			hue[i * 4 + 2] = c.b;
 			hue[i * 4 + 3] = 255;
 		}
-		rtv.hue = MakeShared<GLTexture>(LoadGLTexture(hue.data(), cRampSize, 1, GL_RGBA));
-		rtv.hue.tex->SetParm(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
+		rtv.hue = MakeShared<Texture>(LoadTexture(hue.data(), cRampSize, 1, TextureFormat::RGBA8));
+		rtv.hue.tex->SetParm(TextureFilter::Linear, TextureFilter::Linear, TextureWrap::Clamp, TextureWrap::Clamp);
 
 		// One texel per cell. Shifting the source rect by one column selects the
 		// complementary mask so each checker color can have its own opacity.
@@ -51,7 +51,7 @@ namespace xx {
 				checker[y][x] = ((x + y) & 1) ? RGBA8_Zero : RGBA8_White;
 			}
 		}
-		rtv.checker = MakeShared<GLTexture>(LoadGLTexture(checker, side + 1, side, GL_RGBA));
+		rtv.checker = MakeShared<Texture>(LoadTexture(checker, side + 1, side, TextureFormat::RGBA8));
 		return rtv;
 	}
 

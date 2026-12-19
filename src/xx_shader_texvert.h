@@ -10,7 +10,7 @@ namespace xx {
         static constexpr int32_t vertCap{ 8192 };
         static constexpr int32_t maxNums{ 100000 };
         TextureHandle lastTexture{};
-        GLVertTexture* lastVertTexture{};
+        VertTexture* lastVertTexture{};
         uint32_t numVerts{};
         std::unique_ptr<Shader_TexVertData[]> data = std::make_unique_for_overwrite<Shader_TexVertData[]>(maxNums);
         int32_t count{};
@@ -18,7 +18,7 @@ namespace xx {
         void Begin() override;
         void End() override;
         void Commit();
-        Shader_TexVertData* Alloc(Shared<GLTexture> tex_, Shared<GLVertTexture> const& vertTex_, int32_t num_);
+        Shader_TexVertData* Alloc(Shared<Texture> tex_, Shared<VertTexture> const& vertTex_, int32_t num_);
     };
 
 }

@@ -65,27 +65,27 @@ namespace xx {
         ResizeCalc();
     }
 
-    void GameBase::GLViewport() {
+    void GameBase::Viewport() {
         DXViewport((int)windowSize.x, (int)windowSize.y);
     }
 
-    void GameBase::GLClear(RGBA8 c) {
+    void GameBase::Clear(RGBA8 c) {
         DXClear(c);
     }
 
-	void GameBase::SetDefaultGLClearColor(RGBA8 c) {
+	void GameBase::SetDefaultClearColor(RGBA8 c) {
 		clearColor = c;
 	}
 
-    void GameBase::GLBlendFunc(std::array<uint32_t, 3> const& args) {
-        if (blend != args) {
+    void GameBase::BlendFunc(BlendState const& state) {
+        if (blend != state) {
             ShaderEnd();
-            blend = args;
-            DXSetBlend(args);
+            blend = state;
+            DXSetBlend(state);
         }
     }
 
-    void GameBase::GLBlendFunc() {
+    void GameBase::BlendFunc() {
         blend = blendDefault;
         DXSetBlend(blendDefault);
     }
@@ -93,19 +93,19 @@ namespace xx {
 
     void GameBase::SetBlendPremultipliedAlpha(bool e_) {
         if (e_) {
-            GLBlendFunc({ GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD });
+            BlendFunc({ BlendFactor::One, BlendFactor::OneMinusSrcAlpha, BlendOp::Add });
         }
         else {
-            GLBlendFunc({ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD });
+            BlendFunc({ BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha, BlendOp::Add });
         }
     }
 
     void GameBase::SetDefaultBlendPremultipliedAlpha(bool e_) {
         if (e_) {
-            blendDefault = { GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD };
+            blendDefault = { BlendFactor::One, BlendFactor::OneMinusSrcAlpha, BlendOp::Add };
         }
         else {
-            blendDefault = { GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD };
+            blendDefault = { BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha, BlendOp::Add };
         }
     }
 
@@ -232,20 +232,20 @@ namespace xx {
 		return LoadDataFromData((uint8_t*)d.buf, d.len);
 	}
 
-    Shared<GLTexture> GameBase::LoadTextureFromData(void* buf_, size_t len_, bool pngAutoPremultiplyAlpla_) {
+    Shared<Texture> GameBase::LoadTextureFromData(void* buf_, size_t len_, bool pngAutoPremultiplyAlpla_) {
 		if (IsZstdCompressedData(buf_, len_)) {	// zstd
 			Data d;
 			ZstdDecompress({ (char*)buf_, len_ }, d);
-			return MakeShared<GLTexture>(LoadGLTexture(d));
+			return MakeShared<Texture>(xx::LoadTexture(d));
 		}
-        return MakeShared<GLTexture>(LoadGLTexture(buf_, len_, pngAutoPremultiplyAlpla_));
+        return MakeShared<Texture>(xx::LoadTexture(buf_, len_, pngAutoPremultiplyAlpla_));
     }
 
-	Shared<GLTexture> GameBase::LoadTextureFromData(Span d, bool pngAutoPremultiplyAlpla_) {
+	Shared<Texture> GameBase::LoadTextureFromData(Span d, bool pngAutoPremultiplyAlpla_) {
 		return LoadTextureFromData(d.buf, d.len, pngAutoPremultiplyAlpla_);
 	}
 
-    Shared<GLTexture> GameBase::LoadTexture(std::string_view fn, bool pngAutoPremultiplyAlpla_) {
+    Shared<Texture> GameBase::LoadTexture(std::string_view fn, bool pngAutoPremultiplyAlpla_) {
 		auto fp = GetFullPath(fn);
 		auto d = ReadAllBytes_sv(fp);
 		return LoadTextureFromData(d, pngAutoPremultiplyAlpla_);
@@ -1044,8 +1044,8 @@ namespace xx {
 			DXShutdown();
 		});
 		DXSetScissorEnabled(false);
-		GLViewport();
-		GLBlendFunc();
+		Viewport();
+		BlendFunc();
 
 		if (!GamepadInit(wnd->NativeHandle())) {
 			printf("GamepadInit warning: %s\n", GamepadDiagnostics());
@@ -1055,9 +1055,9 @@ namespace xx {
 		}
 
 		// Initialize embedded resources.
-		embed.png_numbers = LoadGLTexture(embeds::png::numbers);
+		embed.png_numbers = xx::LoadTexture(embeds::png::numbers);
 		RGBA8 white = RGBA8_White;
-		uiTextInputRect = MakeShared<GLTexture>(LoadGLTexture(&white, 1, 1, GL_RGBA));
+		uiTextInputRect = MakeShared<Texture>(xx::LoadTexture(&white, 1, 1, TextureFormat::RGBA8));
 		uiColorPickerFrames = GetColorPickerFrames();
 
 		// init shaders
@@ -1074,7 +1074,7 @@ namespace xx {
 		shaderTiled.Init();
 
 		DXPresent();
-		GLInit();	// Call the user-provided function.
+		GfxInit();	// Call the user-provided function.
 		time = (float)PlatformTime();
 		delta = 0.001f;
 
@@ -1100,7 +1100,7 @@ namespace xx {
         windowSize = { (float)pendingWidth, (float)pendingHeight };
         ResizeCalc();
         if (rendererReady) DXResize(pendingWidth, pendingHeight);
-        GLViewport();
+        Viewport();
         OnResize(false);
         if (console) console->OnResize();
     }
@@ -1117,8 +1117,8 @@ namespace xx {
         if (inLoop || minimized || !rendererReady) return;
         inLoop = true;
         DXRefreshOutput();
-        GLClear(clearColor);
-        GLBlendFunc();
+        Clear(clearColor);
+        BlendFunc();
 
         drawVerts = {};
         drawCall = {};

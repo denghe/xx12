@@ -37,7 +37,7 @@ void Scissor::Begin(float x, float y, float w, float h, bool offset) {
         g.SetWindowSize({ w, h });
         DXViewport(static_cast<int>(w), static_cast<int>(h), sx, sy);
     }
-    g.GLBlendFunc(g.blendDefault);
+    g.BlendFunc(g.blendDefault);
     DXSetScissorRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
     DXSetScissorEnabled(true);
 }
@@ -52,7 +52,7 @@ void Scissor::End() {
     if (saved.offset) DX12Viewport(saved.viewport);
     DXSetScissorRect(saved.rect.left, saved.rect.top, saved.rect.right - saved.rect.left, saved.rect.bottom - saved.rect.top);
     DXSetScissorEnabled(saved.enabled);
-    g.GLBlendFunc(saved.blend);
+    g.BlendFunc(saved.blend);
 }
 
 void Scissor::DirectBegin(float x, float y, float w, float h) { Begin(x, y, w, h, false); }

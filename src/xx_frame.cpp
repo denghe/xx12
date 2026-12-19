@@ -22,18 +22,18 @@ namespace xx {
         return { uvRect.w, uvRect.h };
     }
 
-    Frame::Frame(Shared<GLTexture> t) {
+    Frame::Frame(Shared<Texture> t) {
         operator=(std::move(t));
     }
 
-    Frame::Frame(Shared<GLTexture> t, int32_t x, int32_t y, int32_t w, int32_t h, XY a, int32_t e) {
+    Frame::Frame(Shared<Texture> t, int32_t x, int32_t y, int32_t w, int32_t h, XY a, int32_t e) {
         tex = std::move(t);
         uvRect = { (uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h };
         anchor = a;
         extrude = e;
     }
 
-    void Frame::operator=(Shared<GLTexture> t) {
+    void Frame::operator=(Shared<Texture> t) {
         tex = std::move(t);
         uvRect = tex->Rect();
         uvTrim = {};
@@ -47,7 +47,7 @@ namespace xx {
         return { (a.x * uvTrim.w - uvTrim.x) / uvRect.w, (a.y * uvTrim.h - oy) / uvRect.h };
     }
 
-    void Frame::Fill(Shared<GLTexture> const& t_, FrameData const& d_) {
+    void Frame::Fill(Shared<Texture> const& t_, FrameData const& d_) {
         tex = t_;
         props = d_.props;
     }

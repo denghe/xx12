@@ -4,11 +4,11 @@
 namespace xx {
 
 FrameBuffer& FrameBuffer::Init() {
-    fb = MakeGLFrameBuffer();
+    fb = MakeFrameBuffer();
     return *this;
 }
 
-void FrameBuffer::Begin(Shared<GLTexture>& t, std::optional<RGBA8> const& c) {
+void FrameBuffer::Begin(Shared<Texture>& t, std::optional<RGBA8> const& c) {
     assert(t);
     auto& g = *GameBase::instance;
     g.ShaderEnd();
@@ -21,17 +21,17 @@ void FrameBuffer::Begin(Shared<GLTexture>& t, std::optional<RGBA8> const& c) {
     g.SetWindowSize(t->size);
     // D3D render targets and sampled textures share the top-left origin.
     g.flipY = 1;
-    BindGLFrameBufferTexture(fb, *t);
-    g.GLViewport();
-    if (c) g.GLClear(*c);
-    g.GLBlendFunc(g.blendDefault);
+    BindFrameBufferTexture(fb, *t);
+    g.Viewport();
+    if (c) g.Clear(*c);
+    g.BlendFunc(g.blendDefault);
 }
 
 void FrameBuffer::End(Data* store) {
     auto& g = *GameBase::instance;
     g.ShaderEnd();
     if (store && target) {
-        GLFrameBufferSaveTo(*store, *target, 0, 0, static_cast<int>(bakTexSiz.x), static_cast<int>(bakTexSiz.y));
+        FrameBufferSaveTo(*store, *target, 0, 0, static_cast<int>(bakTexSiz.x), static_cast<int>(bakTexSiz.y));
     }
     DX12BindRenderTarget(previousTarget);
     previousTarget = {};
@@ -41,7 +41,7 @@ void FrameBuffer::End(Data* store) {
     DX12SetScissorRect(previousRect.left, previousRect.top,
         previousRect.right - previousRect.left, previousRect.bottom - previousRect.top);
     DX12SetScissorEnabled(previousScissor);
-    g.GLBlendFunc(bakBlend);
+    g.BlendFunc(bakBlend);
 }
 
 }

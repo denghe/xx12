@@ -5,7 +5,7 @@
 
 #include "xx_includes.h"
 #include "xx_ptr.h"     // Shared
-#include "xx_dx12.h"      // GLTexture, GLVertTexture, XY (via xx_prims.h), Data
+#include "xx_dx12.h"      // Texture, VertTexture, XY (via xx_prims.h), Data
 
 namespace xx {
 
@@ -35,8 +35,8 @@ namespace xx {
 		spine::Bone* FindBone(std::string_view name);
 		spine::Slot* FindSlot(std::string_view name);
 		SpinePlayer& Update(float delta);
-		GLVertTexture AnimToTexture(spine::Animation* anim, float frameDelay);
-		GLVertTexture AnimToTexture(std::string_view animName, float frameDelay);
+		VertTexture AnimToTexture(spine::Animation* anim, float frameDelay);
+		VertTexture AnimToTexture(std::string_view animName, float frameDelay);
 		void Draw(float cameraScale = 1.f);	// Warning: drawing may change the blend state.
 		SpinePlayer& SetTimeScale(float t);
 		SpinePlayer& SetUsePremultipliedAlpha(bool b);
@@ -79,7 +79,7 @@ namespace xx {
 		SpineTextureLoader textureLoader;
 
 		// key: file path
-		std::unordered_map<std::string, Shared<GLTexture>, StdStringHash, std::equal_to<>> textures;							// Textures must be preloaded.
+		std::unordered_map<std::string, Shared<Texture>, StdStringHash, std::equal_to<>> textures;							// Textures must be preloaded.
 		std::unordered_map<std::string, Data, StdStringHash, std::equal_to<>> fileDatas;										// Atlas and SkeletonData files must be preloaded.
 		std::unordered_map<std::string, std::unique_ptr<spine::Atlas>, StdStringHash, std::equal_to<>> atlass;					// Populated by AddAtlas.
 		std::unordered_map<std::string, std::unique_ptr<spine::SkeletonData>, StdStringHash, std::equal_to<>> skeletonDatas;	// Populated by AddSkeletonData.
@@ -88,7 +88,7 @@ namespace xx {
 
 		spine::SkeletonData* AddSkeletonData(bool skeletonFileIsJson, spine::Atlas* atlas, std::string_view skeletonFileName, float scale = 1.f);
 
-		void Load(bool skeletonFileIsJson, std::string const& baseFileNameWithPath, spine::SkeletonData*& sd, xx::Shared<xx::GLTexture>& tex, float scale = 1.f);
+		void Load(bool skeletonFileIsJson, std::string const& baseFileNameWithPath, spine::SkeletonData*& sd, xx::Shared<xx::Texture>& tex, float scale = 1.f);
 
 		// Unsafe: ensure that existing SkeletonData* references are no longer used.
 		void Clear();

@@ -13,8 +13,8 @@ namespace xx {
         void SetOriginal(XY original_);
         void SetBaseScale(float baseScale_);
         void SetLogicScale(float logicScale_);
-        XY ToGLPos(XY logicPos_) const;
-        XY ToLogicPos(XY glPos_) const;
+        XY ToScreenPos(XY logicPos_) const;
+        XY ToLogicPos(XY screenPos_) const;
     };
 
 }

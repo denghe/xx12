@@ -30,7 +30,7 @@ namespace xx {
 	private:
 		struct SavedState {
 			XY windowSize{};
-			std::array<uint32_t, 3> blend{};
+			BlendState blend{};
 			RECT rect{};
 			D3D12_VIEWPORT viewport{};
 			bool enabled{}, offset{};

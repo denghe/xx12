@@ -7,21 +7,21 @@
 namespace xx {
 	
     struct FrameBuffer {
-        GLFrameBuffer fb;
+        FrameBufferObj fb;
         DX12Texture previousTarget;
         D3D12_VIEWPORT previousViewport{};
         D3D12_RECT previousRect{};
         bool previousScissor{};
         XY bakWndSiz{};
         XYu bakTexSiz{};
-        std::array<uint32_t, 3> bakBlend{};
-        GLTexture* target{};
+        BlendState bakBlend{};
+        Texture* target{};
 
         // Requires an initialized D3D device.
         FrameBuffer& Init();
 
         template<typename Func>
-        void DrawTo(Shared<GLTexture>& t, std::optional<RGBA8> const& c, Func&& func, Data* store = {}) {
+        void DrawTo(Shared<Texture>& t, std::optional<RGBA8> const& c, Func&& func, Data* store = {}) {
             Begin(t, c);
             try {
                 func();
@@ -33,15 +33,15 @@ namespace xx {
         }
 
         template<typename Func>
-        Shared<GLTexture> Draw(XYu const& wh, bool hasAlpha, std::optional<RGBA8> const& c, Func&& func, Data* store = {}) {
-            auto t = MakeShared<GLTexture>();
+        Shared<Texture> Draw(XYu const& wh, bool hasAlpha, std::optional<RGBA8> const& c, Func&& func, Data* store = {}) {
+            auto t = MakeShared<Texture>();
             t->Make({ wh.x, wh.y }, hasAlpha);
             DrawTo(t, c, std::forward<Func>(func), store);
             return t;
         }
 
     protected:
-        void Begin(Shared<GLTexture>& t, std::optional<RGBA8> const& c = {});
+        void Begin(Shared<Texture>& t, std::optional<RGBA8> const& c = {});
         void End(Data* store = {});
     };
 
