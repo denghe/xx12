@@ -1,0 +1,28 @@
+# Build directories
+/build/
+/cmake-build-*/
+/out/
+
+# IDE / Editor
+/.idea/
+/.vs/
+/.vscode/
+*.user
+*.suo
+
+# Compiled / temp artifacts
+*.obj
+*.o
+*.pch
+*.pdb
+*.ilk
+*.idb
+*.exe
+*.dll
+*.lib
+*.exp
+*.log
+
+# Python cache
+__pycache__/
+*.py[cod]
