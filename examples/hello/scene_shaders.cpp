@@ -1,0 +1,530 @@
+#include "pch.h"
+#include "game.h"
+#include "scene_menu.h"
+#include "scene_shaders.h"
+#include <cmath>
+#include <array>
+
+namespace {
+
+constexpr float cPi = 3.14159265359f;
+constexpr float cTwoPi = 6.28318530718f;
+
+void SetupShaderHud(xx::Shared<xx::Node>& ui, std::string_view title, std::string_view desc) {
+	ui.Emplace()->InitRoot(gg.scale);
+	auto& back = *ui->Make<xx::LabelButton>();
+	back.screenAnchor = xx::ScreenAnchor::TopRight;
+	back.Init(10, { -24, 20 }, { 1, 0 }, 20, "Back").onClicked = [] { gg.SwitchScene<SceneMenu>(); };
+
+	auto& t = *ui->Make<xx::Label>();
+	t.screenAnchor = xx::ScreenAnchor::TopLeft;
+	t.Init(10, { 24, 20 }, 0, 28).SetText(title);
+
+	auto& d = *ui->Make<xx::Label>();
+	d.screenAnchor = xx::ScreenAnchor::TopLeft;
+	d.Init(10, { 24, 56 }, 0, 16, xx::RGBA8{ 180, 195, 220, 255 }).SetText(desc);
+
+	auto& esc = *ui->Make<xx::Label>();
+	esc.screenAnchor = xx::ScreenAnchor::BottomLeft;
+	esc.Init(10, { 24, -28 }, 0, 16, xx::RGBA8{ 170, 180, 200, 255 }).SetText("Esc: Back to Main Menu  |  F12: Screenshot");
+}
+
+xx::Shared<xx::Texture> MakeBadgeTexture(int size = 128, int pad = 16) {
+	std::vector<uint32_t> px(size_t(size) * size, 0);
+	float cx = (size - 1) * 0.5f;
+	float cy = (size - 1) * 0.5f;
+	float maxR = (size * 0.5f) - float(pad);
+	for (int y = 0; y < size; ++y) {
+		for (int x = 0; x < size; ++x) {
+			float dx = x - cx;
+			float dy = y - cy;
+			float r = std::sqrt(dx * dx + dy * dy);
+			float ang = std::atan2(dy, dx);
+			// 5-pointed star / flower badge
+			float starR = maxR * (0.72f + 0.28f * std::cos(ang * 5.f));
+			if (r <= starR) {
+				float u = r / starR;
+				uint8_t R = uint8_t(std::clamp(255.f * (1.f - 0.15f * u), 0.f, 255.f));
+				uint8_t G = uint8_t(std::clamp(180.f + 75.f * std::sin(ang * 2.f + 0.5f) * (1.f - 0.5f * u), 0.f, 255.f));
+				uint8_t B = uint8_t(std::clamp(120.f + 135.f * u, 0.f, 255.f));
+				float edge = std::clamp((starR - r) * 0.8f, 0.f, 1.f);
+				uint8_t A = uint8_t(edge * 255.f);
+				// Premultiplied RGBA
+				R = uint8_t(R * edge);
+				G = uint8_t(G * edge);
+				B = uint8_t(B * edge);
+				px[size_t(y) * size + x] = (uint32_t(A) << 24) | (uint32_t(B) << 16) | (uint32_t(G) << 8) | uint32_t(R);
+			}
+		}
+	}
+	return xx::MakeShared<xx::Texture>(xx::LoadTexture(px.data(), size, size, xx::TextureFormat::RGBA8));
+}
+
+xx::Shared<xx::Texture> MakeCheckerTexture(int size = 128) {
+	std::vector<uint32_t> px(size_t(size) * size, 0);
+	for (int y = 0; y < size; ++y) {
+		for (int x = 0; x < size; ++x) {
+			bool a = ((x / 16) + (y / 16)) & 1;
+			uint8_t u = uint8_t((x * 255) / size);
+			uint8_t v = uint8_t((y * 255) / size);
+			uint8_t R = a ? uint8_t(60 + u * 0.7f) : uint8_t(30 + v * 0.3f);
+			uint8_t G = a ? uint8_t(120 + v * 0.5f) : uint8_t(60 + u * 0.3f);
+			uint8_t B = a ? uint8_t(220) : uint8_t(110);
+			px[size_t(y) * size + x] = 0xFF000000u | (uint32_t(B) << 16) | (uint32_t(G) << 8) | uint32_t(R);
+		}
+	}
+	return xx::MakeShared<xx::Texture>(xx::LoadTexture(px.data(), size, size, xx::TextureFormat::RGBA8));
+}
+
+xx::Shared<xx::Texture> MakeLightTexture(int size = 256) {
+	std::vector<uint32_t> px(size_t(size) * size, 0);
+	float cx = (size - 1) * 0.5f;
+	float cy = (size - 1) * 0.5f;
+	float maxR = size * 0.5f;
+	for (int y = 0; y < size; ++y) {
+		for (int x = 0; x < size; ++x) {
+			float dx = (x - cx) / maxR;
+			float dy = (y - cy) / maxR;
+			float d = std::sqrt(dx * dx + dy * dy);
+			float intensity = std::clamp(1.f - d, 0.f, 1.f);
+			intensity = intensity * intensity;
+			uint8_t R = uint8_t(std::clamp(255.f * (0.25f + 1.0f * intensity), 0.f, 255.f));
+			uint8_t G = uint8_t(std::clamp(255.f * (0.22f + 0.90f * intensity), 0.f, 255.f));
+			uint8_t B = uint8_t(std::clamp(255.f * (0.30f + 0.65f * intensity), 0.f, 255.f));
+			px[size_t(y) * size + x] = 0xFF000000u | (uint32_t(B) << 16) | (uint32_t(G) << 8) | uint32_t(R);
+		}
+	}
+	return xx::MakeShared<xx::Texture>(xx::LoadTexture(px.data(), size, size, xx::TextureFormat::RGBA8));
+}
+
+xx::Shared<xx::Texture> MakeTileAtlasTexture(int tileSize = 32) {
+	constexpr int numTiles = 4;
+	int w = tileSize * numTiles;
+	int h = tileSize;
+	std::vector<uint32_t> px(size_t(w) * h, 0);
+	for (int tile = 0; tile < numTiles; ++tile) {
+		for (int y = 0; y < h; ++y) {
+			for (int x = 0; x < tileSize; ++x) {
+				uint8_t R = 0, G = 0, B = 0;
+				bool border = (x == 0 || y == 0 || x == tileSize - 1 || y == tileSize - 1);
+				if (tile == 0) { // grass
+					R = 55; G = uint8_t(130 + ((x * 3 + y * 7) % 30)); B = 65;
+				} else if (tile == 1) { // brick
+					bool mortar = (y % 8 == 0) || (((x + (y / 8) * 8) % 16) == 0);
+					R = mortar ? 150 : 185; G = mortar ? 145 : 75; B = mortar ? 140 : 60;
+				} else if (tile == 2) { // water
+					R = 35; G = uint8_t(100 + ((x + y) % 16) * 2); B = 205;
+				} else { // gold block
+					R = border ? 190 : 245; G = border ? 140 : 205; B = border ? 40 : 75;
+				}
+				if (border && tile != 1) { R = uint8_t(R * 0.7f); G = uint8_t(G * 0.7f); B = uint8_t(B * 0.7f); }
+				px[size_t(y) * w + (tile * tileSize + x)] = 0xFF000000u | (uint32_t(B) << 16) | (uint32_t(G) << 8) | uint32_t(R);
+			}
+		}
+	}
+	return xx::MakeShared<xx::Texture>(xx::LoadTexture(px.data(), w, h, xx::TextureFormat::RGBA8));
+}
+
+} // namespace
+
+// -----------------------------------------------------------------------------
+// 1. Shader_Quad
+// -----------------------------------------------------------------------------
+void SceneShaderQuad::Init() {
+	SetupShaderHud(ui, "Shader_Quad", "Instanced sprite batching: scale, rotation, anchor, tint, HDR colorMult");
+	tex = MakeBadgeTexture();
+}
+void SceneShaderQuad::Update() { t += gg.delta; }
+void SceneShaderQuad::Draw() {
+	auto& q = gg.Quad();
+	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
+	constexpr int cols = 7, rows = 4;
+	float spacingX = 140.f, spacingY = 120.f;
+	float startX = (gg.size.x - (cols - 1) * spacingX) * 0.5f;
+	float startY = (gg.size.y - (rows - 1) * spacingY) * 0.5f + 24.f;
+	for (int r = 0; r < rows; ++r) {
+		for (int c = 0; c < cols; ++c) {
+			float phase = t * 1.6f + (r * 0.5f + c * 0.35f);
+			float sc = 0.65f + 0.25f * std::sin(phase);
+			float rot = t * (0.4f + 0.1f * r) * ((c & 1) ? 1.f : -1.f);
+			float cm = (r == 0) ? (1.f + 0.8f * (0.5f + 0.5f * std::sin(phase * 1.5f))) : 1.f;
+			xx::RGBA8 col{
+				uint8_t(120 + (c * 20) % 136),
+				uint8_t(130 + (r * 35) % 126),
+				uint8_t(180 + ((c + r) * 18) % 76),
+				uint8_t(r == rows - 1 ? 140 : 255)
+			};
+			q.Draw(tex.pointer, uv, { startX + c * spacingX, startY + r * spacingY }, 0.5f, sc, rot, cm, col);
+		}
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 2. Shader_QuadGray
+// -----------------------------------------------------------------------------
+void SceneShaderQuadGray::Init() {
+	SetupShaderHud(ui, "Shader_QuadGray", "Top row: Shader_Quad (color)  |  Bottom row: Shader_QuadGray (desaturated)");
+	tex = MakeBadgeTexture();
+}
+void SceneShaderQuadGray::Update() { t += gg.delta; }
+void SceneShaderQuadGray::Draw() {
+	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
+	constexpr int cols = 5;
+	float spacing = 190.f;
+	float startX = (gg.size.x - (cols - 1) * spacing) * 0.5f;
+	float yTop = gg.size.y * 0.38f;
+	float yBot = gg.size.y * 0.68f;
+	xx::RGBA8 tints[cols]{
+		{ 255, 255, 255, 255 },
+		{ 255, 110, 110, 255 },
+		{ 110, 255, 140, 255 },
+		{ 120, 170, 255, 255 },
+		{ 255, 220, 100, 255 }
+	};
+	for (int c = 0; c < cols; ++c) {
+		float rot = t * 0.7f + c * 0.5f;
+		float cm = 0.8f + 0.5f * (0.5f + 0.5f * std::sin(t * 2.f + c));
+		gg.Quad().Draw(tex.pointer, uv, { startX + c * spacing, yTop }, 0.5f, 1.0f, rot, cm, tints[c]);
+	}
+	for (int c = 0; c < cols; ++c) {
+		float rot = t * 0.7f + c * 0.5f;
+		float cm = 0.8f + 0.5f * (0.5f + 0.5f * std::sin(t * 2.f + c));
+		gg.QuadGray().Draw(tex.pointer, uv, { startX + c * spacing, yBot }, 0.5f, 1.0f, rot, cm, tints[c]);
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 3. Shader_QuadOutline
+// -----------------------------------------------------------------------------
+void SceneShaderQuadOutline::Init() {
+	SetupShaderHud(ui, "Shader_QuadOutline", "4-tap alpha silhouette outline with customizable thickness & color");
+	tex = MakeBadgeTexture(128, 18);
+}
+void SceneShaderQuadOutline::Update() { t += gg.delta; }
+void SceneShaderQuadOutline::Draw() {
+	auto& sh = gg.QuadOutline();
+	// Reserve padding in texRect so uv.x - thickness - 1 stays >= 0
+	xx::UVRect uv{ 14, 14, uint16_t(tex->size.x - 28), uint16_t(tex->size.y - 28) };
+	struct Preset { float baseThick; xx::RGBA8 color; float scale; };
+	Preset presets[5]{
+		{ 1.5f, { 255, 255, 255, 255 }, 1.05f },
+		{ 3.0f, { 255, 70, 90, 255 }, 1.05f },
+		{ 4.5f, { 60, 235, 255, 255 }, 1.05f },
+		{ 6.0f, { 255, 215, 40, 255 }, 1.05f },
+		{ 2.5f, { 120, 255, 110, 255 }, 1.45f },
+	};
+	float spacing = 210.f;
+	float startX = (gg.size.x - 4 * spacing) * 0.5f;
+	float cy = gg.size.y * 0.54f;
+	for (int i = 0; i < 5; ++i) {
+		float thick = presets[i].baseThick + 1.2f * std::sin(t * 2.5f + i * 0.9f);
+		auto* q = sh.Alloc(tex.pointer, uv, std::max(1.f, thick), presets[i].color);
+		q->pos = { startX + i * spacing, cy };
+		q->scale = presets[i].scale;
+		q->radians = std::sin(t * 1.1f + i) * 0.35f;
+		q->colorMult = 1.f;
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 4. Shader_QuadLight
+// -----------------------------------------------------------------------------
+void SceneShaderQuadLight::Init() {
+	SetupShaderHud(ui, "Shader_QuadLight", "Dual-texture lighting: sprite multiplied by animated radial lightmap");
+	tex = MakeCheckerTexture(256);
+	lightTex = MakeLightTexture(256);
+}
+void SceneShaderQuadLight::Update() { t += gg.delta; }
+void SceneShaderQuadLight::Draw() {
+	// Draw unlit background dimmer first, then lit quad
+	auto& sh = gg.QuadLight();
+	float cm = 1.2f + 0.5f * std::sin(t * 2.f);
+	sh.Draw(tex, lightTex, xx::RGBA8{ 255, 255, 255, 255 }, cm);
+	// Overlay rotating badges with normal Quad so lighting contrast is easy to see
+	auto& q = gg.Quad();
+	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
+	float rx = gg.size.x * 0.5f + std::cos(t * 1.3f) * 260.f;
+	float ry = gg.size.y * 0.55f + std::sin(t * 1.3f) * 140.f;
+	q.Draw(lightTex.pointer, uv, { rx, ry }, 0.5f, 0.55f, 0.f, 1.3f, xx::RGBA8{ 255, 220, 160, 120 });
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 5. Shader_QuadEx
+// -----------------------------------------------------------------------------
+void SceneShaderQuadEx::Init() {
+	SetupShaderHud(ui, "Shader_QuadEx", "UV tiling & scrolling offset per quad instance");
+	tex = MakeCheckerTexture(128);
+	tex->SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
+}
+void SceneShaderQuadEx::Update() { t += gg.delta; }
+void SceneShaderQuadEx::Draw() {
+	auto& q = gg.QuadEx();
+	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
+	struct TileDemo { xx::XY tiling; xx::XY speed; float scale; xx::RGBA8 color; };
+	TileDemo demos[4]{
+		{ { 2.f, 2.f }, { 0.4f, 0.2f }, 1.6f, xx::RGBA8_White },
+		{ { 4.f, 4.f }, { -0.8f, 0.5f }, 1.6f, { 255, 200, 180, 255 } },
+		{ { 8.f, 2.f }, { 1.5f, 0.0f }, 1.6f, { 180, 255, 220, 255 } },
+		{ { 3.f, 6.f }, { 0.0f, -1.2f }, 1.6f, { 200, 210, 255, 255 } },
+	};
+	float spacing = 260.f;
+	float startX = (gg.size.x - 3 * spacing) * 0.5f;
+	float cy = gg.size.y * 0.54f;
+	for (int i = 0; i < 4; ++i) {
+		xx::XY offset{ t * demos[i].speed.x, t * demos[i].speed.y };
+		q.Draw(tex.pointer, uv, { startX + i * spacing, cy }, 0.5f, demos[i].scale, demos[i].tiling, offset, 0.f, 1.f, demos[i].color);
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 6. Shader_Line
+// -----------------------------------------------------------------------------
+void SceneShaderLine::Init() {
+	SetupShaderHud(ui, "Shader_Line", "Primitive line-strip batching: circles, rectangles, starburst, sine wave");
+}
+void SceneShaderLine::Update() { t += gg.delta; }
+void SceneShaderLine::Draw() {
+	auto& line = gg.Line();
+	// Nested rotating circles
+	xx::XY center{ gg.size.x * 0.3f, gg.size.y * 0.54f };
+	for (int i = 0; i < 6; ++i) {
+		float r = 40.f + i * 28.f;
+		int segs = 6 + i * 6;
+		xx::RGBA8 col{ uint8_t(80 + i * 30), uint8_t(220 - i * 25), 255, 255 };
+		line.DrawCircle(center, r, t * (i % 2 ? 0.6f : -0.6f), segs, col);
+	}
+	// Rectangles
+	xx::XY rectBase{ gg.size.x * 0.54f, gg.size.y * 0.30f };
+	for (int i = 0; i < 5; ++i) {
+		float pad = i * 20.f;
+		xx::RGBA8 col{ 255, uint8_t(100 + i * 35), uint8_t(200 - i * 30), 255 };
+		line.DrawRect({ rectBase.x + pad, rectBase.y + pad }, { 340.f - pad * 2.f, 220.f - pad * 2.f }, col);
+	}
+	// Animated sine wave polyline
+	constexpr int N = 120;
+	auto* pts = line.Alloc(N);
+	float x0 = gg.size.x * 0.10f;
+	float w = gg.size.x * 0.80f;
+	float y0 = gg.size.y * 0.80f;
+	for (int i = 0; i < N; ++i) {
+		float u = float(i) / float(N - 1);
+		pts[i].x = x0 + u * w;
+		pts[i].y = y0 + std::sin(u * 12.f + t * 4.f) * 32.f + std::cos(u * 27.f - t * 2.3f) * 10.f;
+		pts[i].r = uint8_t(120 + 135 * u);
+		pts[i].g = uint8_t(255 - 100 * u);
+		pts[i].b = 255;
+		pts[i].a = 255;
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 7. Shader_HPBar
+// -----------------------------------------------------------------------------
+void SceneShaderHPBar::Init() {
+	SetupShaderHud(ui, "Shader_HPBar", "Procedural GPU health/progress bars: border, background, foreground, value");
+}
+void SceneShaderHPBar::Update() { t += gg.delta; }
+void SceneShaderHPBar::Draw() {
+	auto& sh = gg.HPBar();
+	xx::RGBA8 fgColors[6]{
+		{ 235, 65, 65, 255 },
+		{ 70, 210, 95, 255 },
+		{ 65, 165, 250, 255 },
+		{ 250, 200, 50, 255 },
+		{ 210, 95, 245, 255 },
+		{ 65, 235, 215, 255 }
+	};
+	constexpr int cols = 3, rows = 6;
+	float startX = (gg.size.x - (cols * 280.f + (cols - 1) * 40.f)) * 0.5f;
+	float startY = 170.f;
+	for (int r = 0; r < rows; ++r) {
+		for (int c = 0; c < cols; ++c) {
+			float phase = t * (0.9f + 0.18f * c) + r * 0.7f;
+			float v = 0.5f + 0.5f * std::sin(phase);
+			float w = 220.f + c * 35.f;
+			float h = 14.f + r * 5.f;
+			sh.Alloc()->Fill(
+				{ startX + c * 320.f, startY + r * 78.f },
+				{ w, h },
+				{ 220, 225, 235, 255 },
+				{ 25, 28, 38, 230 },
+				fgColors[r],
+				v
+			);
+		}
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 8. Shader_Numbers
+// -----------------------------------------------------------------------------
+void SceneShaderNumbers::Init() {
+	SetupShaderHud(ui, "Shader_Numbers", "Ultra-fast GPU-decoded bitmap numbers (integers, signed, string formatted)");
+}
+void SceneShaderNumbers::Update() { t += gg.delta; }
+void SceneShaderNumbers::Draw() {
+	auto& sh = gg.Numbers();
+	int32_t counter = static_cast<int32_t>(t * 1234.f);
+	sh.Alloc()->Fill({ gg.size.x * 0.15f, 190.f }, 4.0f, { 255, 235, 90, 255 }, counter);
+	sh.Alloc()->Fill({ gg.size.x * 0.15f, 275.f }, 3.2f, { 255, 110, 110, 255 }, -counter, true);
+	sh.Alloc()->Fill({ gg.size.x * 0.15f, 350.f }, 2.6f, { 110, 240, 255, 255 }, "3.1415926");
+	sh.Alloc()->Fill({ gg.size.x * 0.15f, 415.f }, 2.6f, { 140, 255, 150, 255 }, "+999999");
+
+	// Floating damage numbers grid
+	constexpr int cols = 8, rows = 4;
+	float startX = gg.size.x * 0.12f;
+	float startY = 500.f;
+	for (int r = 0; r < rows; ++r) {
+		for (int c = 0; c < cols; ++c) {
+			int32_t val = (r * 1000 + c * 137 + static_cast<int32_t>(t * 60.f)) % 99999;
+			float yOff = std::sin(t * 3.f + c * 0.8f + r * 1.1f) * 12.f;
+			xx::RGBA8 col{ uint8_t(150 + (c * 13) % 106), uint8_t(150 + (r * 25) % 106), 255, 255 };
+			sh.Alloc()->Fill({ startX + c * 130.f, startY + r * 52.f + yOff }, 1.8f, col, val);
+		}
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 9. Shader_Tiled
+// -----------------------------------------------------------------------------
+void SceneShaderTiled::Init() {
+	SetupShaderHud(ui, "Shader_Tiled", "Single-quad GPU tilemap renderer (4-tile atlas + per-tile brightness)");
+	constexpr int tilePx = 32;
+	constexpr int mapW = 24, mapH = 14;
+	tilesTex = MakeTileAtlasTexture(tilePx);
+	std::vector<std::array<uint8_t, 2>> cells(size_t(mapW) * mapH);
+	for (int y = 0; y < mapH; ++y) {
+		for (int x = 0; x < mapW; ++x) {
+			uint8_t tileIdx = 0;
+			if (x == 0 || y == 0 || x == mapW - 1 || y == mapH - 1) tileIdx = 1;
+			else if (x >= 8 && x <= 15 && y >= 5 && y <= 8) tileIdx = 2;
+			else if (((x + y) % 7 == 0) && (x % 3 == 0)) tileIdx = 3;
+			uint8_t mul = uint8_t(160 + ((x * 13 + y * 29) % 96));
+			cells[size_t(y) * mapW + x] = { tileIdx, mul };
+		}
+	}
+	mapTex = xx::MakeShared<xx::TiledTexture>(xx::LoadTiledTexture(cells.data(), mapW, mapH, { mapW, mapH }));
+}
+void SceneShaderTiled::Update() { t += gg.delta; }
+void SceneShaderTiled::Draw() {
+	float tileSize = 32.f;
+	float scale = 1.15f + 0.12f * std::sin(t * 1.2f);
+	xx::XY mapPx{ mapTex->mapSize.x * tileSize * scale, mapTex->mapSize.y * tileSize * scale };
+	xx::XY pos{ (gg.size.x - mapPx.x) * 0.5f, (gg.size.y - mapPx.y) * 0.5f + 24.f };
+	gg.Tiled().Alloc(tilesTex, mapTex)->Fill(pos, scale, tileSize, { float(mapTex->mapSize.x), float(mapTex->mapSize.y) });
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 10. Shader_TexVert
+// -----------------------------------------------------------------------------
+void SceneShaderTexVert::Init() {
+	SetupShaderHud(ui, "Shader_TexVert", "Instanced vertex-texture animation (16 baked frames, 1 draw call)");
+	tex = MakeCheckerTexture(128);
+
+	constexpr int32_t numVerts = 6; // 2 triangles = 1 quad
+	constexpr int32_t numFrames = 16;
+	int texW = numVerts * 2;
+	int texH = numFrames;
+	// Each vertex has 2 RGBA32F texels: (x, y, u_px, v_px), (r, g, b, a)
+	std::vector<float> buf(size_t(texW) * texH * 4, 0.f);
+	float tw = float(tex->size.x), th = float(tex->size.y);
+	for (int f = 0; f < numFrames; ++f) {
+		float phase = (float(f) / float(numFrames)) * cTwoPi;
+		float sx = 1.0f + 0.25f * std::sin(phase);
+		float sy = 1.0f - 0.20f * std::sin(phase);
+		float skew = 18.f * std::cos(phase);
+		float r = 0.65f + 0.35f * std::sin(phase);
+		float g = 0.65f + 0.35f * std::sin(phase + 2.094f);
+		float b = 0.65f + 0.35f * std::sin(phase + 4.188f);
+		float x0 = -45.f * sx + skew, y0 = -45.f * sy;
+		float x1 =  45.f * sx + skew, y1 = -45.f * sy;
+		float x2 = -45.f * sx - skew, y2 =  45.f * sy;
+		float x3 =  45.f * sx - skew, y3 =  45.f * sy;
+		struct V { float x, y, u, v; };
+		V verts[6]{
+			{ x0, y0, 0, 0 }, { x1, y1, tw, 0 }, { x2, y2, 0, th },
+			{ x2, y2, 0, th }, { x1, y1, tw, 0 }, { x3, y3, tw, th }
+		};
+		for (int v = 0; v < numVerts; ++v) {
+			size_t idx = (size_t(f) * texW + v * 2) * 4;
+			buf[idx + 0] = verts[v].x;
+			buf[idx + 1] = verts[v].y;
+			buf[idx + 2] = verts[v].u;
+			buf[idx + 3] = verts[v].v;
+			buf[idx + 4] = r;
+			buf[idx + 5] = g;
+			buf[idx + 6] = b;
+			buf[idx + 7] = 1.f;
+		}
+	}
+	vertTex = xx::MakeShared<xx::VertTexture>(xx::LoadVertTexture(buf.data(), texW, texH, numVerts, numFrames));
+}
+void SceneShaderTexVert::Update() { t += gg.delta; }
+void SceneShaderTexVert::Draw() {
+	constexpr int cols = 8, rows = 4;
+	auto* inst = gg.TexVert().Alloc(tex, vertTex, cols * rows);
+	float spacingX = 128.f, spacingY = 120.f;
+	float startX = (gg.size.x - (cols - 1) * spacingX) * 0.5f;
+	float startY = (gg.size.y - (rows - 1) * spacingY) * 0.5f + 24.f;
+	int i = 0;
+	for (int r = 0; r < rows; ++r) {
+		for (int c = 0; c < cols; ++c, ++i) {
+			inst[i].pos = { startX + c * spacingX, startY + r * spacingY };
+			inst[i].scale = 0.85f;
+			inst[i].frameIndex = (static_cast<int>(t * 14.f) + c + r * 3) % vertTex->numFrames;
+		}
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 11. Shader_Spine
+// -----------------------------------------------------------------------------
+void SceneShaderSpine::Init() {
+	SetupShaderHud(ui, "Shader_Spine", "Direct textured triangle-list mesh (animated wave ribbon via Alloc)");
+	tex = MakeCheckerTexture(128);
+}
+void SceneShaderSpine::Update() { t += gg.delta; }
+void SceneShaderSpine::Draw() {
+	constexpr int segs = 28;
+	auto* v = gg.Spine().Alloc(tex.pointer, segs * 6);
+	float x0 = gg.size.x * 0.12f;
+	float w = gg.size.x * 0.76f;
+	float cy = gg.size.y * 0.54f;
+	float halfH = 85.f;
+	auto makeVert = [&](int i, float ySign) {
+		float u = float(i) / float(segs);
+		float x = x0 + u * w;
+		float wave = std::sin(u * 8.f + t * 3.f) * 65.f;
+		float thick = halfH * (0.55f + 0.45f * std::cos(u * 5.f - t * 2.f));
+		xx::Shader_SpineData d{};
+		d.pos = { x, cy + wave + ySign * thick };
+		d.uv = { u * float(tex->size.x) * 2.f, (ySign < 0 ? 0.f : float(tex->size.y)) };
+		d.color = {
+			uint8_t(120 + 135 * (0.5f + 0.5f * std::sin(u * 6.f + t * 2.f))),
+			uint8_t(120 + 135 * (0.5f + 0.5f * std::sin(u * 6.f + t * 2.f + 2.094f))),
+			uint8_t(120 + 135 * (0.5f + 0.5f * std::sin(u * 6.f + t * 2.f + 4.188f))),
+			255
+		};
+		return d;
+	};
+	int k = 0;
+	for (int i = 0; i < segs; ++i) {
+		auto a = makeVert(i, -1.f);
+		auto b = makeVert(i + 1, -1.f);
+		auto c = makeVert(i, +1.f);
+		auto d = makeVert(i + 1, +1.f);
+		v[k++] = a; v[k++] = b; v[k++] = c;
+		v[k++] = c; v[k++] = b; v[k++] = d;
+	}
+	SceneBase::Draw();
+}

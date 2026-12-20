@@ -7,6 +7,7 @@ add_executable(hello WIN32
     scene_ui_basic.cpp
     scene_ui_views.cpp
     scene_ui_window.cpp
+    scene_shaders.cpp
 )
 
 target_link_libraries(hello PRIVATE
