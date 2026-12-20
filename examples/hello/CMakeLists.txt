@@ -2,6 +2,7 @@ add_executable(hello WIN32
     main.cpp
     game.cpp
     scene_menu.cpp
+    scene_bench.cpp
     scene_ui_basic.cpp
     scene_ui_views.cpp
     scene_ui_window.cpp

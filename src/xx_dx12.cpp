@@ -779,6 +779,25 @@ void DX12BeginBindlessBatch(UINT reserveDescriptors) {
     BindHeaps(reserveDescriptors);
 }
 
+uint64_t DX12GetBindlessPageId() {
+    auto& slot = *dx->slot;
+    auto& heaps = slot.descriptors;
+    if (slot.activeHeap < heaps.size()) {
+        return heaps[slot.activeHeap].id;
+    }
+    return 0;
+}
+
+bool DX12CanReserveBindless(UINT reserveDescriptors) {
+    auto& slot = *dx->slot;
+    auto& heaps = slot.descriptors;
+    if (slot.activeHeap < heaps.size()) {
+        auto& page = heaps[slot.activeHeap];
+        return page.id && page.used + reserveDescriptors <= page.capacity && page.samplerCache.size() + reserveDescriptors <= 2048;
+    }
+    return false;
+}
+
 DX12BindlessIndices DX12RegisterBindlessTexture(DX12Texture const& texture, D3D12_SAMPLER_DESC const& sampler,
     DXGI_FORMAT format) {
     if (!texture || texture.resource == dx->target.resource)
@@ -960,6 +979,13 @@ void DX12Pipeline::Init(DX12Bytecode vs, DX12Bytecode ps,
 
 void DX12Pipeline::UpdateVertices(void const* data, UINT count) { impl->vertices.Update(data, count); }
 void DX12Pipeline::UpdateInstances(void const* data, UINT count) { impl->instances.Update(data, count); }
+void* DX12Pipeline::MapInstances(UINT count) {
+    if (!count || !impl->instances.stride || count > UINT_MAX / impl->instances.stride) XX_THROW("Invalid DX12 instance map");
+    impl->instances.fixed = {};
+    impl->instances.offset = 0;
+    impl->instances.slice = ReserveUpload(count * impl->instances.stride);
+    return impl->instances.slice.Data();
+}
 void DX12Pipeline::UpdateIndices(uint16_t const* data, UINT count) {
     impl->indices.stride = 2;
     impl->indices.Update(data, count);
@@ -985,6 +1011,13 @@ void DX12Pipeline::SetBufferData(UINT slot, void const* data, UINT bytes) {
     memcpy(slice.Data(), data, bytes);
     impl->buffers.at(slot) = {};
     impl->bufferSlices.at(slot) = slice;
+}
+void* DX12Pipeline::MapBufferData(UINT slot, UINT bytes) {
+    if (!bytes) XX_THROW("Invalid DX12 buffer map");
+    auto slice = ReserveUpload(bytes);
+    impl->buffers.at(slot) = {};
+    impl->bufferSlices.at(slot) = slice;
+    return slice.Data();
 }
 void DX12Pipeline::SetConstants(UINT slot, void const* data, UINT bytes, bool setVertex, bool setPixel) {
     auto slice = UploadConstants(data, bytes);
@@ -1497,6 +1530,7 @@ void Texture::Make(XY size_, bool /*hasAlpha*/) {
 
 void Texture::SetParm(TextureFilter minFilter, TextureFilter magFilter, TextureWrap sWrap, TextureWrap tWrap) {
     CreateSampler(*this, minFilter, magFilter, sWrap, tWrap);
+    bindlessPage = 0;
 }
 
 void Texture::SetParm(TextureFilter minmagFilter, TextureWrap stWrap) {

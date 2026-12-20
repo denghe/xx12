@@ -29,47 +29,56 @@ void Shader_Quad::Init() {
 }
 
 void Shader_Quad::Begin() {
-    assert(!GameBase::instance->shader && !lastTexture && count == 0);
+    assert(!GameBase::instance->shader && !lastTexture && count == 0 && !mappedData);
     pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     SetCxy(GameBase::instance->windowSize);
+    DX12BeginBindlessBatch(0);
+    bindlessPageId = DX12GetBindlessPageId();
 }
-void Shader_Quad::End() { assert(GameBase::instance->shader == this); if (count) Commit(); }
+void Shader_Quad::End() { assert(GameBase::instance->shader == this); if (count) Commit(); mappedData = nullptr; mappedTex = nullptr; }
 void Shader_Quad::Commit() {
     if (!count) return;
-    DX12BeginBindlessBatch(static_cast<UINT>(batchTextures.size()));
-    resolvedTex.resize(batchTextures.size());
-    for (size_t i = 0; i < batchTextures.size(); ++i) {
-        resolvedTex[i] = DX12RegisterBindlessTexture(*batchTextures[i]);
-    }
-    for (int32_t i = 0; i < count; ++i) {
-        texIndices[i] = resolvedTex[texSlots[i]];
-    }
-    pipeline.UpdateInstances(data.get(), static_cast<UINT>(count));
-    pipeline.SetBufferData(0, texIndices.get(), static_cast<UINT>(count * sizeof(DX12BindlessIndices)));
     pipeline.Draw(4, static_cast<UINT>(count));
     GameBase::instance->drawVerts += count * 6;
     ++GameBase::instance->drawCall;
-    batchTextures.clear();
-    batchTexMap.clear();
+    mappedData = nullptr;
+    mappedTex = nullptr;
     lastTexture = nullptr;
-    lastTexSlot = 0;
+    lastBindless = {};
     count = 0;
 }
 Shader_QuadData* Shader_Quad::Alloc(Texture* texture, int32_t num_) {
     assert(GameBase::instance->shader == this && texture && num_ > 0 && num_ <= maxNums);
-    if (count + num_ > maxNums || (lastTexture != texture && batchTextures.size() >= maxBatchTextures)) Commit();
-    uint32_t texSlot;
-    if (lastTexture == texture) {
-        texSlot = lastTexSlot;
-    } else {
-        auto [it, inserted] = batchTexMap.emplace(texture, static_cast<uint32_t>(batchTextures.size()));
-        if (inserted) batchTextures.push_back(texture);
-        texSlot = it->second;
-        lastTexture = texture;
-        lastTexSlot = texSlot;
+    if (count + num_ > batchCap) {
+        if (count) {
+            Commit();
+            if (batchCap < maxNums) batchCap = std::min(maxNums, batchCap * 2);
+        }
+        if (num_ > batchCap) batchCap = std::min(maxNums, num_);
     }
-    std::fill_n(texSlots.get() + count, num_, texSlot);
-    auto out = &data[count];
+    if (!mappedData) {
+        mappedData = static_cast<Shader_QuadData*>(pipeline.MapInstances(static_cast<UINT>(batchCap)));
+        mappedTex = static_cast<DX12BindlessIndices*>(pipeline.MapBufferData(0, static_cast<UINT>(batchCap * sizeof(DX12BindlessIndices))));
+    }
+    if (lastTexture != texture) {
+        if (texture->bindlessPage != bindlessPageId || !bindlessPageId) {
+            if (!DX12CanReserveBindless(1)) {
+                Commit();
+                DX12BeginBindlessBatch(1);
+                bindlessPageId = DX12GetBindlessPageId();
+                mappedData = static_cast<Shader_QuadData*>(pipeline.MapInstances(static_cast<UINT>(batchCap)));
+                mappedTex = static_cast<DX12BindlessIndices*>(pipeline.MapBufferData(0, static_cast<UINT>(batchCap * sizeof(DX12BindlessIndices))));
+            }
+            lastBindless = DX12RegisterBindlessTexture(*texture);
+            texture->bindlessPage = bindlessPageId;
+            texture->bindless = lastBindless;
+        } else {
+            lastBindless = texture->bindless;
+        }
+        lastTexture = texture;
+    }
+    std::fill_n(mappedTex + count, num_, lastBindless);
+    auto out = mappedData + count;
     count += num_;
     return out;
 }

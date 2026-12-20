@@ -14,6 +14,35 @@ static int32_t RunApp(int argc, char** argv) {
 		else if (arg == "--hdr") gg.outputConfig.mode = xx::DXOutputMode::HDR;
 		else if (arg == "--auto") gg.outputConfig.mode = xx::DXOutputMode::Auto;
 		else if (arg == "--vsync") gg.outputConfig.vsync = true;
+		else if (arg == "--bench") {
+			gg.benchMode = true;
+			gg.outputConfig.vsync = false;
+		}
+		else if (arg == "--bench3m") {
+			gg.benchMode = true;
+			gg.benchQuads = 3000000;
+			gg.benchQuadSize = 3.f;
+			gg.outputConfig.vsync = false;
+		}
+		else if (arg == "--bench3m-mt") {
+			gg.benchMode = true;
+			gg.benchMT = true;
+			gg.benchQuads = 3000000;
+			gg.benchQuadSize = 3.f;
+			gg.outputConfig.vsync = false;
+		}
+		else if (arg == "--bench-crossover") {
+			gg.benchMode = true;
+			gg.benchCrossover = true;
+			gg.outputConfig.vsync = false;
+		}
+		else if (arg == "--bench-threads") {
+			if (++i >= argc) {
+				gg.CoutN("--bench-threads requires a positive integer");
+				return 1;
+			}
+			gg.benchThreads = std::max(1, std::atoi(argv[i]));
+		}
 		else if (arg == "--seconds") {
 			if (++i >= argc) {
 				gg.CoutN("--seconds requires a positive duration in seconds");

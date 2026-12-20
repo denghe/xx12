@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "game.h"
 #include "scene_menu.h"
+#include "scene_bench.h"
 
 Game gg;
 
@@ -23,7 +24,8 @@ void Game::GfxInit() {
 		panel, bar, block, whiteTex, whiteTex, arrowDown, whiteTex);
 
 	// init entry scene
-	SwitchScene<SceneMenu>();
+	if (benchMode) SwitchScene<SceneBench>();
+	else SwitchScene<SceneMenu>();
 }
 
 void Game::Update() {

@@ -168,6 +168,8 @@ namespace xx {
         uint32_t sampler{};
     };
     void DX12BeginBindlessBatch(UINT reserveDescriptors);
+    uint64_t DX12GetBindlessPageId();
+    bool DX12CanReserveBindless(UINT reserveDescriptors);
     DX12BindlessIndices DX12RegisterBindlessTexture(DX12Texture const& texture, D3D12_SAMPLER_DESC const& sampler,
         DXGI_FORMAT viewFormat = DXGI_FORMAT_UNKNOWN);
     void DX12UnbindShaderResources();
@@ -229,6 +231,7 @@ namespace xx {
             UINT vertexStride = 0, UINT instanceStride = 0);
         void UpdateVertices(void const* data, UINT count);
         void UpdateInstances(void const* data, UINT count);
+        void* MapInstances(UINT count);
         void UpdateIndices(uint16_t const* data, UINT count);
         void ShareVertices(DX12Pipeline const& other);
         void SetVertexBuffer(DX12Buffer const& buffer, UINT stride);
@@ -237,6 +240,7 @@ namespace xx {
         void SetIndexBuffer(DX12Buffer const& buffer, DXGI_FORMAT format);
         void SetBuffer(UINT slot, DX12Buffer const& buffer);
         void SetBufferData(UINT slot, void const* data, UINT byteSize);
+        void* MapBufferData(UINT slot, UINT byteSize);
         void SetConstants(UINT slot, void const* data, UINT byteSize, bool setVertex = true, bool setPixel = true);
         void Bind(D3D_PRIMITIVE_TOPOLOGY topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         void Draw(UINT vertexCount, UINT instanceCount = 1, UINT firstVertex = 0);
@@ -318,6 +322,8 @@ namespace xx {
         DX12Texture texture;
         D3D12_SAMPLER_DESC sampler{};
         XY size{};
+        uint64_t bindlessPage{};
+        DX12BindlessIndices bindless{};
 
         Texture() = default;
         Texture(Texture const&) = delete;
