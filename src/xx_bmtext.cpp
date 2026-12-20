@@ -33,6 +33,8 @@ namespace xx {
 	void BMText::Clear() {
 		text.clear();
 		Update();
+		cachedQuads.Clear();
+		cachedRuns.Clear();
 	}
 
 	void BMText::AssignText(void const* txt_, size_t len_, size_t charLen_) {

@@ -31,9 +31,11 @@ namespace xx {
     }
 
     void GameBase::ExecuteDelayUpdates() {
-        for (int32_t i = 0, e = delayUpdates.len; i < e; ++i) {
+    	auto e = delayUpdates.len;
+        for (int32_t i = 0; i < e; ++i) {
             delayUpdates[i]();
         }
+    	assert(e == delayUpdates.len);		// avoid unsafe design
     	delayUpdates.Clear();
     }
 
