@@ -51,7 +51,7 @@ void SceneUIViews::Init() {
 
 	auto& clearLogs = ui->Make<xx::LabelButton>()->Init(2, { 640, 424 }, 0, 18, "Clear");
 	clearLogs.onClicked = [this] {
-		if (auto l = logView.Lock()) l->Clear();
+		if (auto l = logView.Lock()) l->ClearLogs();
 	};
 
 	// 7. ColorPicker
