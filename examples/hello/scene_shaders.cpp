@@ -423,8 +423,8 @@ void SceneShaderTiled::Draw() {
 	float s = gg.scale;
 	float tileSize = 32.f;
 	float scale = (1.15f + 0.12f * std::sin(t * 1.2f)) * s;
-	xx::XY mapPx{ mapTex->mapSize.x * tileSize * scale, mapTex->mapSize.y * tileSize * scale };
-	xx::XY pos{ (gg.size.x * s - mapPx.x) * 0.5f, (gg.size.y * s - mapPx.y) * 0.5f + 24.f * s };
+	// tiled.vs.hlsl centers the map at pos and multiplies (pos + uv - size*0.5) * scale
+	xx::XY pos = (gg.windowSize * 0.5f + xx::XY{ 0.f, 24.f * s }) / scale;
 	gg.Tiled().Alloc(tilesTex, mapTex)->Fill(pos, scale, tileSize, { float(mapTex->mapSize.x), float(mapTex->mapSize.y) });
 	SceneBase::Draw();
 }

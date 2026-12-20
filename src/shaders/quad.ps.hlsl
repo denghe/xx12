@@ -109,8 +109,9 @@ float4 main(I i) : SV_TARGET {
 
         if (dashCount > 0.5) {
             float ang = atan2(p.y, p.x); // [-pi, pi]
-            float u = frac((ang * (0.15915494309) + 0.5) * dashCount); // 1 / (2*pi)
-            float dashAA = max(fwidth(ang * (0.15915494309) * dashCount), 0.02);
+            float u = frac((ang * 0.15915494309 + 0.5) * dashCount); // 1 / (2*pi)
+            // Analytic AA width along the arc avoids the atan2(-pi/+pi) fwidth seam
+            float dashAA = clamp(aa * dashCount / max(dist * 6.28318530718, 1e-4), 0.002, 0.25);
             float d0 = smoothstep(0.0, dashAA, u);
             float d1 = 1.0 - smoothstep(dashDuty - dashAA, dashDuty, u);
             mask *= d0 * d1;
@@ -142,7 +143,7 @@ float4 main(I i) : SV_TARGET {
         float ringMask = outerMask * innerMask;
 
         float ang = abs(atan2(p.y, p.x));
-        float angAA = max(fwidth(ang), 1e-3);
+        float angAA = clamp(aa / max(dist, 1e-4), 0.001, 0.5);
         float angMask = (halfSweep >= 3.1415) ? 1.0 : (1.0 - smoothstep(halfSweep - angAA, halfSweep + angAA, ang));
 
         float fillMask = ringMask * angMask;
