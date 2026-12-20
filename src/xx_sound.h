@@ -28,7 +28,7 @@ namespace xx {
 	struct Sound {
 		// Maximum concurrent playbacks per sound source.
 		int32_t playConcurrentCount{ 16 };
-		std::unordered_map<SoundSource*, Queue<SoundHandle>> playingWavs;
+		std::unordered_map<Weak<SoundSource>, Queue<SoundHandle>> playingWavs;
 		struct {
 			SoundHandle h{};
 			Weak<SoundSource> w;
@@ -46,13 +46,13 @@ namespace xx {
 		int32_t Update();
 
 		// Play with a limit on concurrent instances per SoundSource.
-		SoundHandle Play(SoundSource* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
-		SoundHandle PlayDirect(SoundSource* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
+		SoundHandle Play(Shared<SoundSource> const& w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
+		SoundHandle PlayDirect(Shared<SoundSource> const& w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
 		void Stop(SoundHandle h);
 		void StopAll(bool includeBGM = true);
 
 		// Background music
-		SoundHandle PlayBGM(SoundSource* w, float volume = 1.f, float pan = 0.f, float speed = 1.f, bool loop = true);
+		SoundHandle PlayBGM(Shared<SoundSource> const& w, float volume = 1.f, float pan = 0.f, float speed = 1.f, bool loop = true);
 		void StopBGM();
 		void SetBGMVolume(float v);
 
@@ -69,7 +69,7 @@ namespace xx {
 		};
 
 		void ReclaimFinishedVoices();
-		SoundHandle StartVoice(SoundSource* w, float volume, float pan, float speed, bool loop, bool isBgm);
+		SoundHandle StartVoice(Shared<SoundSource> const& w, float volume, float pan, float speed, bool loop, bool isBgm);
 		void ApplyPan(IXAudio2SourceVoice* voice, uint16_t srcChannels, float pan);
 
 		bool m_enabled = false;

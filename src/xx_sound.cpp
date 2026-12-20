@@ -159,6 +159,7 @@ namespace {
 	int32_t Sound::Update() {
 		if (!m_enabled) return 0;
 		ReclaimFinishedVoices();
+		std::erase_if(playingWavs, [](auto const& kv) { return !kv.first; });
 		return 0;
 	}
 
@@ -181,7 +182,7 @@ namespace {
 		voice->SetOutputMatrix(m_master, srcChannels, dstChannels, matrix.data());
 	}
 
-	SoundHandle Sound::StartVoice(SoundSource* w, float volume, float pan, float speed, bool loop, bool isBgm) {
+	SoundHandle Sound::StartVoice(Shared<SoundSource> const& w, float volume, float pan, float speed, bool loop, bool isBgm) {
 		if (!m_enabled || !w || !w->Valid()) return 0;
 		ReclaimFinishedVoices();
 
@@ -217,11 +218,12 @@ namespace {
 		return h;
 	}
 
-	SoundHandle Sound::Play(SoundSource* w, float volume, float pan, float speed) {
+	SoundHandle Sound::Play(Shared<SoundSource> const& w, float volume, float pan, float speed) {
 		assert(w);
-		auto iter = playingWavs.find(w);
+		auto key = w.ToWeak();
+		auto iter = playingWavs.find(key);
 		if (iter == playingWavs.end()) {
-			auto r = playingWavs.emplace(w, Queue<SoundHandle>{});
+			auto r = playingWavs.emplace(std::move(key), Queue<SoundHandle>{});
 			assert(r.second);
 			r.first->second.Reserve(playConcurrentCount);
 			iter = std::move(r.first);
@@ -238,15 +240,15 @@ namespace {
 		return h;
 	}
 
-	SoundHandle Sound::PlayDirect(SoundSource* w, float volume, float pan, float speed) {
+	SoundHandle Sound::PlayDirect(Shared<SoundSource> const& w, float volume, float pan, float speed) {
 		assert(w);
 		return StartVoice(w, volume, pan, speed, w->looping, false);
 	}
 
-	SoundHandle Sound::PlayBGM(SoundSource* w, float volume, float pan, float speed, bool loop) {
+	SoundHandle Sound::PlayBGM(Shared<SoundSource> const& w, float volume, float pan, float speed, bool loop) {
 		StopBGM();
 		if (!w) return 0;
-		bgm.w = WeakFromThis(w);
+		bgm.w = w.ToWeak();
 		bgm.volume = volume;
 		bgm.pan = pan;
 		bgm.speed = speed;

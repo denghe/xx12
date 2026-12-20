@@ -248,6 +248,25 @@ namespace xx {
 		return LoadTextureFromData(d, pngAutoPremultiplyAlpla_);
     }
 
+	Frame GameBase::TryLoadFrame(std::string_view fn, bool pngAutoPremultiplyAlpha_) {
+		auto fp = GetFullPath(fn);
+		if (fp.empty()) {
+			CoutN("Failed to find texture: ", fn);
+			return {};
+		}
+		auto d = LoadFileDataWithFullPath(fp);
+		if (!d) {
+			CoutN("Failed to read texture: ", fp);
+			return {};
+		}
+		auto tex = LoadTextureFromData(d, pngAutoPremultiplyAlpha_);
+		if (!tex || !*tex) {
+			CoutN("Failed to load texture: ", fp);
+			return {};
+		}
+		return Frame(std::move(tex));
+	}
+
 
 
 
@@ -368,6 +387,40 @@ namespace xx {
 		auto d = LoadFileData(fn);
 		assert(d);
 		return LoadSoundSourceFromData(d.buf, d.len, looping);
+	}
+
+	Shared<SoundSource> GameBase::TryLoadSoundSource(std::string_view fn, bool looping) {
+		auto p = GetFullPath(fn);
+		if (p.empty()) {
+			CoutN("Failed to find sound: ", fn);
+			return {};
+		}
+		auto d = LoadFileDataWithFullPath(p);
+		if (!d) {
+			CoutN("Failed to read sound: ", p);
+			return {};
+		}
+		auto rtv = MakeShared<SoundSource>();
+		if (d.len >= 12 && std::memcmp(d.buf, "RIFF", 4) == 0 && std::memcmp(d.buf + 8, "WAVE", 4) == 0) {
+			if (!rtv->LoadWavMemory(d.buf, d.len)) {
+				CoutN("Failed to decode wav: ", p);
+				return {};
+			}
+		} else {
+			auto numChannels = LoadOpusMemory(tmpFloats, d.buf, d.len);
+			if (numChannels <= 0) {
+				CoutN("Failed to decode opus: ", p);
+				return {};
+			}
+			if (rtv->LoadRawWaveInterleaved(tmpFloats.buf, tmpFloats.len, numChannels)) {
+				CoutN("Failed to load opus wave: ", p);
+				return {};
+			}
+		}
+		if (looping) {
+			rtv->SetLooping(true);
+		}
+		return rtv;
 	}
 
 	unsigned int GameBase::GetActiveVoiceCount() {

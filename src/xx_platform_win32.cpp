@@ -564,6 +564,23 @@ namespace xx {
             wc.lpfnWndProc = Impl::WndProc;
             wc.hInstance = GetModuleHandleW(nullptr);
             wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+            struct IconRes {
+                LPWSTR id{};
+                std::wstring name{};
+            } firstIcon;
+            EnumResourceNamesW(wc.hInstance, RT_GROUP_ICON, [](HMODULE, LPCWSTR, LPWSTR name, LONG_PTR param) -> BOOL {
+                auto* out = reinterpret_cast<IconRes*>(param);
+                if (IS_INTRESOURCE(name)) out->id = name;
+                else out->name = name;
+                return FALSE;
+            }, reinterpret_cast<LONG_PTR>(&firstIcon));
+            LPCWSTR iconName = firstIcon.id ? firstIcon.id : (firstIcon.name.empty() ? nullptr : firstIcon.name.c_str());
+            if (iconName) {
+                wc.hIcon = static_cast<HICON>(LoadImageW(wc.hInstance, iconName, IMAGE_ICON,
+                    GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+                wc.hIconSm = static_cast<HICON>(LoadImageW(wc.hInstance, iconName, IMAGE_ICON,
+                    GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+            }
             wc.lpszClassName = WindowClassName;
             return RegisterClassExW(&wc);
         }();

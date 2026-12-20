@@ -58,6 +58,21 @@ namespace xx {
 		BMText& SetFontSize(float fontSize_);
 		BMText& SetColor(RGBA8 color_);
 		BMText& SetColorMult(float colorMult_);
+		template<typename S>
+		BMText& SetEx(Shared<BMFont> bmf_, S const& txt_, XY pos_, float fontSize_, RGBA8 color_ = RGBA8_White, XY anchor_ = 0.5f, XY scale_ = 1.f) {
+			assert(bmf_);
+			assert(fontSize_ > 0);
+			bmf = std::move(bmf_);
+			fontSize = fontSize_;
+			color = color_;
+			pos = pos_;
+			anchor = anchor_;
+			scale = scale_;
+			AssignText(txt_);
+			Update();
+			SyncDraw();
+			return *this;
+		}
 		void Clear();
 
 		// Call after AssignText or direct changes to text, bmf or fontSize.

@@ -223,6 +223,7 @@ namespace xx {
         Shared<Texture> LoadTextureFromData(Span d, bool pngAutoPremultiplyAlpla_ = true);
 
         Shared<Texture> LoadTexture(std::string_view fn_, bool pngAutoPremultiplyAlpla_ = true);
+        Frame TryLoadFrame(std::string_view fn_, bool pngAutoPremultiplyAlpha_ = true);
 
 #if 0
 		void FixAMDGraphicsCardBugs();
@@ -285,6 +286,7 @@ namespace xx {
         Shared<SoundSource> LoadSoundSource(std::string_view fn, bool looping = false);
         Shared<SoundSource> LoadSoundSourceFromData(uint8_t* buf, size_t len, bool looping = false);
         Shared<SoundSource> LoadSoundSourceFromData(Span data_, bool looping = false);
+        Shared<SoundSource> TryLoadSoundSource(std::string_view fn, bool looping = false);
         unsigned int GetActiveVoiceCount();
         SoundHandle PlayAudio(Shared<SoundSource> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f);
         SoundHandle PlayMusic(Shared<SoundSource> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f, bool loop_ = true);

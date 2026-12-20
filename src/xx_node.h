@@ -73,6 +73,12 @@ namespace xx {
         ScreenAnchor screenAnchor{ ScreenAnchor::None };			// Relative to logical screen bounds when parent is ui root.
         // ...
 
+        template<typename Self>
+        Self& SetScreenAnchor(this Self& self, ScreenAnchor anchor_) {
+            self.screenAnchor = anchor_;
+            return self;
+        }
+
         UIState GetState() const {
             if (!enabled) return UIState::Disabled;
             return focused || hovered || selected ? UIState::Highlight : UIState::Normal;
