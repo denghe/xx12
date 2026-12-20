@@ -10,13 +10,23 @@ void SceneBMTextBench::Init() {
 	back.screenAnchor = xx::ScreenAnchor::TopRight;
 	back.Init(10, { -20, 20 }, { 1, 0 }, 20, "Back").onClicked = [] { gg.SwitchScene<SceneMenu>(); };
 
+	constexpr xx::RGBA8 cHudBg{ 16, 18, 26, 225 };
+
+	auto escBg = ui->Make<xx::Image>();
+	escBg->screenAnchor = xx::ScreenAnchor::BottomLeft;
 	auto& escHint = *ui->Make<xx::Label>();
 	escHint.screenAnchor = xx::ScreenAnchor::BottomLeft;
-	escHint.Init(10, { 20, -24 }, 0, 16).SetText("Esc: Back to Main Menu");
+	escHint.Init(11, { 20, -24 }, 0, 16).SetText("Esc: Back to Main Menu");
+	escBg->Init(10, { 12, -20 }, 0, gg.whiteTex, { escHint.size.x + 16.f, escHint.size.y + 8.f }, false, xx::ImageRadians::Zero, cHudBg);
+
+	auto bg = ui->Make<xx::Image>();
+	bg->screenAnchor = xx::ScreenAnchor::TopLeft;
+	bg->Init(10, { 12, 14 }, 0, gg.whiteTex, { 420.f, 30.f }, false, xx::ImageRadians::Zero, cHudBg);
+	infoBg = bg;
 
 	auto info = ui->Make<xx::Label>();
 	info->screenAnchor = xx::ScreenAnchor::TopLeft;
-	info->Init(10, { 20, 20 }, 0, 18);
+	info->Init(11, { 20, 20 }, 0, 18);
 	infoLabel = info;
 
 	auto const& bmf = gg.uiDefaults.font;
@@ -73,6 +83,8 @@ void SceneBMTextBench::Init() {
 
 	info->SetText(std::format("Label: {} chars x {} = {} glyphs | {} lines",
 		uniqueChars, cCopiesPerChar, totalGlyphs, lineCount));
+	bg->Init(10, { 12, 14 }, 0, gg.whiteTex, { info->size.x + 16.f, info->size.y + 8.f }, false, xx::ImageRadians::Zero, cHudBg);
+	bg->FillTrans();
 }
 
 void SceneBMTextBench::Update() {
@@ -83,6 +95,10 @@ void SceneBMTextBench::Update() {
 		if (auto l = infoLabel.Lock()) {
 			l->SetText(std::format("Label: {} chars x {} = {} glyphs | {} lines | fps={:.1f}",
 				uniqueChars, cCopiesPerChar, totalGlyphs, lineCount, fps));
+			if (auto b = infoBg.Lock()) {
+				b->Init(10, { 12, 14 }, 0, gg.whiteTex, { l->size.x + 16.f, l->size.y + 8.f }, false, xx::ImageRadians::Zero, xx::RGBA8{ 16, 18, 26, 225 });
+				b->FillTrans();
+			}
 		}
 		statAccum = 0.0;
 		statFrames = 0;

@@ -8,6 +8,7 @@ struct SceneBMTextBench : xx::SceneBase {
 	int32_t uniqueChars{};
 	int32_t totalGlyphs{};
 	xx::Weak<xx::Label> infoLabel;
+	xx::Weak<xx::Image> infoBg;
 	double statAccum{};
 	int32_t statFrames{};
 

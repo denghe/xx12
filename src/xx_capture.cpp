@@ -579,13 +579,25 @@ struct CaptureWorker {
             }
             try {
                 auto t0 = std::chrono::steady_clock::now();
+                // 1. Save file first so it hits disk as fast as possible.
                 auto shot = EncodeScreenshot(job.handle.data, job.handle.width, job.handle.height,
                     job.handle.rowPitch, job.handle.hdr, job.handle.paperWhiteNits, true, job.outPath, false);
-                auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                auto fileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+
+                // 2. Publish SDR CF_DIB + PNG to the clipboard on the same background thread so Ctrl+V works.
+                auto t1 = std::chrono::steady_clock::now();
+                Screenshot clip;
+                clip.dib = EncodeDib(job.handle.data, job.handle.width, job.handle.height,
+                    job.handle.rowPitch, job.handle.hdr, job.handle.paperWhiteNits);
+                clip.sdrPng = EncodePng(clip.dib.data() + sizeof(BITMAPINFOHEADER), job.handle.width, job.handle.height,
+                    (job.handle.width * 3u + 3u) & ~3u, false);
+                bool copied = CopyScreenshotToClipboard(nullptr, clip);
+                auto clipMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+
                 if (!shot.savedFile.empty()) {
-                    std::fprintf(stdout, "Screenshot saved: %s (%.1f ms, %ux%u, %s)\n",
-                        shot.savedFile.string().c_str(), ms, job.handle.width, job.handle.height,
-                        job.handle.hdr ? "HDR" : "SDR");
+                    std::fprintf(stdout, "Screenshot saved: %s (file=%.1f ms, clip=%.1f ms, copied=%d, %ux%u, %s)\n",
+                        shot.savedFile.string().c_str(), fileMs, clipMs, copied ? 1 : 0,
+                        job.handle.width, job.handle.height, job.handle.hdr ? "HDR" : "SDR");
                     std::fflush(stdout);
                 }
             } catch (std::exception const& error) {
