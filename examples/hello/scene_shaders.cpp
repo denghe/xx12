@@ -536,3 +536,52 @@ void SceneShaderSpine::Draw() {
 	}
 	SceneBase::Draw();
 }
+
+// -----------------------------------------------------------------------------
+// 12. Shader_Quad SDF Uber (Ring / Sector / RoundRect / Glow)
+// -----------------------------------------------------------------------------
+void SceneShaderQuadSDF::Init() {
+	SetupShaderHud(ui, "Shader_Quad SDF Uber", "Single-batch procedural Ring, Sector, RoundRect, Glow, and GoldenRays");
+}
+void SceneShaderQuadSDF::Update() { t += gg.delta; }
+void SceneShaderQuadSDF::Draw() {
+	auto& q = gg.Quad();
+	float s = gg.scale;
+	// Ambient rotating golden rays behind the glow/center showcase (params from xx2 scene_shader_radiate_golden_rays)
+	xx::XY raysPos = xx::XY{ gg.size.x * 0.5f, gg.size.y * 0.52f } * s;
+	float raysRadius = gg.size.y * 0.5f * s;
+	q.DrawGoldenRays(raysPos, -t, raysRadius,
+		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
+		12.f, 2.f, 1.1f, 0.5f, 0.1f, 2.0f, 1.0f, 1.0f);
+	q.DrawGoldenRays(raysPos, t, raysRadius,
+		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
+		24.f, 2.f, 1.1f, 0.1f, 0.1f, 2.0f, 1.0f, 1.0f);
+
+	float yTop = gg.size.y * 0.38f;
+	float yBot = gg.size.y * 0.72f;
+	float cx[4]{
+		gg.size.x * 0.16f,
+		gg.size.x * 0.385f,
+		gg.size.x * 0.615f,
+		gg.size.x * 0.84f,
+	};
+
+	// Row 1: Ring (radial-fill AoE ring, thin ring, dashed rotating attack range, soft HDR pulse)
+	q.DrawRing(xx::XY{ cx[0], yTop } * s, 90.f * s, 0.90f, { 70, 180, 255, 220 }, 0.f, 0.f, 0.5f, 0.f, 1.f, {}, 0.6f);
+	q.DrawRing(xx::XY{ cx[1], yTop } * s, 90.f * s, 0.88f, { 90, 255, 160, 255 });
+	q.DrawRing(xx::XY{ cx[2], yTop } * s, 95.f * s, 0.86f, { 255, 210, 70, 255 }, 0.f, 16.f, 0.55f, t * 0.6f, 1.3f);
+	float pulse = 0.75f + 0.25f * std::sin(t * 3.f);
+	q.DrawRing(xx::XY{ cx[3], yTop } * s, (70.f + 22.f * pulse) * s, 0.78f, { 255, 85, 110, 230 }, 0.10f, 0.f, 0.5f, 0.f, 1.5f);
+
+	// Row 2: Sector (cone warning + cooldown sweep), RoundRect (filled & bordered), Glow (soft HDR halo)
+	float sweep = (0.35f + 0.65f * (0.5f + 0.5f * std::sin(t * 1.4f))) * 1.2f;
+	q.DrawSector(xx::XY{ cx[0], yBot } * s, 100.f * s, 0.0f, t * 0.7f, sweep, { 255, 75, 75, 140 }, 0.03f, { 255, 180, 120, 255 });
+	float cd = std::fmod(t * 0.35f, 1.f) * cPi;
+	q.DrawSector(xx::XY{ cx[1], yBot } * s, 95.f * s, 0.55f, -cPi * 0.5f + cd, cd, { 70, 220, 255, 200 }, 0.025f, { 220, 245, 255, 255 });
+	q.DrawRoundRect(xx::XY{ cx[2], yBot } * s, xx::XY{ 230.f, 110.f } * s, 24.f * s, { 35, 50, 80, 235 }, 4.f * s, { 110, 195, 255, 255 }, 0.5f, std::sin(t * 0.9f) * 0.12f);
+	float glowPulse = 1.1f + 0.5f * std::sin(t * 2.4f);
+	q.DrawGlow(xx::XY{ cx[3], yBot } * s, 125.f * s, { 255, 190, 90, 255 }, 2.2f, 0.08f, glowPulse);
+	q.DrawGlow(xx::XY{ cx[3], yBot } * s, 65.f * s, { 120, 220, 255, 220 }, 3.0f, 0.12f, 1.4f);
+
+	SceneBase::Draw();
+}

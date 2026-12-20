@@ -40,13 +40,14 @@ void SceneMenu::Init() {
 	addButton(0, 129, "Shader: QuadEx", [] { gg.SwitchScene<SceneShaderQuadEx>(); });
 	addButton(0, 195, "Shader: Line", [] { gg.SwitchScene<SceneShaderLine>(); });
 
-	// Column 3: Shaders (7-11)
-	addHeader(360, "Shader Tests (7-11)");
+	// Column 3: Shaders (7-12)
+	addHeader(360, "Shader Tests (7-12)");
 	addButton(360, -135, "Shader: HPBar", [] { gg.SwitchScene<SceneShaderHPBar>(); });
 	addButton(360, -69, "Shader: Numbers", [] { gg.SwitchScene<SceneShaderNumbers>(); });
 	addButton(360, -3, "Shader: Tiled", [] { gg.SwitchScene<SceneShaderTiled>(); });
 	addButton(360, 63, "Shader: TexVert", [] { gg.SwitchScene<SceneShaderTexVert>(); });
 	addButton(360, 129, "Shader: Spine", [] { gg.SwitchScene<SceneShaderSpine>(); });
+	addButton(360, 195, "Shader: QuadSDF (Uber)", [] { gg.SwitchScene<SceneShaderQuadSDF>(); });
 
 	auto& hint = *ui->Make<xx::Label>();
 	hint.screenAnchor = xx::ScreenAnchor::BottomCenter;

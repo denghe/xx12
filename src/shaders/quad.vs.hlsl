@@ -48,9 +48,12 @@ O main(I i) {
     uint addColor = 0u;
     float2 uv;
 
-    uint w, h;
-    textures[NonUniformResourceIndex(srv)].GetDimensions(w, h);
-    float2 invSize = 1.0 / float2(w, h);
+    float2 invSize = 0.0;
+    if (mode < 4u) {
+        uint w, h;
+        textures[NonUniformResourceIndex(srv)].GetDimensions(w, h);
+        invSize = 1.0 / float2(w, h);
+    }
 
     if (extraIdx != 0u) {
         QuadExtra ex = extraBuf[extraIdx - 1u];
@@ -63,11 +66,13 @@ O main(I i) {
             float2 tiling = asfloat(ex.param.xy);
             float2 offset = asfloat(ex.param.zw);
             uv = i.corner * tiling + offset;
+        } else if (mode >= 4u) {
+            uv = i.corner;
         } else {
             uv = (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
         }
     } else {
-        uv = (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
+        uv = (mode >= 4u) ? i.corner : (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
     }
 
     float2 wh = i.posScale.zw * float2(i.rect.zw);

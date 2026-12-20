@@ -88,3 +88,10 @@ struct SceneShaderSpine : xx::SceneBase {
 	void Update() override;
 	void Draw() override;
 };
+
+struct SceneShaderQuadSDF : xx::SceneBase {
+	float t{};
+	void Init();
+	void Update() override;
+	void Draw() override;
+};

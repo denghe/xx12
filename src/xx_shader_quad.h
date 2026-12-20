@@ -10,6 +10,11 @@ namespace xx {
         Gray = 1,
         Outline = 2,
         Ex = 3,
+        Ring = 4,       // Circle / Ring / Dashed ring (SDF + fwidth AA)
+        Sector = 5,     // Arc / Cone / Cooldown sweep (SDF + angle mask)
+        RoundRect = 6,  // Rounded rectangle with optional border (SDF)
+        Glow = 7,       // Soft radial glow / falloff halo
+        GoldenRays = 8, // Radiating rays + center glow + per-ray flicker
     };
 
     enum class QuadAnchorMode : uint32_t {
@@ -84,6 +89,14 @@ namespace xx {
         void DrawFrameGray(Frame& frame_, XY pos_ = {}, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
         void DrawOutline(Texture* texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White, RGBA8 outlineColor_ = RGBA8_White, float thicknessPx_ = 1.f);
         void DrawEx(Texture* texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
+        // Procedural SDF modes (share the same Uber batch, no texture sample)
+        void DrawRing(XY pos_, float radius_, float innerRatio_ = 0.9f, RGBA8 color_ = RGBA8_White, float softness_ = 0.f, float dashCount_ = 0.f, float dashDuty_ = 0.5f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 addColor_ = {}, float innerFillAlpha_ = 0.f);
+        void DrawSector(XY pos_, float radius_, float innerRatio_, float radians_, float halfSweepRad_, RGBA8 color_ = RGBA8_White, float borderRatio_ = 0.f, RGBA8 borderColor_ = {}, float colorMult_ = 1.f, RGBA8 addColor_ = {});
+        void DrawRoundRect(XY pos_, XY size_, float cornerRadiusPx_, RGBA8 color_ = RGBA8_White, float borderPx_ = 0.f, RGBA8 borderColor_ = {}, XY anchor_ = 0.5f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 addColor_ = {});
+        void DrawGlow(XY pos_, float radius_, RGBA8 color_ = RGBA8_White, float falloff_ = 2.f, float coreRatio_ = 0.f, float intensity_ = 1.f, float colorMult_ = 1.f, RGBA8 addColor_ = {});
+        void DrawGoldenRays(XY pos_, float time_, float radius_, RGBA8 centerColor_, RGBA8 rayColor_,
+            float rayCount_ = 12.f, float raySharpness_ = 2.f, float radiusFade_ = 1.f, float centerGlowRadius_ = 0.35f,
+            float rotationSpeed_ = 0.5f, float flickerSpeed_ = 4.f, float flickerStrength_ = 0.5f, float colorMult_ = 1.f);
     };
 
 }

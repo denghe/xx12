@@ -193,4 +193,86 @@ void Shader_Quad::DrawEx(Texture* texture, UVRect rect_, XY pos_, XY anchor_, XY
     Alloc(texture, 1, QuadMode::Ex, anchorMode, &ex)->Fill(rect_, pos_, scale_, radians_, color_);
 }
 
+void Shader_Quad::DrawRing(XY pos_, float radius_, float innerRatio_, RGBA8 color_, float softness_, float dashCount_, float dashDuty_, float radians_, float colorMult_, RGBA8 addColor_, float innerFillAlpha_) {
+    if (radius_ <= 0.f) return;
+    auto* tex = GameBase::instance->whiteTex.tex.pointer;
+    if (!tex) return;
+    Shader_QuadExtra ex;
+    // anchorMode is Center so VS ignores ex.anchor; pack optional innerFillAlpha in anchor.x
+    ex.anchor = { innerFillAlpha_, 0.f };
+    ex.colorMult = colorMult_;
+    ex.addColor = addColor_;
+    ex.param[0] = std::bit_cast<uint32_t>(innerRatio_);
+    ex.param[1] = std::bit_cast<uint32_t>(softness_);
+    ex.param[2] = std::bit_cast<uint32_t>(dashCount_);
+    ex.param[3] = std::bit_cast<uint32_t>(dashDuty_);
+    float d = radius_ * 2.f;
+    Alloc(tex, 1, QuadMode::Ring, QuadAnchorMode::Center, &ex)->Fill({ 0, 0, 1, 1 }, pos_, { d, d }, radians_, color_);
+}
+
+void Shader_Quad::DrawSector(XY pos_, float radius_, float innerRatio_, float radians_, float halfSweepRad_, RGBA8 color_, float borderRatio_, RGBA8 borderColor_, float colorMult_, RGBA8 addColor_) {
+    if (radius_ <= 0.f) return;
+    auto* tex = GameBase::instance->whiteTex.tex.pointer;
+    if (!tex) return;
+    Shader_QuadExtra ex;
+    ex.colorMult = colorMult_;
+    ex.addColor = addColor_;
+    ex.param[0] = std::bit_cast<uint32_t>(innerRatio_);
+    ex.param[1] = std::bit_cast<uint32_t>(halfSweepRad_);
+    ex.param[2] = std::bit_cast<uint32_t>(borderRatio_);
+    ex.param[3] = PackRGBA8(borderColor_);
+    float d = radius_ * 2.f;
+    Alloc(tex, 1, QuadMode::Sector, QuadAnchorMode::Center, &ex)->Fill({ 0, 0, 1, 1 }, pos_, { d, d }, radians_, color_);
+}
+
+void Shader_Quad::DrawRoundRect(XY pos_, XY size_, float cornerRadiusPx_, RGBA8 color_, float borderPx_, RGBA8 borderColor_, XY anchor_, float radians_, float colorMult_, RGBA8 addColor_) {
+    if (size_.x <= 0.f || size_.y <= 0.f) return;
+    auto* tex = GameBase::instance->whiteTex.tex.pointer;
+    if (!tex) return;
+    auto anchorMode = ClassifyQuadAnchor(anchor_);
+    Shader_QuadExtra ex;
+    ex.anchor = anchor_;
+    ex.colorMult = colorMult_;
+    ex.addColor = addColor_;
+    ex.param[0] = std::bit_cast<uint32_t>(cornerRadiusPx_ / size_.y);
+    ex.param[1] = std::bit_cast<uint32_t>(borderPx_ / size_.y);
+    ex.param[2] = PackRGBA8(borderColor_);
+    ex.param[3] = std::bit_cast<uint32_t>(size_.x / size_.y);
+    Alloc(tex, 1, QuadMode::RoundRect, anchorMode, &ex)->Fill({ 0, 0, 1, 1 }, pos_, size_, radians_, color_);
+}
+
+void Shader_Quad::DrawGlow(XY pos_, float radius_, RGBA8 color_, float falloff_, float coreRatio_, float intensity_, float colorMult_, RGBA8 addColor_) {
+    if (radius_ <= 0.f) return;
+    auto* tex = GameBase::instance->whiteTex.tex.pointer;
+    if (!tex) return;
+    Shader_QuadExtra ex;
+    ex.colorMult = colorMult_;
+    ex.addColor = addColor_;
+    ex.param[0] = std::bit_cast<uint32_t>(falloff_);
+    ex.param[1] = std::bit_cast<uint32_t>(coreRatio_);
+    ex.param[2] = std::bit_cast<uint32_t>(intensity_);
+    ex.param[3] = 0u;
+    float d = radius_ * 2.f;
+    Alloc(tex, 1, QuadMode::Glow, QuadAnchorMode::Center, &ex)->Fill({ 0, 0, 1, 1 }, pos_, { d, d }, 0.f, color_);
+}
+
+void Shader_Quad::DrawGoldenRays(XY pos_, float time_, float radius_, RGBA8 centerColor_, RGBA8 rayColor_,
+    float rayCount_, float raySharpness_, float radiusFade_, float centerGlowRadius_,
+    float rotationSpeed_, float flickerSpeed_, float flickerStrength_, float colorMult_) {
+    if (radius_ <= 0.f) return;
+    auto* tex = GameBase::instance->whiteTex.tex.pointer;
+    if (!tex) return;
+    Shader_QuadExtra ex;
+    // anchorMode is Center so VS ignores ex.anchor; pack flicker parameters there
+    ex.anchor = { time_ * flickerSpeed_, flickerStrength_ };
+    ex.colorMult = colorMult_;
+    ex.addColor = centerColor_;
+    ex.param[0] = std::bit_cast<uint32_t>(rayCount_);
+    ex.param[1] = std::bit_cast<uint32_t>(raySharpness_);
+    ex.param[2] = std::bit_cast<uint32_t>(radiusFade_);
+    ex.param[3] = std::bit_cast<uint32_t>(centerGlowRadius_);
+    float d = radius_ * 2.f;
+    Alloc(tex, 1, QuadMode::GoldenRays, QuadAnchorMode::Center, &ex)->Fill({ 0, 0, 1, 1 }, pos_, { d, d }, time_ * rotationSpeed_, rayColor_);
+}
+
 }
