@@ -67,11 +67,3 @@ void SceneUIViews::Init() {
 		}
 	};
 }
-
-void SceneUIViews::Draw() {
-	gg.DrawNode(ui);
-}
-
-void SceneUIViews::OnResize(bool modeChanged_) {
-	ui->Resize(gg.scale);
-}

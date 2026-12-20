@@ -57,11 +57,3 @@ void SceneUIWindow::Init() {
 		content->Make<xx::Label>()->Init(cz + 1, { 16, 16 }, 0, 18).SetText(std::format("Dynamic window #{}", winSeq));
 	};
 }
-
-void SceneUIWindow::Draw() {
-	gg.DrawNode(ui);
-}
-
-void SceneUIWindow::OnResize(bool modeChanged_) {
-	ui->Resize(gg.scale);
-}

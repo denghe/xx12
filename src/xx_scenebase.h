@@ -4,10 +4,15 @@ namespace xx {
 
 	// for game scene logic
 	struct SceneBase {
+		Shared<Node> ui;
 		virtual ~SceneBase() = default;
 		virtual void Update() {};
-		virtual void Draw() {};
-		virtual void OnResize(bool modeChanged_) {};
+		virtual void Draw() {
+			if (ui) GameBase::instance->DrawNode(ui);
+		};
+		virtual void OnResize(bool modeChanged_) {
+			if (ui) ui->Resize(GameBase::instance->scale);
+		};
 		virtual void OnFocus(bool focused_) {};
 		virtual void OnMouseWheel(double xoffset, double yoffset) {};
 	};
@@ -15,6 +20,10 @@ namespace xx {
 	// add scene support
 	struct GameBaseEx : GameBase {
 		xx::Shared<xx::SceneBase> scene, oldScene;
+
+		void OnResize(bool modeChanged_) override {
+			if (scene) scene->OnResize(modeChanged_);
+		}
 
 		template<typename T>
 		xx::Shared<T>& MakeScene() {
@@ -32,51 +41,5 @@ namespace xx {
 			});
 		}
 	};
-
-	/*
-	* example:
-
-	struct Scene : xx::SceneBase {
-		xx::Shared<xx::Node> ui;
-		xx::Camera cam;
-
-		float time{}, timePool{}, timeScale{ 1 };
-		void FixedUpdate();
-
-		void Init();
-		void Update() override;
-		void Draw() override;
-		void OnResize(bool modeChanged_) override;
-		void OnFocus(bool focused_) override;
-	};
-	
-
-	void Scene::Init() {
-		ui.Emplace()->InitRoot(gg.scale);
-		cam.Init(gg.scale, 1.f, 0);
-		// ...
-	}
-
-	void Scene::Update() {
-		auto d = float(std::min((float)gg.delta, gg.cMaxDelta) * timeScale);
-		timePool += d;
-		while (timePool >= gg.cDelta) {
-			time += gg.cDelta;
-			timePool -= gg.cDelta;
-			FixedUpdate();
-		}
-	}
-
-	void Scene::Draw() {
-		// ...
-		gg.DrawNode(ui);
-	}
-
-	void Scene::OnResize(bool modeChanged_) {
-		ui->Resize(gg.scale);
-		cam.SetBaseScale(gg.scale);
-	}
-
-	*/
 
 }

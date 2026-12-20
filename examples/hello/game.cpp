@@ -62,19 +62,14 @@ void Game::Delay() {
 }
 
 void Game::Stat() {
-	fps = drawFPS;
 	auto info = xx::DXGetOutputInfo();
 	CoutN(std::format("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
 		"request={} active={} vsync={} white={:.0f} nits status={}",
-		time - runStartTime, fps, drawCall, drawVerts, delayUpdates.len,
+		time - runStartTime, drawFPS, drawCall, drawVerts, delayUpdates.len,
 		xx::DXOutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
 		info.status));
 	xx::CoutFlush();
-}
-
-void Game::OnResize(bool modeChanged_) {
-	if (scene) scene->OnResize(modeChanged_);
 }
 
 void Game::OnFocus(bool focused_) {

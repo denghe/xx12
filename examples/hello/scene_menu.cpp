@@ -24,11 +24,3 @@ void SceneMenu::Init() {
 	hint.screenAnchor = xx::ScreenAnchor::BottomCenter;
 	hint.Init(1, { 0, -40 }, 0.5f, 17).SetText("Esc: Exit from main menu");
 }
-
-void SceneMenu::Draw() {
-	gg.DrawNode(ui);
-}
-
-void SceneMenu::OnResize(bool modeChanged_) {
-	ui->Resize(gg.scale);
-}
