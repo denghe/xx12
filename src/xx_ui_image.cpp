@@ -16,13 +16,13 @@ namespace xx {
 		, bool keepAspect_
 		, ImageRadians radians_
 		, RGBA8 color_
-		, float colorplus_
+		, float colorMult_
 		, XY scale_) {
 		frame = std::move(frame_);
 		keepAspect = keepAspect_;
 		radians = imageQuarterTurn * static_cast<int32_t>(radians_);
 		color = color_;
-		colorplus = colorplus_;
+		colorMult = colorMult_;
 		if (fixedSize_.IsZeroSimple()) fixedSize_ = GetNaturalSize();
 		return InitDerived<Image>(z_, position_, anchor_, scale_, fixedSize_);
 	}
@@ -64,7 +64,7 @@ namespace xx {
 		// Quad scales before rotating, so express non-uniform world scale in source axes.
 		GameBase::instance->Quad().Draw(*frame.tex, frame.uvRect
 			, worldMinXY + worldSize * 0.5f, 0.5f
-			, ImageAxes(worldScale, radians) * fixedScale, radians, colorplus
+			, ImageAxes(worldScale, radians) * fixedScale, radians, colorMult
 			, { color.r, color.g, color.b, a });
 	}
 

@@ -35,8 +35,8 @@ namespace xx {
 		auto& label = RefText();
 		label.txt.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
 		label.txt.color = cfg.textColor;
-		label.txt.colorplus = cfg.colorplus;
-		RefBackground().Set(cfg.background, cfg.colorplus);
+		label.txt.colorMult = cfg.colorMult;
+		RefBackground().Set(cfg.background, cfg.colorMult);
 		return SetPaddings(cfg.paddings);
 	}
 
@@ -48,8 +48,8 @@ namespace xx {
 		return *this;
 	}
 
-	LabelButton& LabelButton::SetColorplus(float v) {
-		RefText().txt.colorplus = RefBackground().s9.colorplus = v;
+	LabelButton& LabelButton::SetColorMult(float v) {
+		RefText().txt.colorMult = RefBackground().s9.colorMult = v;
 		return *this;
 	}
 

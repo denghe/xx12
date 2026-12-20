@@ -14,7 +14,8 @@ struct I {
     float2 corner : POSITION;
     float4 posAnchor : POSANCHOR;
     float4 scaleRotation : SCALE;
-    float4 color : COLOR;
+    float4 color : COLOR0;
+    float4 addColor : COLOR1;
     uint4 rect : RECT;
     uint instanceId : SV_InstanceID;
 };
@@ -22,8 +23,9 @@ struct I {
 struct O {
     float4 position : SV_POSITION;
     float2 uv : TEXCOORD0;
-    nointerpolation float colorplus : TEXCOORD1;
+    nointerpolation float colorMult : TEXCOORD1;
     nointerpolation float4 color : COLOR0;
+    nointerpolation float4 addColor : COLOR1;
     nointerpolation uint2 texInfo : TEXCOORD2;
 };
 
@@ -38,7 +40,8 @@ O main(I i) {
         off.x * s + off.y * c);
     o.position = float4(p * uCxy + float2(-1, 1), 0, 1);
     o.color = i.color;
-    o.colorplus = i.scaleRotation.w;
+    o.addColor = i.addColor;
+    o.colorMult = i.scaleRotation.w;
     TexInfo ti = texIndices[i.instanceId];
     o.texInfo = uint2(ti.srv, ti.samp);
     uint w, h;

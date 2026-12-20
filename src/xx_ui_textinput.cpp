@@ -111,7 +111,7 @@ namespace xx {
 	TextInput& TextInput::SetDefaults(TextInputDefaults const& cfg) {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
-		background.Set(cfg.background, cfg.colorplus);
+		background.Set(cfg.background, cfg.colorMult);
 		paddings = cfg.paddings;
 		color = cfg.textColor;
 		placeholderColor = cfg.placeholderColor;
@@ -129,8 +129,8 @@ namespace xx {
 		return *this;
 	}
 
-	TextInput& TextInput::SetColorplus(float v) {
-		background.s9.colorplus = v;
+	TextInput& TextInput::SetColorMult(float v) {
+		background.s9.colorMult = v;
 		return *this;
 	}
 
@@ -549,7 +549,7 @@ namespace xx {
 
 	void TextInput::Draw() {
 		auto& g = *GameBase::instance;
-		auto colorplus = background.s9.colorplus;
+		auto colorMult = background.s9.colorMult;
 		background.Draw();
 		if (contentDirty) RefreshContent();
 		if (!contentVisible) return;
@@ -560,7 +560,7 @@ namespace xx {
 		auto drawRect = [&](XY pos, XY size, RGBA8 c) {
 			auto& frame = g.uiTextInputRect;
 			Shader_QuadData q;
-			q.Fill(frame, pos, 0, size / frame.Size(), 0, colorplus, c);
+			q.Fill(frame, pos, 0, size / frame.Size(), 0, colorMult, c);
 			if (TextInputClipQuad(q, contentMin, contentMax)) *g.Quad().Alloc(frame, 1) = q;
 		};
 		if (focused && caret != selectionAnchor) {
@@ -571,7 +571,7 @@ namespace xx {
 			auto out = g.Quad().Alloc(glyph.texture, 1);
 			*out = glyph.quad;
 			out->color = c;
-			out->colorplus = colorplus;
+			out->colorMult = colorMult;
 		}
 		if (focused && fmodf(g.time - blinkTime, 1.f) < 0.5f) drawRect(caretPos, caretSize, tint(caretColor));
 	}

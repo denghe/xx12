@@ -53,7 +53,7 @@ namespace xx {
         virtual void OnExit() {}
 
 
-        static constexpr XY minSize{ 384, 216 };			// default minimum client size
+        XY minSize{ 384, 216 };								// Default minimum client size; can be initialized by the user.
         std::string title{ "game" };					// Window title; can be initialized by the user.
         XY designSize{ 1920, 1080 };						// Design resolution; can be initialized by the user.
         XY windowSize{ designSize };						// Physical resolution; can be initialized by the user.
@@ -99,6 +99,8 @@ namespace xx {
         bool isAMDCard{};                                   // for ATI graphics card bug fix
 #endif
         bool autoFullScreen{};
+        bool autoLoadSysFont{ true };                       // Auto-build default system BMFont before GfxInit().
+        std::u32string sysFontChars;                        // Characters baked into the default system BMFont (replaceable/appendable before GfxInit()).
 
         UIDefaults uiDefaults{};
         Weak<Node> uiHandler;

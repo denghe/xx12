@@ -19,7 +19,7 @@ namespace xx {
 		XY fixedScale{};			// Local fit scale in source axes, before rotation and worldScale.
 		RGBA8 color{ RGBA8_White };	// Tint. Default stays visible when Init is not called.
 		float radians{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		bool keepAspect{ true };	// Stored so the fit policy survives later RebuildScale calls.
 
 		// fixedSize is the layout box after rotation. Zero uses the rotated frame size.
@@ -30,12 +30,12 @@ namespace xx {
 			, bool keepAspect_ = true
 			, ImageRadians radians_ = ImageRadians::Zero
 			, RGBA8 color_ = RGBA8_White
-			, float colorplus_ = 1) {
+			, float colorMult_ = 1) {
 			return Init(z_, position_, anchor_, std::move(frame_), fixedSize_, keepAspect_
-				, radians_, color_, colorplus_, scale);
+				, radians_, color_, colorMult_, scale);
 		}
 		Image& Init(int64_t z_, XY position_, XY anchor_, Frame frame_, XY fixedSize_
-			, bool keepAspect_, ImageRadians radians_, RGBA8 color_, float colorplus_, XY scale_);
+			, bool keepAspect_, ImageRadians radians_, RGBA8 color_, float colorMult_, XY scale_);
 
 		XY GetNaturalSize() const;
 		// SetFrame preserves the layout box. To resize, assign size = GetNaturalSize()

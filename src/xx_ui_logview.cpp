@@ -250,10 +250,10 @@ namespace xx {
 		return *this;
 	}
 
-	LogView& LogView::Image(Frame frame_, XY fixedSize_, bool keepAspect_, ImageRadians radians_, RGBA8 color_, float colorplus_) {
+	LogView& LogView::Image(Frame frame_, XY fixedSize_, bool keepAspect_, ImageRadians radians_, RGBA8 color_, float colorMult_) {
 		auto node = MakeShared<::xx::Image>();
 		node->typeId = ::xx::Image::cTypeId;
-		node->Init(z, {}, { 0, 1 }, std::move(frame_), fixedSize_, keepAspect_, radians_, color_, colorplus_);
+		node->Init(z, {}, { 0, 1 }, std::move(frame_), fixedSize_, keepAspect_, radians_, color_, colorMult_);
 		return Append(std::move(node));
 	}
 
@@ -324,7 +324,7 @@ namespace xx {
 	LogView& LogView::SetDefaults(ScrollViewDefaults const& cfg) {
 		assert(children.len >= 3);
 		backgroundPaddings = cfg.backgroundPaddings;
-		RefBackground().Set(cfg.background, cfg.colorplus);
+		RefBackground().Set(cfg.background, cfg.colorMult);
 		barWidth = cfg.scrollBarWidth;
 		barAlpha = cfg.scrollBarVerticalAlpha;
 		RefScrollBar().SetDefaults(cfg);

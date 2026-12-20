@@ -21,7 +21,7 @@ namespace xx {
 		void Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_);
 		void SetDefaults(DropDownListItemDefaults const& cfg);
 		void SetAppearance(DropDownListItemDefaults const& cfg);
-		void SetColorplus(float v) { RefSelectionMarker().colorplus = RefText().txt.colorplus = v; }
+		void SetColorMult(float v) { RefSelectionMarker().colorMult = RefText().txt.colorMult = v; }
 		void ApplyLayout() override;
 		void Draw() override;
 		void SetHighLight(bool enable);
@@ -58,7 +58,7 @@ namespace xx {
 			UIDefaults const& defaults = GameBase::instance->uiDefaults);
 		DropDownList& SetDefaults(UIDefaults const& defaults);
 		void SetAppearance(DropDownListDefaults const& cfg);
-		void SetColorplus(float v);
+		void SetColorMult(float v);
 		void SetPopupColor(RGBA8 color);
 		// Populate items before InitEnd. An empty list has selectedIndex == -1.
 		void InitEnd(int32_t selectedIndex_ = 0);

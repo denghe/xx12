@@ -31,7 +31,7 @@ namespace xx {
 		// Optional one-time copy, before applying local overrides.
 		Slider& SetDefaults(SliderDefaults const& cfg);
 		Slider& Commit();
-		Slider& SetColorplus(float v);
+		Slider& SetColorMult(float v);
 
 		void ApplyLayout() override;
 

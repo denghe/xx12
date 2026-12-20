@@ -3,29 +3,29 @@
 namespace xx {
 
 	Scale9& Scale9::Init(int64_t z_, XY position_, XY anchor_, XY size_
-		, Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorplus_) {
+		, Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorMult_) {
 		assert(typeId == cTypeId);
-		Set(frame_, center_, textureScale_, color_, colorplus_);
+		Set(frame_, center_, textureScale_, color_, colorMult_);
 		return Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
 	}
 
-	Scale9& Scale9::Init(int64_t z_, XY position_, XY anchor_, XY size_, S9Cfg const& cfg_, float colorplus_) {
+	Scale9& Scale9::Init(int64_t z_, XY position_, XY anchor_, XY size_, S9Cfg const& cfg_, float colorMult_) {
 		assert(typeId == cTypeId);
-		Set(cfg_, colorplus_);
+		Set(cfg_, colorMult_);
 		return Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
 	}
 
-	Scale9& Scale9::Set(Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorplus_) {
+	Scale9& Scale9::Set(Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorMult_) {
 		s9.frame = frame_;
 		s9.center = center_;
 		s9.texScale = textureScale_;
 		s9.color = color_;
-		s9.colorplus = colorplus_;
+		s9.colorMult = colorMult_;
 		return *this;
 	}
 
-	Scale9& Scale9::Set(S9Cfg const& cfg_, float colorplus_) {
-		return Set(cfg_.frame, cfg_.center, cfg_.textureScale, cfg_.color, colorplus_);
+	Scale9& Scale9::Set(S9Cfg const& cfg_, float colorMult_) {
+		return Set(cfg_.frame, cfg_.center, cfg_.textureScale, cfg_.color, colorMult_);
 	}
 
 	void Scale9::TransUpdate() {

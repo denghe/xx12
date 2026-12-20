@@ -62,8 +62,8 @@ Shader_QuadData* Shader_QuadLight::Alloc(TextureHandle texture, TextureHandle li
     return out;
 }
 
-void Shader_QuadLight::Draw(Shared<Texture> tex, Shared<Texture> lightTex, RGBA8 color, float colorplus) {
-    Alloc(tex.pointer, lightTex.pointer, 1)->Fill(tex->Rect(), 0, 0.5f, 1.f, 0, colorplus, color);
+void Shader_QuadLight::Draw(Shared<Texture> tex, Shared<Texture> lightTex, RGBA8 color, float colorMult) {
+    Alloc(tex.pointer, lightTex.pointer, 1)->Fill(tex->Rect(), 0, 0.5f, 1.f, 0, colorMult, color);
 }
 
 }

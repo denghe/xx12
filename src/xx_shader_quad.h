@@ -8,10 +8,11 @@ namespace xx {
 
     struct Shader_QuadData {
         XY pos{}, anchor{ 0.5, 0.5 };
-        XY scale{ 1, 1 }; float radians{}, colorplus{ 1 };
+        XY scale{ 1, 1 }; float radians{}, colorMult{ 1 };
         RGBA8 color{ 255, 255, 255, 255 };
+        RGBA8 addColor{};
         UVRect texRect{};
-        void Fill(UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorplus_ = 1.f, RGBA8 color_ = RGBA8_White);
+        void Fill(UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White, RGBA8 addColor_ = {});
     };
 
     struct Shader_Quad : Shader {
@@ -31,8 +32,8 @@ namespace xx {
         void End() override;
         void Commit();
         Shader_QuadData* Alloc(TextureHandle texture, int32_t num_);
-        void Draw(TextureHandle texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorplus_ = 1.f, RGBA8 color_ = RGBA8_White);
-        void DrawFrame(Frame& frame_, XY pos_ = {}, XY scale_ = 1.f, float radians_ = 0.f, float colorplus_ = 1.f, RGBA8 color_ = RGBA8_White);
+        void Draw(TextureHandle texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White, RGBA8 addColor_ = {});
+        void DrawFrame(Frame& frame_, XY pos_ = {}, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White, RGBA8 addColor_ = {});
     };
 
 }

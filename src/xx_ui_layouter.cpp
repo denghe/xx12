@@ -116,10 +116,10 @@ namespace xx {
 		, bool keepAspect_
 		, ImageRadians radians_
 		, RGBA8 color_
-		, float colorplus_
+		, float colorMult_
 		, VAligns valign_) {
 		auto& o = target->Make<::xx::Image>()->Init(target->z, 0, 0
-			, std::move(frame_), fixedSize_, keepAspect_, radians_, color_, colorplus_);
+			, std::move(frame_), fixedSize_, keepAspect_, radians_, color_, colorMult_);
 		Append(o, valign_);
 		return *this;
 	}

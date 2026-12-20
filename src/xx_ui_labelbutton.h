@@ -39,7 +39,7 @@ namespace xx {
 		// Stage the text origin, auto sizing and any height-derived font size together.
 		LabelButton& SetPaddings(Paddings const& paddings);
 		LabelButton& Commit();
-		LabelButton& SetColorplus(float v);
+		LabelButton& SetColorMult(float v);
 		void ApplyLayout() override;
 
 		Label& RefText() { return At<Label>(0); }

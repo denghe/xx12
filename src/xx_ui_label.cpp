@@ -2,7 +2,7 @@
 
 namespace xx {
 
-	Label& Label::Init(int64_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, float colorplus_, Shared<BMFont> bmf_) {
+	Label& Label::Init(int64_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, float colorMult_, Shared<BMFont> bmf_) {
 		assert(typeId == cTypeId);
 		if (bmf_) txt.bmf = std::move(bmf_);
 		else if (!txt.bmf) txt.bmf = GameBase::instance->uiDefaults.font;
@@ -11,7 +11,7 @@ namespace xx {
 		position = position_;
 		anchor = anchor_;
 		txt.color = color_;
-		txt.colorplus = colorplus_;
+		txt.colorMult = colorMult_;
 		txt.fontSize = fontSize_;
 		Refresh();
 		return *this;

@@ -12,13 +12,13 @@ namespace xx {
 
 		// Can be called repeatedly.
 		Scale9& Init(int64_t z_, XY position_, XY anchor_, XY size_, Frame const& frame_, UVRect center_
-			, XY textureScale_ = 1, RGBA8 color_ = RGBA8_White, float colorplus_ = 1.f);
-		Scale9& Init(int64_t z_, XY position_, XY anchor_, XY size_, S9Cfg const& cfg_, float colorplus_ = 1.f);
+			, XY textureScale_ = 1, RGBA8 color_ = RGBA8_White, float colorMult_ = 1.f);
+		Scale9& Init(int64_t z_, XY position_, XY anchor_, XY size_, S9Cfg const& cfg_, float colorMult_ = 1.f);
 
 		// Copy drawing inputs; call FillTrans after completing changes.
 		Scale9& Set(Frame const& frame_, UVRect center_
-			, XY textureScale_ = 1, RGBA8 color_ = RGBA8_White, float colorplus_ = 1.f);
-		Scale9& Set(S9Cfg const& cfg_, float colorplus_ = 1.f);
+			, XY textureScale_ = 1, RGBA8 color_ = RGBA8_White, float colorMult_ = 1.f);
+		Scale9& Set(S9Cfg const& cfg_, float colorMult_ = 1.f);
 
 		virtual void TransUpdate() override;
 		virtual void Draw() override;

@@ -44,7 +44,7 @@ namespace xx {
 		assert(background);
 		barDefaults = cfg;
 		backgroundPaddings = cfg.backgroundPaddings;
-		background->Set(cfg.background, cfg.colorplus);
+		background->Set(cfg.background, cfg.colorMult);
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
 		for (auto& bar : scrollBars) {
@@ -223,13 +223,13 @@ namespace xx {
 	void ScrollBarBase::SetDefaults(ScrollBarDefaults const& cfg) {
 		onStateChanged = cfg.onBarStateChanged;
 		lastState = UIState::Unknown;
-		baseColorplus = std::max(0.f, cfg.scrollBarColorplus);
-		RefTrack().Set(cfg.scrollBarTrack, baseColorplus);
-		RefThumb().Set(cfg.scrollBarThumb, baseColorplus);
+		baseColorMult = std::max(0.f, cfg.scrollBarColorMult);
+		RefTrack().Set(cfg.scrollBarTrack, baseColorMult);
+		RefThumb().Set(cfg.scrollBarThumb, baseColorMult);
 	}
 
-	void ScrollBarBase::SetColorplus(float multiplier) {
-		RefTrack().s9.colorplus = RefThumb().s9.colorplus = baseColorplus * multiplier;
+	void ScrollBarBase::SetColorMult(float multiplier) {
+		RefTrack().s9.colorMult = RefThumb().s9.colorMult = baseColorMult * multiplier;
 	}
 
 	void ScrollBarBase::LayoutParts() {

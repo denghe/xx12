@@ -16,7 +16,7 @@ struct I {
 struct O {
     float4 position : SV_POSITION;
     float2 uv : TEXCOORD0;
-    nointerpolation float colorplus : TEXCOORD1;
+    nointerpolation float colorMult : TEXCOORD1;
     nointerpolation float4 color : COLOR0;
 };
 
@@ -34,6 +34,6 @@ O main(I i) {
     tex0.GetDimensions(w, h);
     o.uv = float2(i.rect.x + i.corner.x * i.rect.z, i.rect.y + i.corner.y * i.rect.w) / float2(w, h);
     o.color = i.color;
-    o.colorplus = i.scaleRotation.w;
+    o.colorMult = i.scaleRotation.w;
     return o;
 }

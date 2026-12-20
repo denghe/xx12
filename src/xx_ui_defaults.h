@@ -67,7 +67,7 @@ namespace xx {
 		Shared<BMFont> font{};
 		// One nine-slice image supplies the frame, title bar and content background.
 		S9Cfg background{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		float fontSize{ 24.f };
 	};
 
@@ -76,14 +76,14 @@ namespace xx {
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(LabelButton&, UIState){};
 	};
 
 	struct LinkDefaults {
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		// Local units; zero thickness disables the underline for this state.
 		float underlineThickness{};
 		// Gap from the bottom of the glyphs to the top of the underline.
@@ -93,7 +93,7 @@ namespace xx {
 
 	struct CheckBoxDefaults {
 		Frame icon0{}, icon1{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(CheckBox&, UIState){};
 	};
 
@@ -103,7 +103,7 @@ namespace xx {
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
 		Frame icon{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(DropDownList&, UIState){};
 	};
 
@@ -113,7 +113,7 @@ namespace xx {
 		Frame icon{};
 		RGBA8 textColor{};
 		RGBA8 markerColor{}, selectedMarkerColor{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(DropDownListItem&, UIState){};
 		// Hover overlay strength [-1, 1]. Positive blends toward white, negative toward black, zero disables it.
 		float hoverBackgroundBrightness{ .24f };
@@ -122,7 +122,7 @@ namespace xx {
 	struct SliderDefaults {
 		S9Cfg background{}, bar{}, block{};
 		Paddings paddings{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(Slider&, UIState){};
 	};
 
@@ -134,7 +134,7 @@ namespace xx {
 		RGBA8 borderColor{ RGBA8_Black };
 		RGBA8 markerColor{ RGBA8_White }, markerOutlineColor{ RGBA8_Black };
 		RGBA8 checkerColor0{ 255, 255, 255, 255 }, checkerColor1{ 204, 204, 204, 255 };
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(ColorPicker&, UIState){};
 	};
 
@@ -144,7 +144,7 @@ namespace xx {
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White }, placeholderColor{ 160, 160, 160, 255 };
 		RGBA8 caretColor{ RGBA8_White }, selectionColor{ 45, 100, 180, 180 };
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(TextInput&, UIState){};
 	};
 
@@ -155,14 +155,14 @@ namespace xx {
 		float scrollBarHorizontalAlpha{}, scrollBarVerticalAlpha{};
 		// Each bar selects its own normal, highlight or dark appearance.
 		S9Cfg scrollBarTrack{}, scrollBarThumb{};
-		float scrollBarColorplus{ 1.f };
+		float scrollBarColorMult{ 1.f };
 		void (*onBarStateChanged)(ScrollBarBase&, UIState){};
 	};
 
 	struct ScrollViewDefaults : ScrollBarDefaults {
 		S9Cfg background{};
 		Paddings backgroundPaddings{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		void (*onStateChanged)(ScrollView&, UIState){};
 		void (*onLogStateChanged)(LogView&, UIState){};
 	};
@@ -183,7 +183,7 @@ namespace xx {
 		ScrollViewDefaults scrollView{};
 
 		// Compile the brightness values into captureless callbacks for each control.
-		template<float normalColorplus, float highlightColorplus, float darkColorplus>
+		template<float normalColorMult, float highlightColorMult, float darkColorMult>
 		void FillSettings(Shared<BMFont> const& font, RGBA8 fontColor, S9Cfg const& background,
 			Paddings const& paddings,
 			S9Cfg const& panel, S9Cfg const& bar, S9Cfg const& block, Frame const& checkbox0,
@@ -194,19 +194,19 @@ namespace xx {
 			Paddings const& scrollViewPaddings = { 4, 4, 4, 4 },
 			float scrollBarWidth = 16.f, float scrollBarHeight = 16.f,
 			float scrollBarHorizontalAlpha = 1.f, float scrollBarVerticalAlpha = 1.f,
-			float scrollBarColorplus = 0.4f) {
+			float scrollBarColorMult = 0.4f) {
 			this->font = font;
 
 			auto applyBrightness = [](auto& control, UIState state) {
-				control.SetColorplus(state == UIState::Disabled ? darkColorplus
-					: state == UIState::Highlight ? highlightColorplus : normalColorplus);
+				control.SetColorMult(state == UIState::Disabled ? darkColorMult
+					: state == UIState::Highlight ? highlightColorMult : normalColorMult);
 			};
 			auto init = [&](auto& cfg) {
 				if constexpr (requires { cfg.font; }) cfg.font = font;
 				if constexpr (requires { cfg.textColor; }) cfg.textColor = fontColor;
 				if constexpr (requires { cfg.background; }) cfg.background = background;
 				if constexpr (requires { cfg.paddings; }) cfg.paddings = paddings;
-				cfg.colorplus = normalColorplus;
+				cfg.colorMult = normalColorMult;
 				cfg.onStateChanged = applyBrightness;
 			};
 			init(labelButton);
@@ -225,7 +225,7 @@ namespace xx {
 			// per control parts
 			window.font = font;
 			window.background = panel;
-			window.colorplus = normalColorplus;
+			window.colorMult = normalColorMult;
 			window.textColor = fontColor;
 
 			link.textColor = linkTextColor;
@@ -256,7 +256,7 @@ namespace xx {
 			sv.scrollBarVerticalAlpha = scrollBarVerticalAlpha;
 			sv.scrollBarTrack = bar;
 			sv.scrollBarThumb = block;
-			sv.scrollBarColorplus = scrollBarColorplus;
+			sv.scrollBarColorMult = scrollBarColorMult;
 		}
 	};
 }

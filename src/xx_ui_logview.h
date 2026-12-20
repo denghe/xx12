@@ -45,7 +45,7 @@ namespace xx {
 		float barWidth{}, barAlpha{};
 		void (*onStateChanged)(LogView&, UIState){};
 		LogView& SetDefaults(ScrollViewDefaults const& cfg);
-		void SetColorplus(float value) { RefBackground().s9.colorplus = value; }
+		void SetColorMult(float value) { RefBackground().s9.colorMult = value; }
 		Node& RefContent() { return At<Node>(0); }
 		Scale9& RefBackground() { return At<Scale9>(1); }
 		ScrollBar& RefScrollBar() { return At<ScrollBar>(2); }
@@ -75,14 +75,14 @@ namespace xx {
 
 		template<typename S>
 		LogView& Text(S const& text_, float fontSize_, float lineHeight_ = 0.f,
-			RGBA8 color_ = RGBA8_White, float colorplus_ = 1.f, Shared<BMFont> font_ = {}) {
+			RGBA8 color_ = RGBA8_White, float colorMult_ = 1.f, Shared<BMFont> font_ = {}) {
 			return Append([&](Layouter& layout) {
-				layout.Text(text_, fontSize_, lineHeight_, color_, colorplus_, VAligns::Center, 0.f, font_);
+				layout.Text(text_, fontSize_, lineHeight_, color_, colorMult_, VAligns::Center, 0.f, font_);
 			});
 		}
 
 		LogView& Image(Frame frame_, XY fixedSize_ = 0, bool keepAspect_ = true,
-			ImageRadians radians_ = ImageRadians::Zero, RGBA8 color_ = RGBA8_White, float colorplus_ = 1.f);
+			ImageRadians radians_ = ImageRadians::Zero, RGBA8 color_ = RGBA8_White, float colorMult_ = 1.f);
 		LogView& SetFont(Shared<BMFont> font_);
 		LogView& SetMaxLogs(int32_t maxLogs_);
 		LogView& SetAutoScroll(bool enabled_ = true);

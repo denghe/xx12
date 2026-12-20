@@ -19,7 +19,7 @@ namespace xx {
 		CheckBox& BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, bool value_);
 		CheckBox& SetDefaults(CheckBoxDefaults const& cfg);
 		CheckBox& Commit();
-		CheckBox& SetColorplus(float v);
+		CheckBox& SetColorMult(float v);
 		Image& RefCheckMark() { return At<Image>(0); }
 
 		// Stage a value silently, or refresh immediately and notify on change.

@@ -5,7 +5,7 @@ namespace xx {
 
 	void DropDownList::SetAppearance(DropDownListDefaults const& cfg) {
 		popupDefaults.background = cfg.popup;
-		popupDefaults.colorplus = cfg.colorplus;
+		popupDefaults.colorMult = cfg.colorMult;
 		RefBackground().size = size;
 		auto h = size.y - cfg.paddings.TopBottom();
 		auto& text = RefSelectedText();
@@ -13,7 +13,7 @@ namespace xx {
 		if (cfg.font) text.txt.bmf = cfg.font;
 		text.txt.fontSize = h;
 		text.txt.color = cfg.textColor;
-		text.txt.colorplus = cfg.colorplus;
+		text.txt.colorMult = cfg.colorMult;
 		if (!text.txt.text.empty()) text.RebuildGlyphs();
 
 		auto& arrow = RefArrow();
@@ -21,10 +21,10 @@ namespace xx {
 		arrow.size = h;
 		arrow.SetFrame(cfg.icon);
 		arrow.color = RGBA8_White;
-		arrow.colorplus = cfg.colorplus;
+		arrow.colorMult = cfg.colorMult;
 
-		RefBackground().Set(cfg.background, cfg.colorplus);
-		if (IsOpen()) RefPopupBackground().Set(cfg.popup, cfg.colorplus);
+		RefBackground().Set(cfg.background, cfg.colorMult);
+		if (IsOpen()) RefPopupBackground().Set(cfg.popup, cfg.colorMult);
 	}
 
 	void DropDownList::SetPopupColor(RGBA8 color) {
@@ -32,10 +32,10 @@ namespace xx {
 		if (IsOpen()) RefPopupBackground().s9.color = color;
 	}
 
-	void DropDownList::SetColorplus(float v) {
-		RefSelectedText().txt.colorplus = RefArrow().colorplus = RefBackground().s9.colorplus = v;
-		popupDefaults.colorplus = v;
-		if (IsOpen()) RefPopupBackground().s9.colorplus = v;
+	void DropDownList::SetColorMult(float v) {
+		RefSelectedText().txt.colorMult = RefArrow().colorMult = RefBackground().s9.colorMult = v;
+		popupDefaults.colorMult = v;
+		if (IsOpen()) RefPopupBackground().s9.colorMult = v;
 	}
 
 	DropDownList& DropDownList::SetDefaults(UIDefaults const& defaults) {
@@ -340,13 +340,13 @@ namespace xx {
 		marker.size = h;
 		marker.SetFrame(cfg.icon);
 		marker.color = markerSelected ? cfg.selectedMarkerColor : cfg.markerColor;
-		marker.colorplus = cfg.colorplus;
+		marker.colorMult = cfg.colorMult;
 		auto& text = RefText();
 		text.position = marker.position + XY{ h, 0 };
 		if (cfg.font) text.txt.bmf = cfg.font;
 		text.txt.fontSize = h;
 		text.txt.color = cfg.textColor;
-		text.txt.colorplus = cfg.colorplus;
+		text.txt.colorMult = cfg.colorMult;
 		if (!text.txt.text.empty()) text.RebuildGlyphs();
 	}
 

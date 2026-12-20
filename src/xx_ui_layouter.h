@@ -62,7 +62,7 @@ namespace xx {
 			, float fontSize_
 			, float lineHeight_ = 0
 			, RGBA8 color_ = RGBA8_White
-			, float colorplus_ = 1
+			, float colorMult_ = 1
 			, VAligns valign_ = VAligns::Center
 			, float newX_ = 0
 			, Shared<BMFont> bmf_ = {}
@@ -95,7 +95,7 @@ namespace xx {
 				}
 				lineHeight = std::max(lineHeight, textLineHeight);
 				if (r.width > 0) {
-					auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_, colorplus_, bmf_).SetText(txt, r.len, sizeof(txt[0]));
+					auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_, colorMult_, bmf_).SetText(txt, r.len, sizeof(txt[0]));
 					assert(L.size.x == r.width);
 					L.valign = valign_;
 					lineHeight = std::max(lineHeight, L.size.y);
@@ -118,7 +118,7 @@ namespace xx {
 			, bool keepAspect_ = true
 			, ImageRadians radians_ = ImageRadians::Zero
 			, RGBA8 color_ = RGBA8_White
-			, float colorplus_ = 1
+			, float colorMult_ = 1
 			, VAligns valign_ = VAligns::Center);
 
 		// ...

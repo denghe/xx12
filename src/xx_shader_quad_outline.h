@@ -5,12 +5,12 @@
 namespace xx {
     struct Shader_QuadOutlineData {
         XY pos{}, anchor{ 0.5, 0.5 };
-        XY scale{ 1, 1 }; float radians{}, colorplus{ 1 };
+        XY scale{ 1, 1 }; float radians{}, colorMult{ 1 };
         RGBA8 color{ 255, 255, 255, 255 };
         UVRect texRect{};
         RGBA8 outlineColor{};
         XY outlineThickness{};
-        void Fill(UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorplus_, RGBA8 color_, RGBA8 outlineColor_, XY outlineThickness_);
+        void Fill(UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 outlineColor_, XY outlineThickness_);
     };
     struct Shader_QuadOutline : Shader {
         static constexpr int32_t maxNums{ 20000 };

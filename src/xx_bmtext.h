@@ -20,7 +20,7 @@ namespace xx {
 		XY scale{ 1.f };
 		XY anchor{ 0.5f };
 		float radians{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		RGBA8 color{ RGBA8_White };
 
 		// Local layout. size uses advances and line height. Bounds enclose the glyph quads.
@@ -45,7 +45,7 @@ namespace xx {
 		BMText& SetFont(Shared<BMFont> bmf_);
 		BMText& SetFontSize(float fontSize_);
 		BMText& SetColor(RGBA8 color_) { color = color_; return *this; }
-		BMText& SetColorplus(float colorplus_) { colorplus = colorplus_; return *this; }
+		BMText& SetColorMult(float colorMult_) { colorMult = colorMult_; return *this; }
 		void Clear();
 
 		// Call after AssignText or direct changes to text, bmf or fontSize.

@@ -52,7 +52,7 @@ namespace xx {
 			, RGBA8 color_ = RGBA8_White, bool alphaEnabled_ = true);
 		ColorPicker& SetDefaults(ColorPickerDefaults const& cfg);
 		ColorPicker& Commit();
-		ColorPicker& SetColorplus(float v);
+		ColorPicker& SetColorMult(float v);
 
 		// Silent setters only update fields. Ex refreshes and notifies on an RGBA8 change.
 		ColorPicker& SetColor(RGBA8 color_);

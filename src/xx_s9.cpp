@@ -79,7 +79,7 @@ namespace xx {
 					srcH[srcRow] ? (dstH[dstRow] / srcH[srcRow]) * scale.y : 0.f
 				};
 				q.radians = radians;
-				q.colorplus = colorplus;
+				q.colorMult = colorMult;
 				q.color = color;
 				q.texRect = {
 					(uint16_t)srcX[col],
@@ -98,9 +98,9 @@ namespace xx {
 		std::copy(cachedQuads.begin(), cachedQuads.end(), qs);
 	}
 
-	S9& S9::SetColorplus(float colorplus_) {
-		colorplus = colorplus_;
-		for (auto& q : cachedQuads) q.colorplus = colorplus_;
+	S9& S9::SetColorMult(float colorMult_) {
+		colorMult = colorMult_;
+		for (auto& q : cachedQuads) q.colorMult = colorMult_;
 		return *this;
 	}
 

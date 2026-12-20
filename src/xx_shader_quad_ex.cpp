@@ -13,7 +13,7 @@ void Shader_QuadExData::Fill(UVRect rect, XY p, XY a, XY s, float r, float cp, R
     anchor = a;
     scale = s;
     radians = r;
-    colorplus = cp;
+    colorMult = cp;
     color = c;
     texRect = rect;
     tiling = t;

@@ -26,7 +26,7 @@ namespace xx {
 		TextInput& BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_ = 32);
 		TextInput& SetDefaults(TextInputDefaults const& cfg);
 		TextInput& Commit();
-		TextInput& SetColorplus(float v);
+		TextInput& SetColorMult(float v);
 		Scale9& RefBackground() { return background; }
 
 		// SetText is silent; SetTextEx calls onChanged only when the value changes.

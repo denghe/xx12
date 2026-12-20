@@ -21,7 +21,7 @@ namespace xx {
 		Link& BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_ = 32);
 		Link& SetDefaults(LinkDefaults const& cfg);
 		Link& Commit();
-		Link& SetColorplus(float v);
+		Link& SetColorMult(float v);
 
 		Label& RefText() { return At<Label>(0); }
 

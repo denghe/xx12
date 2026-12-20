@@ -22,7 +22,7 @@ struct Vertex {
 struct Primitive {
     nointerpolation float4 color : COLOR0;
 #if SPRITES
-    nointerpolation float colorplus : TEXCOORD1;
+    nointerpolation float colorMult : TEXCOORD1;
     nointerpolation uint textureIndex : TEXCOORD2;
     nointerpolation uint samplerIndex : TEXCOORD3;
 #endif
@@ -53,7 +53,7 @@ void MeshMain(uint3 group : SV_GroupID, out vertices Vertex verticesOut[128],
             float4 rect = float4(materials.Load<uint16_t4>(base + 24));
             uint4 binding = materials.Load4(base + 32);
             float2 textureSize = asfloat(binding.xy);
-            attr.colorplus = angleGain.y;
+            attr.colorMult = angleGain.y;
             attr.textureIndex = binding.z;
             attr.samplerIndex = binding.w;
             float s, c;
@@ -111,7 +111,7 @@ float4 PixelMain(Vertex v, Primitive attr) : SV_Target {
     Texture2D<float4> tex = ResourceDescriptorHeap[NonUniformResourceIndex(attr.textureIndex)];
     SamplerState samp = SamplerDescriptorHeap[NonUniformResourceIndex(attr.samplerIndex)];
     c *= tex.Sample(samp, v.uv);
-    return float4((c.rgb + 0.00001) * attr.colorplus, c.a);
+    return float4((c.rgb + 0.00001) * attr.colorMult, c.a);
 #else
     return float4(c.rgb + 0.00001, c.a);
 #endif

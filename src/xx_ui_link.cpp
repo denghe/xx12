@@ -27,14 +27,14 @@ namespace xx {
 		underlineThickness = cfg.underlineThickness;
 		underlineOffset = cfg.underlineOffset;
 		auto& label = RefText();
-		label.txt.colorplus = cfg.colorplus;
+		label.txt.colorMult = cfg.colorMult;
 		label.txt.color = cfg.textColor;
 		label.txt.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
 		return *this;
 	}
 
-	Link& Link::SetColorplus(float v) {
-		RefText().txt.colorplus = v;
+	Link& Link::SetColorMult(float v) {
+		RefText().txt.colorMult = v;
 		return *this;
 	}
 
@@ -92,7 +92,7 @@ namespace xx {
 		auto scale = XY{ label.size.x, underlineThickness } * label.worldScale / frame.Size();
 		auto color = label.txt.color;
 		color.a = (uint8_t)(color.a * label.alpha);
-		g.Quad().Draw(frame, frame.uvRect, pos, 0, scale, 0, label.txt.colorplus, color);
+		g.Quad().Draw(frame, frame.uvRect, pos, 0, scale, 0, label.txt.colorMult, color);
 	}
 
 }

@@ -15,7 +15,7 @@ namespace xx {
 		XY size{};
 		UVRect center{};
 		float radians{};
-		float colorplus{ 1.f };
+		float colorMult{ 1.f };
 		RGBA8 color{ RGBA8_White };
 		bool cacheValid{};
 		std::array<Shader_QuadData, 9> cachedQuads{};
@@ -24,7 +24,7 @@ namespace xx {
 		void Update();
 		void Draw() const;
 		// Update the cached quad colors directly without calling Update().
-		S9& SetColorplus(float colorplus_);
+		S9& SetColorMult(float colorMult_);
 		S9& SetColor(RGBA8 color_);
 	};
 

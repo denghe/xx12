@@ -82,7 +82,7 @@ namespace xx {
 	ColorPicker& ColorPicker::SetDefaults(ColorPickerDefaults const& cfg) {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
-		background.Set(cfg.background, cfg.colorplus);
+		background.Set(cfg.background, cfg.colorMult);
 		paddings = cfg.paddings;
 		borderColor = cfg.borderColor;
 		markerColor = cfg.markerColor;
@@ -92,7 +92,7 @@ namespace xx {
 		auto& label = RefHexText();
 		label.txt.color = cfg.textColor;
 		label.txt.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
-		label.txt.colorplus = cfg.colorplus;
+		label.txt.colorMult = cfg.colorMult;
 		return *this;
 	}
 
@@ -107,8 +107,8 @@ namespace xx {
 		return *this;
 	}
 
-	ColorPicker& ColorPicker::SetColorplus(float v) {
-		background.s9.colorplus = RefHexText().txt.colorplus = v;
+	ColorPicker& ColorPicker::SetColorMult(float v) {
+		background.s9.colorMult = RefHexText().txt.colorMult = v;
 		return *this;
 	}
 
@@ -505,7 +505,7 @@ namespace xx {
 		if (alphaEnabled) barMarker(alphaPos, alphaSize, alphaValue);
 
 		// The dark (disabled) appearance dims the regions instead of tinting them.
-		if (auto brightness = background.s9.colorplus; brightness < 1.f) {
+		if (auto brightness = background.s9.colorMult; brightness < 1.f) {
 			solid(paddings.LeftBottom(), size - paddings.Total(), { 0, 0, 0, (uint8_t)(255.f * (1.f - brightness)) });
 		}
 	}

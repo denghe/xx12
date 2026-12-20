@@ -14,7 +14,7 @@ void Shader_QuadOutlineData::Fill(UVRect rect, XY pos_, XY anchor_, XY scale_, f
     anchor = anchor_;
     scale = scale_;
     radians = radians_;
-    colorplus = cp;
+    colorMult = cp;
     color = color_;
     texRect = rect;
     outlineColor = outline;
@@ -76,7 +76,7 @@ Shader_QuadOutlineData* Shader_QuadOutline::Alloc(TextureHandle tex, UVRect cons
     q->anchor = .5f;
     q->scale = 1;
     q->radians = 0;
-    q->colorplus = 1;
+    q->colorMult = 1;
     q->color = RGBA8_White;
     q->texRect.x = static_cast<uint16_t>(uv.x - thickness - 1.f);
     q->texRect.y = static_cast<uint16_t>(uv.y - thickness - 1.f);

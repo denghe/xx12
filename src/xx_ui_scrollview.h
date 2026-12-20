@@ -11,13 +11,13 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00000511 };
 		bool vertical{}, dragging{};
 		float thumbOffset{}, thumbLength{}, dragOffset{};
-		float baseColorplus{ 1.f };
+		float baseColorMult{ 1.f };
 		void (*onStateChanged)(ScrollBarBase&, UIState){};
 
 		Scale9& RefTrack() { return At<Scale9>(0); }
 		Scale9& RefThumb() { return At<Scale9>(1); }
 		void SetDefaults(ScrollBarDefaults const& cfg);
-		void SetColorplus(float multiplier);
+		void SetColorMult(float multiplier);
 		void LayoutParts();
 
 	protected:
@@ -86,7 +86,7 @@ namespace xx {
 		Paddings backgroundPaddings{};
 		void (*onStateChanged)(ScrollView&, UIState){};
 		ScrollView& SetDefaults(ScrollViewDefaults const& cfg);
-		void SetColorplus(float value) { RefBackground().s9.colorplus = value; }
+		void SetColorMult(float value) { RefBackground().s9.colorMult = value; }
 		virtual void TransUpdate() override;
 
 		template<typename T>

@@ -7,8 +7,8 @@ namespace {
     constexpr XY quadCorners[4] = { { 0,0 }, { 0,1 }, { 1,0 }, { 1,1 } };
 }
 
-void Shader_QuadData::Fill(UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorplus_, RGBA8 color_) {
-    pos = pos_; anchor = anchor_; scale = scale_; radians = radians_; colorplus = colorplus_; color = color_; texRect = rect_;
+void Shader_QuadData::Fill(UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 addColor_) {
+    pos = pos_; anchor = anchor_; scale = scale_; radians = radians_; colorMult = colorMult_; color = color_; addColor = addColor_; texRect = rect_;
 }
 
 void Shader_Quad::Init() {
@@ -22,6 +22,7 @@ void Shader_Quad::Init() {
         {"POSANCHOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,1,offsetof(Shader_QuadData, pos),true,1},
         {"SCALE",0,DXGI_FORMAT_R32G32B32A32_FLOAT,1,offsetof(Shader_QuadData, scale),true,1},
         {"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,1,offsetof(Shader_QuadData, color),true,1},
+        {"COLOR",1,DXGI_FORMAT_R8G8B8A8_UNORM,1,offsetof(Shader_QuadData, addColor),true,1},
         {"RECT",0,DXGI_FORMAT_R16G16B16A16_UINT,1,offsetof(Shader_QuadData, texRect),true,1}
     }, sizeof(XY), sizeof(Shader_QuadData));
     pipeline.UpdateVertices(quadCorners, 4);
@@ -72,11 +73,11 @@ Shader_QuadData* Shader_Quad::Alloc(TextureHandle texture, int32_t num_) {
     count += num_;
     return out;
 }
-void Shader_Quad::Draw(TextureHandle texture, UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorplus_, RGBA8 color_) {
-    Alloc(texture, 1)->Fill(rect_, pos_, anchor_, scale_, radians_, colorplus_, color_);
+void Shader_Quad::Draw(TextureHandle texture, UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 addColor_) {
+    Alloc(texture, 1)->Fill(rect_, pos_, anchor_, scale_, radians_, colorMult_, color_, addColor_);
 }
-void Shader_Quad::DrawFrame(Frame& frame, XY pos_, XY scale_, float radians_, float colorplus_, RGBA8 color_) {
-    Alloc(frame.tex.pointer, 1)->Fill(frame, pos_, frame.anchor, scale_, radians_, colorplus_, color_);
+void Shader_Quad::DrawFrame(Frame& frame, XY pos_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 addColor_) {
+    Alloc(frame.tex.pointer, 1)->Fill(frame, pos_, frame.anchor, scale_, radians_, colorMult_, color_, addColor_);
 }
 
 }

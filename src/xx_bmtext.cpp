@@ -80,7 +80,7 @@ namespace xx {
 		if (!radians) {
 			auto p = pos - origin * scale;
 			for (auto const& c : chars) {
-				q.Draw(c.texId, c.uvRect, p + c.offset * scale, 0, s, 0, colorplus, tint);
+				q.Draw(c.texId, c.uvRect, p + c.offset * scale, 0, s, 0, colorMult, tint);
 			}
 			return;
 		}
@@ -88,7 +88,7 @@ namespace xx {
 		for (auto const& c : chars) {
 			auto d = (c.offset - origin) * scale;
 			auto p = pos + XY{ d.x * cs - d.y * sn, d.x * sn + d.y * cs };
-			q.Draw(c.texId, c.uvRect, p, 0, s, radians, colorplus, tint);
+			q.Draw(c.texId, c.uvRect, p, 0, s, radians, colorMult, tint);
 		}
 	}
 

@@ -32,7 +32,7 @@ namespace xx {
 		lastState = UIState::Unknown;
 		icon0 = cfg.icon0;
 		icon1 = cfg.icon1;
-		return SetColorplus(cfg.colorplus);
+		return SetColorMult(cfg.colorMult);
 	}
 
 	CheckBox& CheckBox::Commit() {
@@ -41,8 +41,8 @@ namespace xx {
 		return *this;
 	}
 
-	CheckBox& CheckBox::SetColorplus(float v) {
-		RefCheckMark().colorplus = v;
+	CheckBox& CheckBox::SetColorMult(float v) {
+		RefCheckMark().colorMult = v;
 		return *this;
 	}
 

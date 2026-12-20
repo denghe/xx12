@@ -131,7 +131,7 @@ namespace xx {
         label.txt.fontSize = std::max(1.f, defaults_.fontSize);
         label.txt.color = defaults_.textColor;
         label.Clear();
-        RefBackground().Set(defaults_.background, defaults_.colorplus);
+        RefBackground().Set(defaults_.background, defaults_.colorMult);
         RefreshLayout();
         return *this;
     }

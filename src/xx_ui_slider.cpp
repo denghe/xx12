@@ -51,11 +51,11 @@ namespace xx {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
 		auto h = size.y - cfg.paddings.TopBottom();
-		RefBackground().Set(cfg.background, cfg.colorplus);
-		RefFill().Set(cfg.bar, cfg.colorplus);
+		RefBackground().Set(cfg.background, cfg.colorMult);
+		RefFill().Set(cfg.bar, cfg.colorMult);
 		RefFill().size.y = h * .33f;
 		minFillWidth = float(cfg.bar.center.x + cfg.bar.center.w) * cfg.bar.textureScale.x + 1;
-		RefThumb().Set(cfg.block, cfg.colorplus);
+		RefThumb().Set(cfg.block, cfg.colorMult);
 		RefThumb().size = RefFill().size.y * 2;
 		return *this;
 	}
@@ -66,8 +66,8 @@ namespace xx {
 		return *this;
 	}
 
-	Slider& Slider::SetColorplus(float v) {
-		RefBackground().s9.colorplus = RefFill().s9.colorplus = RefThumb().s9.colorplus = v;
+	Slider& Slider::SetColorMult(float v) {
+		RefBackground().s9.colorMult = RefFill().s9.colorMult = RefThumb().s9.colorMult = v;
 		return *this;
 	}
 
