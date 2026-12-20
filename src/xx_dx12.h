@@ -110,10 +110,28 @@ namespace xx {
         explicit operator bool() const { return !pixels.empty() && width && height; }
     };
 
+    struct DX12ReadbackHandle {
+        uint32_t slot{ UINT32_MAX };
+        void const* data{};
+        UINT width{};
+        UINT height{};
+        UINT rowPitch{};
+        bool hdr{};
+        float paperWhiteNits{ 203.f };
+        explicit operator bool() const { return data != nullptr && width && height; }
+    };
+
     // Compose into the real swapchain buffer without presenting (also for readback).
     void DX12Compose();
     // Compose (if needed) and read back the current swapchain backbuffer (RGBA16F scRGB or RGBA8 sRGB).
     DX12BackbufferData DX12ReadbackOutput(bool compose = true);
+    // Request an async GPU DMA copy of the backbuffer during the next DX12Present() (zero WaitIdle, zero memcpy).
+    // Returns the reserved slot index (>= 0), or -1 if all pooled readback slots are busy.
+    int32_t DX12RequestOutputReadback();
+    // Non-blocking poll for a GPU-completed readback slot. Maps the buffer for zero-copy reading.
+    DX12ReadbackHandle DX12AcquireCompletedReadback();
+    // Unmap and return a readback slot to the free pool (safe to call from a background thread).
+    void DX12ReleaseReadback(DX12ReadbackHandle const& handle);
     void DX12Clear(RGBA8 color);
     void DX12Viewport(int width, int height, int x = 0, int y = 0);
     void DX12Present();

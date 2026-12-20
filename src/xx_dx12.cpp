@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <mutex>
 #include <vector>
 #include <d3d12sdklayers.h>
 #include <wincodec.h>
@@ -123,6 +124,21 @@ namespace {
         DXGI_FORMAT format{};
         DXGI_COLOR_SPACE_TYPE colorSpace{};
         std::string outputStatus{ "SDR" };
+
+        static constexpr uint32_t cReadbackSlots = 4;
+        struct ReadbackSlot {
+            enum State : uint8_t { Free, Queued, InFlight, InUse };
+            ComPtr<ID3D12Resource> buffer;
+            UINT64 capacity{};
+            UINT64 fence{};
+            UINT64 totalBytes{};
+            UINT width{}, height{}, rowPitch{};
+            bool hdr{};
+            float paperWhiteNits{ 203.f };
+            State state{ Free };
+        };
+        std::array<ReadbackSlot, cReadbackSlots> readbackPool{};
+        std::mutex readbackMutex;
 
         ~DX12State() { if (event) CloseHandle(event); }
     };
@@ -1504,14 +1520,132 @@ DX12BackbufferData DX12ReadbackOutput(bool compose) {
     return result;
 }
 
+int32_t DX12RequestOutputReadback() {
+    if (!dx || !dx->swapChain) return -1;
+    std::lock_guard<std::mutex> lock(dx->readbackMutex);
+    for (uint32_t i = 0; i < DX12State::cReadbackSlots; ++i) {
+        if (dx->readbackPool[i].state == DX12State::ReadbackSlot::Free) {
+            dx->readbackPool[i].state = DX12State::ReadbackSlot::Queued;
+            return static_cast<int32_t>(i);
+        }
+    }
+    return -1;
+}
+
+DX12ReadbackHandle DX12AcquireCompletedReadback() {
+    DX12ReadbackHandle handle;
+    if (!dx || !dx->fence) return handle;
+    UINT64 const completed = Completed();
+    uint32_t found = UINT32_MAX;
+    ID3D12Resource* res = nullptr;
+    UINT64 totalBytes = 0;
+    {
+        std::lock_guard<std::mutex> lock(dx->readbackMutex);
+        for (uint32_t i = 0; i < DX12State::cReadbackSlots; ++i) {
+            auto& s = dx->readbackPool[i];
+            if (s.state == DX12State::ReadbackSlot::InFlight && completed >= s.fence && s.buffer) {
+                s.state = DX12State::ReadbackSlot::InUse;
+                found = i;
+                res = s.buffer.Get();
+                totalBytes = s.totalBytes;
+                handle.slot = i;
+                handle.width = s.width;
+                handle.height = s.height;
+                handle.rowPitch = s.rowPitch;
+                handle.hdr = s.hdr;
+                handle.paperWhiteNits = s.paperWhiteNits;
+                break;
+            }
+        }
+    }
+    if (found == UINT32_MAX) return {};
+    void* mapped{};
+    D3D12_RANGE range{ 0, static_cast<SIZE_T>(totalBytes) };
+    HRESULT hr = res->Map(0, &range, &mapped);
+    if (FAILED(hr)) {
+        std::lock_guard<std::mutex> lock(dx->readbackMutex);
+        dx->readbackPool[found].state = DX12State::ReadbackSlot::Free;
+        return {};
+    }
+    handle.data = mapped;
+    return handle;
+}
+
+void DX12ReleaseReadback(DX12ReadbackHandle const& handle) {
+    if (!dx || handle.slot >= DX12State::cReadbackSlots) return;
+    auto& s = dx->readbackPool[handle.slot];
+    if (s.buffer && handle.data) {
+        D3D12_RANGE empty{};
+        s.buffer->Unmap(0, &empty);
+    }
+    std::lock_guard<std::mutex> lock(dx->readbackMutex);
+    s.state = DX12State::ReadbackSlot::Free;
+}
+
 void DX12Present() {
     if (!dx || !dx->swapChain) return;
     DX12Compose();
+
+    // If an async screenshot was requested, record a zero-wait DMA copy into a pooled readback slot.
+    int32_t queuedSlot = -1;
+    {
+        std::lock_guard<std::mutex> lock(dx->readbackMutex);
+        for (uint32_t i = 0; i < DX12State::cReadbackSlots; ++i) {
+            if (dx->readbackPool[i].state == DX12State::ReadbackSlot::Queued) {
+                queuedSlot = static_cast<int32_t>(i);
+                break;
+            }
+        }
+    }
+    if (queuedSlot >= 0) {
+        auto output = DX12GetOutputTexture();
+        if (output && output.resource && output.resource->object) {
+            auto& s = dx->readbackPool[queuedSlot];
+            auto const desc = output.resource->desc;
+            D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+            UINT numRows{};
+            UINT64 rowSizeInBytes{}, totalBytes{};
+            dx->device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, &numRows, &rowSizeInBytes, &totalBytes);
+            if (!s.buffer || s.capacity < totalBytes) {
+                s.buffer = Allocate(BufferDesc(totalBytes), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+                s.capacity = totalBytes;
+            }
+            s.totalBytes = totalBytes;
+            s.width = static_cast<UINT>(desc.Width);
+            s.height = desc.Height;
+            s.rowPitch = footprint.Footprint.RowPitch;
+            s.hdr = dx->hdrActive && desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+            s.paperWhiteNits = dx->paperWhiteNits;
+
+            UseResource(*output.resource, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            D3D12_TEXTURE_COPY_LOCATION src{};
+            src.pResource = output.resource->object.Get();
+            src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            src.SubresourceIndex = 0;
+            D3D12_TEXTURE_COPY_LOCATION dst{};
+            dst.pResource = s.buffer.Get();
+            dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            dst.PlacedFootprint = footprint;
+            Commands()->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+            UseResource(*output.resource, D3D12_RESOURCE_STATE_PRESENT);
+        } else {
+            std::lock_guard<std::mutex> lock(dx->readbackMutex);
+            dx->readbackPool[queuedSlot].state = DX12State::ReadbackSlot::Free;
+            queuedSlot = -1;
+        }
+    }
+
     Execute();
     auto flags = !dx->vsync && dx->tearingSupported ? DXGI_PRESENT_ALLOW_TEARING : 0;
     auto hr = dx->swapChain->Present(dx->vsync ? 1 : 0, flags);
     // Include presentation in the fence used by shutdown and ResizeBuffers.
     Retire();
+    if (queuedSlot >= 0) {
+        std::lock_guard<std::mutex> lock(dx->readbackMutex);
+        auto& s = dx->readbackPool[queuedSlot];
+        s.fence = dx->serial - 1;
+        s.state = DX12State::ReadbackSlot::InFlight;
+    }
     CheckDX(hr, "Present");
 }
 

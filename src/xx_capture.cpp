@@ -5,13 +5,19 @@
 #include <objbase.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <format>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 
 namespace xx {
 namespace {
@@ -75,9 +81,17 @@ void HdrRowToBT2020PQ(uint16_t const* src, uint16_t* dst, uint32_t width) {
 }
 
 uint8_t LinearToSRGB(float linear) {
-    linear = std::clamp(linear, 0.0f, 1.0f);
-    float const code = linear <= 0.0031308f ? 12.92f * linear : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
-    return static_cast<uint8_t>(code * 255.0f + 0.5f);
+    static auto const lut = [] {
+        std::array<uint8_t, 4096> t{};
+        for (size_t i = 0; i < t.size(); ++i) {
+            float v = static_cast<float>(i) / static_cast<float>(t.size() - 1);
+            float c = v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+            t[i] = static_cast<uint8_t>(c * 255.0f + 0.5f);
+        }
+        return t;
+    }();
+    int idx = static_cast<int>(std::clamp(linear, 0.0f, 1.0f) * 4095.0f + 0.5f);
+    return lut[static_cast<size_t>(idx)];
 }
 
 // CF_DIB uses a packed header and bottom-up BGR rows aligned to four bytes.
@@ -188,12 +202,165 @@ std::vector<uint8_t> EncodePng(void const* pixels, uint32_t width, uint32_t heig
     return png;
 }
 
-std::vector<uint8_t> EncodeJxr(void const* pixels, uint32_t width, uint32_t height, uint32_t pitch) {
+std::filesystem::path ExecutablePath() {
+    std::wstring buf(MAX_PATH, L'\0');
+    for (;;) {
+        DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+        if (!n) return {};
+        if (n < buf.size()) {
+            buf.resize(n);
+            return std::filesystem::path(buf);
+        }
+        buf.resize(buf.size() * 2);
+    }
+}
+
+std::filesystem::path AllocateCapturePath(wchar_t const* ext, std::filesystem::path const& outPath) {
+    if (!outPath.empty()) {
+        if (outPath.has_parent_path()) std::filesystem::create_directories(outPath.parent_path());
+        return outPath;
+    }
+    auto const exe = ExecutablePath();
+    auto const dir = exe.parent_path();
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    auto const base = std::format(L"{}_{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}",
+        exe.stem().native(), now.wYear, now.wMonth, now.wDay,
+        now.wHour, now.wMinute, now.wSecond, now.wMilliseconds);
+    for (uint32_t i = 0; ; ++i) {
+        auto path = dir / ((i ? std::format(L"{}-{}", base, i) : base) + ext);
+        if (!std::filesystem::exists(path)) return path;
+    }
+}
+
+// Fast seekable in-memory IStream backed by std::vector (exponential growth).
+// Avoids both CreateStreamOnHGlobal's O(n^2) GlobalReAlloc and IWICStream's
+// thousands of tiny unbuffered file WriteFile syscalls during JXR Commit().
+class FastMemStream final : public IStream {
+public:
+    std::atomic<ULONG> ref_{ 1 };
+    std::vector<uint8_t> buf;
+    size_t pos{};
+
+    explicit FastMemStream(size_t reserveBytes = 16 * 1024 * 1024) {
+        buf.reserve(reserveBytes);
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_IStream || riid == IID_ISequentialStream) {
+            *ppv = static_cast<IStream*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG r = --ref_;
+        if (r == 0) delete this;
+        return r;
+    }
+    HRESULT STDMETHODCALLTYPE Read(void* pv, ULONG cb, ULONG* pcbRead) override {
+        if (!pv && cb) return STG_E_INVALIDPOINTER;
+        size_t avail = pos < buf.size() ? buf.size() - pos : 0;
+        ULONG n = static_cast<ULONG>(std::min<size_t>(avail, cb));
+        if (n) std::memcpy(pv, buf.data() + pos, n);
+        pos += n;
+        if (pcbRead) *pcbRead = n;
+        return n == cb ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE Write(void const* pv, ULONG cb, ULONG* pcbWritten) override {
+        if (!pv && cb) return STG_E_INVALIDPOINTER;
+        size_t end = pos + cb;
+        if (end > buf.size()) buf.resize(end);
+        if (cb) std::memcpy(buf.data() + pos, pv, cb);
+        pos = end;
+        if (pcbWritten) *pcbWritten = cb;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Seek(LARGE_INTEGER dlibMove, DWORD dwOrigin, ULARGE_INTEGER* plibNewPosition) override {
+        int64_t base = 0;
+        if (dwOrigin == STREAM_SEEK_CUR) base = static_cast<int64_t>(pos);
+        else if (dwOrigin == STREAM_SEEK_END) base = static_cast<int64_t>(buf.size());
+        else if (dwOrigin != STREAM_SEEK_SET) return STG_E_INVALIDFUNCTION;
+        int64_t next = base + dlibMove.QuadPart;
+        if (next < 0) return STG_E_INVALIDFUNCTION;
+        pos = static_cast<size_t>(next);
+        if (plibNewPosition) plibNewPosition->QuadPart = pos;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER libNewSize) override {
+        buf.resize(static_cast<size_t>(libNewSize.QuadPart));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE CopyTo(IStream*, ULARGE_INTEGER, ULARGE_INTEGER*, ULARGE_INTEGER*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Commit(DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE Revert() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE LockRegion(ULARGE_INTEGER, ULARGE_INTEGER, DWORD) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE UnlockRegion(ULARGE_INTEGER, ULARGE_INTEGER, DWORD) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Stat(STATSTG* pstatstg, DWORD) override {
+        if (!pstatstg) return STG_E_INVALIDPOINTER;
+        std::memset(pstatstg, 0, sizeof(*pstatstg));
+        pstatstg->type = STGTY_STREAM;
+        pstatstg->cbSize.QuadPart = buf.size();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Clone(IStream**) override { return E_NOTIMPL; }
+};
+
+void WriteBytesExact(HANDLE file, std::vector<uint8_t> const& bytes) {
+    size_t writtenTotal = 0;
+    while (writtenTotal < bytes.size()) {
+        DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size() - writtenTotal, 64 * 1024 * 1024));
+        DWORD written = 0;
+        if (!WriteFile(file, bytes.data() + writtenTotal, chunk, &written, nullptr) || written != chunk) {
+            throw std::runtime_error("Incomplete screenshot file write");
+        }
+        writtenTotal += written;
+    }
+}
+
+void WriteSdrPngFile(std::filesystem::path const& path, void const* pixels, uint32_t width, uint32_t height, uint32_t pitch) {
+    uint32_t const stride = (width * 3u + 3u) & ~3u;
+    std::vector<uint8_t> bgr(static_cast<size_t>(stride) * height);
+    for (uint32_t y = 0; y < height; ++y) {
+        auto const* src = static_cast<uint8_t const*>(pixels) + static_cast<size_t>(y) * pitch;
+        auto* dst = bgr.data() + static_cast<size_t>(y) * stride;
+        for (uint32_t x = 0; x < width; ++x, src += 4, dst += 3) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+        }
+    }
     ComPtr<IWICImagingFactory> factory;
     CheckHR(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
         IID_PPV_ARGS(factory.GetAddressOf())), "Create WIC factory");
-    ComPtr<IStream> stream;
-    CheckHR(CreateStreamOnHGlobal(nullptr, TRUE, stream.GetAddressOf()), "CreateStreamOnHGlobal");
+    ComPtr<IWICStream> stream;
+    CheckHR(factory->CreateStream(stream.GetAddressOf()), "Create WIC stream");
+    CheckHR(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE), "Init PNG file stream");
+    ComPtr<IWICBitmapEncoder> encoder;
+    CheckHR(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.GetAddressOf()), "Create PNG encoder");
+    CheckHR(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "Init PNG encoder");
+    ComPtr<IWICBitmapFrameEncode> frame;
+    CheckHR(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr), "Create PNG frame");
+    CheckHR(frame->Initialize(nullptr), "Init PNG frame");
+    CheckHR(frame->SetSize(width, height), "PNG SetSize");
+    auto format = GUID_WICPixelFormat24bppBGR;
+    CheckHR(frame->SetPixelFormat(&format), "PNG SetPixelFormat");
+    if (format != GUID_WICPixelFormat24bppBGR) throw std::runtime_error("PNG requires 24bpp BGR");
+    CheckHR(frame->WritePixels(height, stride, stride * height, bgr.data()), "PNG WritePixels SDR");
+    CheckHR(frame->Commit(), "PNG frame Commit");
+    CheckHR(encoder->Commit(), "PNG encoder Commit");
+}
+
+void WriteJxrFile(std::filesystem::path const& path, void const* pixels, uint32_t width, uint32_t height, uint32_t pitch) {
+    ComPtr<IWICImagingFactory> factory;
+    CheckHR(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(factory.GetAddressOf())), "Create WIC factory");
+    ComPtr<FastMemStream> stream;
+    stream.Attach(new FastMemStream(static_cast<size_t>(pitch) * height / 2u));
     ComPtr<IWICBitmapEncoder> encoder;
     CheckHR(factory->CreateEncoder(GUID_ContainerFormatWmp, nullptr, encoder.GetAddressOf()), "Create JXR encoder");
     CheckHR(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "Init JXR encoder");
@@ -209,38 +376,27 @@ std::vector<uint8_t> EncodeJxr(void const* pixels, uint32_t width, uint32_t heig
     CheckHR(options->Write(1, &prop, &val), "JXR Lossless option");
     CheckHR(frame->Initialize(options.Get()), "Init JXR frame");
     CheckHR(frame->SetSize(width, height), "JXR SetSize");
-    auto format = GUID_WICPixelFormat64bppRGBAHalf;
+    // Drop the unused alpha channel on opaque swapchain backbuffers: same RGBA16F stride,
+    // zero conversion/copy, ~25% smaller lossless JXR and faster single-threaded WIC encode.
+    auto format = GUID_WICPixelFormat64bppRGBHalf;
     CheckHR(frame->SetPixelFormat(&format), "JXR SetPixelFormat");
-    if (format != GUID_WICPixelFormat64bppRGBAHalf) throw std::runtime_error("JXR requires FP16");
+    if (format != GUID_WICPixelFormat64bppRGBHalf && format != GUID_WICPixelFormat64bppRGBAHalf) {
+        throw std::runtime_error("JXR requires FP16");
+    }
     CheckHR(frame->WritePixels(height, pitch, pitch * height,
         const_cast<BYTE*>(static_cast<BYTE const*>(pixels))), "JXR WritePixels");
     CheckHR(frame->Commit(), "JXR frame Commit");
     CheckHR(encoder->Commit(), "JXR encoder Commit");
-    return ReadStreamBytes(stream.Get());
-}
 
-std::filesystem::path ExecutablePath() {
-    std::wstring buf(MAX_PATH, L'\0');
-    for (;;) {
-        DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
-        if (!n) return {};
-        if (n < buf.size()) {
-            buf.resize(n);
-            return std::filesystem::path(buf);
-        }
-        buf.resize(buf.size() * 2);
-    }
-}
-
-void WriteBytesExact(HANDLE file, std::vector<uint8_t> const& bytes) {
-    size_t writtenTotal = 0;
-    while (writtenTotal < bytes.size()) {
-        DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size() - writtenTotal, 64 * 1024 * 1024));
-        DWORD written = 0;
-        if (!WriteFile(file, bytes.data() + writtenTotal, chunk, &written, nullptr) || written != chunk) {
-            throw std::runtime_error("Incomplete screenshot file write");
-        }
-        writtenTotal += written;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("Failed to create screenshot file");
+    try {
+        WriteBytesExact(file, stream->buf);
+        CloseHandle(file);
+    } catch (...) {
+        CloseHandle(file);
+        DeleteFileW(path.c_str());
+        throw;
     }
 }
 
@@ -315,27 +471,62 @@ struct ClipboardBlock {
 } // namespace
 
 Screenshot EncodeScreenshot(void const* pixels, uint32_t width, uint32_t height, uint32_t pitch,
-    bool hdr, float paperWhiteNits, bool saveFile, std::filesystem::path const& outPath) {
+    bool hdr, float paperWhiteNits, bool saveFile, std::filesystem::path const& outPath, bool encodeClipboard) {
     Screenshot shot;
     if (!pixels || !width || !height || !pitch) return shot;
     ComScope com;
-    try {
-        shot.dib = EncodeDib(pixels, width, height, pitch, hdr, paperWhiteNits);
-        shot.sdrPng = EncodePng(shot.dib.data() + sizeof(BITMAPINFOHEADER), width, height,
-            (width * 3u + 3u) & ~3u, false);
-        if (hdr) shot.hdrPng = EncodePng(pixels, width, height, pitch, true);
-    } catch (std::exception const& error) {
-        std::fprintf(stderr, "Screenshot encoding failed: %s\n", error.what());
+    if (saveFile && !encodeClipboard) {
+        try {
+            if (hdr && (outPath.empty() || outPath.extension() == L".jxr")) {
+                auto path = AllocateCapturePath(L".jxr", outPath);
+                try {
+                    WriteJxrFile(path, pixels, width, height, pitch);
+                    shot.savedFile = std::move(path);
+                } catch (...) {
+                    DeleteFileW(path.c_str());
+                    throw;
+                }
+            } else if (hdr) {
+                auto hdrPng = EncodePng(pixels, width, height, pitch, true);
+                shot.savedFile = SaveBytes(hdrPng, L".png", outPath);
+            } else {
+                auto path = AllocateCapturePath(L".png", outPath);
+                try {
+                    WriteSdrPngFile(path, pixels, width, height, pitch);
+                    shot.savedFile = std::move(path);
+                } catch (...) {
+                    DeleteFileW(path.c_str());
+                    throw;
+                }
+            }
+        } catch (std::exception const& error) {
+            std::fprintf(stderr, "Screenshot save failed: %s\n", error.what());
+        }
+        return shot;
+    }
+    if (encodeClipboard || !hdr) {
+        try {
+            shot.dib = EncodeDib(pixels, width, height, pitch, hdr, paperWhiteNits);
+            shot.sdrPng = EncodePng(shot.dib.data() + sizeof(BITMAPINFOHEADER), width, height,
+                (width * 3u + 3u) & ~3u, false);
+            if (hdr && encodeClipboard) shot.hdrPng = EncodePng(pixels, width, height, pitch, true);
+        } catch (std::exception const& error) {
+            std::fprintf(stderr, "Screenshot encoding failed: %s\n", error.what());
+        }
     }
     if (saveFile && (hdr || !shot.sdrPng.empty())) {
         try {
-            if (hdr && outPath.empty()) {
-                auto jxr = EncodeJxr(pixels, width, height, pitch);
-                shot.savedFile = SaveBytes(jxr, L".jxr", outPath);
-            } else if (hdr && outPath.extension() == L".jxr") {
-                auto jxr = EncodeJxr(pixels, width, height, pitch);
-                shot.savedFile = SaveBytes(jxr, L".jxr", outPath);
-            } else if (hdr && !shot.hdrPng.empty()) {
+            if (hdr && (outPath.empty() || outPath.extension() == L".jxr")) {
+                auto path = AllocateCapturePath(L".jxr", outPath);
+                try {
+                    WriteJxrFile(path, pixels, width, height, pitch);
+                    shot.savedFile = std::move(path);
+                } catch (...) {
+                    DeleteFileW(path.c_str());
+                    throw;
+                }
+            } else if (hdr) {
+                if (shot.hdrPng.empty()) shot.hdrPng = EncodePng(pixels, width, height, pitch, true);
                 shot.savedFile = SaveBytes(shot.hdrPng, L".png", outPath);
             } else {
                 shot.savedFile = SaveBytes(shot.sdrPng, L".png", outPath);
@@ -347,11 +538,115 @@ Screenshot EncodeScreenshot(void const* pixels, uint32_t width, uint32_t height,
     return shot;
 }
 
-Screenshot CaptureBackbuffer(bool saveFile, std::filesystem::path const& outPath, bool compose) {
+Screenshot CaptureBackbuffer(bool saveFile, std::filesystem::path const& outPath, bool compose, bool encodeClipboard) {
     auto data = DX12ReadbackOutput(compose);
     if (!data) return {};
     return EncodeScreenshot(data.pixels.data(), data.width, data.height, data.rowPitch,
-        data.hdr, data.paperWhiteNits, saveFile, outPath);
+        data.hdr, data.paperWhiteNits, saveFile, outPath, encodeClipboard);
+}
+
+struct CaptureJob {
+    DX12ReadbackHandle handle;
+    std::filesystem::path outPath;
+};
+
+struct CaptureWorker {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<CaptureJob> queue;
+    std::array<std::filesystem::path, 4> slotPaths{};
+    std::thread thread;
+    bool stopping{};
+    bool started{};
+
+    void EnsureStarted() {
+        if (started) return;
+        started = true;
+        stopping = false;
+        thread = std::thread([this] { Run(); });
+    }
+
+    void Run() {
+        ComScope com;
+        for (;;) {
+            CaptureJob job;
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                cv.wait(lock, [this] { return stopping || !queue.empty(); });
+                if (stopping && queue.empty()) break;
+                job = std::move(queue.front());
+                queue.pop_front();
+            }
+            try {
+                auto t0 = std::chrono::steady_clock::now();
+                auto shot = EncodeScreenshot(job.handle.data, job.handle.width, job.handle.height,
+                    job.handle.rowPitch, job.handle.hdr, job.handle.paperWhiteNits, true, job.outPath, false);
+                auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                if (!shot.savedFile.empty()) {
+                    std::fprintf(stdout, "Screenshot saved: %s (%.1f ms, %ux%u, %s)\n",
+                        shot.savedFile.string().c_str(), ms, job.handle.width, job.handle.height,
+                        job.handle.hdr ? "HDR" : "SDR");
+                    std::fflush(stdout);
+                }
+            } catch (std::exception const& error) {
+                std::fprintf(stderr, "Async screenshot failed: %s\n", error.what());
+            }
+            DX12ReleaseReadback(job.handle);
+        }
+    }
+
+    void Stop() {
+        if (!started) return;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            stopping = true;
+        }
+        cv.notify_all();
+        if (thread.joinable()) thread.join();
+        started = false;
+        stopping = false;
+    }
+
+    ~CaptureWorker() { Stop(); }
+};
+
+CaptureWorker& GetCaptureWorker() {
+    static CaptureWorker worker;
+    return worker;
+}
+
+bool RequestAsyncCapture(std::filesystem::path outPath) {
+    int32_t slot = DX12RequestOutputReadback();
+    if (slot < 0) return false;
+    auto& w = GetCaptureWorker();
+    w.EnsureStarted();
+    if (static_cast<size_t>(slot) < w.slotPaths.size()) {
+        std::lock_guard<std::mutex> lock(w.mutex);
+        w.slotPaths[slot] = std::move(outPath);
+    }
+    return true;
+}
+
+void PollAsyncCapture() {
+    auto& w = GetCaptureWorker();
+    if (!w.started) return;
+    while (auto handle = DX12AcquireCompletedReadback()) {
+        CaptureJob job;
+        job.handle = handle;
+        {
+            std::lock_guard<std::mutex> lock(w.mutex);
+            if (handle.slot < w.slotPaths.size()) {
+                job.outPath = std::move(w.slotPaths[handle.slot]);
+                w.slotPaths[handle.slot].clear();
+            }
+            w.queue.push_back(std::move(job));
+        }
+        w.cv.notify_one();
+    }
+}
+
+void ShutdownCapture() {
+    GetCaptureWorker().Stop();
 }
 
 bool CopyScreenshotToClipboard(void* hwnd, Screenshot const& shot) {
@@ -377,8 +672,11 @@ bool CopyScreenshotToClipboard(void* hwnd, Screenshot const& shot) {
 } // namespace xx
 #else
 namespace xx {
-Screenshot EncodeScreenshot(void const*, uint32_t, uint32_t, uint32_t, bool, float, bool, std::filesystem::path const&) { return {}; }
-Screenshot CaptureBackbuffer(bool, std::filesystem::path const&, bool) { return {}; }
+Screenshot EncodeScreenshot(void const*, uint32_t, uint32_t, uint32_t, bool, float, bool, std::filesystem::path const&, bool) { return {}; }
+Screenshot CaptureBackbuffer(bool, std::filesystem::path const&, bool, bool) { return {}; }
+bool RequestAsyncCapture(std::filesystem::path) { return false; }
+void PollAsyncCapture() {}
+void ShutdownCapture() {}
 bool CopyScreenshotToClipboard(void*, Screenshot const&) { return false; }
 } // namespace xx
 #endif

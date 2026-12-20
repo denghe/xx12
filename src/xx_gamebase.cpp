@@ -260,6 +260,7 @@ namespace xx {
 
 	GameBase::~GameBase() {
 		console.Reset();       // release console nodes before the engine members go away
+        ShutdownCapture();
         DXShutdown();
         GamepadTerminate();
 		if (wnd) {
@@ -1047,6 +1048,7 @@ namespace xx {
 		rendererReady = true;
 		auto shutdown = MakeScopeGuard([this] {
 			rendererReady = false;
+			ShutdownCapture();
 			DXShutdown();
 		});
 		DXSetScissorEnabled(false);
@@ -1162,13 +1164,11 @@ namespace xx {
 
         if (captureRequested) {
             captureRequested = false;
-            auto shot = CaptureBackbuffer(true);
-            if (!shot.savedFile.empty()) {
-                CoutN(std::format("Screenshot saved: {}", shot.savedFile.string()));
-            }
+            RequestAsyncCapture();
         }
 
         DXPresent();
+        PollAsyncCapture();
         if (!fromEvent) Delay();
 
         auto newTime = (float)PlatformTime();
