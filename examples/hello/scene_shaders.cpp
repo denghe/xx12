@@ -162,10 +162,10 @@ void SceneShaderQuad::Draw() {
 }
 
 // -----------------------------------------------------------------------------
-// 2. Shader_QuadGray
+// 2. Quad Gray Mode
 // -----------------------------------------------------------------------------
 void SceneShaderQuadGray::Init() {
-	SetupShaderHud(ui, "Shader_QuadGray", "Top row: Shader_Quad (color)  |  Bottom row: Shader_QuadGray (desaturated)");
+	SetupShaderHud(ui, "Quad Gray Mode", "Top row: Quad (color)  |  Bottom row: Quad Gray (desaturated)");
 	tex = MakeBadgeTexture();
 }
 void SceneShaderQuadGray::Update() { t += gg.delta; }
@@ -192,21 +192,21 @@ void SceneShaderQuadGray::Draw() {
 	for (int c = 0; c < cols; ++c) {
 		float rot = t * 0.7f + c * 0.5f;
 		float cm = 0.8f + 0.5f * (0.5f + 0.5f * std::sin(t * 2.f + c));
-		gg.QuadGray().Draw(tex.pointer, uv, xx::XY{ startX + c * spacing, yBot } * s, 0.5f, s, rot, cm, tints[c]);
+		gg.Quad().DrawGray(tex.pointer, uv, xx::XY{ startX + c * spacing, yBot } * s, 0.5f, s, rot, cm, tints[c]);
 	}
 	SceneBase::Draw();
 }
 
 // -----------------------------------------------------------------------------
-// 3. Shader_QuadOutline
+// 3. Quad Outline Mode
 // -----------------------------------------------------------------------------
 void SceneShaderQuadOutline::Init() {
-	SetupShaderHud(ui, "Shader_QuadOutline", "8-tap alpha silhouette outline with customizable thickness & color");
+	SetupShaderHud(ui, "Quad Outline Mode", "8-tap alpha silhouette outline with customizable thickness & color");
 	tex = MakeBadgeTexture(128, 18);
 }
 void SceneShaderQuadOutline::Update() { t += gg.delta; }
 void SceneShaderQuadOutline::Draw() {
-	auto& sh = gg.QuadOutline();
+	auto& sh = gg.Quad();
 	float s = gg.scale;
 	// Reserve padding in texRect so uv.x - thickness - 1 stays >= 0
 	xx::UVRect uv{ 14, 14, uint16_t(tex->size.x - 28), uint16_t(tex->size.y - 28) };
@@ -223,7 +223,7 @@ void SceneShaderQuadOutline::Draw() {
 	float cy = gg.size.y * 0.54f;
 	for (int i = 0; i < 5; ++i) {
 		float thick = presets[i].baseThick + 1.2f * std::sin(t * 2.5f + i * 0.9f);
-		sh.Draw(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, presets[i].scale * s,
+		sh.DrawOutline(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, presets[i].scale * s,
 			std::sin(t * 1.1f + i) * 0.35f, 1.f, xx::RGBA8_White, presets[i].color, std::max(1.f, thick));
 	}
 	SceneBase::Draw();
@@ -254,16 +254,16 @@ void SceneShaderQuadLight::Draw() {
 }
 
 // -----------------------------------------------------------------------------
-// 5. Shader_QuadEx
+// 5. Quad Tiling Mode
 // -----------------------------------------------------------------------------
 void SceneShaderQuadEx::Init() {
-	SetupShaderHud(ui, "Shader_QuadEx", "UV tiling & scrolling offset per quad instance");
+	SetupShaderHud(ui, "Quad Tiling Mode", "UV tiling & scrolling offset per quad instance");
 	tex = MakeCheckerTexture(128);
 	tex->SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
 }
 void SceneShaderQuadEx::Update() { t += gg.delta; }
 void SceneShaderQuadEx::Draw() {
-	auto& q = gg.QuadEx();
+	auto& q = gg.Quad();
 	float s = gg.scale;
 	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
 	struct TileDemo { xx::XY tiling; xx::XY speed; float scale; xx::RGBA8 color; };
@@ -278,7 +278,7 @@ void SceneShaderQuadEx::Draw() {
 	float cy = gg.size.y * 0.54f;
 	for (int i = 0; i < 4; ++i) {
 		xx::XY offset{ t * demos[i].speed.x, t * demos[i].speed.y };
-		q.Draw(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, demos[i].scale * s, demos[i].tiling, offset, 0.f, 1.f, demos[i].color);
+		q.DrawEx(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, demos[i].scale * s, demos[i].tiling, offset, 0.f, 1.f, demos[i].color);
 	}
 	SceneBase::Draw();
 }

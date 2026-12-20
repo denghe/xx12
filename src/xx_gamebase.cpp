@@ -1130,9 +1130,6 @@ namespace xx {
 		shaderTexVert.Init();
 		shaderLine.Init();
 		shaderNumbers.Init();
-		shaderQuadOutline.Init();
-		shaderQuadGray.Init();
-		shaderQuadEx.Init();
 		shaderHPBar.Init();
 		shaderTiled.Init();
 

@@ -87,6 +87,10 @@ namespace xx {
         void DrawFrame(Frame& frame_, XY pos_ = {}, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White, RGBA8 addColor_ = {});
         void DrawGray(Texture* texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
         void DrawFrameGray(Frame& frame_, XY pos_ = {}, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
+        // rect_ must have at least ceil(thicknessPx_ + 1) texels of padding on
+        // every side inside texture. The padding is sampled for the outline and
+        // is not synthesized by this function. Invalid bounds assert in debug
+        // builds and skip the draw in release builds.
         void DrawOutline(Texture* texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White, RGBA8 outlineColor_ = RGBA8_White, float thicknessPx_ = 1.f);
         void DrawEx(Texture* texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
         // Procedural SDF modes (share the same Uber batch, no texture sample)

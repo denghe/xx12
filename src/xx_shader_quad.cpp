@@ -162,21 +162,49 @@ void Shader_Quad::DrawFrameGray(Frame& frame_, XY pos_, XY scale_, float radians
 }
 
 void Shader_Quad::DrawOutline(Texture* texture, UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 outlineColor_, float thicknessPx_) {
+    assert(texture);
+    if (!texture) return;
+
+    auto const maxUV = static_cast<float>((std::numeric_limits<uint16_t>::max)());
+    auto const validTextureSize = std::isfinite(texture->size.x) && std::isfinite(texture->size.y)
+        && texture->size.x > 0.f && texture->size.y > 0.f
+        && texture->size.x <= maxUV && texture->size.y <= maxUV;
+    auto const validThickness = std::isfinite(thicknessPx_) && thicknessPx_ >= 0.f;
+    assert(validTextureSize && validThickness);
+    if (!validTextureSize || !validThickness) return;
+
+    auto const padF = std::ceil(thicknessPx_ + 1.f);
+    auto const validPadding = std::isfinite(padF) && padF <= maxUV;
+    assert(validPadding);
+    if (!validPadding) return;
+
+    auto const pad = static_cast<int32_t>(padF);
+    auto const texW = static_cast<int32_t>(texture->size.x);
+    auto const texH = static_cast<int32_t>(texture->size.y);
+    auto const x = static_cast<int32_t>(rect_.x);
+    auto const y = static_cast<int32_t>(rect_.y);
+    auto const w = static_cast<int32_t>(rect_.w);
+    auto const h = static_cast<int32_t>(rect_.h);
+    auto const validRect = w > 0 && h > 0
+        && x >= pad && y >= pad
+        && x + w + pad <= texW && y + h + pad <= texH;
+    assert(validRect);
+    if (!validRect) return;
+
     auto anchorMode = ClassifyQuadAnchor(anchor_);
     Shader_QuadExtra ex;
     ex.anchor = anchor_;
     ex.colorMult = colorMult_;
     ex.param[0] = PackRGBA8(outlineColor_);
-    float tx = texture && texture->size.x > 0.f ? thicknessPx_ / texture->size.x : 0.f;
-    float ty = texture && texture->size.y > 0.f ? thicknessPx_ / texture->size.y : 0.f;
+    float tx = thicknessPx_ / texture->size.x;
+    float ty = thicknessPx_ / texture->size.y;
     ex.param[1] = std::bit_cast<uint32_t>(tx);
     ex.param[2] = std::bit_cast<uint32_t>(ty);
-    float pad = thicknessPx_ + 1.f;
     UVRect padded{
-        static_cast<uint16_t>(rect_.x - pad),
-        static_cast<uint16_t>(rect_.y - pad),
-        static_cast<uint16_t>(rect_.w + pad * 2.f),
-        static_cast<uint16_t>(rect_.h + pad * 2.f)
+        static_cast<uint16_t>(x - pad),
+        static_cast<uint16_t>(y - pad),
+        static_cast<uint16_t>(w + pad * 2),
+        static_cast<uint16_t>(h + pad * 2)
     };
     Alloc(texture, 1, QuadMode::Outline, anchorMode, &ex)->Fill(padded, pos_, scale_, radians_, color_);
 }

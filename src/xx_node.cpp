@@ -223,7 +223,7 @@ namespace xx {
 		FillTransRecursive();
 	}
 
-	Node* Node::FindFirstTypeId(uint32_t typeId_) {
+	Node* Node::FindByTypeId(uint32_t typeId_) {
 		if (this->typeId == typeId_) return this;
 		for (int32_t i = 0; i < children.len; ++i) {
 			if (children[i]->typeId == typeId_) {

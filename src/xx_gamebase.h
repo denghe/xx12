@@ -16,9 +16,6 @@
 #include "xx_shader_texvert.h"
 #include "xx_shader_line.h"
 #include "xx_shader_numbers.h"
-#include "xx_shader_quad_outline.h"
-#include "xx_shader_quad_gray.h"
-#include "xx_shader_quadex.h"
 #include "xx_shader_hpbar.h"
 #include "xx_shader_tiled.h"
 // ...
@@ -327,15 +324,6 @@ namespace xx {
 
         Shader_Numbers shaderNumbers;
         Shader_Numbers& Numbers() { return ShaderBegin(shaderNumbers); }
-
-        Shader_QuadOutline shaderQuadOutline;
-        Shader_QuadOutline& QuadOutline() { return shaderQuadOutline; }
-
-        Shader_QuadGray shaderQuadGray;
-        Shader_QuadGray& QuadGray() { return shaderQuadGray; }
-
-        Shader_QuadEx shaderQuadEx;
-        Shader_QuadEx& QuadEx() { return shaderQuadEx; }
 
         Shader_HPBar shaderHPBar;
         Shader_HPBar& HPBar() { return ShaderBegin(shaderHPBar); }

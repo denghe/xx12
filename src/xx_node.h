@@ -188,11 +188,11 @@ namespace xx {
 
         void Resize(XY scale_);
         void Resize(XY position_, XY scale_);
-        Node* FindFirstTypeId(uint32_t typeId_);
+        Node* FindByTypeId(uint32_t typeId_);
 
         template<typename T>
-        T* FindFirstType() {
-            return (T*)FindFirstTypeId(T::cTypeId);
+        T* FindByType() {
+            return (T*)FindByTypeId(T::cTypeId);
         }
 
     private:
