@@ -56,10 +56,11 @@ namespace xx {
 		txt.pos = worldMinXY;
 		txt.scale = worldScale;
 		txt.anchor = 0.f;
+		txt.SyncDraw(alpha);
 	}
 
 	void Label::Draw() {
-		txt.Draw(alpha);
+		txt.DrawCached();
 	}
 
 }

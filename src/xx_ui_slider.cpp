@@ -3,15 +3,6 @@
 
 namespace xx {
 
-	// S9 normally interprets zero width as the width of the source frame.
-	// An empty fill must draw nothing and must preserve the caller's visible flag.
-	struct SliderFill : Scale9 {
-		void TransUpdate() override {
-			if (size.x > 0) Scale9::TransUpdate();
-			else s9.cacheValid = false;
-		}
-	};
-
 	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_, XY size_, double value_, SliderDefaults const& cfg) {
 		return BeginInit(z_, position_, anchor_, size_, value_).SetDefaults(cfg).Commit();
 	}
@@ -32,18 +23,13 @@ namespace xx {
 		blockMoving = false;
 		SetValue(value_);
 
-		auto y = size.y * .5f;
-		auto& fill = *Make<SliderFill>();
-		fill.z = z + 1;
-		fill.position.y = y;
+		fill = {};
 		fill.anchor = { 0, .5f };
-		auto& thumb = *Make<Scale9>();
-		thumb.z = z + 2;
-		thumb.position.y = y;
-		auto& background = *Make<Scale9>();
-		background.z = z;
-		background.size = size;
+		thumb = {};
+		thumb.anchor = { .5f, .5f };
+		background = {};
 		background.anchor = 0;
+		background.size = size;
 		return *this;
 	}
 
@@ -51,36 +37,66 @@ namespace xx {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
 		auto h = size.y - cfg.paddings.TopBottom();
-		RefBackground().Set(cfg.background, cfg.colorMult);
-		RefFill().Set(cfg.bar, cfg.colorMult);
-		RefFill().size.y = h * .33f;
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorMult);
+		fill.Set(cfg.bar.frame, cfg.bar.center, cfg.bar.textureScale, cfg.bar.color, cfg.colorMult);
+		fill.size.y = h * .33f;
 		minFillWidth = float(cfg.bar.center.x + cfg.bar.center.w) * cfg.bar.textureScale.x + 1;
-		RefThumb().Set(cfg.block, cfg.colorMult);
-		RefThumb().size = RefFill().size.y * 2;
+		thumb.Set(cfg.block.frame, cfg.block.center, cfg.block.textureScale, cfg.block.color, cfg.colorMult);
+		thumb.size = fill.size.y * 2;
 		return *this;
 	}
 
 	Slider& Slider::Commit() {
-		assert(children.len >= 3);
 		FillTransRecursive();
 		return *this;
 	}
 
 	Slider& Slider::SetColorMult(float v) {
-		RefBackground().s9.colorMult = RefFill().s9.colorMult = RefThumb().s9.colorMult = v;
+		background.colorMult = fill.colorMult = thumb.colorMult = v;
 		return *this;
 	}
 
 	void Slider::ApplyLayout() {
-		if (children.len < 3) return;
 		assert(value >= 0 && value <= 1);
 		ApplyUIState(*this, lastState, GetState());
-		auto& fill = RefFill();
 		auto travel = size.x - insetRight - insetLeft;
 		assert(travel > 0);
 		auto x = insetLeft + float(value) * travel;
-		RefThumb().position.x = x;
-		fill.size.x = std::max(minFillWidth, x - fill.position.x);
+		auto y = size.y * .5f;
+		thumb.pos = { x, y };
+		fill.size.x = value <= 0.0 ? 0.f : std::max(minFillWidth, x);
+	}
+
+	void Slider::TransUpdate() {
+		InteractionNode::TransUpdate();
+		auto y = size.y * .5f;
+		auto travel = size.x - insetRight - insetLeft;
+		auto thumbLocalX = travel > 0 ? insetLeft + float(value) * travel : insetLeft;
+		fill.size.x = value <= 0.0 ? 0.f : std::max(minFillWidth, thumbLocalX);
+		thumb.pos.x = thumbLocalX;
+		background.SyncNode(worldMinXY, size, worldScale, alpha);
+		if (fill.size.x > 0) {
+			fill.pos = worldMinXY + XY{ 0.f, y } * worldScale;
+			fill.scale = worldScale;
+			fill.anchor = { 0.f, .5f };
+			fill.Update();
+			for (auto& q : fill.cachedQuads) q.color.a = (uint8_t)(fill.color.a * alpha);
+		}
+		else {
+			fill.cacheValid = false;
+		}
+		thumb.pos = worldMinXY + XY{ thumbLocalX, y } * worldScale;
+		thumb.scale = worldScale;
+		thumb.anchor = { .5f, .5f };
+		thumb.Update();
+		for (auto& q : thumb.cachedQuads) q.color.a = (uint8_t)(thumb.color.a * alpha);
+		thumb.pos.x = thumbLocalX;
+	}
+
+	void Slider::Draw() {
+		background.Draw();
+		fill.Draw();
+		thumb.Draw();
 	}
 
 	Slider& Slider::SetValue(double v) {

@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
-#include "xx_ui_scale9.h"
+#include "xx_s9.h"
 
 namespace xx {
 
@@ -41,9 +41,11 @@ namespace xx {
 		LabelButton& Commit();
 		LabelButton& SetColorMult(float v);
 		void ApplyLayout() override;
+		void TransUpdate() override;
+		void Draw() override;
 
 		Label& RefText() { return At<Label>(0); }
-		Scale9& RefBackground() { return At<Scale9>(1); }
+		S9& RefBackground() { return background; }
 
 		template<typename S>
 		LabelButton& SetTextFTR(S const& txt_) {
@@ -52,6 +54,7 @@ namespace xx {
 		}
 
 	private:
+		S9 background;
 		XY paddingSize{};
 		bool autoWidth{}, autoHeight{}, autoFontSize{};
 	};

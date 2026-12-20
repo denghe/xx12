@@ -15,10 +15,23 @@ namespace xx {
             static constexpr uint32_t cTypeId{ 0x00091111 };
             int32_t action{}; // minimize, maximize / restore, close
             void (*onStateChanged)(ChromeButton&, UIState){};
+            void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+                RebuildDrawCache();
+            }
+            void TransUpdate() override {
+                ButtonBase::TransUpdate();
+                RebuildDrawCache();
             }
             void Draw() override;
+        private:
+            bool hasHoverQuad{}, useGlyphQuad{};
+            Shader_QuadData hoverQuad{};
+            Texture* glyphTex{};
+            Shader_QuadData glyphQuad{};
+            int32_t iconQuadCount{};
+            Shader_QuadData iconQuads[8]{};
         };
 
         std::function<void()> onResized = [] {};
@@ -57,7 +70,7 @@ namespace xx {
         ChromeButton& RefMinimizeButton() { return At<ChromeButton>(2); }
         ChromeButton& RefMaximizeButton() { return At<ChromeButton>(3); }
         ChromeButton& RefCloseButton() { return At<ChromeButton>(4); }
-        Scale9& RefBackground() { return At<Scale9>(5); }
+        S9& RefBackground() { return background; }
         template<typename T> Shared<T>& MakeContent() { return RefContent().MakeContent<T>(); }
 
         void ApplyLayout() override;
@@ -72,6 +85,7 @@ namespace xx {
         ~Window() override;
 
     private:
+        S9 background;
         friend struct TaskBar;
         friend struct Node;
         State state{ State::Normal }, beforeMinimize{ State::Normal };

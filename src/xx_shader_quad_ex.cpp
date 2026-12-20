@@ -59,7 +59,7 @@ void Shader_QuadEx::Commit() {
     count = 0;
 }
 
-Shader_QuadExData* Shader_QuadEx::Alloc(TextureHandle t, int32_t n) {
+Shader_QuadExData* Shader_QuadEx::Alloc(Texture* t, int32_t n) {
     assert(GameBase::instance->shader == this && t && n > 0 && n <= maxNums);
     if (count + n > maxNums || (lastTexture && lastTexture != t)) Commit();
     lastTexture = t;
@@ -68,7 +68,7 @@ Shader_QuadExData* Shader_QuadEx::Alloc(TextureHandle t, int32_t n) {
     return out;
 }
 
-void Shader_QuadEx::Draw(TextureHandle t, UVRect r, XY p, XY a, XY s, XY til, XY off,
+void Shader_QuadEx::Draw(Texture* t, UVRect r, XY p, XY a, XY s, XY til, XY off,
     float rad, float cp, RGBA8 c) {
     Alloc(t, 1)->Fill(r, p, a, s, rad, cp, c, til, off);
 }

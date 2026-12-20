@@ -1,7 +1,7 @@
 #pragma once
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
-#include "xx_ui_scale9.h"
+#include "xx_s9.h"
 #include "xx_ui_textinput.h"
 #include "xx_shader_quad.h"
 
@@ -69,7 +69,7 @@ namespace xx {
 		// Click to edit or copy hex. Enter applies RGB (keeps alpha) or RGBA.
 		// Escape or focus loss cancels the edit.
 		Label& RefHexText() { return At<Label>(0); }
-		Scale9& RefBackground() { return background; }
+		S9& RefBackground() { return background; }
 
 		void SetFocus() override;
 		bool CanYieldFocus() const override { return dragging == Parts::None && InteractionNode::CanYieldFocus(); }
@@ -88,11 +88,16 @@ namespace xx {
 
 		Parts dragging{ Parts::None };
 		RGBA8 colorBak{ RGBA8_White };
-		// Local-space rectangles: bottom-left position and size.
+		// Local-space rectangles: top-left position and size.
 		XY svPos{}, svSize{}, huePos{}, hueSize{}, alphaPos{}, alphaSize{}
 			, previewPos{}, previewSize{}, textPos{};
 		// Draw inline so the background stays behind this control's custom content.
-		Scale9 background;
+		S9 background;
+		struct CachedQuad {
+			Texture* tex;
+			Shader_QuadData quad;
+		};
+		std::vector<CachedQuad> cachedQuads;
 		std::string labelText;
 		bool layoutValid{};
 
@@ -100,6 +105,7 @@ namespace xx {
 		float HexHeight() const;
 		bool CanShowHex() const;
 		void Layout();
+		void RebuildDrawCache();
 		bool UpdateHexText();
 		void EditHex();
 		void SyncColor();

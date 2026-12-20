@@ -46,7 +46,7 @@ void Shader_QuadGray::Commit() {
     count = 0;
 }
 
-Shader_QuadData* Shader_QuadGray::Alloc(TextureHandle tex, int32_t num) {
+Shader_QuadData* Shader_QuadGray::Alloc(Texture* tex, int32_t num) {
     assert(GameBase::instance->shader == this && tex && num > 0 && num <= maxNums);
     if (count + num > maxNums || (lastTexture && lastTexture != tex)) Commit();
     lastTexture = tex;
@@ -55,7 +55,7 @@ Shader_QuadData* Shader_QuadGray::Alloc(TextureHandle tex, int32_t num) {
     return out;
 }
 
-void Shader_QuadGray::Draw(TextureHandle t, UVRect r, XY p, XY a, XY s, float rad, float cp, RGBA8 c) {
+void Shader_QuadGray::Draw(Texture* t, UVRect r, XY p, XY a, XY s, float rad, float cp, RGBA8 c) {
     Alloc(t, 1)->Fill(r, p, a, s, rad, cp, c);
 }
 

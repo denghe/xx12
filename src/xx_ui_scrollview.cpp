@@ -24,27 +24,23 @@ namespace xx {
 			if (bar) bar->SetToUIHandler(false);
 			bar.Reset();
 		}
-		background.Reset();
+		background = {};
 		scrollBarEnabled[0] = scrollBarEnabled[1] = false;
 		Node::InitDerived<ScrollView>(z_, position_, anchor_, scale_, size_);
 		children.Clear();
 		auto&& c = Make<Node>();	// children[0] is the content node.
 		c->scissor = WeakFromThis(this);
 		CalcDragLimit(contentSize_);
-		c->Init(z_, basePos + dragLimit, {}, { 1,1 }, contentSize_);
-		background = Make<Scale9>();
-		background->inParentArea = false;
-		background->scissor = WeakFromThis(this);
+		c->Init(z_, basePos, {}, { 1,1 }, contentSize_);
 		SetDefaults(defaults_);
 		TryRegisterAutoUpdate();
 		TryRegisterLayoutUpdate();
 	}
 
 	ScrollView& ScrollView::SetDefaults(ScrollViewDefaults const& cfg) {
-		assert(background);
 		barDefaults = cfg;
 		backgroundPaddings = cfg.backgroundPaddings;
-		background->Set(cfg.background, cfg.colorMult);
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorMult);
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
 		for (auto& bar : scrollBars) {
@@ -63,16 +59,10 @@ namespace xx {
 	}
 
 	void ScrollView::UpdateBackground() {
-		if (!background) return;
 		ApplyUIState(*this, lastState, GetState());
-		background->size = size + backgroundPaddings.Total();
-		background->position = anchor * background->size - backgroundPaddings.LeftBottom();
-		background->anchor = anchor;
-		background->visible = visible;
-		background->enabled = enabled;
-		background->alpha = alpha;
-		background->z = z == std::numeric_limits<int64_t>::min() ? z : z - 1;
-		background->FillTrans();
+		auto bgSize = size + backgroundPaddings.Total();
+		auto bgPos = worldMinXY - backgroundPaddings.LeftBottom() * worldScale;
+		background.SyncNode(bgPos, bgSize, worldScale, alpha);
 	}
 
 	ScrollView& ScrollView::SetMouseWheelSpeed(float multiplier_) {
@@ -154,8 +144,6 @@ namespace xx {
 			bar->scissor = WeakFromThis(this);
 			bar->vertical = axis == 1;
 			bar->InitDerived<ScrollBar>(z, {}, {}, { 1, 1 }, {});
-			bar->Make<Scale9>();
-			bar->Make<Scale9>();
 			bar->SetDefaults(barDefaults);
 			bar->TryRegisterAutoUpdate();
 			scrollBars[axis] = bar;
@@ -201,7 +189,7 @@ namespace xx {
 				bar->SetToUIHandler(false);
 			}
 			bar->z = barZ;
-			bar->position = vertical ? XY{ size.x - width, shown[0] ? height : 0.f } : XY{};
+			bar->position = vertical ? XY{ size.x - width, 0.f } : XY{ 0.f, size.y - height };
 			bar->size = bar->visible ? (vertical ? XY{ width, length } : XY{ length, height }) : XY{};
 			if (!bar->visible) {
 				bar->FillTrans();
@@ -224,24 +212,24 @@ namespace xx {
 		onStateChanged = cfg.onBarStateChanged;
 		lastState = UIState::Unknown;
 		baseColorMult = std::max(0.f, cfg.scrollBarColorMult);
-		RefTrack().Set(cfg.scrollBarTrack, baseColorMult);
-		RefThumb().Set(cfg.scrollBarThumb, baseColorMult);
+		track.Set(cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center, cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color, baseColorMult);
+		thumb.Set(cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center, cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color, baseColorMult);
 	}
 
 	void ScrollBarBase::SetColorMult(float multiplier) {
-		RefTrack().s9.colorMult = RefThumb().s9.colorMult = baseColorMult * multiplier;
+		track.colorMult = thumb.colorMult = baseColorMult * multiplier;
 	}
 
 	void ScrollBarBase::LayoutParts() {
-		auto& track = RefTrack();
-		auto& thumb = RefThumb();
-		track.z = z;
-		track.anchor = {};
-		track.size = size;
-		thumb.z = z < std::numeric_limits<int64_t>::max() ? z + 1 : z;
-		thumb.anchor = {};
-		thumb.position = vertical ? XY{ 0, thumbOffset } : XY{ thumbOffset, 0 };
-		thumb.size = vertical ? XY{ size.x, thumbLength } : XY{ thumbLength, size.y };
+		auto thumbPos = worldMinXY + (vertical ? XY{ 0, thumbOffset } : XY{ thumbOffset, 0 }) * worldScale;
+		auto thumbSize = vertical ? XY{ size.x, thumbLength } : XY{ thumbLength, size.y };
+		track.SyncNode(worldMinXY, size, worldScale, alpha);
+		thumb.SyncNode(thumbPos, thumbSize, worldScale, alpha);
+	}
+
+	void ScrollBarBase::Draw() {
+		track.Draw();
+		thumb.Draw();
 	}
 
 	void ScrollBarBase::RefreshParts(bool force) {
@@ -249,8 +237,7 @@ namespace xx {
 			: focused ? UIState::Highlight : UIState::Normal;
 		if (!force && state == lastState) return;
 		ApplyUIState(*this, lastState, state);
-		RefTrack().FillTrans();
-		RefThumb().FillTrans();
+		LayoutParts();
 	}
 
 	void ScrollView::ScrollBar::TransUpdate() {
@@ -259,8 +246,6 @@ namespace xx {
 	}
 
 	void ScrollView::ScrollBar::UpdateAppearance(bool force) {
-		// InitDerived fills the transform before the track and thumb are created.
-		if (children.len < 2) return;
 		auto& g = *GameBase::instance;
 		auto captured = dragging && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT];
 		focused = enabled && visible && parent && parent->enabled && parent->visible
@@ -341,7 +326,7 @@ namespace xx {
 		c->size = contentSize_;
 		CalcDragLimit(contentSize_);
 		if (resetPosition_) {
-			c->position = { basePos.x, basePos.y + dragLimit.y };
+			c->position = basePos;
 			c->FillTransRecursive();
 		}
 		else if (UpdateContentPosition(c->position)) {
@@ -351,11 +336,7 @@ namespace xx {
 	}
 
 	void ScrollView::CalcDragLimit(XY const& contentSize_) {
-		if (size.y > contentSize_.y) {
-			basePos = { 0, size.y - contentSize_.y };
-		} else {
-			basePos = {};
-		}
+		basePos = {};
 		dragLimit.x = contentSize_.x > size.x ? -(contentSize_.x - size.x) : 0;
 		dragLimit.y = contentSize_.y > size.y ? -(contentSize_.y - size.y) : 0;
 	}
@@ -389,7 +370,7 @@ namespace xx {
 	}
 
 	void ScrollView::Draw() {
-		if (auto bg = background.TryGetPointer(); bg && bg->IsShown()) bg->Draw();
+		background.Draw();
 		auto drawContent = [&] {
 			FillZNodes(tmpZNodes, children[0], false);
 			OrderByZDrawAndClear(tmpZNodes);
@@ -439,16 +420,16 @@ namespace xx {
 			|| GameBase::instance->uiKeyboardHandler.TryGetPointer() != this || !GameBase::instance->IsUIHoverAllowed(this)) return 0;
 		auto& content = children[0];
 		if (key_ == GLFW_KEY_PAGE_UP) {
-			UpdateContentPosition(content->position - XY{ 0.f, size.y });
-		}
-		else if (key_ == GLFW_KEY_PAGE_DOWN) {
 			UpdateContentPosition(content->position + XY{ 0.f, size.y });
 		}
+		else if (key_ == GLFW_KEY_PAGE_DOWN) {
+			UpdateContentPosition(content->position - XY{ 0.f, size.y });
+		}
 		else if (key_ == GLFW_KEY_HOME) {
-			UpdateContentPosition({ content->position.x, basePos.y + dragLimit.y });
+			UpdateContentPosition({ content->position.x, basePos.y });
 		}
 		else if (key_ == GLFW_KEY_END) {
-			UpdateContentPosition({ content->position.x, basePos.y });
+			UpdateContentPosition({ content->position.x, basePos.y + dragLimit.y });
 		}
 		else return 0;
 		return 1;

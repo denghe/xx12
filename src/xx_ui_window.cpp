@@ -6,7 +6,7 @@ namespace xx {
     namespace {
         void UIWindowRect(XY pos, XY size, RGBA8 color, float alpha, float radians = 0.f, XY anchor = {}) {
             auto& g = *GameBase::instance;
-            auto& frame = g.uiTextInputRect;
+            auto& frame = g.whiteTex;
             if (!frame.tex || size.x <= 0 || size.y <= 0) return;
             color.a = uint8_t(color.a * std::clamp(alpha, 0.f, 1.f));
             g.Quad().Draw(*frame.tex, frame.uvRect, pos, anchor,
@@ -111,8 +111,6 @@ namespace xx {
                 }
             };
         }
-        auto background = Make<Scale9>();
-        background->anchor = {};
         initialized = true;
         SaveNormalBounds();
         SetDefaults(defaults_);
@@ -131,7 +129,7 @@ namespace xx {
         label.txt.fontSize = std::max(1.f, defaults_.fontSize);
         label.txt.color = defaults_.textColor;
         label.Clear();
-        RefBackground().Set(defaults_.background, defaults_.colorMult);
+        background.Set(defaults_.background.frame, defaults_.background.center, defaults_.background.textureScale, defaults_.background.color, defaults_.colorMult);
         RefreshLayout();
         return *this;
     }
@@ -259,13 +257,9 @@ namespace xx {
                 paddings.LeftRight() + 1.f });
             size.y = state == State::Minimized ? height : std::max(size.y, height + paddings.TopBottom() + 32.f);
         }
-        auto& background = RefBackground();
-        background.z = z + 1;
-        background.size = size;
-        background.alpha = alpha;
         auto& content = RefContent();
         content.visible = state != State::Minimized;
-        content.position = paddings.LeftBottom();
+        content.position = { paddings.left, height + paddings.top };
         auto oldViewport = content.size;
         auto fitContent = content.children[0]->size == oldViewport;
         if (state != State::Minimized)
@@ -281,10 +275,10 @@ namespace xx {
             }
         }
         auto& label = RefTitle();
-        auto titleBottom = size.y - height + titlePaddings.bottom;
+        auto titleTop = titlePaddings.top;
         auto titleInnerHeight = height - titlePaddings.TopBottom();
         label.z = z + 3;
-        label.position = { titlePaddings.left, titleBottom + titleInnerHeight * .5f };
+        label.position = { titlePaddings.left, titleTop + titleInnerHeight * .5f };
         auto text = StringU8ToU32(title);
         auto available = std::max(0.f, size.x - width * buttonCount - titlePaddings.LeftRight() - 12.f);
         auto count = text.empty() || available <= 0.f ? 0 : Label::Calc(label.txt.fontSize, available, text, label.txt.bmf).len;
@@ -298,7 +292,7 @@ namespace xx {
             auto& button = At<ChromeButton>(2 + i);
             if (button.visible) {
                 right -= width;
-                button.position = { right, titleBottom };
+                button.position = { right, titleTop };
             }
             button.size = { width, titleInnerHeight };
             button.z = z + 4;
@@ -308,6 +302,7 @@ namespace xx {
 
     void Window::TransUpdate() {
         MouseEventHandlerNode::TransUpdate();
+        background.SyncNode(worldMinXY, size, worldScale, alpha);
         if (initialized && lastContentSize != RefContent().size) {
             lastContentSize = RefContent().size;
             onResized();
@@ -432,7 +427,7 @@ namespace xx {
         beforeMinimize = state;
         if (state == State::Normal) SaveNormalBounds();
         // The title bar stays at the same world position.
-        position.y += (size.y - std::max(24.f, chrome.titleHeight)) * scale.y * (1.f - anchor.y);
+        position.y -= (size.y - std::max(24.f, chrome.titleHeight)) * scale.y * anchor.y;
         state = State::Minimized;
         if (taskBar) {
             visible = false;
@@ -572,44 +567,77 @@ namespace xx {
     void Window::Draw() {
         auto& g = *GameBase::instance;
         if (modal) UIWindowRect(g.worldMinXY, g.windowSize, chrome.modalShadeColor, alpha);
+        background.Draw();
     }
 
-    void Window::ChromeButton::Draw() {
+    void Window::ChromeButton::RebuildDrawCache() {
+        hasHoverQuad = useGlyphQuad = false;
+        glyphTex = {};
+        iconQuadCount = 0;
+        if (!parent) return;
+        auto& g = *GameBase::instance;
+        auto& white = g.whiteTex;
         auto& window = *static_cast<Window*>(parent.GetPointer());
         auto const& cfg = window.chrome;
-        if (focused || hovered) UIWindowRect(worldMinXY, worldSize,
-            action == 2 ? cfg.closeHoverColor : cfg.buttonHoverColor, alpha);
-        auto color = cfg.textColor;
-        auto opacity = enabled ? alpha : alpha * .3f;
+        auto clampedAlpha = std::clamp(alpha, 0.f, 1.f);
+        if (white.tex && worldSize.x > 0 && worldSize.y > 0) {
+            auto hc = action == 2 ? cfg.closeHoverColor : cfg.buttonHoverColor;
+            hc.a = uint8_t(hc.a * clampedAlpha);
+            hoverQuad.Fill(white.uvRect, worldMinXY, 0, worldSize / white.Size(), 0.f, 1.f, hc);
+            hasHoverQuad = true;
+        }
+        auto opacity = std::clamp(enabled ? alpha : alpha * .3f, 0.f, 1.f);
         auto const& frame = action == 0 ? (window.IsMinimized() ? cfg.restoreFrame : cfg.minimizeFrame)
             : action == 1 ? (window.IsMaximized() ? cfg.restoreFrame : cfg.maximizeFrame) : cfg.closeFrame;
         if (frame.tex && frame.uvRect.w > 0 && frame.uvRect.h > 0) {
             auto extent = frame.Size();
             auto factor = std::max(0.f, std::min({ 1.f, (size.x - 8.f) / extent.x, (size.y - 8.f) / extent.y }));
-            auto tint = uint8_t(255 * std::clamp(opacity, 0.f, 1.f));
-            GameBase::instance->Quad().Draw(*frame.tex, frame.uvRect, trans()(size * .5f), .5f,
-                worldScale * factor, 0.f, 1.f, RGBA8{ tint, tint, tint, tint });
+            auto tint = uint8_t(255 * opacity);
+            glyphTex = frame.tex;
+            glyphQuad.Fill(frame.uvRect, trans()(size * .5f), .5f, worldScale * factor, 0.f, 1.f, RGBA8{ tint, tint, tint, tint });
+            useGlyphQuad = true;
             return;
         }
-        auto rect = [&](XY pos, XY size, float angle = 0.f, XY anchor = XY{}) {
-            UIWindowRect(trans()(pos), size * worldScale, color, opacity, angle, anchor);
+        if (!white.tex) return;
+        auto whiteSize = white.Size();
+        auto color = cfg.textColor;
+        color.a = uint8_t(color.a * opacity);
+        auto addRect = [&](XY pos, XY rectSize, float angle = 0.f, XY anchor_ = XY{}) {
+            auto s = rectSize * worldScale;
+            if (iconQuadCount >= 8 || s.x <= 0 || s.y <= 0) return;
+            iconQuads[iconQuadCount++].Fill(white.uvRect, trans()(pos), anchor_, s / whiteSize, angle, 1.f, color);
         };
         auto center = size * .5f;
         if (action == 0) {
-            rect(center + XY{ -7, -1 }, { 14, 2 });
-            if (window.IsMinimized()) rect(center + XY{ -1, -7 }, { 2, 14 });
+            addRect(center + XY{ -7, -1 }, { 14, 2 });
+            if (window.IsMinimized()) addRect(center + XY{ -1, -7 }, { 2, 14 });
         }
         else if (action == 1) {
             auto box = [&](XY p) {
-                rect(p, { 14, 2 }); rect(p + XY{ 0, 12 }, { 14, 2 });
-                rect(p, { 2, 14 }); rect(p + XY{ 12, 0 }, { 2, 14 });
+                addRect(p, { 14, 2 }); addRect(p + XY{ 0, 12 }, { 14, 2 });
+                addRect(p, { 2, 14 }); addRect(p + XY{ 12, 0 }, { 2, 14 });
             };
             if (window.IsMaximized()) box(center + XY{ -4, -4 });
             box(center + XY{ -7, -7 });
         }
         else {
-            rect(center, { 18, 2 }, float(M_PI) * .25f, .5f);
-            rect(center, { 18, 2 }, -float(M_PI) * .25f, .5f);
+            addRect(center, { 18, 2 }, float(M_PI) * .25f, .5f);
+            addRect(center, { 18, 2 }, -float(M_PI) * .25f, .5f);
+        }
+    }
+
+    void Window::ChromeButton::Draw() {
+        auto& g = *GameBase::instance;
+        auto whiteTex = g.whiteTex.tex;
+        if ((focused || hovered) && hasHoverQuad && whiteTex) {
+            *g.Quad().Alloc(whiteTex, 1) = hoverQuad;
+        }
+        if (useGlyphQuad && glyphTex) {
+            *g.Quad().Alloc(glyphTex, 1) = glyphQuad;
+            return;
+        }
+        if (iconQuadCount > 0 && whiteTex) {
+            std::copy_n(iconQuads, iconQuadCount, g.Quad().Alloc(whiteTex, iconQuadCount));
         }
     }
 }

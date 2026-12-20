@@ -12,6 +12,16 @@ void Game::Init() {
 }
 
 void Game::GfxInit() {
+	// Procedural rounded-rect 9-slice skins with subtle bright borders.
+	auto bg = xx::MakeRoundedS9(32, 6.f, 1.f, { 32, 38, 48, 255 }, { 112, 130, 158, 255 });
+	auto panel = xx::MakeRoundedS9(32, 6.f, 1.f, { 22, 26, 34, 248 }, { 78, 92, 116, 255 });
+	auto bar = xx::MakeRoundedS9(24, 4.f, 0.f, { 76, 154, 255, 255 }, { 76, 154, 255, 255 });
+	auto block = xx::MakeRoundedS9(24, 6.f, 1.f, { 224, 234, 248, 255 }, { 118, 146, 184, 255 });
+	auto arrowDown = xx::MakeChevronDownFrame(16);
+	uiDefaults.FillSettings<1.f, 1.25f, 0.5f>(
+		uiDefaults.font, xx::RGBA8_White, bg, xx::Paddings{ 4, 14, 4, 14 },
+		panel, bar, block, whiteTex, whiteTex, arrowDown, whiteTex);
+
 	// init entry scene
 	SwitchScene<SceneMenu>();
 }

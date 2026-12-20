@@ -34,7 +34,7 @@ namespace xx {
 	}
 
 	Link& Link::SetColorMult(float v) {
-		RefText().txt.colorMult = v;
+		RefText().SetColorMult(v);
 		return *this;
 	}
 
@@ -85,7 +85,7 @@ namespace xx {
 		auto& label = RefText();
 		if (!label.IsShown() || label.txt.chars.Empty()) return;
 		auto& g = *GameBase::instance;
-		auto& frame = g.uiTextInputRect;
+		auto& frame = g.whiteTex;
 		if (!frame) return;
 		auto bottom = label.txt.glyphMin.y;
 		auto pos = label.worldMinXY + XY{ 0, bottom - underlineOffset - underlineThickness } * label.worldScale;

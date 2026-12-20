@@ -28,7 +28,7 @@ void Shader_Spine::Commit() {
     GameBase::instance->drawVerts += count; ++GameBase::instance->drawCall;
     lastTexture = nullptr; count = 0;
 }
-Shader_SpineData* Shader_Spine::Alloc(TextureHandle texture, int32_t num_) {
+Shader_SpineData* Shader_Spine::Alloc(Texture* texture, int32_t num_) {
     assert(texture && num_ > 0 && num_ <= maxNums);
     if (count + num_ > maxNums || (lastTexture && lastTexture != texture)) Commit();
     lastTexture = texture;

@@ -13,7 +13,8 @@ namespace xx {
 
 		Label& Init(int64_t z_, XY position_, XY anchor_ = 0, float fontSize_ = 32, RGBA8 color_ = RGBA8_White, float colorMult_ = 1, Shared<BMFont> bmf_ = {});
 
-		Label& SetColor(RGBA8 color_) { txt.color = color_; return *this; }
+		Label& SetColor(RGBA8 color_) { txt.SetColor(color_); return *this; }
+		Label& SetColorMult(float colorMult_) { txt.SetColorMult(colorMult_); return *this; }
 		Label& SetFont(Shared<BMFont> bmf_);
 		Label& SetFontSize(float fontSize_);
 

@@ -14,14 +14,14 @@ namespace xx {
     };
     struct Shader_QuadOutline : Shader {
         static constexpr int32_t maxNums{ 20000 };
-        TextureHandle lastTexture{};
+        Texture* lastTexture{};
         std::unique_ptr<Shader_QuadOutlineData[]> data = std::make_unique_for_overwrite<Shader_QuadOutlineData[]>(maxNums);
         int32_t count{};
         void Init();
         void Begin() override;
         void End() override;
         void Commit();
-        Shader_QuadOutlineData* Alloc(TextureHandle texture, int32_t num_);
-        Shader_QuadOutlineData* Alloc(TextureHandle texture, UVRect const& uvRect, float outlineThickness, RGBA8 outlineColor);
+        Shader_QuadOutlineData* Alloc(Texture* texture, int32_t num_);
+        Shader_QuadOutlineData* Alloc(Texture* texture, UVRect const& uvRect, float outlineThickness, RGBA8 outlineColor);
     };
 }

@@ -55,7 +55,7 @@ void Shader_Quad::Commit() {
     lastTexSlot = 0;
     count = 0;
 }
-Shader_QuadData* Shader_Quad::Alloc(TextureHandle texture, int32_t num_) {
+Shader_QuadData* Shader_Quad::Alloc(Texture* texture, int32_t num_) {
     assert(GameBase::instance->shader == this && texture && num_ > 0 && num_ <= maxNums);
     if (count + num_ > maxNums || (lastTexture != texture && batchTextures.size() >= maxBatchTextures)) Commit();
     uint32_t texSlot;
@@ -73,7 +73,7 @@ Shader_QuadData* Shader_Quad::Alloc(TextureHandle texture, int32_t num_) {
     count += num_;
     return out;
 }
-void Shader_Quad::Draw(TextureHandle texture, UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 addColor_) {
+void Shader_Quad::Draw(Texture* texture, UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 addColor_) {
     Alloc(texture, 1)->Fill(rect_, pos_, anchor_, scale_, radians_, colorMult_, color_, addColor_);
 }
 void Shader_Quad::DrawFrame(Frame& frame, XY pos_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 addColor_) {

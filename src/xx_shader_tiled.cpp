@@ -52,7 +52,7 @@ void Shader_Tiled::Commit() {
     count = 0;
 }
 
-Shader_TiledData* Shader_Tiled::Alloc(TextureHandle tex, TiledTexture* tiled) {
+Shader_TiledData* Shader_Tiled::Alloc(Texture* tex, TiledTexture* tiled) {
     assert(GameBase::instance->shader == this && tex && tiled);
     if (count + 1 > bufLen || (lastTexture && lastTexture != tex) || (lastTiledTexture && lastTiledTexture != tiled)) Commit();
     lastTexture = tex;

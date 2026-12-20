@@ -2,7 +2,7 @@
 
 namespace xx {
 	
-    Frame::operator TextureHandle () const {
+    Frame::operator Texture* () const {
         return tex.pointer;
     }
 
@@ -42,9 +42,7 @@ namespace xx {
     }
 
     XY Frame::CalcTrimAnchor(XY a) const {
-        // Convert top trim to bottom trim for Y-up anchors.
-        auto oy = uvTrim.h - uvTrim.y - uvRect.h;
-        return { (a.x * uvTrim.w - uvTrim.x) / uvRect.w, (a.y * uvTrim.h - oy) / uvRect.h };
+        return { (a.x * uvTrim.w - uvTrim.x) / uvRect.w, (a.y * uvTrim.h - uvTrim.y) / uvRect.h };
     }
 
     void Frame::Fill(Shared<Texture> const& t_, FrameData const& d_) {

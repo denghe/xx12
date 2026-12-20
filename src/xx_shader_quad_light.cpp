@@ -49,7 +49,7 @@ void Shader_QuadLight::Commit() {
     count = 0;
 }
 
-Shader_QuadData* Shader_QuadLight::Alloc(TextureHandle texture, TextureHandle lightTexture, int32_t num_) {
+Shader_QuadData* Shader_QuadLight::Alloc(Texture* texture, Texture* lightTexture, int32_t num_) {
     assert(GameBase::instance->shader == this && texture && lightTexture && num_ > 0 && num_ <= maxNums);
     if (count + num_ > maxNums || (lastTexture && lastTexture != texture)
         || (lastLightTexture && lastLightTexture != lightTexture)) {

@@ -56,7 +56,7 @@ namespace xx {
 			(float)rect.y + center.y + center.h
 		};
 		float dstX[3] = { 0.f, dstW[0], width - dstW[2] };
-		float dstBottomY[3] = { height - dstH[0], dstH[2], 0.f }; // top, center, bottom
+		float dstY[3] = { 0.f, dstH[0], height - dstH[2] }; // top, center, bottom
 
 		auto cs = std::cos(radians);
 		auto sn = std::sin(radians);
@@ -67,7 +67,7 @@ namespace xx {
 				auto& q = cachedQuads[row * 3 + col];
 
 				float localX = dstX[col] - anchor.x * width;
-				float localY = dstBottomY[dstRow] - anchor.y * height;
+				float localY = dstY[dstRow] - anchor.y * height;
 				XY scaledOffset{ localX * scale.x, localY * scale.y };
 				q.pos = pos + XY{
 					scaledOffset.x * cs - scaledOffset.y * sn,
@@ -96,6 +96,24 @@ namespace xx {
 		if (!cacheValid || !frame.tex) return;
 		auto qs = GameBase::instance->Quad().Alloc(*frame.tex, (int32_t)cachedQuads.size());
 		std::copy(cachedQuads.begin(), cachedQuads.end(), qs);
+	}
+
+	S9& S9::Set(Frame const& frame_, UVRect center_, XY texScale_, RGBA8 color_, float colorMult_) {
+		frame = frame_;
+		center = center_;
+		texScale = texScale_;
+		color = color_;
+		colorMult = colorMult_;
+		return *this;
+	}
+
+	void S9::SyncNode(XY pos_, XY size_, XY scale_, float alpha_) {
+		pos = pos_;
+		size = size_;
+		scale = scale_;
+		anchor = 0.f;
+		Update();
+		for (auto& q : cachedQuads) q.color.a = (uint8_t)(color.a * alpha_);
 	}
 
 	S9& S9::SetColorMult(float colorMult_) {

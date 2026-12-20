@@ -3,6 +3,68 @@
 
 namespace xx {
 
+	S9Cfg MakeRoundedS9(int32_t sz, float radius, float border, RGBA8 fill, RGBA8 stroke) {
+		std::vector<RGBA8> pixels(size_t(sz) * size_t(sz));
+		auto half = sz * 0.5f;
+		auto innerHalf = half - radius;
+		auto lerpU8 = [](uint8_t a, uint8_t b, float t) -> uint8_t {
+			return uint8_t(std::clamp(a + (b - a) * t + 0.5f, 0.f, 255.f));
+		};
+		for (int32_t y = 0; y < sz; ++y) {
+			for (int32_t x = 0; x < sz; ++x) {
+				auto px = std::abs((x + 0.5f) - half) - innerHalf;
+				auto py = std::abs((y + 0.5f) - half) - innerHalf;
+				auto dx = std::max(px, 0.f);
+				auto dy = std::max(py, 0.f);
+				auto d = std::sqrt(dx * dx + dy * dy) + std::min(std::max(px, py), 0.f) - radius;
+				auto outerA = std::clamp(0.5f - d, 0.f, 1.f);
+				auto borderT = border > 0.f ? std::clamp(d + border + 0.5f, 0.f, 1.f) : 0.f;
+				RGBA8 c{
+					lerpU8(fill.r, stroke.r, borderT),
+					lerpU8(fill.g, stroke.g, borderT),
+					lerpU8(fill.b, stroke.b, borderT),
+					uint8_t(std::clamp(lerpU8(fill.a, stroke.a, borderT) * outerA + 0.5f, 0.f, 255.f))
+				};
+				// Premultiplied alpha.
+				float a = c.a / 255.f;
+				c.r = uint8_t(c.r * a + 0.5f);
+				c.g = uint8_t(c.g * a + 0.5f);
+				c.b = uint8_t(c.b * a + 0.5f);
+				pixels[size_t(y) * size_t(sz) + size_t(x)] = c;
+			}
+		}
+		S9Cfg cfg;
+		cfg.frame = MakeShared<Texture>(LoadTexture(pixels.data(), sz, sz, TextureFormat::RGBA8));
+		cfg.textureScale = 1.f;
+		auto cut = uint16_t(std::ceil(radius + border + 1.f));
+		cfg.center = { cut, cut, uint16_t(sz - cut * 2), uint16_t(sz - cut * 2) };
+		cfg.color = RGBA8_White;
+		return cfg;
+	}
+
+	Frame MakeChevronDownFrame(int32_t sz) {
+		std::vector<RGBA8> pixels(size_t(sz) * size_t(sz));
+		auto distToSeg = [](float px, float py, float ax, float ay, float bx, float by) {
+			float abx = bx - ax, aby = by - ay;
+			float t = std::clamp(((px - ax) * abx + (py - ay) * aby) / (abx * abx + aby * aby), 0.f, 1.f);
+			float dx = px - (ax + abx * t), dy = py - (ay + aby * t);
+			return std::sqrt(dx * dx + dy * dy);
+		};
+		for (int32_t y = 0; y < sz; ++y) {
+			for (int32_t x = 0; x < sz; ++x) {
+				float px = x + 0.5f, py = y + 0.5f;
+				float d1 = distToSeg(px, py, sz * 0.22f, sz * 0.36f, sz * 0.5f, sz * 0.66f);
+				float d2 = distToSeg(px, py, sz * 0.5f, sz * 0.66f, sz * 0.78f, sz * 0.36f);
+				float a = std::clamp(1.35f - std::min(d1, d2), 0.f, 1.f);
+				uint8_t v = uint8_t(a * 255.f + 0.5f);
+				pixels[size_t(y) * size_t(sz) + size_t(x)] = { v, v, v, v };
+			}
+		}
+		Frame frame;
+		frame = MakeShared<Texture>(LoadTexture(pixels.data(), sz, sz, TextureFormat::RGBA8));
+		return frame;
+	}
+
 	ColorPickerFrames GetColorPickerFrames() {
 		constexpr int32_t cRampSize{ 256 };
 		ColorPickerFrames rtv;
@@ -55,7 +117,8 @@ namespace xx {
 		return rtv;
 	}
 
-	void ColorPickerFrames::DrawChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha) const {
+	void ColorPickerFrames::BuildChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha
+		, void* ctx, void (*emit)(void* ctx, Texture* tex, Shader_QuadData const& q)) const {
 		cell = std::max(2.f, cell);
 		auto whole = (size / cell).As<int32_t>();
 		// Nearest texture sampling and rasterized cell edges round differently at
@@ -66,7 +129,6 @@ namespace xx {
 		auto tiled = checker && checker.uvRect.w >= 2 && checker.uvRect.h && (maxCols > 1 || maxRows > 1);
 		if (!tiled) maxCols = maxRows = 1;
 		RGBA8 colors[]{ Premultiply(color0, alpha), Premultiply(color1, alpha) };
-		auto& q = GameBase::instance->Quad();
 		// Draw complete cells together. Stretch a single texel over a partial edge.
 		for (int32_t row = 0; row * cell < size.y;) {
 			auto rows = std::clamp(whole.y - row, 1, maxRows);
@@ -76,7 +138,9 @@ namespace xx {
 				auto extent = XY{ std::min(cols * cell, size.x - offset.x), std::min(rows * cell, size.y - offset.y) };
 				auto origin = pos + offset * scale;
 				if (!tiled) {
-					q.Draw(white.tex, white.uvRect, origin, 0, extent * scale / white.Size(), 0, 1.f, colors[(row + col) & 1]);
+					Shader_QuadData d;
+					d.Fill(white.uvRect, origin, 0, extent * scale / white.Size(), 0, 1.f, colors[(row + col) & 1]);
+					emit(ctx, white.tex, d);
 				} else {
 					auto uv = checker.uvRect;
 					uv.w = (uint16_t)cols;
@@ -84,15 +148,24 @@ namespace xx {
 					auto step = extent * scale / XY{ cols, rows };
 					// Texture rows start at the top, local rows at the bottom.
 					auto first = (row + col + rows - 1) & 1;
-					auto pair = q.Alloc(checker.tex, 2);
-					pair[0].Fill(uv, origin, 0, step, 0, 1.f, colors[first]);
+					Shader_QuadData d;
+					d.Fill(uv, origin, 0, step, 0, 1.f, colors[first]);
+					emit(ctx, checker.tex, d);
 					++uv.x;
-					pair[1].Fill(uv, origin, 0, step, 0, 1.f, colors[1 - first]);
+					d.Fill(uv, origin, 0, step, 0, 1.f, colors[1 - first]);
+					emit(ctx, checker.tex, d);
 				}
 				col += cols;
 			}
 			row += rows;
 		}
+	}
+
+	void ColorPickerFrames::DrawChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha) const {
+		auto& q = GameBase::instance->Quad();
+		BuildChecker(pos, size, scale, cell, color0, color1, alpha, &q, [](void* ctx, Texture* tex, Shader_QuadData const& d) {
+			*static_cast<Shader_Quad*>(ctx)->Alloc(tex, 1) = d;
+		});
 	}
 
 }

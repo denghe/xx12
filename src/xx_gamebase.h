@@ -111,10 +111,10 @@ namespace xx {
         List<Weak<Node>> uiAutoUpdates;
         List<Weak<Node>> uiLayoutUpdates;
         List<Weak<Node>> uiModalStack;
-        Frame uiTextInputRect;
         ColorPickerFrames uiColorPickerFrames;              // Initialized before GfxInit; can be packed with other UI frames.
         Frame uiCursor;                                     // Reset to the arrow before UI updates; when tex is non-null, hide the system cursor and draw this frame.
         Frame uiCursor_arrow, uiCursor_hand;                // Set by the user.
+        Frame whiteTex;
 
         Shader* shader{};
 

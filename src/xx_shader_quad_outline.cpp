@@ -61,7 +61,7 @@ void Shader_QuadOutline::Commit() {
     count = 0;
 }
 
-Shader_QuadOutlineData* Shader_QuadOutline::Alloc(TextureHandle tex, int32_t num) {
+Shader_QuadOutlineData* Shader_QuadOutline::Alloc(Texture* tex, int32_t num) {
     assert(GameBase::instance->shader == this && tex && num > 0 && num <= maxNums);
     if (count + num > maxNums || (lastTexture && lastTexture != tex)) Commit();
     lastTexture = tex;
@@ -70,7 +70,7 @@ Shader_QuadOutlineData* Shader_QuadOutline::Alloc(TextureHandle tex, int32_t num
     return out;
 }
 
-Shader_QuadOutlineData* Shader_QuadOutline::Alloc(TextureHandle tex, UVRect const& uv, float thickness, RGBA8 outline) {
+Shader_QuadOutlineData* Shader_QuadOutline::Alloc(Texture* tex, UVRect const& uv, float thickness, RGBA8 outline) {
     auto q = Alloc(tex, 1);
     q->pos = {};
     q->anchor = .5f;

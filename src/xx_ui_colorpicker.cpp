@@ -82,7 +82,7 @@ namespace xx {
 	ColorPicker& ColorPicker::SetDefaults(ColorPickerDefaults const& cfg) {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
-		background.Set(cfg.background, cfg.colorMult);
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorMult);
 		paddings = cfg.paddings;
 		borderColor = cfg.borderColor;
 		markerColor = cfg.markerColor;
@@ -108,7 +108,9 @@ namespace xx {
 	}
 
 	ColorPicker& ColorPicker::SetColorMult(float v) {
-		background.s9.colorMult = RefHexText().txt.colorMult = v;
+		background.colorMult = v;
+		RefHexText().SetColorMult(v);
+		if (layoutValid) RebuildDrawCache();
 		return *this;
 	}
 
@@ -164,6 +166,7 @@ namespace xx {
 	void ColorPicker::SyncColor() {
 		if (!alphaEnabled) alphaValue = 1;
 		color = FromHSV(hue, saturation, value, alphaValue);
+		if (layoutValid) RebuildDrawCache();
 	}
 
 	void ColorPicker::NotifyChanged(RGBA8 previous) {
@@ -235,11 +238,8 @@ namespace xx {
 
 	void ColorPicker::TransUpdate() {
 		MouseEventHandlerNode::TransUpdate();
-		background.worldMinXY = worldMinXY;
-		background.size = size;
-		background.worldScale = worldScale;
-		background.alpha = alpha;
-		background.TransUpdate();
+		background.SyncNode(worldMinXY, size, worldScale, alpha);
+		RebuildDrawCache();
 	}
 
 	bool ColorPicker::UpdateHexText() {
@@ -442,16 +442,19 @@ namespace xx {
 		return !focused && dragging == Parts::None;
 	}
 
-	void ColorPicker::Draw() {
+	void ColorPicker::RebuildDrawCache() {
+		cachedQuads.clear();
 		if (!layoutValid) return;
 		auto& g = *GameBase::instance;
 		auto const& t = g.uiColorPickerFrames;
-		background.Draw();
-
 		auto const& ws = worldScale;
+		auto pushQuad = [&](Texture* tex_, UVRect uv_, XY pos_, XY scale_, RGBA8 c_) {
+			Shader_QuadData d;
+			d.Fill(uv_, pos_, 0, scale_, 0, 1.f, c_);
+			cachedQuads.push_back({ tex_, d });
+		};
 		auto quad = [&](Frame const& frame_, XY localPos_, XY localSize_, RGBA8 c_) {
-			g.Quad().Draw(frame_.tex, frame_.uvRect, worldMinXY + localPos_ * ws, 0
-				, localSize_ * ws / frame_.Size(), 0, 1.f, c_);
+			pushQuad(frame_.tex, frame_.uvRect, worldMinXY + localPos_ * ws, localSize_ * ws / frame_.Size(), c_);
 		};
 		auto solid = [&](XY localPos_, XY localSize_, RGBA8 c_) {
 			quad(t.white, localPos_, localSize_, Premultiply(c_, alpha));
@@ -464,7 +467,10 @@ namespace xx {
 			solid(localPos_ + XY{ localSize_.x - thickness_, thickness_ }, { thickness_, localSize_.y - thickness_ * 2 }, c_);
 		};
 		auto checker = [&](XY pos, XY area) {
-			t.DrawChecker(worldMinXY + pos * ws, area, ws, checkerSize, checkerColor0, checkerColor1, alpha);
+			t.BuildChecker(worldMinXY + pos * ws, area, ws, checkerSize, checkerColor0, checkerColor1, alpha
+				, &cachedQuads, [](void* ctx, Texture* tex, Shader_QuadData const& d) {
+					static_cast<std::vector<CachedQuad>*>(ctx)->push_back({ tex, d });
+				});
 		};
 
 		// Saturation increases left to right: white, then a hue ramp, then black vertically.
@@ -505,8 +511,17 @@ namespace xx {
 		if (alphaEnabled) barMarker(alphaPos, alphaSize, alphaValue);
 
 		// The dark (disabled) appearance dims the regions instead of tinting them.
-		if (auto brightness = background.s9.colorMult; brightness < 1.f) {
+		if (auto brightness = background.colorMult; brightness < 1.f) {
 			solid(paddings.LeftBottom(), size - paddings.Total(), { 0, 0, 0, (uint8_t)(255.f * (1.f - brightness)) });
+		}
+	}
+
+	void ColorPicker::Draw() {
+		if (!layoutValid) return;
+		background.Draw();
+		auto& q = GameBase::instance->Quad();
+		for (auto const& c : cachedQuads) {
+			*q.Alloc(c.tex, 1) = c.quad;
 		}
 	}
 

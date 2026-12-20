@@ -45,10 +45,10 @@ namespace xx {
 		float barWidth{}, barAlpha{};
 		void (*onStateChanged)(LogView&, UIState){};
 		LogView& SetDefaults(ScrollViewDefaults const& cfg);
-		void SetColorMult(float value) { RefBackground().s9.colorMult = value; }
+		void SetColorMult(float value) { background.colorMult = value; }
 		Node& RefContent() { return At<Node>(0); }
-		Scale9& RefBackground() { return At<Scale9>(1); }
-		ScrollBar& RefScrollBar() { return At<ScrollBar>(2); }
+		S9& RefBackground() { return background; }
+		ScrollBar& RefScrollBar() { return At<ScrollBar>(1); }
 
 		// The node must be fully initialized and have no parent. Its anchor and
 		// position become top-left aligned; scale and descendant layout are retained.
@@ -120,6 +120,7 @@ namespace xx {
 		~LogView() override;
 
 	private:
+		S9 background;
 		Queue<Entry> logs;
 		Shared<BMFont> bmf;
 		List<ZNode> tmpZNodes;

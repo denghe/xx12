@@ -13,7 +13,7 @@ namespace xx {
         uint16_t x, y, width, height;
         int16_t xoffset, yoffset, xadvance;
         uint8_t page, chnl;
-        TextureHandle texId;
+        Texture* tex;
     };
 
     struct BMFont {

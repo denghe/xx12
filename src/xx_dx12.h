@@ -350,7 +350,6 @@ namespace xx {
         return DX12RegisterBindlessTexture(texture.texture, texture.sampler);
     }
 
-    using TextureHandle = Texture*;
 
     struct VertTexture : Texture {
         int32_t numVerts{}, numFrames{};

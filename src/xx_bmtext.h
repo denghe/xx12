@@ -1,12 +1,19 @@
 #pragma once
 #include "xx_bmfont.h"
+#include "xx_shader_quad.h"
 
 namespace xx {
 
 	struct BMTextChar {
-		TextureHandle texId;
+		Texture* tex;
 		UVRect uvRect;
 		XY offset;
+	};
+
+	struct BMTextQuadRun {
+		Texture* tex;
+		int32_t offset;
+		int32_t count;
 	};
 
 	// Standalone single-line bitmap text. Set the font explicitly before laying out text.
@@ -28,6 +35,11 @@ namespace xx {
 		float baseScale{};
 		List<BMTextChar> chars;
 
+		// Precomputed draw quads updated by SyncDraw() (used by DrawCached()).
+		List<Shader_QuadData> cachedQuads;
+		List<BMTextQuadRun> cachedRuns;
+		float cachedAlpha{ 1.f };
+
 		// Stage UTF-8 or UTF-32 input without rebuilding the layout.
 		void AssignText(void const* txt_, size_t len_, size_t charLen_);
 		template<typename S>
@@ -44,12 +56,17 @@ namespace xx {
 
 		BMText& SetFont(Shared<BMFont> bmf_);
 		BMText& SetFontSize(float fontSize_);
-		BMText& SetColor(RGBA8 color_) { color = color_; return *this; }
-		BMText& SetColorMult(float colorMult_) { colorMult = colorMult_; return *this; }
+		BMText& SetColor(RGBA8 color_);
+		BMText& SetColorMult(float colorMult_);
 		void Clear();
 
 		// Call after AssignText or direct changes to text, bmf or fontSize.
 		void Update();
+		// Build cachedQuads / cachedRuns from current pos, scale, anchor, radians, color, colorMult, and alpha_.
+		void SyncDraw(float alpha_ = 1.f);
+		// Submit precomputed quads with zero per-glyph math.
+		void DrawCached() const;
+		// Immediate draw (for standalone callers without a Node::TransUpdate pass).
 		void Draw(float alpha_ = 1.f) const;
 
 		struct CalcResult {

@@ -17,6 +17,20 @@ namespace xx {
 		return *this;
 	}
 
+	BMText& BMText::SetColor(RGBA8 color_) {
+		color = color_;
+		auto tint = color;
+		tint.a = (uint8_t)(color.a * cachedAlpha);
+		for (auto& q : cachedQuads) q.color = tint;
+		return *this;
+	}
+
+	BMText& BMText::SetColorMult(float colorMult_) {
+		colorMult = colorMult_;
+		for (auto& q : cachedQuads) q.colorMult = colorMult;
+		return *this;
+	}
+
 	void BMText::Clear() {
 		text.clear();
 		Update();
@@ -52,7 +66,7 @@ namespace xx {
 				continue;
 			}
 			auto& c = chars.Emplace();
-			c.texId = g->texId;
+			c.tex = g->tex;
 			c.uvRect = { g->x, g->y, g->width, g->height };
 			c.offset = { x + g->xoffset * baseScale, g->yoffset * baseScale };
 			auto topRight = c.offset + XY{ g->width, g->height } * baseScale;
@@ -70,6 +84,53 @@ namespace xx {
 		size = { std::max(0.f, x), bmf->lineHeight * baseScale };
 	}
 
+	void BMText::SyncDraw(float alpha_) {
+		cachedQuads.Clear();
+		cachedRuns.Clear();
+		cachedAlpha = std::clamp(alpha_, 0.f, 1.f);
+		if (chars.Empty()) return;
+		cachedQuads.Reserve(chars.len);
+		auto tint = color;
+		tint.a = (uint8_t)(color.a * cachedAlpha);
+		auto s = scale * baseScale;
+		auto origin = anchor * size;
+		if (!radians) {
+			auto p = pos - origin * scale;
+			for (auto const& c : chars) {
+				auto& q = cachedQuads.Emplace();
+				q.Fill(c.uvRect, p + c.offset * scale, 0, s, 0, colorMult, tint);
+				if (cachedRuns.Empty() || cachedRuns.Back().tex != c.tex) {
+					cachedRuns.Emplace(BMTextQuadRun{ c.tex, cachedQuads.len - 1, 1 });
+				} else {
+					++cachedRuns.Back().count;
+				}
+			}
+			return;
+		}
+		auto cs = std::cos(radians), sn = std::sin(radians);
+		for (auto const& c : chars) {
+			auto d = (c.offset - origin) * scale;
+			auto p = pos + XY{ d.x * cs - d.y * sn, d.x * sn + d.y * cs };
+			auto& q = cachedQuads.Emplace();
+			q.Fill(c.uvRect, p, 0, s, radians, colorMult, tint);
+			if (cachedRuns.Empty() || cachedRuns.Back().tex != c.tex) {
+				cachedRuns.Emplace(BMTextQuadRun{ c.tex, cachedQuads.len - 1, 1 });
+			} else {
+				++cachedRuns.Back().count;
+			}
+		}
+	}
+
+	void BMText::DrawCached() const {
+		if (cachedRuns.Empty()) return;
+		auto& q = GameBase::instance->Quad();
+		auto base = cachedQuads.buf;
+		for (auto const& run : cachedRuns) {
+			auto dst = q.Alloc(run.tex, run.count);
+			std::copy_n(base + run.offset, run.count, dst);
+		}
+	}
+
 	void BMText::Draw(float alpha_) const {
 		if (chars.Empty()) return;
 		auto& q = GameBase::instance->Quad();
@@ -80,7 +141,7 @@ namespace xx {
 		if (!radians) {
 			auto p = pos - origin * scale;
 			for (auto const& c : chars) {
-				q.Draw(c.texId, c.uvRect, p + c.offset * scale, 0, s, 0, colorMult, tint);
+				q.Draw(c.tex, c.uvRect, p + c.offset * scale, 0, s, 0, colorMult, tint);
 			}
 			return;
 		}
@@ -88,7 +149,7 @@ namespace xx {
 		for (auto const& c : chars) {
 			auto d = (c.offset - origin) * scale;
 			auto p = pos + XY{ d.x * cs - d.y * sn, d.x * sn + d.y * cs };
-			q.Draw(c.texId, c.uvRect, p, 0, s, radians, colorMult, tint);
+			q.Draw(c.tex, c.uvRect, p, 0, s, radians, colorMult, tint);
 		}
 	}
 

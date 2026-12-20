@@ -31,14 +31,9 @@ namespace xx {
 		auto content = Make<Node>();
 		content->scissor = WeakFromThis(this);
 		content->Init(z, {}, {}, 1, size);
-		auto background = Make<Scale9>();
-		background->scissor = WeakFromThis(this);
-		background->inParentArea = false;
 		auto bar = Make<ScrollBar>();
 		bar->scissor = WeakFromThis(this);
 		bar->vertical = true;
-		bar->Make<Scale9>();
-		bar->Make<Scale9>();
 		if (!bmf) bmf = GameBase::instance->uiDefaults.font;
 		SetDefaults(defaults_);
 		TryRegisterAutoUpdate();
@@ -66,7 +61,7 @@ namespace xx {
 				handler->indexAtUiGrid = -1;
 			}
 		}
-		if (children.len >= 3) RefScrollBar().dragging = false;
+		if (children.len >= 2) RefScrollBar().dragging = false;
 	}
 
 	void LogView::StopInertia() {
@@ -117,7 +112,7 @@ namespace xx {
 	}
 
 	LogView& LogView::AppendNode(Shared<Node> node_, float height_) {
-		assert(children.len >= 3 && node_ && !node_->parent);
+		assert(children.len >= 2 && node_ && !node_->parent);
 		assert(node_.pointer != this && node_->scale.x >= 0 && node_->scale.y >= 0);
 		auto height = std::max({ 1.f, height_, node_->GetScaledSize().y });
 		assert(std::isfinite(height));
@@ -322,9 +317,9 @@ namespace xx {
 	}
 
 	LogView& LogView::SetDefaults(ScrollViewDefaults const& cfg) {
-		assert(children.len >= 3);
+		assert(children.len >= 2);
 		backgroundPaddings = cfg.backgroundPaddings;
-		RefBackground().Set(cfg.background, cfg.colorMult);
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorMult);
 		barWidth = cfg.scrollBarWidth;
 		barAlpha = cfg.scrollBarVerticalAlpha;
 		RefScrollBar().SetDefaults(cfg);
@@ -345,7 +340,7 @@ namespace xx {
 	}
 
 	void LogView::Refresh() {
-		if (!dirty || refreshing || children.len < 3) return;
+		if (!dirty || refreshing || children.len < 2) return;
 		auto self = WeakFromThis(this).Lock();
 		refreshing = true;
 		auto before = revision;
@@ -421,9 +416,9 @@ namespace xx {
 			}
 			node->indexAtParentChildren = content->children.len;
 			content->children.Emplace(node);
-			node->anchor = { 0, 1 };
+			node->anchor = { 0, 0 };
 			// Subtract in double before converting to local float coordinates.
-			node->position = { 0, size.y - float(entry.top - origin) };
+			node->position = { 0, float(entry.top - origin) };
 			Resume(entry);
 		}
 		// Publish a complete window before virtual transform callbacks can mutate it.
@@ -437,15 +432,9 @@ namespace xx {
 	}
 
 	void LogView::UpdateAppearance() {
-		auto& background = RefBackground();
-		background.size = size + backgroundPaddings.Total();
-		background.position = anchor * background.size - backgroundPaddings.LeftBottom();
-		background.anchor = anchor;
-		background.visible = visible;
-		background.enabled = enabled;
-		background.alpha = alpha;
-		background.z = z == std::numeric_limits<int64_t>::min() ? z : z - 1;
-		background.FillTrans();
+		auto bgSize = size + backgroundPaddings.Total();
+		auto bgPos = worldMinXY - backgroundPaddings.LeftBottom() * worldScale;
+		background.SyncNode(bgPos, bgSize, worldScale, alpha);
 
 		auto& bar = RefScrollBar();
 		auto width = GetScrollBarWidth();
@@ -472,13 +461,13 @@ namespace xx {
 		bar.FillTrans();
 		bar.thumbLength = shown ? std::clamp(float(size.y * size.y / GetContentHeight()),
 			std::min(width * 2.f, size.y * 0.5f), size.y) : 0.f;
-		bar.thumbOffset = shown ? float((size.y - bar.thumbLength) * (1.0 - scrollOffset / GetMaxScrollOffset())) : 0.f;
+		bar.thumbOffset = shown ? float((size.y - bar.thumbLength) * (scrollOffset / GetMaxScrollOffset())) : 0.f;
 		bar.LayoutParts();
 		bar.UpdateAppearance(true);
 	}
 
 	void LogView::ScrollBar::UpdateAppearance(bool force) {
-		if (children.len < 2 || !parent) return;
+		if (!parent) return;
 		auto view = static_cast<LogView*>(parent.GetPointer());
 		focused = enabled && visible && view->IsActive() && (MousePosInArea() || dragging);
 		RefreshParts(force);
@@ -489,7 +478,7 @@ namespace xx {
 		auto view = parent.Lock().As<LogView>();
 		auto local = ToLocalPos(GameBase::instance->mousePos);
 		auto value = std::clamp((local.y - dragOffset) / (size.y - thumbLength), 0.f, 1.f);
-		view->ScrollTo((1.0 - value) * view->GetMaxScrollOffset());
+		view->ScrollTo(value * view->GetMaxScrollOffset());
 	}
 
 	int32_t LogView::ScrollBar::OnMouseDown(int32_t btnId_) {
@@ -603,8 +592,8 @@ namespace xx {
 		if (GetState() != lastState) Invalidate();
 		if (!active || active != wasActive) Invalidate();
 		Refresh();
-		if (dirty || children.len < 3) return 0;
-		auto heldBar = children[2].As<ScrollBar>();
+		if (dirty || children.len < 2) return 0;
+		auto heldBar = children[1].As<ScrollBar>();
 		auto& bar = *heldBar;
 		auto leftDown = bool(g.mouse[GLFW_MOUSE_BUTTON_LEFT]);
 		if (!active) {
@@ -635,7 +624,7 @@ namespace xx {
 			auto before = scrollOffset;
 			if (worldScale.y != 0 && g.mousePos != mouseLastPos) {
 				auto movement = (g.mousePos.y - mouseLastPos.y) / worldScale.y;
-				auto next = std::clamp(scrollOffset + movement, 0.0, GetMaxScrollOffset());
+				auto next = std::clamp(scrollOffset - movement, 0.0, GetMaxScrollOffset());
 				if (next != scrollOffset) {
 					scrollOffset = next;
 					Invalidate();
@@ -689,8 +678,8 @@ namespace xx {
 
 	void LogView::Draw() {
 		auto self = WeakFromThis(this).Lock();
-		if (dirty || children.len < 3) return;
-		if (RefBackground().IsShown()) RefBackground().Draw();
+		if (dirty || children.len < 2) return;
+		background.Draw();
 		DirectDrawTo(worldMinXY, worldSize, [&] {
 			FillZNodes(tmpZNodes, &RefContent(), false);
 			OrderByZDrawAndClear(tmpZNodes);

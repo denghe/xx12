@@ -19,13 +19,10 @@ namespace xx {
 		paddingSize = {};
 		auto& label = *Make<Label>();
 		label.z = z + 1;
-		label.anchor = 0;
+		label.anchor = 0.5f;
 		label.txt.color = RGBA8_White;
 		label.txt.fontSize = autoFontSize ? size.y : fontSize_;
-		auto& bg = *Make<Scale9>();
-		bg.z = z;
-		bg.anchor = 0;
-		bg.size = size;
+		background.size = size;
 		return *this;
 	}
 
@@ -36,37 +33,56 @@ namespace xx {
 		label.txt.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
 		label.txt.color = cfg.textColor;
 		label.txt.colorMult = cfg.colorMult;
-		RefBackground().Set(cfg.background, cfg.colorMult);
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorMult);
 		return SetPaddings(cfg.paddings);
 	}
 
 	LabelButton& LabelButton::SetPaddings(Paddings const& paddings) {
 		auto& label = RefText();
 		paddingSize = paddings.Total();
-		label.position = paddings.LeftBottom();
 		if (autoFontSize) label.txt.fontSize = size.y - paddingSize.y;
 		return *this;
 	}
 
 	LabelButton& LabelButton::SetColorMult(float v) {
-		RefText().txt.colorMult = RefBackground().s9.colorMult = v;
+		RefText().SetColorMult(v);
+		background.colorMult = v;
 		return *this;
 	}
 
 	LabelButton& LabelButton::Commit() {
-		RefText().RebuildGlyphs();
+		auto& label = RefText();
+		label.RebuildGlyphs();
+		if (autoWidth || autoHeight) {
+			auto measured = label.GetScaledSize() + paddingSize;
+			if (autoWidth) size.x = measured.x;
+			if (autoHeight) size.y = measured.y;
+		}
+		label.position = size * 0.5f;
+		background.size = size;
 		FillTransRecursive();
 		return *this;
 	}
 
 	void LabelButton::ApplyLayout() {
-		if (children.len < 2) return;
+		if (children.Empty()) return;
 		ApplyUIState(*this, lastState, GetState());
+		auto& label = RefText();
 		if (autoWidth || autoHeight) {
-			auto measured = RefText().GetScaledSize() + paddingSize;
+			auto measured = label.GetScaledSize() + paddingSize;
 			if (autoWidth) size.x = measured.x;
 			if (autoHeight) size.y = measured.y;
 		}
-		RefBackground().size = size;
+		label.position = size * 0.5f;
+		background.size = size;
+	}
+
+	void LabelButton::TransUpdate() {
+		ButtonBase::TransUpdate();
+		background.SyncNode(worldMinXY, size, worldScale, alpha);
+	}
+
+	void LabelButton::Draw() {
+		background.Draw();
 	}
 }

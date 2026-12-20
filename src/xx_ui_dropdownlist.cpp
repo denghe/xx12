@@ -7,35 +7,38 @@ namespace xx {
 		popupDefaults.background = cfg.popup;
 		popupDefaults.colorMult = cfg.colorMult;
 		RefBackground().size = size;
-		auto h = size.y - cfg.paddings.TopBottom();
+		auto h = std::max(1.f, size.y - cfg.paddings.TopBottom());
 		auto& text = RefSelectedText();
-		text.position = cfg.paddings.LeftBottom();
+		text.anchor = { 0, 0.5f };
+		text.position = { cfg.paddings.left, size.y * 0.5f };
 		if (cfg.font) text.txt.bmf = cfg.font;
-		text.txt.fontSize = h;
+		text.txt.fontSize = h * 0.72f;
 		text.txt.color = cfg.textColor;
 		text.txt.colorMult = cfg.colorMult;
 		if (!text.txt.text.empty()) text.RebuildGlyphs();
 
 		auto& arrow = RefArrow();
-		arrow.position = { size.x - cfg.paddings.right, cfg.paddings.bottom };
-		arrow.size = h;
+		arrow.anchor = { 1, 0.5f };
+		arrow.position = { size.x - cfg.paddings.right, size.y * 0.5f };
+		arrow.size = h * 0.6f;
 		arrow.SetFrame(cfg.icon);
 		arrow.color = RGBA8_White;
 		arrow.colorMult = cfg.colorMult;
 
-		RefBackground().Set(cfg.background, cfg.colorMult);
-		if (IsOpen()) RefPopupBackground().Set(cfg.popup, cfg.colorMult);
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorMult);
+		if (IsOpen()) RefPopupBackground().Set(cfg.popup.frame, cfg.popup.center, cfg.popup.textureScale, cfg.popup.color, cfg.colorMult);
 	}
 
 	void DropDownList::SetPopupColor(RGBA8 color) {
 		popupDefaults.background.color = color;
-		if (IsOpen()) RefPopupBackground().s9.color = color;
+		if (IsOpen()) RefPopupBackground().color = color;
 	}
 
 	void DropDownList::SetColorMult(float v) {
-		RefSelectedText().txt.colorMult = RefArrow().colorMult = RefBackground().s9.colorMult = v;
+		RefSelectedText().SetColorMult(v);
+		RefArrow().colorMult = background.colorMult = v;
 		popupDefaults.colorMult = v;
-		if (IsOpen()) RefPopupBackground().s9.colorMult = v;
+		if (IsOpen()) RefPopupBackground().colorMult = v;
 	}
 
 	DropDownList& DropDownList::SetDefaults(UIDefaults const& defaults) {
@@ -64,11 +67,10 @@ namespace xx {
 	}
 
 	void DropDownList::ApplyLayout() {
-		if (children.len < 3) return;
-		auto& bg = RefBackground();
-		if (bg.size != size) {
-			auto delta = size - bg.size;
-			bg.size = size;
+		if (children.len < 2) return;
+		if (background.size != size) {
+			auto delta = size - background.size;
+			background.size = size;
 			RefArrow().position.x += delta.x;
 			if (delta.y) ResizeDropDownParts(RefSelectedText(), RefArrow(), delta.y);
 		}
@@ -88,9 +90,7 @@ namespace xx {
 		auto& arrow = *Make<Image>();
 		arrow.z = z + 2;
 		arrow.anchor = { 1, 0 };
-		auto& bg = *Make<Scale9>();
-		bg.z = z;
-		bg.anchor = 0;
+		background = {};
 		return SetDefaults(defaults);
 	}
 
@@ -157,7 +157,7 @@ namespace xx {
 		layer->scale = worldScale / root->worldScale;
 		layer->FillTrans();
 		auto& view = RefPopupScrollView();
-		auto topOffset = view.children[0]->position.y - view.basePos.y - view.dragLimit.y;
+		auto topOffset = view.children[0]->position.y - view.basePos.y;
 		view.position = XY{ left, top } / worldScale;
 		view.size = XY{ width, height } / worldScale;
 		totalSize.x = view.size.x;
@@ -170,10 +170,10 @@ namespace xx {
 		for (auto& row : view.children[0]->children) {
 			auto item = static_cast<DropDownListItem*>(row.pointer);
 			item->size.x = totalSize.x; // ApplyLayout fits the row and its contents to the field height.
-			item->position = { 0, totalSize.y - size.y * item->idx };
+			item->position = { 0, size.y * item->idx };
 			item->SetAlphaRecursive(alpha);
 		}
-		view.UpdateContentPosition({ 0, view.basePos.y + view.dragLimit.y + topOffset });
+		view.UpdateContentPosition({ 0, view.basePos.y + topOffset });
 		view.FillTransRecursive();
 		RefPopupDismissArea().UpdateLayout();
 		lastScreenMin = g.worldMinXY;
@@ -183,11 +183,11 @@ namespace xx {
 	}
 
 	void DropDownList::PopList() {
-		if (IsOpen() || items.Empty() || children.len < 3) return;
+		if (IsOpen() || items.Empty() || children.len < 2) return;
 		auto keepAlive = WeakFromThis(this).Lock();
 		LostFocus();
 		auto host = GameBase::instance->GetUIInputRoot(this);
-		if (!host || IsOpen() || items.Empty() || children.len < 3) return;
+		if (!host || IsOpen() || items.Empty() || children.len < 2) return;
 		if (worldScale.x <= 0 || worldScale.y <= 0 || size.x <= 0 || size.y <= 0) return;
 		// Drawing order is global even when input is confined to a modal.
 		auto root = host;
@@ -244,10 +244,10 @@ namespace xx {
 		if (!IsOpen() || selectedIndex < 0) return;
 		auto& view = RefPopupScrollView();
 		auto pos = view.children[0]->position;
-		auto rowTop = totalSize.y - size.y * selectedIndex;
-		auto rowBottom = rowTop - size.y;
-		if (pos.y + rowTop > view.size.y) pos.y = view.size.y - rowTop;
-		else if (pos.y + rowBottom < 0) pos.y = -rowBottom;
+		auto rowTop = size.y * selectedIndex;
+		auto rowBottom = rowTop + size.y;
+		if (pos.y + rowTop < 0) pos.y = -rowTop;
+		else if (pos.y + rowBottom > view.size.y) pos.y = view.size.y - rowBottom;
 		view.UpdateContentPosition(pos);
 	}
 
@@ -295,7 +295,12 @@ namespace xx {
 
 	void DropDownList::TransUpdate() {
 		ButtonBase::TransUpdate();
+		background.SyncNode(worldMinXY, size, worldScale, alpha);
 		if (IsOpen()) popupLayoutValid = UpdatePopupLayout();
+	}
+
+	void DropDownList::Draw() {
+		background.Draw();
 	}
 
 	int32_t DropDownList::Update() {
@@ -316,7 +321,7 @@ namespace xx {
 	void DropDownListItem::Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_) {
 		owner = std::move(owner_);
 		idx = idx_;
-		InitDerived<DropDownListItem>(z_, {}, { 0, 1 }, 1, owner->size);
+		InitDerived<DropDownListItem>(z_, {}, { 0, 0 }, 1, owner->size);
 		auto& marker = *Make<Image>();
 		marker.z = z + 1;
 		marker.anchor = 0;
@@ -334,17 +339,19 @@ namespace xx {
 		selectedMarkerColor = cfg.selectedMarkerColor;
 		markerSelected = owner && idx == owner->selectedIndex;
 		hoverBackgroundBrightness = cfg.hoverBackgroundBrightness;
-		auto h = size.y - cfg.paddings.TopBottom();
+		auto h = std::max(1.f, size.y - cfg.paddings.TopBottom());
 		auto& marker = RefSelectionMarker();
-		marker.position = cfg.paddings.LeftBottom();
-		marker.size = h;
+		marker.anchor = { 0, 0.5f };
+		marker.position = { cfg.paddings.left, size.y * 0.5f };
+		marker.size = h * 0.5f;
 		marker.SetFrame(cfg.icon);
 		marker.color = markerSelected ? cfg.selectedMarkerColor : cfg.markerColor;
 		marker.colorMult = cfg.colorMult;
 		auto& text = RefText();
-		text.position = marker.position + XY{ h, 0 };
+		text.anchor = { 0, 0.5f };
+		text.position = { cfg.paddings.left + h * 0.7f, size.y * 0.5f };
 		if (cfg.font) text.txt.bmf = cfg.font;
-		text.txt.fontSize = h;
+		text.txt.fontSize = h * 0.72f;
 		text.txt.color = cfg.textColor;
 		text.txt.colorMult = cfg.colorMult;
 		if (!text.txt.text.empty()) text.RebuildGlyphs();
@@ -378,12 +385,12 @@ namespace xx {
 		auto brightness = std::clamp(hoverBackgroundBrightness, -1.f, 1.f);
 		if (!brightness || !owner || !owner->IsOpen()) return;
 		auto& g = *GameBase::instance;
-		auto& frame = g.uiTextInputRect;
+		auto& frame = g.whiteTex;
 		if (!frame) return;
 
 		// Keep the popup's nine-slice edges intact, including partially scrolled rows.
 		auto lo = worldMinXY, hi = worldMaxXY;
-		auto const& panel = owner->RefPopupBackground().s9;
+		auto const& panel = owner->RefPopupBackground();
 		if (panel.cacheValid) {
 			auto const& center = panel.cachedQuads[4];
 			lo.x = std::max(lo.x, center.pos.x);

@@ -22,14 +22,22 @@ namespace xx {
 		return p_.x >= pos_.x && p_.y >= pos_.y && p_.x <= pos_.x + size_.x && p_.y <= pos_.y + size_.y;
 	}
 
+	struct Shader_QuadData;
+
 	struct ColorPickerFrames {
 		Frame white, rampH, rampV, hue, checker;
 
 		// Position is in world space. Size and checker cells are in local units.
+		void BuildChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha
+			, void* ctx, void (*emit)(void* ctx, Texture* tex, Shader_QuadData const& q)) const;
 		void DrawChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha) const;
 	};
 
 	// Generate resources after renderer initialization, before packing UI frames.
 	ColorPickerFrames GetColorPickerFrames();
+
+	struct S9Cfg;
+	S9Cfg MakeRoundedS9(int32_t sz, float radius, float border, RGBA8 fill, RGBA8 stroke);
+	Frame MakeChevronDownFrame(int32_t sz = 16);
 
 }

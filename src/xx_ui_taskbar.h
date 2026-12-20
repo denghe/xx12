@@ -14,10 +14,18 @@ namespace xx {
         struct StartButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x000a1111 };
             void (*onStateChanged)(StartButton&, UIState){};
+            void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+                RebuildDrawCache();
+            }
+            void TransUpdate() override {
+                ButtonBase::TransUpdate();
+                RebuildDrawCache();
             }
             void Draw() override;
+        private:
+            std::vector<Shader_QuadData> hoverQuads, iconQuads;
         };
         struct TaskButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x000b1111 };
@@ -26,19 +34,38 @@ namespace xx {
             ~TaskButton() override;
             std::string_view GetTitle() const;
             void (*onStateChanged)(TaskButton&, UIState){};
+            void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+                RebuildDrawCache();
+            }
+            void TransUpdate() override {
+                ButtonBase::TransUpdate();
+                RebuildDrawCache();
             }
             void Draw() override;
+        private:
+            std::vector<Shader_QuadData> hoverQuads, activeQuads, bodyQuads, indicatorActiveQuads, indicatorInactiveQuads;
+            Texture* iconTex{};
+            Shader_QuadData iconTexQuad{};
+            bool hasIconTex{};
         };
         struct PageButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x000c1111 };
             int32_t direction{};
             void (*onStateChanged)(PageButton&, UIState){};
+            void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+                RebuildDrawCache();
+            }
+            void TransUpdate() override {
+                ButtonBase::TransUpdate();
+                RebuildDrawCache();
             }
             void Draw() override;
+        private:
+            std::vector<Shader_QuadData> hoverQuads, iconQuads;
         };
 
         TaskBar();

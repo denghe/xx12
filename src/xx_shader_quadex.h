@@ -13,15 +13,15 @@ namespace xx {
     };
     struct Shader_QuadEx : Shader {
         static constexpr int32_t maxNums{ 200000 };
-        TextureHandle lastTexture{};
+        Texture* lastTexture{};
         std::unique_ptr<Shader_QuadExData[]> data = std::make_unique_for_overwrite<Shader_QuadExData[]>(maxNums);
         int32_t count{};
         void Init();
         void Begin() override;
         void End() override;
         void Commit();
-        Shader_QuadExData* Alloc(TextureHandle texture, int32_t numQuads = 1);
-        void Draw(TextureHandle texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
+        Shader_QuadExData* Alloc(Texture* texture, int32_t numQuads = 1);
+        void Draw(Texture* texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
         void DrawFrame(Frame& frame_, XY pos_ = {}, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White);
     };
 }

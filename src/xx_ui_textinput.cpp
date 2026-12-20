@@ -69,21 +69,21 @@ namespace xx {
 
 		bool TextInputClipQuad(Shader_QuadData& q, XY min, XY max) {
 			auto fullSize = XY{ (float)q.texRect.w, (float)q.texRect.h } * q.scale;
-			auto left = std::max(q.pos.x, min.x), bottom = std::max(q.pos.y, min.y);
-			auto right = std::min(q.pos.x + fullSize.x, max.x), top = std::min(q.pos.y + fullSize.y, max.y);
-			if (right <= left || top <= bottom) return false;
-			if (left == q.pos.x && bottom == q.pos.y
-				&& right == q.pos.x + fullSize.x && top == q.pos.y + fullSize.y) return true;
-			auto clippedSize = XY{ right - left, top - bottom };
-			// Atlas V runs downwards, while local Y runs upwards.
+			auto left = std::max(q.pos.x, min.x), top = std::max(q.pos.y, min.y);
+			auto right = std::min(q.pos.x + fullSize.x, max.x), bottom = std::min(q.pos.y + fullSize.y, max.y);
+			if (right <= left || bottom <= top) return false;
+			if (left == q.pos.x && top == q.pos.y
+				&& right == q.pos.x + fullSize.x && bottom == q.pos.y + fullSize.y) return true;
+			auto clippedSize = XY{ right - left, bottom - top };
+			// Both screen Y and atlas V run downwards (top-left origin).
 			// Round UV edges outwards to retain even sub-texel visible fragments.
 			auto x0 = std::clamp((int32_t)std::floor((left - q.pos.x) / q.scale.x), 0, (int32_t)q.texRect.w - 1);
 			auto x1 = std::clamp((int32_t)std::ceil((right - q.pos.x) / q.scale.x), x0 + 1, (int32_t)q.texRect.w);
-			auto y0 = std::clamp((int32_t)std::floor((q.pos.y + fullSize.y - top) / q.scale.y), 0, (int32_t)q.texRect.h - 1);
-			auto y1 = std::clamp((int32_t)std::ceil((q.pos.y + fullSize.y - bottom) / q.scale.y), y0 + 1, (int32_t)q.texRect.h);
+			auto y0 = std::clamp((int32_t)std::floor((top - q.pos.y) / q.scale.y), 0, (int32_t)q.texRect.h - 1);
+			auto y1 = std::clamp((int32_t)std::ceil((bottom - q.pos.y) / q.scale.y), y0 + 1, (int32_t)q.texRect.h);
 			q.texRect = { (uint16_t)(q.texRect.x + x0), (uint16_t)(q.texRect.y + y0),
 				(uint16_t)(x1 - x0), (uint16_t)(y1 - y0) };
-			q.pos = { left, bottom };
+			q.pos = { left, top };
 			q.scale = clippedSize / XY{ (float)q.texRect.w, (float)q.texRect.h };
 			return true;
 		}
@@ -111,7 +111,7 @@ namespace xx {
 	TextInput& TextInput::SetDefaults(TextInputDefaults const& cfg) {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
-		background.Set(cfg.background, cfg.colorMult);
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorMult);
 		paddings = cfg.paddings;
 		color = cfg.textColor;
 		placeholderColor = cfg.placeholderColor;
@@ -130,7 +130,7 @@ namespace xx {
 	}
 
 	TextInput& TextInput::SetColorMult(float v) {
-		background.s9.colorMult = v;
+		background.colorMult = v;
 		return *this;
 	}
 
@@ -201,7 +201,7 @@ namespace xx {
 		if (!selecting_) selectionAnchor = caret;
 		blinkTime = GameBase::instance->time;
 		EnsureCaretVisible();
-		contentDirty = true;
+		RefreshContent();
 		return *this;
 	}
 
@@ -272,7 +272,7 @@ namespace xx {
 			advancesSorted = negativeAdvances == 0;
 			blinkTime = GameBase::instance->time;
 			EnsureCaretVisible();
-			contentDirty = true;
+			RefreshContent();
 		}
 	}
 
@@ -300,7 +300,7 @@ namespace xx {
 		advancesSorted = negativeAdvances == 0;
 		blinkTime = GameBase::instance->time;
 		EnsureCaretVisible();
-		contentDirty = true;
+		RefreshContent();
 	}
 
 	void TextInput::RefreshContent() {
@@ -308,7 +308,7 @@ namespace xx {
 		auto contentSize = size - paddings.Total();
 		contentMin = worldMinXY + paddings.LeftBottom() * worldScale;
 		contentMax = contentMin + contentSize * worldScale;
-		contentVisible = resolvedFont && contentSize.x > 0 && contentSize.y > 0 && worldScale.x > 0 && worldScale.y > 0;
+		contentVisible = resolvedFont && !advances.empty() && contentSize.x > 0 && contentSize.y > 0 && worldScale.x > 0 && worldScale.y > 0;
 		glyphs.clear();
 		contentDirty = false;
 		if (!contentVisible) return;
@@ -334,7 +334,7 @@ namespace xx {
 				r->yoffset * s } * worldScale;
 			q.scale = worldScale * s;
 			if (TextInputClipQuad(q, contentMin, contentMax)) {
-				glyphs.push_back({ r->texId, q });
+				glyphs.push_back({ r->tex, q });
 			}
 		}
 		auto first = std::min(caret, selectionAnchor), last = std::max(caret, selectionAnchor);
@@ -539,26 +539,21 @@ namespace xx {
 
 	void TextInput::TransUpdate() {
 		MouseEventHandlerNode::TransUpdate();
-		background.worldMinXY = worldMinXY;
-		background.size = size;
-		background.worldScale = worldScale;
-		background.alpha = alpha;
-		background.TransUpdate();
-		contentDirty = true;
+		background.SyncNode(worldMinXY, size, worldScale, alpha);
+		RefreshContent();
 	}
 
 	void TextInput::Draw() {
 		auto& g = *GameBase::instance;
-		auto colorMult = background.s9.colorMult;
+		auto colorMult = background.colorMult;
 		background.Draw();
-		if (contentDirty) RefreshContent();
 		if (!contentVisible) return;
 		auto tint = [&](RGBA8 c) {
 			c.a = (uint8_t)(c.a * alpha);
 			return c;
 		};
 		auto drawRect = [&](XY pos, XY size, RGBA8 c) {
-			auto& frame = g.uiTextInputRect;
+			auto& frame = g.whiteTex;
 			Shader_QuadData q;
 			q.Fill(frame, pos, 0, size / frame.Size(), 0, colorMult, c);
 			if (TextInputClipQuad(q, contentMin, contentMax)) *g.Quad().Alloc(frame, 1) = q;

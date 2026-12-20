@@ -1056,7 +1056,7 @@ namespace xx {
 		// Initialize embedded resources.
 		embed.png_numbers = xx::LoadTexture(embeds::png::numbers);
 		RGBA8 white = RGBA8_White;
-		uiTextInputRect = MakeShared<Texture>(xx::LoadTexture(&white, 1, 1, TextureFormat::RGBA8));
+		whiteTex = MakeShared<Texture>(xx::LoadTexture(&white, 1, 1, TextureFormat::RGBA8));
 		uiColorPickerFrames = GetColorPickerFrames();
 
 		// init shaders

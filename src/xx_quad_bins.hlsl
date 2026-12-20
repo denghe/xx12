@@ -1,4 +1,4 @@
-// Each sprite contributes to just one bin, indexed by its bottom-left corner.
+// Each sprite contributes to just one bin, indexed by its top-left corner.
 // Pad the left and bottom by three pixels for partially clipped 4x4 sprites.
 cbuffer Grid : register(b0) {
     int2 size;

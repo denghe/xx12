@@ -10,7 +10,7 @@ namespace xx {
     };
     struct Shader_Tiled : Shader {
         static constexpr int32_t bufLen{ 10000 };
-        TextureHandle lastTexture{};
+        Texture* lastTexture{};
         TiledTexture* lastTiledTexture{};
         std::unique_ptr<Shader_TiledData[]> data = std::make_unique_for_overwrite<Shader_TiledData[]>(bufLen);
         int32_t count{};
@@ -18,7 +18,7 @@ namespace xx {
         void Begin() override;
         void End() override;
         void Commit();
-        Shader_TiledData* Alloc(TextureHandle sampleTexture, TiledTexture* tiledData);
+        Shader_TiledData* Alloc(Texture* sampleTexture, TiledTexture* tiledData);
         Shader_TiledData* Alloc(Shared<Texture> const& sampleTexture, Shared<TiledTexture> const& tiledData);
     };
 }

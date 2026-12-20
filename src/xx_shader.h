@@ -21,7 +21,7 @@ namespace xx {
             float cxy[2] = { 2.f / windowSize.x, -2.f / windowSize.y };
             pipeline.SetConstants(0, cxy, sizeof(cxy));
         }
-        void BindTexture(UINT slot, TextureHandle texture) {
+        void BindTexture(UINT slot, Texture* texture) {
             if (!texture) throw std::string("Cannot bind a null texture handle");
             DXBindTexture(slot, *texture);
         }

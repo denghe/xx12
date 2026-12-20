@@ -33,7 +33,7 @@ namespace xx {
         Frame& operator=(Frame const&) = default;
         Frame& operator=(Frame&&) = default;
 
-        operator TextureHandle () const;
+        operator Texture* () const;
         operator UVRect () const;
         operator XY const& () const;
         operator bool () const;

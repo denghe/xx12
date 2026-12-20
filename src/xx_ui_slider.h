@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "xx_ui_scale9.h"
+#include "xx_s9.h"
 #include "xx_ui_button.h"
 
 namespace xx {
@@ -15,6 +15,7 @@ namespace xx {
 
 	private:
 		float minFillWidth{};
+		S9 fill, thumb, background;
 
 	public:
 		std::function<void(double)> onChanged = [](double v) { printf("Slider changed. v = %f\n", v); };
@@ -34,10 +35,12 @@ namespace xx {
 		Slider& SetColorMult(float v);
 
 		void ApplyLayout() override;
+		void TransUpdate() override;
+		void Draw() override;
 
-		Scale9& RefFill() { return At<Scale9>(0); }
-		Scale9& RefThumb() { return At<Scale9>(1); }
-		Scale9& RefBackground() { return At<Scale9>(2); }
+		S9& RefFill() { return fill; }
+		S9& RefThumb() { return thumb; }
+		S9& RefBackground() { return background; }
 
 		Slider& SetValue(double v);
 

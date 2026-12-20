@@ -1,7 +1,7 @@
 #pragma once
 #include "xx_ui_button.h"
 #include "xx_bmfont.h"
-#include "xx_ui_scale9.h"
+#include "xx_s9.h"
 #include "xx_shader_quad.h"
 
 namespace xx {
@@ -27,7 +27,7 @@ namespace xx {
 		TextInput& SetDefaults(TextInputDefaults const& cfg);
 		TextInput& Commit();
 		TextInput& SetColorMult(float v);
-		Scale9& RefBackground() { return background; }
+		S9& RefBackground() { return background; }
 
 		// SetText is silent; SetTextEx calls onChanged only when the value changes.
 		TextInput& SetText(std::string_view txt_);
@@ -81,11 +81,11 @@ namespace xx {
 		bool advancesSorted{ true };
 		size_t negativeAdvances{};
 		// Draw inline so the background stays behind this control's custom content.
-		Scale9 background;
+		S9 background;
 		// Content is clipped on the CPU; any parent scissor stays active.
 		// Cache only glyphs that intersect the content rectangle.
 		struct Glyph {
-			TextureHandle texture{};
+			Texture* texture{};
 			Shader_QuadData quad;
 		};
 		std::vector<Glyph> glyphs;

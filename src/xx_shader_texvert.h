@@ -9,7 +9,7 @@ namespace xx {
     struct Shader_TexVert : Shader {
         static constexpr int32_t vertCap{ 8192 };
         static constexpr int32_t maxNums{ 100000 };
-        TextureHandle lastTexture{};
+        Texture* lastTexture{};
         VertTexture* lastVertTexture{};
         uint32_t numVerts{};
         std::unique_ptr<Shader_TexVertData[]> data = std::make_unique_for_overwrite<Shader_TexVertData[]>(maxNums);

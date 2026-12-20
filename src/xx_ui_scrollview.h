@@ -1,7 +1,8 @@
 ﻿#pragma once
 #include "xx_node.h"
+#include "xx_gamebase.h"
 #include "xx_scissor.h"
-#include "xx_ui_scale9.h"
+#include "xx_s9.h"
 #include "xx_ui_defaults.h"
 
 namespace xx {
@@ -14,11 +15,13 @@ namespace xx {
 		float baseColorMult{ 1.f };
 		void (*onStateChanged)(ScrollBarBase&, UIState){};
 
-		Scale9& RefTrack() { return At<Scale9>(0); }
-		Scale9& RefThumb() { return At<Scale9>(1); }
+		S9 track, thumb;
+		S9& RefTrack() { return track; }
+		S9& RefThumb() { return thumb; }
 		void SetDefaults(ScrollBarDefaults const& cfg);
 		void SetColorMult(float multiplier);
 		void LayoutParts();
+		void Draw() override;
 
 	protected:
 		void RefreshParts(bool force);
@@ -82,11 +85,11 @@ namespace xx {
 
 		void Init(int64_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_,
 			ScrollViewDefaults const& defaults_ = GameBase::instance->uiDefaults.scrollView);
-		Scale9& RefBackground() { return At<Scale9>(1); }
+		S9& RefBackground() { return background; }
 		Paddings backgroundPaddings{};
 		void (*onStateChanged)(ScrollView&, UIState){};
 		ScrollView& SetDefaults(ScrollViewDefaults const& cfg);
-		void SetColorMult(float value) { RefBackground().s9.colorMult = value; }
+		void SetColorMult(float value) { background.colorMult = value; }
 		virtual void TransUpdate() override;
 
 		template<typename T>
@@ -123,7 +126,7 @@ namespace xx {
 		std::deque<DragSample> dragSamples;
 		double dragSampleDuration{};
 		bool draggingContent{};
-		Weak<Scale9> background;
+		S9 background;
 		void StopInertia();
 		void RecordDragSample(XY movement, float duration);
 		bool MoveContent(XY pos);

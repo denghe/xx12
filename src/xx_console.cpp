@@ -173,7 +173,7 @@ namespace xx {
     bool Console::Build() {
         auto& g = *GameBase::instance;
         if (!font) SetDefaults(g.uiDefaults);
-        if (!font || !g.uiTextInputRect.tex) return false;
+        if (!font || !g.whiteTex.tex) return false;
 
         root.Emplace()->InitRoot(g.scale);
         backdrop = root->Make<Image>();
@@ -207,7 +207,7 @@ namespace xx {
         // A root node's position is in world (physical) units; only its size and children
         // are design units scaled by root->scale.
         root->position = { g.worldMinXY.x + cMargin * g.scale, g.worldMinXY.y + cMargin * g.scale };
-        backdrop->Init(cZ, { 0, 0 }, { 0, 0 }, g.uiTextInputRect, panelSize, false, ImageRadians::Zero, cPanelColor);
+        backdrop->Init(cZ, { 0, 0 }, { 0, 0 }, g.whiteTex, panelSize, false, ImageRadians::Zero, cPanelColor);
         panel->InitDerived<ConsolePanel>(cZ + 1, { 0, 0 }, { 0, 0 }, 1, panelSize);
         logs->Init(cZ + 2, { cPadding, cPadding }, { 0, 0 }, 1, inner, std::max(1, maxLines), logDefaults);
         auto copyWidth = std::min(cCopyWidth, inner.x * 0.5f);

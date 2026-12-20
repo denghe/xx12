@@ -188,12 +188,12 @@ namespace xx {
         }
 
         if (texs.len) {
-            // fill texId
+            // fill tex
             for (auto& c : charArray) {
-                c.texId = texs[c.page].pointer;
+                c.tex = texs[c.page].pointer;
             }
             for (auto& [k, v] : charMap) {
-                v.texId = texs[v.page].pointer;
+                v.tex = texs[v.page].pointer;
             }
         }
 
@@ -218,7 +218,7 @@ namespace xx {
 			c.yoffset = 0;
 			c.xadvance = f.uvRect.w;
 			c.chnl = 0;
-			c.texId = f.tex.pointer;
+			c.tex = f.tex.pointer;
 			if (charCodes_[i] < 256) {
 				charArray[charCodes_[i]] = c;
 			}
@@ -514,7 +514,7 @@ namespace xx {
             uint8_t finalPage = (pg == 255) ? lastPage : pg;
             auto& c = charMap[static_cast<uint32_t>(pch)];
             c.page = finalPage;
-            c.texId = texs[finalPage].pointer;
+            c.tex = texs[finalPage].pointer;
             if (pch < 256) charArray[pch] = c;
         }
     }

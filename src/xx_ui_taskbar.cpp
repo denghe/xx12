@@ -3,9 +3,43 @@
 
 namespace xx {
     namespace {
+        void UITaskBarAppendRect(std::vector<Shader_QuadData>& out, XY position, XY size, RGBA8 color, float alpha, float angle = 0.f, XY anchor = {}) {
+            auto& frame = GameBase::instance->whiteTex;
+            if (!frame.tex || size.x <= 0.f || size.y <= 0.f) return;
+            color.a = uint8_t(color.a * std::clamp(alpha, 0.f, 1.f));
+            // The default UI blend uses premultiplied alpha.
+            color.r = uint8_t(uint32_t(color.r) * color.a / 255);
+            color.g = uint8_t(uint32_t(color.g) * color.a / 255);
+            color.b = uint8_t(uint32_t(color.b) * color.a / 255);
+            Shader_QuadData d;
+            d.Fill(frame.uvRect, position, anchor, size / XY{ float(frame.uvRect.w), float(frame.uvRect.h) }, angle, 1.f, color);
+            out.push_back(d);
+        }
+        void UITaskBarAppendRound(std::vector<Shader_QuadData>& out, Node const& node, XY pos, XY size, RGBA8 color, float opacity, float radius = 4.f) {
+            radius = std::min(radius, std::min(size.x, size.y) * .5f);
+            auto rect = [&](XY p, XY s) { UITaskBarAppendRect(out, node.trans()(p), s * node.worldScale, color, opacity); };
+            if (radius <= 0.f) { rect(pos, size); return; }
+            rect(pos + XY{ 0, radius }, { size.x, size.y - radius * 2 });
+            constexpr int32_t steps = 4;
+            for (int32_t i = 0; i < steps; ++i) {
+                auto y = radius * (i + .5f) / steps;
+                auto inset = radius - std::sqrt(std::max(0.f, radius * radius - (radius - y) * (radius - y)));
+                auto strip = XY{ size.x - inset * 2, radius / steps };
+                rect(pos + XY{ inset, radius * i / steps }, strip);
+                rect(pos + XY{ inset, size.y - radius * (i + 1) / steps }, strip);
+            }
+        }
+        void UITaskBarFlush(std::vector<Shader_QuadData> const& quads) {
+            if (quads.empty()) return;
+            auto& g = *GameBase::instance;
+            auto whiteTex = g.whiteTex.tex;
+            if (!whiteTex) return;
+            auto dst = g.Quad().Alloc(whiteTex, int32_t(quads.size()));
+            std::copy_n(quads.data(), quads.size(), dst);
+        }
         void UITaskBarRect(XY position, XY size, RGBA8 color, float alpha, float angle = 0.f, XY anchor = {}) {
             auto& g = *GameBase::instance;
-            auto& frame = g.uiTextInputRect;
+            auto& frame = g.whiteTex;
             if (!frame.tex || size.x <= 0.f || size.y <= 0.f) return;
             color.a = uint8_t(color.a * std::clamp(alpha, 0.f, 1.f));
             // The default UI blend uses premultiplied alpha.
@@ -407,17 +441,26 @@ namespace xx {
         UITaskBarRect(trans()(borderPosition), borderSize * worldScale, cfg.borderColor, alpha);
     }
 
-    void TaskBar::StartButton::Draw() {
+    void TaskBar::StartButton::RebuildDrawCache() {
+        hoverQuads.clear();
+        iconQuads.clear();
         if (!parent) return;
         auto const& cfg = static_cast<TaskBar*>(parent.GetPointer())->style;
         auto allowed = GameBase::instance->IsUIInputAllowed(this);
         auto opacity = alpha * (allowed && enabled ? 1.f : .45f);
-        if (allowed && (focused || hovered)) UITaskBarRound(*this, {}, size, cfg.hoverColor, opacity);
+        UITaskBarAppendRound(hoverQuads, *this, {}, size, cfg.hoverColor, opacity);
         auto extent = std::min(cfg.iconSize, std::min(size.x, size.y) - 8.f);
         auto origin = (size - extent) * .5f;
         auto pane = (extent - 2.f) * .5f;
         for (int32_t y = 0; y < 2; ++y) for (int32_t x = 0; x < 2; ++x)
-            UITaskBarRect(trans()(origin + XY{ x * (pane + 2), y * (pane + 2) }), XY{ pane, pane } * worldScale, cfg.accentColor, opacity);
+            UITaskBarAppendRect(iconQuads, trans()(origin + XY{ x * (pane + 2), y * (pane + 2) }), XY{ pane, pane } * worldScale, cfg.accentColor, opacity);
+    }
+
+    void TaskBar::StartButton::Draw() {
+        if (!parent) return;
+        auto allowed = GameBase::instance->IsUIInputAllowed(this);
+        if (allowed && (focused || hovered)) UITaskBarFlush(hoverQuads);
+        UITaskBarFlush(iconQuads);
     }
 
     std::string_view TaskBar::TaskButton::GetTitle() const {
@@ -425,17 +468,22 @@ namespace xx {
         return w ? w->GetTitle() : std::string_view{};
     }
 
-    void TaskBar::TaskButton::Draw() {
+    void TaskBar::TaskButton::RebuildDrawCache() {
+        hoverQuads.clear();
+        activeQuads.clear();
+        bodyQuads.clear();
+        indicatorActiveQuads.clear();
+        indicatorInactiveQuads.clear();
+        iconTex = {};
+        hasIconTex = false;
         auto w = window.TryGetPointer();
-        if (!w || w->IsClosed()) return;
-        if (!parent) return;
+        if (!w || w->IsClosed() || !parent) return;
         auto const& cfg = static_cast<TaskBar*>(parent.GetPointer())->style;
         auto& g = *GameBase::instance;
         auto allowed = g.IsUIInputAllowed(this);
         auto opacity = alpha * (allowed && enabled ? 1.f : .45f);
-        auto active = w->IsActive();
-        if (active || (allowed && (focused || hovered))) UITaskBarRound(*this, {}, size,
-            active ? cfg.activeColor : cfg.hoverColor, opacity);
+        UITaskBarAppendRound(hoverQuads, *this, {}, size, cfg.hoverColor, opacity);
+        UITaskBarAppendRound(activeQuads, *this, {}, size, cfg.activeColor, opacity);
         auto extent = std::max(1.f, std::min(cfg.iconSize, std::min(size.x, size.y) - 10.f));
         auto center = size * .5f + XY{ 0, 1 };
         auto const& icon = w->GetIcon();
@@ -443,39 +491,66 @@ namespace xx {
             auto iconSize = XY{ float(icon.uvRect.w), float(icon.uvRect.h) };
             auto factor = extent / std::max(iconSize.x, iconSize.y);
             auto tint = uint8_t(255 * std::clamp(opacity, 0.f, 1.f));
-            g.Quad().Draw(*icon.tex, icon.uvRect, trans()(center), .5f, XY{ factor, factor } * worldScale,
-                0.f, 1.f, RGBA8{ tint, tint, tint, tint });
+            iconTex = icon.tex;
+            iconTexQuad.Fill(icon.uvRect, trans()(center), .5f, XY{ factor, factor } * worldScale, 0.f, 1.f, RGBA8{ tint, tint, tint, tint });
+            hasIconTex = true;
         }
         else {
             auto origin = center - XY{ extent, extent * .8f } * .5f;
-            UITaskBarRound(*this, origin, { extent, extent * .8f }, cfg.iconColor, opacity, 2);
-            UITaskBarRect(trans()(origin + XY{ 2, 2 }), XY{ extent - 4, extent * .8f - 7 } * worldScale, cfg.backgroundColor, opacity);
-            UITaskBarRect(trans()(origin + XY{ 3, extent * .8f - 4 }), XY{ extent - 6, 2 } * worldScale, cfg.accentColor, opacity);
+            UITaskBarAppendRound(bodyQuads, *this, origin, { extent, extent * .8f }, cfg.iconColor, opacity, 2);
+            UITaskBarAppendRect(bodyQuads, trans()(origin + XY{ 2, 2 }), XY{ extent - 4, extent * .8f - 7 } * worldScale, cfg.backgroundColor, opacity);
+            UITaskBarAppendRect(bodyQuads, trans()(origin + XY{ 3, extent * .8f - 4 }), XY{ extent - 6, 2 } * worldScale, cfg.accentColor, opacity);
         }
-        auto lineWidth = active ? extent * .7f : extent * .25f;
-        auto edge = parent ? static_cast<TaskBar*>(parent.TryGetPointer())->GetDockEdge() : DockEdge::Bottom;
-        XY linePosition{ (size.x - lineWidth) * .5f, 1 }, lineSize{ lineWidth, 3 };
-        if (edge == DockEdge::Top) linePosition.y = size.y - 4;
-        else if (edge == DockEdge::Left || edge == DockEdge::Right) {
-            linePosition = { edge == DockEdge::Left ? 1.f : size.x - 4, (size.y - lineWidth) * .5f };
-            lineSize = { 3, lineWidth };
-        }
-        UITaskBarRound(*this, linePosition, lineSize,
-            active ? cfg.accentColor : cfg.inactiveIndicatorColor, opacity * (w->IsMinimized() ? .6f : 1.f), 1.5f);
+        auto edge = static_cast<TaskBar*>(parent.TryGetPointer())->GetDockEdge();
+        auto indOpacity = opacity * (w->IsMinimized() ? .6f : 1.f);
+        auto buildIndicator = [&](std::vector<Shader_QuadData>& dst, float widthFactor, RGBA8 color) {
+            auto lineWidth = extent * widthFactor;
+            XY linePosition{ (size.x - lineWidth) * .5f, 1 }, lineSize{ lineWidth, 3 };
+            if (edge == DockEdge::Top) linePosition.y = size.y - 4;
+            else if (edge == DockEdge::Left || edge == DockEdge::Right) {
+                linePosition = { edge == DockEdge::Left ? 1.f : size.x - 4, (size.y - lineWidth) * .5f };
+                lineSize = { 3, lineWidth };
+            }
+            UITaskBarAppendRound(dst, *this, linePosition, lineSize, color, indOpacity, 1.5f);
+        };
+        buildIndicator(indicatorActiveQuads, .7f, cfg.accentColor);
+        buildIndicator(indicatorInactiveQuads, .25f, cfg.inactiveIndicatorColor);
     }
 
-    void TaskBar::PageButton::Draw() {
+    void TaskBar::TaskButton::Draw() {
+        auto w = window.TryGetPointer();
+        if (!w || w->IsClosed() || !parent) return;
+        auto& g = *GameBase::instance;
+        auto allowed = g.IsUIInputAllowed(this);
+        auto active = w->IsActive();
+        if (active) UITaskBarFlush(activeQuads);
+        else if (allowed && (focused || hovered)) UITaskBarFlush(hoverQuads);
+        if (hasIconTex && iconTex) *g.Quad().Alloc(iconTex, 1) = iconTexQuad;
+        else UITaskBarFlush(bodyQuads);
+        UITaskBarFlush(active ? indicatorActiveQuads : indicatorInactiveQuads);
+    }
+
+    void TaskBar::PageButton::RebuildDrawCache() {
+        hoverQuads.clear();
+        iconQuads.clear();
         if (!parent) return;
         auto const& cfg = static_cast<TaskBar*>(parent.GetPointer())->style;
         auto allowed = GameBase::instance->IsUIInputAllowed(this);
         auto opacity = alpha * (allowed && enabled ? 1.f : .35f);
-        if (allowed && enabled && (focused || hovered)) UITaskBarRound(*this, {}, size, cfg.hoverColor, opacity);
+        UITaskBarAppendRound(hoverQuads, *this, {}, size, cfg.hoverColor, opacity);
         auto center = size * .5f;
         auto angle = .785398163f * direction;
-        auto vertical = parent && static_cast<TaskBar*>(parent.TryGetPointer())->IsVertical();
+        auto vertical = static_cast<TaskBar*>(parent.TryGetPointer())->IsVertical();
         auto rotation = vertical ? -1.570796327f : 0.f;
         auto offset = vertical ? XY{ 3, 0 } : XY{ 0, 3 };
-        UITaskBarRect(trans()(center + offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, -angle + rotation, .5f);
-        UITaskBarRect(trans()(center - offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, angle + rotation, .5f);
+        UITaskBarAppendRect(iconQuads, trans()(center + offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, -angle + rotation, .5f);
+        UITaskBarAppendRect(iconQuads, trans()(center - offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, angle + rotation, .5f);
+    }
+
+    void TaskBar::PageButton::Draw() {
+        if (!parent) return;
+        auto allowed = GameBase::instance->IsUIInputAllowed(this);
+        if (allowed && enabled && (focused || hovered)) UITaskBarFlush(hoverQuads);
+        UITaskBarFlush(iconQuads);
     }
 }

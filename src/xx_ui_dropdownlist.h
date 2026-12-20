@@ -2,7 +2,7 @@
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
 #include "xx_ui_image.h"
-#include "xx_ui_scale9.h"
+#include "xx_s9.h"
 #include "xx_ui_background.h"
 #include "xx_ui_scrollview.h"
 
@@ -21,7 +21,7 @@ namespace xx {
 		void Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_);
 		void SetDefaults(DropDownListItemDefaults const& cfg);
 		void SetAppearance(DropDownListItemDefaults const& cfg);
-		void SetColorMult(float v) { RefSelectionMarker().colorMult = RefText().txt.colorMult = v; }
+		void SetColorMult(float v) { RefSelectionMarker().colorMult = v; RefText().SetColorMult(v); }
 		void ApplyLayout() override;
 		void Draw() override;
 		void SetHighLight(bool enable);
@@ -71,16 +71,18 @@ namespace xx {
 		DropDownListItem* ItemsAt(int32_t idx_) const;
 		Label& RefSelectedText() { return At<Label>(0); }
 		Image& RefArrow() { return At<Image>(1); }
-		Scale9& RefBackground() { return At<Scale9>(2); }
+		S9& RefBackground() { return background; }
 		// These references are valid only while IsOpen().
 		ScrollView& RefPopupScrollView() const;
-		Scale9& RefPopupBackground() const { return RefPopupScrollView().RefBackground(); }
+		S9& RefPopupBackground() const { return RefPopupScrollView().RefBackground(); }
 		Background& RefPopupDismissArea() const;
 		void TransUpdate() override;
+		void Draw() override;
 		int32_t Update() override;
 		~DropDownList() override;
 
 	private:
+		S9 background;
 		Weak<Node> popupLayer;
 		XY lastScreenMin{}, lastScreenMax{};
 		float lastMaxPopupHeight{};
