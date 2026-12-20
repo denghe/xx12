@@ -3,6 +3,7 @@ add_executable(hello WIN32
     game.cpp
     scene_menu.cpp
     scene_bench.cpp
+    scene_bmtext_bench.cpp
     scene_ui_basic.cpp
     scene_ui_views.cpp
     scene_ui_window.cpp

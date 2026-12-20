@@ -2,6 +2,7 @@
 #include "xx_opus.h"
 #include "xx_embeds.h"
 #include "xx_gamebase.h"
+#include "xx_capture.h"
 #include "xx_console.h"
 #include <typeinfo>
 
@@ -740,6 +741,12 @@ namespace xx {
 				return;
 			}
 		}
+		if (defaultCaptureKey && key_ == defaultCaptureKey) {
+			if (action_ == GLFW_PRESS) {
+				captureRequested = true;
+			}
+			return;
+		}
 		auto handler = GetUIKeyboardHandler();
 		bool handled = handler && handler->OnKey(key_, action_, mods_);
 		if (action_ == GLFW_RELEASE || handled) {
@@ -1151,6 +1158,14 @@ namespace xx {
             Stat();
             drawFPSTimePool = {};
             drawFPS = {};
+        }
+
+        if (captureRequested) {
+            captureRequested = false;
+            auto shot = CaptureBackbuffer(true);
+            if (!shot.savedFile.empty()) {
+                CoutN(std::format("Screenshot saved: {}", shot.savedFile.string()));
+            }
         }
 
         DXPresent();

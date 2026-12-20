@@ -100,8 +100,20 @@ namespace xx {
         RGBA8,
     };
 
+    struct DX12BackbufferData {
+        std::vector<uint8_t> pixels;
+        UINT width{};
+        UINT height{};
+        UINT rowPitch{};
+        bool hdr{};
+        float paperWhiteNits{ 203.f };
+        explicit operator bool() const { return !pixels.empty() && width && height; }
+    };
+
     // Compose into the real swapchain buffer without presenting (also for readback).
     void DX12Compose();
+    // Compose (if needed) and read back the current swapchain backbuffer (RGBA16F scRGB or RGBA8 sRGB).
+    DX12BackbufferData DX12ReadbackOutput(bool compose = true);
     void DX12Clear(RGBA8 color);
     void DX12Viewport(int width, int height, int x = 0, int y = 0);
     void DX12Present();

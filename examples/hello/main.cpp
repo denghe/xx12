@@ -43,6 +43,10 @@ static int32_t RunApp(int argc, char** argv) {
 			}
 			gg.benchThreads = std::max(1, std::atoi(argv[i]));
 		}
+		else if (arg == "--bmtext-bench") {
+			gg.bmtextBenchMode = true;
+			gg.outputConfig.vsync = false;
+		}
 		else if (arg == "--seconds") {
 			if (++i >= argc) {
 				gg.CoutN("--seconds requires a positive duration in seconds");

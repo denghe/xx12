@@ -7,7 +7,7 @@ struct Game : xx::GameBaseEx {
 
 	double runSeconds{};
 	float runStartTime{};
-	bool runClockStarted{}, escapeDown{}, benchMode{}, benchMT{}, benchCrossover{};
+	bool runClockStarted{}, escapeDown{}, benchMode{}, benchMT{}, benchCrossover{}, bmtextBenchMode{};
 	int32_t benchThreads{ 0 }; // 0 = auto (capped by Shader_Quad::cMaxParallelWorkers)
 	int32_t benchQuads{ 100000 };
 	float benchQuadSize{ 2.f };

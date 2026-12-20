@@ -2,6 +2,7 @@
 #include "game.h"
 #include "scene_menu.h"
 #include "scene_bench.h"
+#include "scene_bmtext_bench.h"
 
 Game gg;
 
@@ -24,7 +25,8 @@ void Game::GfxInit() {
 		panel, bar, block, whiteTex, whiteTex, arrowDown, whiteTex);
 
 	// init entry scene
-	if (benchMode) SwitchScene<SceneBench>();
+	if (bmtextBenchMode) SwitchScene<SceneBMTextBench>();
+	else if (benchMode) SwitchScene<SceneBench>();
 	else SwitchScene<SceneMenu>();
 }
 

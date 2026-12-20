@@ -1454,6 +1454,56 @@ void DX12Compose() {
     DX12SetBlendDesc(blend);
 }
 
+DX12BackbufferData DX12ReadbackOutput(bool compose) {
+    DX12BackbufferData result;
+    if (!dx || !dx->swapChain) return result;
+    if (compose) DX12Compose();
+    auto output = DX12GetOutputTexture();
+    if (!output || !output.resource || !output.resource->object) return result;
+
+    auto desc = output.resource->desc;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT numRows{};
+    UINT64 rowSizeInBytes{}, totalBytes{};
+    dx->device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, &numRows, &rowSizeInBytes, &totalBytes);
+
+    auto readback = Allocate(BufferDesc(totalBytes), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    UseResource(*output.resource, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    D3D12_TEXTURE_COPY_LOCATION src{};
+    src.pResource = output.resource->object.Get();
+    src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    src.SubresourceIndex = 0;
+    D3D12_TEXTURE_COPY_LOCATION dst{};
+    dst.pResource = readback.Get();
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    dst.PlacedFootprint = footprint;
+    Commands()->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    UseResource(*output.resource, D3D12_RESOURCE_STATE_PRESENT);
+
+    Execute();
+    Retire();
+    DX12WaitIdle();
+
+    void* mapped{};
+    D3D12_RANGE range{ 0, static_cast<SIZE_T>(totalBytes) };
+    CheckDX(readback->Map(0, &range, &mapped), "Map backbuffer readback");
+    result.width = static_cast<UINT>(desc.Width);
+    result.height = desc.Height;
+    result.rowPitch = static_cast<UINT>(rowSizeInBytes);
+    result.hdr = dx->hdrActive && desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+    result.paperWhiteNits = dx->paperWhiteNits;
+    result.pixels.resize(static_cast<size_t>(result.rowPitch) * result.height);
+    auto const* srcBytes = static_cast<uint8_t const*>(mapped);
+    for (UINT y = 0; y < result.height; ++y) {
+        std::memcpy(result.pixels.data() + static_cast<size_t>(y) * result.rowPitch,
+            srcBytes + static_cast<size_t>(y) * footprint.Footprint.RowPitch,
+            result.rowPitch);
+    }
+    D3D12_RANGE empty{};
+    readback->Unmap(0, &empty);
+    return result;
+}
+
 void DX12Present() {
     if (!dx || !dx->swapChain) return;
     DX12Compose();

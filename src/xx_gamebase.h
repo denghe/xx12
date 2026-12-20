@@ -161,6 +161,8 @@ namespace xx {
         int32_t consoleToggleKey{ GLFW_KEY_TAB };              // 0 disables the shortcut
         int32_t consoleToggleMods{ GLFW_MOD_CONTROL | GLFW_MOD_SHIFT };
         bool consoleToggleDown{};                              // the shortcut key is currently held
+        int32_t defaultCaptureKey{ GLFW_KEY_F12 };             // 0 disables the shortcut (PrtSc conflicts with Win11 Snipping Tool)
+        bool captureRequested{};                               // set on key press, consumed before DXPresent()
 
         void ShowConsole();
         void HideConsole();
