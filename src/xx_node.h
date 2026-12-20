@@ -21,6 +21,19 @@ namespace xx {
         Right
     };
 
+    enum class ScreenAnchor : uint8_t {
+        None,
+        TopLeft,
+        TopCenter,
+        TopRight,
+        MiddleLeft,
+        Center,
+        MiddleRight,
+        BottomLeft,
+        BottomCenter,
+        BottomRight
+    };
+
 
     struct alignas(8) Node {
         static constexpr uint32_t cTypeId{ 0x00000001 };		    // Set typeId before initialization; Add and Make set it automatically.
@@ -57,6 +70,7 @@ namespace xx {
         bool escHandler{ false };									// true for FindTopESCHandler
         bool isUIRoot{};
         VAligns valign{ VAligns::Center };							// only for ui_layouter
+        ScreenAnchor screenAnchor{ ScreenAnchor::None };			// Relative to logical screen bounds when parent is ui root.
         // ...
 
         UIState GetState() const {

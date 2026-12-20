@@ -15,6 +15,20 @@ namespace xx {
 		return scale * size;
 	}
 
+	static XY CalcScreenAnchorOffset(ScreenAnchor anchor, XY screenSize) noexcept {
+		switch (anchor) {
+		case ScreenAnchor::TopCenter:    return { screenSize.x * 0.5f, 0.f };
+		case ScreenAnchor::TopRight:     return { screenSize.x, 0.f };
+		case ScreenAnchor::MiddleLeft:   return { 0.f, screenSize.y * 0.5f };
+		case ScreenAnchor::Center:       return screenSize * 0.5f;
+		case ScreenAnchor::MiddleRight:  return { screenSize.x, screenSize.y * 0.5f };
+		case ScreenAnchor::BottomLeft:   return { 0.f, screenSize.y };
+		case ScreenAnchor::BottomCenter: return { screenSize.x * 0.5f, screenSize.y };
+		case ScreenAnchor::BottomRight:  return screenSize;
+		default:                         return {};
+		}
+	}
+
 	void Node::FillTrans() {
 		// ApplyLayout and TransUpdate are virtual and may query or mutate any UI
 		// branch. Invalidate even for movement within the same grid cell.
@@ -22,7 +36,11 @@ namespace xx {
 		// Layout may change the position or size used to compute world bounds.
 		ApplyLayout();
 		if (parent) {
-			trans() = SimpleAffineTransform::MakePosScaleAnchorSize(position, scale, anchor * size).MakeConcat(parent->trans());
+			auto pos = position;
+			if (parent->isUIRoot && screenAnchor != ScreenAnchor::None) {
+				pos += CalcScreenAnchorOffset(screenAnchor, GameBase::instance->size);
+			}
+			trans() = SimpleAffineTransform::MakePosScaleAnchorSize(pos, scale, anchor * size).MakeConcat(parent->trans());
 		}
 		else {
 			trans().PosScaleAnchorSize(position, scale, anchor * size);

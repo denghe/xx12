@@ -7,10 +7,13 @@ void SceneUIViews::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 
 	ui->Make<xx::Label>()->Init(1, { 40, 30 }, 0, 32).SetText("UI Views: ScrollView / LogView / ColorPicker");
-	ui->Make<xx::Label>()->Init(1, { 40, gg.size.y - 36 }, 0, 16).SetText("Esc: Back to Main Menu");
+	auto& escHint = *ui->Make<xx::Label>();
+	escHint.screenAnchor = xx::ScreenAnchor::BottomLeft;
+	escHint.Init(1, { 40, -36 }, 0, 16).SetText("Esc: Back to Main Menu");
 
-	auto& back = ui->Make<xx::LabelButton>()->Init(2, { gg.size.x - 40, 30 }, { 1, 0 }, 20, "Back");
-	back.onClicked = [] { gg.SwitchScene<SceneMenu>(); };
+	auto& back = *ui->Make<xx::LabelButton>();
+	back.screenAnchor = xx::ScreenAnchor::TopRight;
+	back.Init(2, { -40, 30 }, { 1, 0 }, 20, "Back").onClicked = [] { gg.SwitchScene<SceneMenu>(); };
 
 	// 5. ScrollView
 	ui->Make<xx::Label>()->Init(1, { 40, 96 }, 0, 22).SetText("5. ScrollView");

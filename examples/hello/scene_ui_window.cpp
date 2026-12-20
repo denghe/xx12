@@ -7,10 +7,13 @@ void SceneUIWindow::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 
 	ui->Make<xx::Label>()->Init(1, { 40, 30 }, 0, 32).SetText("UI Window: Window (Drag / Resize / Min / Max / Close)");
-	ui->Make<xx::Label>()->Init(1, { 40, gg.size.y - 36 }, 0, 16).SetText("Esc: Back to Main Menu");
+	auto& escHint = *ui->Make<xx::Label>();
+	escHint.screenAnchor = xx::ScreenAnchor::BottomLeft;
+	escHint.Init(1, { 40, -36 }, 0, 16).SetText("Esc: Back to Main Menu");
 
-	auto& back = ui->Make<xx::LabelButton>()->Init(2, { gg.size.x - 40, 30 }, { 1, 0 }, 20, "Back");
-	back.onClicked = [] { gg.SwitchScene<SceneMenu>(); };
+	auto& back = *ui->Make<xx::LabelButton>();
+	back.screenAnchor = xx::ScreenAnchor::TopRight;
+	back.Init(2, { -40, 30 }, { 1, 0 }, 20, "Back").onClicked = [] { gg.SwitchScene<SceneMenu>(); };
 
 	// 8. Window A with controls inside
 	auto& win1 = ui->Make<xx::Window>()->Init(10, { 80, 110 }, 0, { 460, 340 }, "Controls Window");
@@ -41,8 +44,9 @@ void SceneUIWindow::Init() {
 		lv->Text(std::format("[{:02d}] Window log line", i + 1), 16.f, 22.f);
 	}
 
-	auto& spawn = ui->Make<xx::LabelButton>()->Init(2, { 40, gg.size.y - 96 }, 0, 20, "Spawn Window");
-	spawn.onClicked = [this] {
+	auto& spawn = *ui->Make<xx::LabelButton>();
+	spawn.screenAnchor = xx::ScreenAnchor::BottomLeft;
+	spawn.Init(2, { 40, -96 }, 0, 20, "Spawn Window").onClicked = [this] {
 		++winSeq;
 		auto offset = float((winSeq % 5) * 32);
 		auto& w = ui->Make<xx::Window>()->Init(30 + winSeq * 10, { 200 + offset, 180 + offset }, 0, { 320, 200 },

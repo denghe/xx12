@@ -7,18 +7,22 @@
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
-	ui->Make<xx::Label>()->Init(1, gg.size_2.AddY(-220), 0.5f, 48).SetText("Main Menu");
+	auto& title = *ui->Make<xx::Label>();
+	title.screenAnchor = xx::ScreenAnchor::Center;
+	title.Init(1, { 0, -220 }, 0.5f, 48).SetText("Main Menu");
 
-	auto& btnBasic = ui->Make<xx::LabelButton>()->Init(2, gg.size_2.AddY(-70), 0.5f, 24, { 460, 56 }, "UI Basic (Button/Input/Slider/DD)");
-	btnBasic.onClicked = [] { gg.SwitchScene<SceneUIBasic>(); };
+	auto addButton = [&](float offsetY, std::string_view text, auto&& onClick) {
+		auto& btn = *ui->Make<xx::LabelButton>();
+		btn.screenAnchor = xx::ScreenAnchor::Center;
+		btn.Init(2, { 0, offsetY }, 0.5f, 24, { 460, 56 }, text).onClicked = std::forward<decltype(onClick)>(onClick);
+	};
+	addButton(-70, "UI Basic (Button/Input/Slider/DD)", [] { gg.SwitchScene<SceneUIBasic>(); });
+	addButton(10, "UI Views (Scroll/Log/Color)", [] { gg.SwitchScene<SceneUIViews>(); });
+	addButton(90, "UI Window (Window + Controls)", [] { gg.SwitchScene<SceneUIWindow>(); });
 
-	auto& btnViews = ui->Make<xx::LabelButton>()->Init(2, gg.size_2.AddY(10), 0.5f, 24, { 460, 56 }, "UI Views (Scroll/Log/Color)");
-	btnViews.onClicked = [] { gg.SwitchScene<SceneUIViews>(); };
-
-	auto& btnWin = ui->Make<xx::LabelButton>()->Init(2, gg.size_2.AddY(90), 0.5f, 24, { 460, 56 }, "UI Window (Window + Controls)");
-	btnWin.onClicked = [] { gg.SwitchScene<SceneUIWindow>(); };
-
-	ui->Make<xx::Label>()->Init(1, gg.size_2.AddY(260), 0.5f, 17).SetText("Esc: Exit from main menu");
+	auto& hint = *ui->Make<xx::Label>();
+	hint.screenAnchor = xx::ScreenAnchor::BottomCenter;
+	hint.Init(1, { 0, -40 }, 0.5f, 17).SetText("Esc: Exit from main menu");
 }
 
 void SceneMenu::Draw() {
