@@ -327,13 +327,13 @@ namespace xx {
         Shader_Numbers& Numbers() { return ShaderBegin(shaderNumbers); }
 
         Shader_QuadOutline shaderQuadOutline;
-        Shader_QuadOutline& QuadOutline() { return ShaderBegin(shaderQuadOutline); }
+        Shader_QuadOutline& QuadOutline() { return shaderQuadOutline; }
 
         Shader_QuadGray shaderQuadGray;
-        Shader_QuadGray& QuadGray() { return ShaderBegin(shaderQuadGray); }
+        Shader_QuadGray& QuadGray() { return shaderQuadGray; }
 
         Shader_QuadEx shaderQuadEx;
-        Shader_QuadEx& QuadEx() { return ShaderBegin(shaderQuadEx); }
+        Shader_QuadEx& QuadEx() { return shaderQuadEx; }
 
         Shader_HPBar shaderHPBar;
         Shader_HPBar& HPBar() { return ShaderBegin(shaderHPBar); }

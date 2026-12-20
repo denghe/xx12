@@ -3,7 +3,7 @@
 
 namespace xx {
     namespace {
-        void UITaskBarAppendRect(std::vector<Shader_QuadData>& out, XY position, XY size, RGBA8 color, float alpha, float angle = 0.f, XY anchor = {}) {
+        void UITaskBarAppendRect(std::vector<Shader_QuadData>& out, XY position, XY size, RGBA8 color, float alpha, float angle = 0.f) {
             auto& frame = GameBase::instance->whiteTex;
             if (!frame.tex || size.x <= 0.f || size.y <= 0.f) return;
             color.a = uint8_t(color.a * std::clamp(alpha, 0.f, 1.f));
@@ -12,7 +12,7 @@ namespace xx {
             color.g = uint8_t(uint32_t(color.g) * color.a / 255);
             color.b = uint8_t(uint32_t(color.b) * color.a / 255);
             Shader_QuadData d;
-            d.Fill(frame.uvRect, position, anchor, size / XY{ float(frame.uvRect.w), float(frame.uvRect.h) }, angle, 1.f, color);
+            d.Fill(frame.uvRect, position, size / XY{ float(frame.uvRect.w), float(frame.uvRect.h) }, angle, color);
             out.push_back(d);
         }
         void UITaskBarAppendRound(std::vector<Shader_QuadData>& out, Node const& node, XY pos, XY size, RGBA8 color, float opacity, float radius = 4.f) {
@@ -29,12 +29,12 @@ namespace xx {
                 rect(pos + XY{ inset, size.y - radius * (i + 1) / steps }, strip);
             }
         }
-        void UITaskBarFlush(std::vector<Shader_QuadData> const& quads) {
+        void UITaskBarFlush(std::vector<Shader_QuadData> const& quads, QuadAnchorMode anchorMode = QuadAnchorMode::TopLeft) {
             if (quads.empty()) return;
             auto& g = *GameBase::instance;
             auto whiteTex = g.whiteTex.tex;
             if (!whiteTex) return;
-            auto dst = g.Quad().Alloc(whiteTex, int32_t(quads.size()));
+            auto dst = g.Quad().Alloc(whiteTex, int32_t(quads.size()), QuadMode::Normal, anchorMode);
             std::copy_n(quads.data(), quads.size(), dst);
         }
         void UITaskBarRect(XY position, XY size, RGBA8 color, float alpha, float angle = 0.f, XY anchor = {}) {
@@ -492,7 +492,7 @@ namespace xx {
             auto factor = extent / std::max(iconSize.x, iconSize.y);
             auto tint = uint8_t(255 * std::clamp(opacity, 0.f, 1.f));
             iconTex = icon.tex;
-            iconTexQuad.Fill(icon.uvRect, trans()(center), .5f, XY{ factor, factor } * worldScale, 0.f, 1.f, RGBA8{ tint, tint, tint, tint });
+            iconTexQuad.Fill(icon.uvRect, trans()(center), XY{ factor, factor } * worldScale, 0.f, RGBA8{ tint, tint, tint, tint });
             hasIconTex = true;
         }
         else {
@@ -525,7 +525,7 @@ namespace xx {
         auto active = w->IsActive();
         if (active) UITaskBarFlush(activeQuads);
         else if (allowed && (focused || hovered)) UITaskBarFlush(hoverQuads);
-        if (hasIconTex && iconTex) *g.Quad().Alloc(iconTex, 1) = iconTexQuad;
+        if (hasIconTex && iconTex) *g.Quad().Alloc(iconTex, 1, QuadMode::Normal, QuadAnchorMode::Center) = iconTexQuad;
         else UITaskBarFlush(bodyQuads);
         UITaskBarFlush(active ? indicatorActiveQuads : indicatorInactiveQuads);
     }
@@ -543,14 +543,14 @@ namespace xx {
         auto vertical = static_cast<TaskBar*>(parent.TryGetPointer())->IsVertical();
         auto rotation = vertical ? -1.570796327f : 0.f;
         auto offset = vertical ? XY{ 3, 0 } : XY{ 0, 3 };
-        UITaskBarAppendRect(iconQuads, trans()(center + offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, -angle + rotation, .5f);
-        UITaskBarAppendRect(iconQuads, trans()(center - offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, angle + rotation, .5f);
+        UITaskBarAppendRect(iconQuads, trans()(center + offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, -angle + rotation);
+        UITaskBarAppendRect(iconQuads, trans()(center - offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, angle + rotation);
     }
 
     void TaskBar::PageButton::Draw() {
         if (!parent) return;
         auto allowed = GameBase::instance->IsUIInputAllowed(this);
         if (allowed && enabled && (focused || hovered)) UITaskBarFlush(hoverQuads);
-        UITaskBarFlush(iconQuads);
+        UITaskBarFlush(iconQuads, QuadAnchorMode::Center);
     }
 }

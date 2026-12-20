@@ -139,7 +139,7 @@ namespace xx {
 				auto origin = pos + offset * scale;
 				if (!tiled) {
 					Shader_QuadData d;
-					d.Fill(white.uvRect, origin, 0, extent * scale / white.Size(), 0, 1.f, colors[(row + col) & 1]);
+					d.Fill(white.uvRect, origin, extent * scale / white.Size(), 0, colors[(row + col) & 1]);
 					emit(ctx, white.tex, d);
 				} else {
 					auto uv = checker.uvRect;
@@ -149,10 +149,10 @@ namespace xx {
 					// Texture rows start at the top, local rows at the bottom.
 					auto first = (row + col + rows - 1) & 1;
 					Shader_QuadData d;
-					d.Fill(uv, origin, 0, step, 0, 1.f, colors[first]);
+					d.Fill(uv, origin, step, 0, colors[first]);
 					emit(ctx, checker.tex, d);
 					++uv.x;
-					d.Fill(uv, origin, 0, step, 0, 1.f, colors[1 - first]);
+					d.Fill(uv, origin, step, 0, colors[1 - first]);
 					emit(ctx, checker.tex, d);
 				}
 				col += cols;
@@ -164,7 +164,7 @@ namespace xx {
 	void ColorPickerFrames::DrawChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha) const {
 		auto& q = GameBase::instance->Quad();
 		BuildChecker(pos, size, scale, cell, color0, color1, alpha, &q, [](void* ctx, Texture* tex, Shader_QuadData const& d) {
-			*static_cast<Shader_Quad*>(ctx)->Alloc(tex, 1) = d;
+			*static_cast<Shader_Quad*>(ctx)->Alloc(tex, 1, QuadMode::Normal, QuadAnchorMode::TopLeft) = d;
 		});
 	}
 

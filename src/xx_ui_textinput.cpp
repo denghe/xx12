@@ -328,7 +328,6 @@ namespace xx {
 			auto r = resolvedFont->Get(displayed[i]);
 			if (!r || !r->width || !r->height) continue;
 			Shader_QuadData q;
-			q.anchor = 0;
 			q.texRect = { r->x, r->y, r->width, r->height };
 			q.pos = origin + XY{ (float)(advances[i] - scrollX + r->xoffset * layoutScale),
 				r->yoffset * s } * worldScale;
@@ -552,21 +551,26 @@ namespace xx {
 			c.a = (uint8_t)(c.a * alpha);
 			return c;
 		};
+		Shader_QuadExtra ex;
+		Shader_QuadExtra const* exPtr = nullptr;
+		if (colorMult != 1.f) {
+			ex.colorMult = colorMult;
+			exPtr = &ex;
+		}
 		auto drawRect = [&](XY pos, XY size, RGBA8 c) {
 			auto& frame = g.whiteTex;
 			Shader_QuadData q;
-			q.Fill(frame, pos, 0, size / frame.Size(), 0, colorMult, c);
-			if (TextInputClipQuad(q, contentMin, contentMax)) *g.Quad().Alloc(frame, 1) = q;
+			q.Fill(frame, pos, size / frame.Size(), 0, c);
+			if (TextInputClipQuad(q, contentMin, contentMax)) *g.Quad().Alloc(frame, 1, QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr) = q;
 		};
 		if (focused && caret != selectionAnchor) {
 			drawRect(selectionPos, selectionSize, tint(selectionColor));
 		}
 		auto c = tint(text.empty() ? placeholderColor : color);
 		for (auto const& glyph : glyphs) {
-			auto out = g.Quad().Alloc(glyph.texture, 1);
+			auto out = g.Quad().Alloc(glyph.texture, 1, QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr);
 			*out = glyph.quad;
 			out->color = c;
-			out->colorMult = colorMult;
 		}
 		if (focused && fmodf(g.time - blinkTime, 1.f) < 0.5f) drawRect(caretPos, caretSize, tint(caretColor));
 	}

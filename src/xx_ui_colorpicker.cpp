@@ -450,7 +450,7 @@ namespace xx {
 		auto const& ws = worldScale;
 		auto pushQuad = [&](Texture* tex_, UVRect uv_, XY pos_, XY scale_, RGBA8 c_) {
 			Shader_QuadData d;
-			d.Fill(uv_, pos_, 0, scale_, 0, 1.f, c_);
+			d.Fill(uv_, pos_, scale_, 0, c_);
 			cachedQuads.push_back({ tex_, d });
 		};
 		auto quad = [&](Frame const& frame_, XY localPos_, XY localSize_, RGBA8 c_) {
@@ -521,7 +521,7 @@ namespace xx {
 		background.Draw();
 		auto& q = GameBase::instance->Quad();
 		for (auto const& c : cachedQuads) {
-			*q.Alloc(c.tex, 1) = c.quad;
+			*q.Alloc(c.tex, 1, QuadMode::Normal, QuadAnchorMode::TopLeft) = c.quad;
 		}
 	}
 

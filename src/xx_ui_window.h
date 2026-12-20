@@ -31,6 +31,7 @@ namespace xx {
             Texture* glyphTex{};
             Shader_QuadData glyphQuad{};
             int32_t iconQuadCount{};
+            QuadAnchorMode iconAnchorMode{ QuadAnchorMode::TopLeft };
             Shader_QuadData iconQuads[8]{};
         };
 

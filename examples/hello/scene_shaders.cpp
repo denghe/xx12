@@ -137,6 +137,7 @@ void SceneShaderQuad::Init() {
 void SceneShaderQuad::Update() { t += gg.delta; }
 void SceneShaderQuad::Draw() {
 	auto& q = gg.Quad();
+	float s = gg.scale;
 	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
 	constexpr int cols = 7, rows = 4;
 	float spacingX = 140.f, spacingY = 120.f;
@@ -145,7 +146,7 @@ void SceneShaderQuad::Draw() {
 	for (int r = 0; r < rows; ++r) {
 		for (int c = 0; c < cols; ++c) {
 			float phase = t * 1.6f + (r * 0.5f + c * 0.35f);
-			float sc = 0.65f + 0.25f * std::sin(phase);
+			float sc = (0.65f + 0.25f * std::sin(phase)) * s;
 			float rot = t * (0.4f + 0.1f * r) * ((c & 1) ? 1.f : -1.f);
 			float cm = (r == 0) ? (1.f + 0.8f * (0.5f + 0.5f * std::sin(phase * 1.5f))) : 1.f;
 			xx::RGBA8 col{
@@ -154,7 +155,7 @@ void SceneShaderQuad::Draw() {
 				uint8_t(180 + ((c + r) * 18) % 76),
 				uint8_t(r == rows - 1 ? 140 : 255)
 			};
-			q.Draw(tex.pointer, uv, { startX + c * spacingX, startY + r * spacingY }, 0.5f, sc, rot, cm, col);
+			q.Draw(tex.pointer, uv, xx::XY{ startX + c * spacingX, startY + r * spacingY } * s, 0.5f, sc, rot, cm, col);
 		}
 	}
 	SceneBase::Draw();
@@ -169,6 +170,7 @@ void SceneShaderQuadGray::Init() {
 }
 void SceneShaderQuadGray::Update() { t += gg.delta; }
 void SceneShaderQuadGray::Draw() {
+	float s = gg.scale;
 	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
 	constexpr int cols = 5;
 	float spacing = 190.f;
@@ -185,12 +187,12 @@ void SceneShaderQuadGray::Draw() {
 	for (int c = 0; c < cols; ++c) {
 		float rot = t * 0.7f + c * 0.5f;
 		float cm = 0.8f + 0.5f * (0.5f + 0.5f * std::sin(t * 2.f + c));
-		gg.Quad().Draw(tex.pointer, uv, { startX + c * spacing, yTop }, 0.5f, 1.0f, rot, cm, tints[c]);
+		gg.Quad().Draw(tex.pointer, uv, xx::XY{ startX + c * spacing, yTop } * s, 0.5f, s, rot, cm, tints[c]);
 	}
 	for (int c = 0; c < cols; ++c) {
 		float rot = t * 0.7f + c * 0.5f;
 		float cm = 0.8f + 0.5f * (0.5f + 0.5f * std::sin(t * 2.f + c));
-		gg.QuadGray().Draw(tex.pointer, uv, { startX + c * spacing, yBot }, 0.5f, 1.0f, rot, cm, tints[c]);
+		gg.QuadGray().Draw(tex.pointer, uv, xx::XY{ startX + c * spacing, yBot } * s, 0.5f, s, rot, cm, tints[c]);
 	}
 	SceneBase::Draw();
 }
@@ -199,12 +201,13 @@ void SceneShaderQuadGray::Draw() {
 // 3. Shader_QuadOutline
 // -----------------------------------------------------------------------------
 void SceneShaderQuadOutline::Init() {
-	SetupShaderHud(ui, "Shader_QuadOutline", "4-tap alpha silhouette outline with customizable thickness & color");
+	SetupShaderHud(ui, "Shader_QuadOutline", "8-tap alpha silhouette outline with customizable thickness & color");
 	tex = MakeBadgeTexture(128, 18);
 }
 void SceneShaderQuadOutline::Update() { t += gg.delta; }
 void SceneShaderQuadOutline::Draw() {
 	auto& sh = gg.QuadOutline();
+	float s = gg.scale;
 	// Reserve padding in texRect so uv.x - thickness - 1 stays >= 0
 	xx::UVRect uv{ 14, 14, uint16_t(tex->size.x - 28), uint16_t(tex->size.y - 28) };
 	struct Preset { float baseThick; xx::RGBA8 color; float scale; };
@@ -220,11 +223,8 @@ void SceneShaderQuadOutline::Draw() {
 	float cy = gg.size.y * 0.54f;
 	for (int i = 0; i < 5; ++i) {
 		float thick = presets[i].baseThick + 1.2f * std::sin(t * 2.5f + i * 0.9f);
-		auto* q = sh.Alloc(tex.pointer, uv, std::max(1.f, thick), presets[i].color);
-		q->pos = { startX + i * spacing, cy };
-		q->scale = presets[i].scale;
-		q->radians = std::sin(t * 1.1f + i) * 0.35f;
-		q->colorMult = 1.f;
+		sh.Draw(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, presets[i].scale * s,
+			std::sin(t * 1.1f + i) * 0.35f, 1.f, xx::RGBA8_White, presets[i].color, std::max(1.f, thick));
 	}
 	SceneBase::Draw();
 }
@@ -239,16 +239,17 @@ void SceneShaderQuadLight::Init() {
 }
 void SceneShaderQuadLight::Update() { t += gg.delta; }
 void SceneShaderQuadLight::Draw() {
-	// Draw unlit background dimmer first, then lit quad
+	float s = gg.scale;
+	// Draw lit quad centered and scaled with the window
 	auto& sh = gg.QuadLight();
 	float cm = 1.2f + 0.5f * std::sin(t * 2.f);
-	sh.Draw(tex, lightTex, xx::RGBA8{ 255, 255, 255, 255 }, cm);
-	// Overlay rotating badges with normal Quad so lighting contrast is easy to see
+	sh.Alloc(tex.pointer, lightTex.pointer, 1)->Fill(tex->Rect(), gg.size * 0.5f * s, 0.5f, 1.6f * s, 0.f, cm, xx::RGBA8{ 255, 255, 255, 255 });
+	// Overlay rotating light preview with normal Quad so lighting contrast is easy to see
 	auto& q = gg.Quad();
 	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
 	float rx = gg.size.x * 0.5f + std::cos(t * 1.3f) * 260.f;
 	float ry = gg.size.y * 0.55f + std::sin(t * 1.3f) * 140.f;
-	q.Draw(lightTex.pointer, uv, { rx, ry }, 0.5f, 0.55f, 0.f, 1.3f, xx::RGBA8{ 255, 220, 160, 120 });
+	q.Draw(lightTex.pointer, uv, xx::XY{ rx, ry } * s, 0.5f, 0.55f * s, 0.f, 1.3f, xx::RGBA8{ 255, 220, 160, 120 });
 	SceneBase::Draw();
 }
 
@@ -263,6 +264,7 @@ void SceneShaderQuadEx::Init() {
 void SceneShaderQuadEx::Update() { t += gg.delta; }
 void SceneShaderQuadEx::Draw() {
 	auto& q = gg.QuadEx();
+	float s = gg.scale;
 	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
 	struct TileDemo { xx::XY tiling; xx::XY speed; float scale; xx::RGBA8 color; };
 	TileDemo demos[4]{
@@ -276,7 +278,7 @@ void SceneShaderQuadEx::Draw() {
 	float cy = gg.size.y * 0.54f;
 	for (int i = 0; i < 4; ++i) {
 		xx::XY offset{ t * demos[i].speed.x, t * demos[i].speed.y };
-		q.Draw(tex.pointer, uv, { startX + i * spacing, cy }, 0.5f, demos[i].scale, demos[i].tiling, offset, 0.f, 1.f, demos[i].color);
+		q.Draw(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, demos[i].scale * s, demos[i].tiling, offset, 0.f, 1.f, demos[i].color);
 	}
 	SceneBase::Draw();
 }
@@ -290,31 +292,32 @@ void SceneShaderLine::Init() {
 void SceneShaderLine::Update() { t += gg.delta; }
 void SceneShaderLine::Draw() {
 	auto& line = gg.Line();
+	float s = gg.scale;
 	// Nested rotating circles
 	xx::XY center{ gg.size.x * 0.3f, gg.size.y * 0.54f };
 	for (int i = 0; i < 6; ++i) {
-		float r = 40.f + i * 28.f;
+		float r = (40.f + i * 28.f) * s;
 		int segs = 6 + i * 6;
 		xx::RGBA8 col{ uint8_t(80 + i * 30), uint8_t(220 - i * 25), 255, 255 };
-		line.DrawCircle(center, r, t * (i % 2 ? 0.6f : -0.6f), segs, col);
+		line.DrawCircle(center * s, r, t * (i % 2 ? 0.6f : -0.6f), segs, col);
 	}
 	// Rectangles
 	xx::XY rectBase{ gg.size.x * 0.54f, gg.size.y * 0.30f };
 	for (int i = 0; i < 5; ++i) {
 		float pad = i * 20.f;
 		xx::RGBA8 col{ 255, uint8_t(100 + i * 35), uint8_t(200 - i * 30), 255 };
-		line.DrawRect({ rectBase.x + pad, rectBase.y + pad }, { 340.f - pad * 2.f, 220.f - pad * 2.f }, col);
+		line.DrawRect(xx::XY{ rectBase.x + pad, rectBase.y + pad } * s, xx::XY{ 340.f - pad * 2.f, 220.f - pad * 2.f } * s, col);
 	}
 	// Animated sine wave polyline
 	constexpr int N = 120;
 	auto* pts = line.Alloc(N);
-	float x0 = gg.size.x * 0.10f;
-	float w = gg.size.x * 0.80f;
-	float y0 = gg.size.y * 0.80f;
+	float x0 = gg.size.x * 0.10f * s;
+	float w = gg.size.x * 0.80f * s;
+	float y0 = gg.size.y * 0.80f * s;
 	for (int i = 0; i < N; ++i) {
 		float u = float(i) / float(N - 1);
 		pts[i].x = x0 + u * w;
-		pts[i].y = y0 + std::sin(u * 12.f + t * 4.f) * 32.f + std::cos(u * 27.f - t * 2.3f) * 10.f;
+		pts[i].y = y0 + (std::sin(u * 12.f + t * 4.f) * 32.f + std::cos(u * 27.f - t * 2.3f) * 10.f) * s;
 		pts[i].r = uint8_t(120 + 135 * u);
 		pts[i].g = uint8_t(255 - 100 * u);
 		pts[i].b = 255;
@@ -332,6 +335,7 @@ void SceneShaderHPBar::Init() {
 void SceneShaderHPBar::Update() { t += gg.delta; }
 void SceneShaderHPBar::Draw() {
 	auto& sh = gg.HPBar();
+	float s = gg.scale;
 	xx::RGBA8 fgColors[6]{
 		{ 235, 65, 65, 255 },
 		{ 70, 210, 95, 255 },
@@ -350,8 +354,8 @@ void SceneShaderHPBar::Draw() {
 			float w = 220.f + c * 35.f;
 			float h = 14.f + r * 5.f;
 			sh.Alloc()->Fill(
-				{ startX + c * 320.f, startY + r * 78.f },
-				{ w, h },
+				xx::XY{ startX + c * 320.f, startY + r * 78.f } * s,
+				xx::XY{ w, h } * s,
 				{ 220, 225, 235, 255 },
 				{ 25, 28, 38, 230 },
 				fgColors[r],
@@ -371,11 +375,12 @@ void SceneShaderNumbers::Init() {
 void SceneShaderNumbers::Update() { t += gg.delta; }
 void SceneShaderNumbers::Draw() {
 	auto& sh = gg.Numbers();
+	float s = gg.scale;
 	int32_t counter = static_cast<int32_t>(t * 1234.f);
-	sh.Alloc()->Fill({ gg.size.x * 0.15f, 190.f }, 4.0f, { 255, 235, 90, 255 }, counter);
-	sh.Alloc()->Fill({ gg.size.x * 0.15f, 275.f }, 3.2f, { 255, 110, 110, 255 }, -counter, true);
-	sh.Alloc()->Fill({ gg.size.x * 0.15f, 350.f }, 2.6f, { 110, 240, 255, 255 }, "3.1415926");
-	sh.Alloc()->Fill({ gg.size.x * 0.15f, 415.f }, 2.6f, { 140, 255, 150, 255 }, "+999999");
+	sh.Alloc()->Fill(xx::XY{ gg.size.x * 0.15f, 190.f } * s, 4.0f * s, { 255, 235, 90, 255 }, counter);
+	sh.Alloc()->Fill(xx::XY{ gg.size.x * 0.15f, 275.f } * s, 3.2f * s, { 255, 110, 110, 255 }, -counter, true);
+	sh.Alloc()->Fill(xx::XY{ gg.size.x * 0.15f, 350.f } * s, 2.6f * s, { 110, 240, 255, 255 }, "3.1415926");
+	sh.Alloc()->Fill(xx::XY{ gg.size.x * 0.15f, 415.f } * s, 2.6f * s, { 140, 255, 150, 255 }, "+999999");
 
 	// Floating damage numbers grid
 	constexpr int cols = 8, rows = 4;
@@ -386,7 +391,7 @@ void SceneShaderNumbers::Draw() {
 			int32_t val = (r * 1000 + c * 137 + static_cast<int32_t>(t * 60.f)) % 99999;
 			float yOff = std::sin(t * 3.f + c * 0.8f + r * 1.1f) * 12.f;
 			xx::RGBA8 col{ uint8_t(150 + (c * 13) % 106), uint8_t(150 + (r * 25) % 106), 255, 255 };
-			sh.Alloc()->Fill({ startX + c * 130.f, startY + r * 52.f + yOff }, 1.8f, col, val);
+			sh.Alloc()->Fill(xx::XY{ startX + c * 130.f, startY + r * 52.f + yOff } * s, 1.8f * s, col, val);
 		}
 	}
 	SceneBase::Draw();
@@ -415,10 +420,11 @@ void SceneShaderTiled::Init() {
 }
 void SceneShaderTiled::Update() { t += gg.delta; }
 void SceneShaderTiled::Draw() {
+	float s = gg.scale;
 	float tileSize = 32.f;
-	float scale = 1.15f + 0.12f * std::sin(t * 1.2f);
+	float scale = (1.15f + 0.12f * std::sin(t * 1.2f)) * s;
 	xx::XY mapPx{ mapTex->mapSize.x * tileSize * scale, mapTex->mapSize.y * tileSize * scale };
-	xx::XY pos{ (gg.size.x - mapPx.x) * 0.5f, (gg.size.y - mapPx.y) * 0.5f + 24.f };
+	xx::XY pos{ (gg.size.x * s - mapPx.x) * 0.5f, (gg.size.y * s - mapPx.y) * 0.5f + 24.f * s };
 	gg.Tiled().Alloc(tilesTex, mapTex)->Fill(pos, scale, tileSize, { float(mapTex->mapSize.x), float(mapTex->mapSize.y) });
 	SceneBase::Draw();
 }
@@ -471,6 +477,7 @@ void SceneShaderTexVert::Init() {
 void SceneShaderTexVert::Update() { t += gg.delta; }
 void SceneShaderTexVert::Draw() {
 	constexpr int cols = 8, rows = 4;
+	float s = gg.scale;
 	auto* inst = gg.TexVert().Alloc(tex, vertTex, cols * rows);
 	float spacingX = 128.f, spacingY = 120.f;
 	float startX = (gg.size.x - (cols - 1) * spacingX) * 0.5f;
@@ -478,8 +485,8 @@ void SceneShaderTexVert::Draw() {
 	int i = 0;
 	for (int r = 0; r < rows; ++r) {
 		for (int c = 0; c < cols; ++c, ++i) {
-			inst[i].pos = { startX + c * spacingX, startY + r * spacingY };
-			inst[i].scale = 0.85f;
+			inst[i].pos = xx::XY{ startX + c * spacingX, startY + r * spacingY } * s;
+			inst[i].scale = 0.85f * s;
 			inst[i].frameIndex = (static_cast<int>(t * 14.f) + c + r * 3) % vertTex->numFrames;
 		}
 	}
@@ -496,6 +503,7 @@ void SceneShaderSpine::Init() {
 void SceneShaderSpine::Update() { t += gg.delta; }
 void SceneShaderSpine::Draw() {
 	constexpr int segs = 28;
+	float s = gg.scale;
 	auto* v = gg.Spine().Alloc(tex.pointer, segs * 6);
 	float x0 = gg.size.x * 0.12f;
 	float w = gg.size.x * 0.76f;
@@ -507,7 +515,7 @@ void SceneShaderSpine::Draw() {
 		float wave = std::sin(u * 8.f + t * 3.f) * 65.f;
 		float thick = halfH * (0.55f + 0.45f * std::cos(u * 5.f - t * 2.f));
 		xx::Shader_SpineData d{};
-		d.pos = { x, cy + wave + ySign * thick };
+		d.pos = xx::XY{ x, cy + wave + ySign * thick } * s;
 		d.uv = { u * float(tex->size.x) * 2.f, (ySign < 0 ? 0.f : float(tex->size.y)) };
 		d.color = {
 			uint8_t(120 + 135 * (0.5f + 0.5f * std::sin(u * 6.f + t * 2.f))),

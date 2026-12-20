@@ -27,7 +27,6 @@ namespace xx {
 
 	BMText& BMText::SetColorMult(float colorMult_) {
 		colorMult = colorMult_;
-		for (auto& q : cachedQuads) q.colorMult = colorMult;
 		return *this;
 	}
 
@@ -98,7 +97,7 @@ namespace xx {
 			auto p = pos - origin * scale;
 			for (auto const& c : chars) {
 				auto& q = cachedQuads.Emplace();
-				q.Fill(c.uvRect, p + c.offset * scale, 0, s, 0, colorMult, tint);
+				q.Fill(c.uvRect, p + c.offset * scale, s, 0, tint);
 				if (cachedRuns.Empty() || cachedRuns.Back().tex != c.tex) {
 					cachedRuns.Emplace(BMTextQuadRun{ c.tex, cachedQuads.len - 1, 1 });
 				} else {
@@ -112,7 +111,7 @@ namespace xx {
 			auto d = (c.offset - origin) * scale;
 			auto p = pos + XY{ d.x * cs - d.y * sn, d.x * sn + d.y * cs };
 			auto& q = cachedQuads.Emplace();
-			q.Fill(c.uvRect, p, 0, s, radians, colorMult, tint);
+			q.Fill(c.uvRect, p, s, radians, tint);
 			if (cachedRuns.Empty() || cachedRuns.Back().tex != c.tex) {
 				cachedRuns.Emplace(BMTextQuadRun{ c.tex, cachedQuads.len - 1, 1 });
 			} else {
@@ -125,8 +124,14 @@ namespace xx {
 		if (cachedRuns.Empty()) return;
 		auto& q = GameBase::instance->Quad();
 		auto base = cachedQuads.buf;
+		Shader_QuadExtra ex;
+		Shader_QuadExtra const* exPtr = nullptr;
+		if (colorMult != 1.f) {
+			ex.colorMult = colorMult;
+			exPtr = &ex;
+		}
 		for (auto const& run : cachedRuns) {
-			auto dst = q.Alloc(run.tex, run.count);
+			auto dst = q.Alloc(run.tex, run.count, QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr);
 			std::copy_n(base + run.offset, run.count, dst);
 		}
 	}

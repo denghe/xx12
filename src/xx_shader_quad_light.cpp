@@ -18,11 +18,11 @@ void Shader_QuadLight::Init() {
         DX12Binding::Sampler(1, D3D12_SHADER_VISIBILITY_PIXEL),
     }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, false, 0},
-        {"POSANCHOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Shader_QuadData, pos), true, 1},
-        {"SCALE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Shader_QuadData, scale), true, 1},
-        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, offsetof(Shader_QuadData, color), true, 1},
-        {"RECT", 0, DXGI_FORMAT_R16G16B16A16_UINT, 1, offsetof(Shader_QuadData, texRect), true, 1}
-    }, sizeof(XY), sizeof(Shader_QuadData));
+        {"POSANCHOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Shader_QuadLightData, pos), true, 1},
+        {"SCALE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Shader_QuadLightData, scale), true, 1},
+        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, offsetof(Shader_QuadLightData, color), true, 1},
+        {"RECT", 0, DXGI_FORMAT_R16G16B16A16_UINT, 1, offsetof(Shader_QuadLightData, texRect), true, 1}
+    }, sizeof(XY), sizeof(Shader_QuadLightData));
     pipeline.UpdateVertices(quadLightCorners, 4);
 }
 
@@ -49,7 +49,7 @@ void Shader_QuadLight::Commit() {
     count = 0;
 }
 
-Shader_QuadData* Shader_QuadLight::Alloc(Texture* texture, Texture* lightTexture, int32_t num_) {
+Shader_QuadLightData* Shader_QuadLight::Alloc(Texture* texture, Texture* lightTexture, int32_t num_) {
     assert(GameBase::instance->shader == this && texture && lightTexture && num_ > 0 && num_ <= maxNums);
     if (count + num_ > maxNums || (lastTexture && lastTexture != texture)
         || (lastLightTexture && lastLightTexture != lightTexture)) {

@@ -583,7 +583,7 @@ namespace xx {
         if (white.tex && worldSize.x > 0 && worldSize.y > 0) {
             auto hc = action == 2 ? cfg.closeHoverColor : cfg.buttonHoverColor;
             hc.a = uint8_t(hc.a * clampedAlpha);
-            hoverQuad.Fill(white.uvRect, worldMinXY, 0, worldSize / white.Size(), 0.f, 1.f, hc);
+            hoverQuad.Fill(white.uvRect, worldMinXY, worldSize / white.Size(), 0.f, hc);
             hasHoverQuad = true;
         }
         auto opacity = std::clamp(enabled ? alpha : alpha * .3f, 0.f, 1.f);
@@ -594,7 +594,7 @@ namespace xx {
             auto factor = std::max(0.f, std::min({ 1.f, (size.x - 8.f) / extent.x, (size.y - 8.f) / extent.y }));
             auto tint = uint8_t(255 * opacity);
             glyphTex = frame.tex;
-            glyphQuad.Fill(frame.uvRect, trans()(size * .5f), .5f, worldScale * factor, 0.f, 1.f, RGBA8{ tint, tint, tint, tint });
+            glyphQuad.Fill(frame.uvRect, trans()(size * .5f), worldScale * factor, 0.f, RGBA8{ tint, tint, tint, tint });
             useGlyphQuad = true;
             return;
         }
@@ -602,10 +602,11 @@ namespace xx {
         auto whiteSize = white.Size();
         auto color = cfg.textColor;
         color.a = uint8_t(color.a * opacity);
-        auto addRect = [&](XY pos, XY rectSize, float angle = 0.f, XY anchor_ = XY{}) {
+        iconAnchorMode = (action == 2) ? QuadAnchorMode::Center : QuadAnchorMode::TopLeft;
+        auto addRect = [&](XY pos, XY rectSize, float angle = 0.f) {
             auto s = rectSize * worldScale;
             if (iconQuadCount >= 8 || s.x <= 0 || s.y <= 0) return;
-            iconQuads[iconQuadCount++].Fill(white.uvRect, trans()(pos), anchor_, s / whiteSize, angle, 1.f, color);
+            iconQuads[iconQuadCount++].Fill(white.uvRect, trans()(pos), s / whiteSize, angle, color);
         };
         auto center = size * .5f;
         if (action == 0) {
@@ -621,8 +622,8 @@ namespace xx {
             box(center + XY{ -7, -7 });
         }
         else {
-            addRect(center, { 18, 2 }, float(M_PI) * .25f, .5f);
-            addRect(center, { 18, 2 }, -float(M_PI) * .25f, .5f);
+            addRect(center, { 18, 2 }, float(M_PI) * .25f);
+            addRect(center, { 18, 2 }, -float(M_PI) * .25f);
         }
     }
 
@@ -630,14 +631,14 @@ namespace xx {
         auto& g = *GameBase::instance;
         auto whiteTex = g.whiteTex.tex;
         if ((focused || hovered) && hasHoverQuad && whiteTex) {
-            *g.Quad().Alloc(whiteTex, 1) = hoverQuad;
+            *g.Quad().Alloc(whiteTex, 1, QuadMode::Normal, QuadAnchorMode::TopLeft) = hoverQuad;
         }
         if (useGlyphQuad && glyphTex) {
-            *g.Quad().Alloc(glyphTex, 1) = glyphQuad;
+            *g.Quad().Alloc(glyphTex, 1, QuadMode::Normal, QuadAnchorMode::Center) = glyphQuad;
             return;
         }
         if (iconQuadCount > 0 && whiteTex) {
-            std::copy_n(iconQuads, iconQuadCount, g.Quad().Alloc(whiteTex, iconQuadCount));
+            std::copy_n(iconQuads, iconQuadCount, g.Quad().Alloc(whiteTex, iconQuadCount, QuadMode::Normal, iconAnchorMode));
         }
     }
 }

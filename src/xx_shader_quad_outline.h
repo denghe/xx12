@@ -1,27 +1,13 @@
 #pragma once
-#include "xx_frame.h"
-#include "xx_shader.h"
+#include "xx_shader_quad.h"
 
 namespace xx {
-    struct Shader_QuadOutlineData {
-        XY pos{}, anchor{ 0.5, 0.5 };
-        XY scale{ 1, 1 }; float radians{}, colorMult{ 1 };
-        RGBA8 color{ 255, 255, 255, 255 };
-        UVRect texRect{};
-        RGBA8 outlineColor{};
-        XY outlineThickness{};
-        void Fill(UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorMult_, RGBA8 color_, RGBA8 outlineColor_, XY outlineThickness_);
-    };
+    // Thin forwarding wrapper: now executes inside Shader_Quad Uber batch (QuadMode::Outline).
     struct Shader_QuadOutline : Shader {
-        static constexpr int32_t maxNums{ 20000 };
-        Texture* lastTexture{};
-        std::unique_ptr<Shader_QuadOutlineData[]> data = std::make_unique_for_overwrite<Shader_QuadOutlineData[]>(maxNums);
-        int32_t count{};
-        void Init();
-        void Begin() override;
-        void End() override;
-        void Commit();
-        Shader_QuadOutlineData* Alloc(Texture* texture, int32_t num_);
-        Shader_QuadOutlineData* Alloc(Texture* texture, UVRect const& uvRect, float outlineThickness, RGBA8 outlineColor);
+        void Init() {}
+        void Begin() override {}
+        void End() override {}
+        void Commit() {}
+        void Draw(Texture* texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, float radians_ = 0.f, float colorMult_ = 1.f, RGBA8 color_ = RGBA8_White, RGBA8 outlineColor_ = RGBA8_White, float thicknessPx_ = 1.f);
     };
 }

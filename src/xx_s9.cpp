@@ -73,13 +73,11 @@ namespace xx {
 					scaledOffset.x * cs - scaledOffset.y * sn,
 					scaledOffset.x * sn + scaledOffset.y * cs
 				};
-				q.anchor = { 0.f, 0.f };
 				q.scale = {
 					srcW[col] ? (dstW[col] / srcW[col]) * scale.x : 0.f,
 					srcH[srcRow] ? (dstH[dstRow] / srcH[srcRow]) * scale.y : 0.f
 				};
 				q.radians = radians;
-				q.colorMult = colorMult;
 				q.color = color;
 				q.texRect = {
 					(uint16_t)srcX[col],
@@ -94,7 +92,13 @@ namespace xx {
 
 	void S9::Draw() const {
 		if (!cacheValid || !frame.tex) return;
-		auto qs = GameBase::instance->Quad().Alloc(*frame.tex, (int32_t)cachedQuads.size());
+		Shader_QuadExtra ex;
+		Shader_QuadExtra const* exPtr = nullptr;
+		if (colorMult != 1.f) {
+			ex.colorMult = colorMult;
+			exPtr = &ex;
+		}
+		auto qs = GameBase::instance->Quad().Alloc(*frame.tex, (int32_t)cachedQuads.size(), QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr);
 		std::copy(cachedQuads.begin(), cachedQuads.end(), qs);
 	}
 
@@ -118,7 +122,6 @@ namespace xx {
 
 	S9& S9::SetColorMult(float colorMult_) {
 		colorMult = colorMult_;
-		for (auto& q : cachedQuads) q.colorMult = colorMult_;
 		return *this;
 	}
 

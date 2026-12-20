@@ -3,20 +3,23 @@ cbuffer View : register(b0) {
     float2 _pad;
 };
 
-struct TexInfo {
-    uint srv;
-    uint samp;
+struct QuadExtra {
+    float2 anchor;
+    float colorMult;
+    uint addColor;
+    uint4 param;
 };
-StructuredBuffer<TexInfo> texIndices : register(t0, space0);
+
+StructuredBuffer<uint2> metaBuf : register(t0, space0);
+StructuredBuffer<QuadExtra> extraBuf : register(t1, space0);
 Texture2D textures[] : register(t0, space1);
 
 struct I {
     float2 corner : POSITION;
-    float4 posAnchor : POSANCHOR;
-    float4 scaleRotation : SCALE;
-    float4 color : COLOR0;
-    float4 addColor : COLOR1;
+    float4 posScale : POSSCALE;
     uint4 rect : RECT;
+    float4 color : COLOR0;
+    float radians : ROT;
     uint instanceId : SV_InstanceID;
 };
 
@@ -25,27 +28,63 @@ struct O {
     float2 uv : TEXCOORD0;
     nointerpolation float colorMult : TEXCOORD1;
     nointerpolation float4 color : COLOR0;
-    nointerpolation float4 addColor : COLOR1;
-    nointerpolation uint2 texInfo : TEXCOORD2;
+    nointerpolation uint addColor : TEXCOORD2;
+    nointerpolation uint2 texInfo : TEXCOORD3;
+    nointerpolation uint2 modeExtra : TEXCOORD4;
+    nointerpolation uint2 packedRect : TEXCOORD5;
 };
 
 O main(I i) {
     O o;
-    float2 wh = float2(i.scaleRotation.xy) * float2(i.rect.zw);
+    uint2 m = metaBuf[i.instanceId];
+    uint srv = m.x & 0xFFFFFu;
+    uint samp = (m.x >> 20) & 0xFFu;
+    uint mode = (m.x >> 28) & 0xFu;
+    uint extraIdx = m.y & 0xFFFFFFu;
+    uint anchorMode = (m.y >> 24) & 0x3u;
+
+    float2 anchor = (anchorMode == 1u) ? float2(0.0, 0.0) : float2(0.5, 0.5);
+    float colorMult = 1.0;
+    uint addColor = 0u;
+    float2 uv;
+
+    uint w, h;
+    textures[NonUniformResourceIndex(srv)].GetDimensions(w, h);
+    float2 invSize = 1.0 / float2(w, h);
+
+    if (extraIdx != 0u) {
+        QuadExtra ex = extraBuf[extraIdx - 1u];
+        if (anchorMode == 2u) {
+            anchor = ex.anchor;
+        }
+        colorMult = ex.colorMult;
+        addColor = ex.addColor;
+        if (mode == 3u) {
+            float2 tiling = asfloat(ex.param.xy);
+            float2 offset = asfloat(ex.param.zw);
+            uv = i.corner * tiling + offset;
+        } else {
+            uv = (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
+        }
+    } else {
+        uv = (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
+    }
+
+    float2 wh = i.posScale.zw * float2(i.rect.zw);
     float s, c;
-    sincos(i.scaleRotation.z, s, c);
-    float2 off = (i.corner - i.posAnchor.zw) * wh;
-    float2 p = i.posAnchor.xy + float2(
+    sincos(i.radians, s, c);
+    float2 off = (i.corner - anchor) * wh;
+    float2 p = i.posScale.xy + float2(
         off.x * c - off.y * s,
         off.x * s + off.y * c);
+
     o.position = float4(p * uCxy + float2(-1, 1), 0, 1);
+    o.uv = uv;
+    o.colorMult = colorMult;
     o.color = i.color;
-    o.addColor = i.addColor;
-    o.colorMult = i.scaleRotation.w;
-    TexInfo ti = texIndices[i.instanceId];
-    o.texInfo = uint2(ti.srv, ti.samp);
-    uint w, h;
-    textures[NonUniformResourceIndex(ti.srv)].GetDimensions(w, h);
-    o.uv = float2(i.rect.x + i.corner.x * i.rect.z, i.rect.y + i.corner.y * i.rect.w) / float2(w, h);
+    o.addColor = addColor;
+    o.texInfo = uint2(srv, samp);
+    o.modeExtra = uint2(mode, extraIdx);
+    o.packedRect = uint2(i.rect.x | (i.rect.y << 16), i.rect.z | (i.rect.w << 16));
     return o;
 }

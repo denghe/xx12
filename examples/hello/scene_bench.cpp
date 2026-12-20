@@ -113,7 +113,7 @@ void SceneBench::Draw() {
 				int32_t chunk = std::min(xx::Shader_Quad::maxNums, n - base);
 				auto* dst = q.Alloc(tex, chunk);
 				for (int32_t k = 0; k < chunk; ++k) {
-					dst[k].Fill(uv, positions[base + k], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
+					dst[k].Fill(uv, positions[base + k], quadScale, 0.f, xx::RGBA8_White);
 				}
 				q.Commit();
 			}
@@ -123,7 +123,7 @@ void SceneBench::Draw() {
 				auto* dst = q.Alloc(tex, chunk);
 				enki::TaskSet task(static_cast<uint32_t>(chunk), [&](enki::TaskSetPartition range, uint32_t) {
 					for (uint32_t k = range.start; k < range.end; ++k) {
-						dst[k].Fill(uv, positions[base + int32_t(k)], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
+						dst[k].Fill(uv, positions[base + int32_t(k)], quadScale, 0.f, xx::RGBA8_White);
 					}
 				});
 				scheduler.AddTaskSetToPipe(&task);
@@ -168,12 +168,12 @@ void SceneBench::Draw() {
 	if (phase == 0) {
 		auto* tex = textures[0].pointer;
 		for (int32_t i = 0; i < quadCount; ++i) {
-			q.Alloc(tex, 1)->Fill(uv, positions[i], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
+			q.Alloc(tex, 1)->Fill(uv, positions[i], quadScale, 0.f, xx::RGBA8_White);
 		}
 	}
 	else if (phase == 1) {
 		for (int32_t i = 0; i < quadCount; ++i) {
-			q.Alloc(textures[i & (cTexCount - 1)].pointer, 1)->Fill(uv, positions[i], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
+			q.Alloc(textures[i & (cTexCount - 1)].pointer, 1)->Fill(uv, positions[i], quadScale, 0.f, xx::RGBA8_White);
 		}
 	}
 	else if (phase == 2) {
@@ -186,14 +186,14 @@ void SceneBench::Draw() {
 			if (n >= xx::Shader_Quad::cParallelThreshold) {
 				enki::TaskSet task(static_cast<uint32_t>(n), [&](enki::TaskSetPartition range, uint32_t) {
 					for (uint32_t k = range.start; k < range.end; ++k) {
-						dst[k].Fill(uv, positions[base + int32_t(k)], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
+						dst[k].Fill(uv, positions[base + int32_t(k)], quadScale, 0.f, xx::RGBA8_White);
 					}
 				});
 				scheduler.AddTaskSetToPipe(&task);
 				scheduler.WaitforTask(&task);
 			} else {
 				for (int32_t k = 0; k < n; ++k) {
-					dst[k].Fill(uv, positions[base + k], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
+					dst[k].Fill(uv, positions[base + k], quadScale, 0.f, xx::RGBA8_White);
 				}
 			}
 			q.Commit();
@@ -219,14 +219,15 @@ void SceneBench::Draw() {
 		for (int32_t base = 0; base < quadCount; base += xx::Shader_Quad::maxNums) {
 			int32_t n = std::min(xx::Shader_Quad::maxNums, quadCount - base);
 			auto* dst = static_cast<xx::Shader_QuadData*>(q.pipeline.MapInstances(static_cast<UINT>(n)));
-			auto* tdst = static_cast<xx::DX12BindlessIndices*>(q.pipeline.MapBufferData(0, static_cast<UINT>(n * sizeof(xx::DX12BindlessIndices))));
+			auto* tdst = static_cast<xx::Shader_QuadMeta*>(q.pipeline.MapBufferData(0, static_cast<UINT>(n * sizeof(xx::Shader_QuadMeta))));
 			q.count = n;
 			if (n >= xx::Shader_Quad::cParallelThreshold) {
 				enki::TaskSet task(static_cast<uint32_t>(n), [&](enki::TaskSetPartition range, uint32_t) {
 					for (uint32_t k = range.start; k < range.end; ++k) {
 						int32_t idx = base + int32_t(k);
-						dst[k].Fill(uv, positions[idx], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
-						tdst[k] = cachedBindless[idx & (cTexCount - 1)];
+						dst[k].Fill(uv, positions[idx], quadScale, 0.f, xx::RGBA8_White);
+						auto b = cachedBindless[idx & (cTexCount - 1)];
+						tdst[k] = { xx::Shader_QuadMeta::PackTex(b.srv, b.sampler), xx::Shader_QuadMeta::PackExtra(0, xx::QuadAnchorMode::Center) };
 					}
 				});
 				scheduler.AddTaskSetToPipe(&task);
@@ -234,8 +235,9 @@ void SceneBench::Draw() {
 			} else {
 				for (int32_t k = 0; k < n; ++k) {
 					int32_t idx = base + k;
-					dst[k].Fill(uv, positions[idx], 0.5f, quadScale, 0.f, 1.f, xx::RGBA8_White);
-					tdst[k] = cachedBindless[idx & (cTexCount - 1)];
+					dst[k].Fill(uv, positions[idx], quadScale, 0.f, xx::RGBA8_White);
+					auto b = cachedBindless[idx & (cTexCount - 1)];
+					tdst[k] = { xx::Shader_QuadMeta::PackTex(b.srv, b.sampler), xx::Shader_QuadMeta::PackExtra(0, xx::QuadAnchorMode::Center) };
 				}
 			}
 			q.Commit();
