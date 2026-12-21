@@ -275,7 +275,7 @@ namespace xx {
 			auto end = text.data() + text.size();
 			auto result = std::from_chars(text.data(), end, rgba, 16);
 			if ((text.size() != 6 && text.size() != 8) || result.ec != std::errc{} || result.ptr != end) {
-				color = { 255, 100, 100, 255 };
+				SetColor({ 255, 100, 100, 255 });
 				SelectAll();
 				return;
 			}
@@ -294,7 +294,7 @@ namespace xx {
 		input->alpha = label.alpha;
 		input->Init(label.z, textPos, { .5f, 0 }, { previewWidth, HexHeight() }, label.txt.fontSize, cfg);
 		input->SetText(ToHex(color, alphaEnabled)).SelectAll();
-		input->onChanged = [p = input.pointer, normal = label.txt.color](auto const&) { p->color = normal; };
+		input->onChanged = [p = input.pointer, normal = label.txt.color](auto const&) { p->SetColor(normal); };
 		input->onSubmit = [p = input.pointer](auto const& text) { p->Submit(text); };
 		input->SetFocus();
 		if (!input->focused) {

@@ -1,9 +1,12 @@
 #include "xx_dx12.h"
+#include "xx_gamebase.h"
 #include "xx_zstd.h"
 #include "shaders/pack.h"
 #include "shaders/compositor.vs.h"
 #include "shaders/compositor.ps.h"
+#include "shaders/mipmap.ps.h"
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -106,7 +109,7 @@ namespace {
         ComPtr<IDXGISwapChain1> swapChain;
         ComPtr<IDXGISwapChain3> swapChain3;
         DX12Texture output[frameCount], scene, target, depth;
-        DX12Pipeline compositor;
+        DX12Pipeline compositor, mipmap;
         D3D12_SAMPLER_DESC compositorSampler{};
         std::array<TextureBinding, textureCount> textures;
         GraphicsState graphics;
@@ -448,8 +451,12 @@ void DX12Texture::Upload(void const* data, UINT pitch, UINT mipLevel) {
     Commands()->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
 }
 
-void DX12Texture::Read(void* data, UINT pitch, UINT x, UINT y, UINT width, UINT height) const {
+void DX12Texture::Read(void* data, UINT pitch, UINT x, UINT y, UINT width, UINT height, UINT mipLevel) const {
     auto desc = GetDesc();
+    if (mipLevel >= desc.MipLevels) XX_THROW("Invalid texture readback mip");
+    desc.Width = std::max<UINT64>(1, desc.Width >> mipLevel);
+    desc.Height = std::max(1u, desc.Height >> mipLevel);
+    desc.MipLevels = 1;
     if (!data || !width || !height || UINT64(x) + width > desc.Width || UINT64(y) + height > desc.Height)
         XX_THROW("Invalid texture readback bounds");
     desc.Width = width;
@@ -461,6 +468,7 @@ void DX12Texture::Read(void* data, UINT pitch, UINT x, UINT y, UINT width, UINT 
     dst.pResource = read.Get();
     auto previous = resource->state;
     D3D12_TEXTURE_COPY_LOCATION src{ UseResource(*resource, D3D12_RESOURCE_STATE_COPY_SOURCE) };
+    src.SubresourceIndex = mipLevel;
     D3D12_BOX box{ x, y, 0, x + width, y + height, 1 };
     Commands()->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
     UseResource(*resource, previous);
@@ -594,8 +602,7 @@ void DX12SetRasterizer(D3D12_CULL_MODE cull, bool frontCCW, bool multisample) {
 
 void DX12SetBlendDesc(D3D12_RENDER_TARGET_BLEND_DESC const& desc) { dx->graphics.blend = desc; }
 
-void DX12SetBlend(BlendState const& state) {
-    if (!dx) return;
+static D3D12_RENDER_TARGET_BLEND_DESC MakeBlendDesc(BlendState const& state) {
     auto alpha = [](D3D12_BLEND factor) {
         switch (factor) {
         case D3D12_BLEND_SRC_COLOR: return D3D12_BLEND_SRC_ALPHA;
@@ -616,7 +623,11 @@ void DX12SetBlend(BlendState const& state) {
     desc.BlendOpAlpha = desc.BlendOp;
     desc.LogicOp = D3D12_LOGIC_OP_NOOP;
     desc.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-    DX12SetBlendDesc(desc);
+    return desc;
+}
+
+void DX12SetBlend(BlendState const& state) {
+    if (dx) DX12SetBlendDesc(MakeBlendDesc(state));
 }
 
 bool DX12DepthTestSupported() {
@@ -869,8 +880,7 @@ struct DX12Pipeline::Impl {
         root = RootSignature(params, true);
     }
 
-    Variant& GetVariant() {
-        auto state = dx->graphics;
+    Variant& GetVariant(GraphicsState state) {
         switch (topology) {
         case D3D_PRIMITIVE_TOPOLOGY_POINTLIST: state.type = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT; break;
         case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP:
@@ -904,10 +914,8 @@ struct DX12Pipeline::Impl {
         return variants.emplace_back(std::move(variant));
     }
 
-    void Prepare(bool indexed) {
-        BindTarget();
-        auto list = Commands();
-        auto& variant = GetVariant();
+    void BindState(ID3D12GraphicsCommandList* list, GraphicsState const& state) {
+        auto& variant = GetVariant(state);
         if (variant.submission != dx->serial) {
             dx->slot->keep.emplace_back(variant.pso.Get());
             dx->slot->keep.emplace_back(root.Get());
@@ -915,6 +923,12 @@ struct DX12Pipeline::Impl {
         }
         list->SetPipelineState(variant.pso.Get());
         list->SetGraphicsRootSignature(root.Get());
+    }
+
+    void Prepare(bool indexed) {
+        BindTarget();
+        auto list = Commands();
+        BindState(list, dx->graphics);
         auto page = usesHeap ? &BindHeaps(hasUnbounded ? 0u : textureCount) : nullptr;
         for (UINT i = 0; i < bindings.size(); ++i) {
             auto const& b = bindings[i];
@@ -1721,7 +1735,80 @@ void Texture::SetParm(TextureFilter minmagFilter, TextureWrap stWrap) {
     SetParm(minmagFilter, minmagFilter, stWrap, stWrap);
 }
 
-void Texture::TryGenerateMipmap() {
+void Texture::TryGenerateMipmap(UINT levels) {
+    if (!dx || !texture || texture.resource == dx->target.resource) return;
+    auto d = texture.GetDesc();
+    if (d.SampleDesc.Count != 1 || (d.Format != DXGI_FORMAT_R8_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM)) return;
+    levels = std::min(levels, UINT(std::bit_width(std::max(UINT(d.Width), d.Height))));
+    if (levels <= 1) return;
+
+    // Flush before changing descriptor heaps or replacing a sampled allocation.
+    if (auto g = GameBase::instance) g->ShaderEnd();
+    auto& pipeline = dx->mipmap;
+    if (!pipeline.impl) {
+        pipeline.Init(g_shader_compositor_vs, g_shader_mipmap_ps, { DX12Binding::Texture(0) });
+    }
+    auto list = Commands();
+    auto& page = BindHeaps(levels - 1);
+    GraphicsState state{};
+    state.format = d.Format;
+    state.samples = 1;
+    state.blend = MakeBlendDesc({ BlendFactor::One, BlendFactor::Zero, BlendOp::Add });
+    pipeline.impl->BindState(list, state);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    // Keep aliases (e.g. FrameBuffer::fb.view) attached to the same tracked resource.
+    // UseResource keeps the previous allocation alive until this submission retires.
+    auto& resource = *texture.resource;
+    if (d.MipLevels != levels || !(d.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
+        DX12Texture chain;
+        chain.Init(UINT(d.Width), d.Height, d.Format, true, 1, {}, levels);
+        D3D12_TEXTURE_COPY_LOCATION src{ UseResource(resource, D3D12_RESOURCE_STATE_COPY_SOURCE) };
+        D3D12_TEXTURE_COPY_LOCATION dst{ UseResource(*chain.resource, D3D12_RESOURCE_STATE_COPY_DEST) };
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        resource = std::move(*chain.resource);
+    }
+    bindlessPage = 0;
+    bindless = {};
+    auto object = UseResource(resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+    // Each pass samples only the previous mip. Restore the destination immediately
+    // so that the whole-resource state tracker remains valid between passes.
+    D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+    srv.Format = d.Format;
+    srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srv.Texture2D.MipLevels = 1;
+    D3D12_RENDER_TARGET_VIEW_DESC rtv{};
+    rtv.Format = d.Format;
+    rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+    auto target = dx->rtv->GetCPUDescriptorHandleForHeapStart();
+    dx->targetDirty = true; // The next graphics draw restores target, viewport and scissor.
+    for (UINT i = 1; i < levels; ++i) {
+        auto offset = page.used++ * dx->viewStep;
+        auto cpu = page.views->GetCPUDescriptorHandleForHeapStart();
+        auto gpu = page.views->GetGPUDescriptorHandleForHeapStart();
+        cpu.ptr += offset;
+        gpu.ptr += offset;
+        srv.Texture2D.MostDetailedMip = i - 1;
+        dx->device->CreateShaderResourceView(object, &srv, cpu);
+        list->SetGraphicsRootDescriptorTable(0, gpu);
+
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = { object, i, resource.state, D3D12_RESOURCE_STATE_RENDER_TARGET };
+        list->ResourceBarrier(1, &barrier);
+        rtv.Texture2D.MipSlice = i;
+        dx->device->CreateRenderTargetView(object, &rtv, target);
+        list->OMSetRenderTargets(1, &target, FALSE, nullptr);
+        auto w = std::max(1u, UINT(d.Width) >> i), h = std::max(1u, d.Height >> i);
+        D3D12_VIEWPORT viewport{ 0, 0, float(w), float(h), 0, 1 };
+        D3D12_RECT rect{ 0, 0, LONG(w), LONG(h) };
+        list->RSSetViewports(1, &viewport);
+        list->RSSetScissorRects(1, &rect);
+        list->DrawInstanced(3, 1, 0, 0);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
+    }
 }
 
 Texture LoadTexture(void* data, int width, int height, TextureFormat colorFormat, uint32_t mipLevels) {
@@ -1732,41 +1819,13 @@ Texture LoadTexture(void* data, int width, int height, TextureFormat colorFormat
         texture.Make({ static_cast<float>(width), static_cast<float>(height) }, true);
         return texture;
     }
+    auto levels = std::clamp(mipLevels, 1u, UINT(std::bit_width(UINT(std::max(width, height)))));
+    auto upload = [&](DXGI_FORMAT format, void const* pixels, UINT pitch) {
+        CreateTexture(texture, width, height, format, pixels, pitch, levels > 1, levels);
+        if (levels > 1) texture.TryGenerateMipmap(levels);
+    };
     if (colorFormat == TextureFormat::R8) {
-        uint32_t maxMips = 1;
-        for (int s = std::max(width, height); s > 1; s >>= 1) ++maxMips;
-        uint32_t mips = std::clamp(mipLevels, 1u, maxMips);
-        CreateTexture(texture, width, height, DXGI_FORMAT_R8_UNORM, data, width, false, mips);
-        if (mips > 1) {
-            std::vector<uint8_t> prev;
-            std::vector<uint8_t> curr;
-            uint8_t const* src = static_cast<uint8_t const*>(data);
-            int srcW = width;
-            int srcH = height;
-            for (uint32_t level = 1; level < mips; ++level) {
-                int dstW = std::max(1, srcW >> 1);
-                int dstH = std::max(1, srcH >> 1);
-                curr.resize(static_cast<size_t>(dstW) * dstH);
-                for (int y = 0; y < dstH; ++y) {
-                    int sy0 = std::min(y * 2, srcH - 1);
-                    int sy1 = std::min(y * 2 + 1, srcH - 1);
-                    uint8_t const* r0 = src + static_cast<size_t>(sy0) * srcW;
-                    uint8_t const* r1 = src + static_cast<size_t>(sy1) * srcW;
-                    uint8_t* dstRow = curr.data() + static_cast<size_t>(y) * dstW;
-                    for (int x = 0; x < dstW; ++x) {
-                        int sx0 = std::min(x * 2, srcW - 1);
-                        int sx1 = std::min(x * 2 + 1, srcW - 1);
-                        uint32_t sum = r0[sx0] + r0[sx1] + r1[sx0] + r1[sx1];
-                        dstRow[x] = static_cast<uint8_t>((sum + 2u) >> 2);
-                    }
-                }
-                texture.texture.Upload(curr.data(), static_cast<UINT>(dstW), level);
-                prev.swap(curr);
-                src = prev.data();
-                srcW = dstW;
-                srcH = dstH;
-            }
-        }
+        upload(DXGI_FORMAT_R8_UNORM, data, width);
         return texture;
     }
     std::vector<uint8_t> rgba;
@@ -1783,7 +1842,7 @@ Texture LoadTexture(void* data, int width, int height, TextureFormat colorFormat
     } else if (colorFormat != TextureFormat::RGBA8) {
         throw std::string("Unsupported pixel source format");
     }
-    CreateTexture(texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, src, width * 4, false);
+    upload(DXGI_FORMAT_R8G8B8A8_UNORM, src, width * 4);
     return texture;
 }
 

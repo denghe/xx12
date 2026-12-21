@@ -13,7 +13,7 @@ namespace xx {
 		z = z_;
 		position = position_;
 		anchor = anchor_;
-		auto& label = *Make<Label>();
+		auto& label = *Make<LinkLabel>();
 		label.z = z + 1;
 		label.anchor = 0;
 		label.txt.fontSize = fontSize_;
@@ -79,20 +79,28 @@ namespace xx {
 		return 0;
 	}
 
-	void Link::Draw() {
-		if (children.Empty()) return;
-		if (underlineThickness <= 0) return;
-		auto& label = RefText();
-		if (!label.IsShown() || label.txt.chars.Empty()) return;
-		auto& g = *GameBase::instance;
-		auto& frame = g.whiteTex;
-		if (!frame) return;
-		auto bottom = label.txt.glyphMin.y;
-		auto pos = label.worldMinXY + XY{ 0, bottom - underlineOffset - underlineThickness } * label.worldScale;
-		auto scale = XY{ label.size.x, underlineThickness } * label.worldScale / frame.Size();
-		auto color = label.txt.color;
-		color.a = (uint8_t)(color.a * label.alpha);
-		g.Quad().Draw(frame, frame.uvRect, pos, 0, scale, 0, label.txt.colorMult, color);
+	// The child transform is current only after the parent layout has finished.
+	void Link::LinkLabel::TransUpdate() {
+		Label::TransUpdate();
+		if (!parent || !parent->IsBaseOf<Link>()) return;
+		auto link = static_cast<Link*>(parent.GetPointer());
+		auto& frame = GameBase::instance->whiteTex;
+		if (!frame || link->underlineThickness <= 0 || txt.chars.Empty()) return;
+		auto y = txt.glyphMin.y - link->underlineOffset - link->underlineThickness;
+		link->underline.Fill(frame, worldMinXY + XY{ 0, y } * worldScale,
+			XY{ size.x, link->underlineThickness } * worldScale / frame.Size());
 	}
 
+	void Link::Draw() {
+		if (children.Empty() || underlineThickness <= 0) return;
+		auto& label = RefText();
+		auto& g = *GameBase::instance;
+		if (!label.IsShown() || label.txt.cachedQuads.Empty() || !g.whiteTex) return;
+		Shader_QuadExtra ex;
+		ex.colorMult = label.txt.colorMult;
+		auto quad = underline;
+		quad.color = label.txt.cachedQuads[0].color;
+		*g.Quad().Alloc(g.whiteTex, 1, QuadMode::Normal, QuadAnchorMode::TopLeft,
+			ex.colorMult == 1.f ? nullptr : &ex) = quad;
+	}
 }

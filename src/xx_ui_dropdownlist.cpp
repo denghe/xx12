@@ -380,7 +380,9 @@ namespace xx {
 		ApplyUIState(*this, lastState, state);
 	}
 
-	void DropDownListItem::Draw() {
+	void DropDownListItem::TransUpdate() {
+		ButtonBase::TransUpdate();
+		highlightQuad.color.a = 0;
 		if (lastState != UIState::Highlight) return;
 		auto brightness = std::clamp(hoverBackgroundBrightness, -1.f, 1.f);
 		if (!brightness || !owner || !owner->IsOpen()) return;
@@ -401,9 +403,16 @@ namespace xx {
 		if (hi.x <= lo.x || hi.y <= lo.y) return;
 		auto a = uint8_t(255.f * std::abs(brightness) * std::clamp(alpha, 0.f, 1.f));
 		if (!a) return;
-		// The default UI blend expects premultiplied white.
-		uint8_t rgb = brightness < 0 ? 0 : g.blend.src == BlendFactor::SrcAlpha ? 255 : a;
-		g.Quad().Draw(frame, frame.uvRect, lo, 0, (hi - lo) / frame.Size(), 0, 1.f, { rgb, rgb, rgb, a });
+		auto rgb = uint8_t(brightness < 0 ? 0 : a);
+		highlightQuad.Fill(frame, lo, (hi - lo) / frame.Size(), 0, { rgb, rgb, rgb, a });
+	}
+
+	void DropDownListItem::Draw() {
+		if (!highlightQuad.color.a || !owner || !owner->IsOpen()) return;
+		auto& g = *GameBase::instance;
+		auto quad = highlightQuad;
+		if (quad.color.r && g.blend.src == BlendFactor::SrcAlpha) quad.color.r = quad.color.g = quad.color.b = 255;
+		*g.Quad().Alloc(g.whiteTex, 1, QuadMode::Normal, QuadAnchorMode::TopLeft) = quad;
 	}
 
 	void DropDownListItem::SetHighLight(bool enable) {

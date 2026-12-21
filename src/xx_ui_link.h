@@ -36,6 +36,12 @@ namespace xx {
 			RefText().AssignText(txt_);
 			return Commit();
 		}
+
+	private:
+		struct LinkLabel : Label {
+			void TransUpdate() override;
+		};
+		Shader_QuadData underline;
 	};
 
 }

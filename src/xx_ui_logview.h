@@ -123,7 +123,8 @@ namespace xx {
 		S9 background;
 		Queue<Entry> logs;
 		Shared<BMFont> bmf;
-		List<ZNode> tmpZNodes;
+		ViewDrawList drawList;
+		void RebuildViewDrawList() override;
 		int32_t maxLogs{ cDefaultMaxLogs };
 		uint64_t firstLogId{}, firstAttachedId{}, revision{};
 		double scrollOffset{};

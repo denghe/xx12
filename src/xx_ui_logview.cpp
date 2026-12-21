@@ -676,17 +676,14 @@ namespace xx {
 		Refresh();
 	}
 
+	void LogView::RebuildViewDrawList() {
+		if (children.len < 2) drawList.nodes.Clear();
+		else drawList.Rebuild(RefContent(), &RefScrollBar());
+	}
+
 	void LogView::Draw() {
-		auto self = WeakFromThis(this).Lock();
 		if (dirty || children.len < 2) return;
 		background.Draw();
-		DirectDrawTo(worldMinXY, worldSize, [&] {
-			FillZNodes(tmpZNodes, &RefContent(), false);
-			OrderByZDrawAndClear(tmpZNodes);
-			if (RefScrollBar().IsShown()) {
-				FillZNodes(tmpZNodes, &RefScrollBar(), false);
-				OrderByZDrawAndClear(tmpZNodes);
-			}
-		});
+		DirectDrawTo(worldMinXY, worldSize, [&] { drawList.Draw(); });
 	}
 }

@@ -140,7 +140,9 @@ namespace xx {
             c->typeId = T::cTypeId;
             c->parent = WeakFromThis(this);
             c->indexAtParentChildren = children.len;
-            c->scissor = scissor;
+            if (c->children.Empty()) c->scissor = scissor;
+            else c->SetScissorRecursive(scissor);
+            InvalidateViewDrawList();
             c->inParentArea = !size.IsZeroSimple();
             if constexpr (std::is_base_of_v<Window, T>) {
                 c->culled = false;
@@ -194,6 +196,16 @@ namespace xx {
         T* FindByType() {
             return (T*)FindByTypeId(T::cTypeId);
         }
+
+        // Inside a clipped view, call this after direct z/visibility edits.
+        // Transform and tree changes already invalidate the owning view.
+        void InvalidateViewDrawList() const {
+            if (auto view = scissor.TryGetPointer()) view->viewDrawListDirty = true;
+        }
+
+    protected:
+        bool viewDrawListDirty{};
+        virtual void RebuildViewDrawList() {}
 
     private:
         friend struct GameBase;

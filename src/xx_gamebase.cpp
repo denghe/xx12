@@ -861,6 +861,14 @@ namespace xx {
 			if (auto node = pending[i].Lock()) node->UpdateLayout();
 			else uiLayoutUpdates[i].Reset();
 		}
+		// Layout callbacks can change other views or attach new ones. Finalize
+		// their draw order only after all callbacks have finished.
+		for (auto& weak : uiLayoutUpdates) {
+			if (auto view = weak.TryGetPointer(); view && view->viewDrawListDirty) {
+				view->RebuildViewDrawList();
+				view->viewDrawListDirty = false;
+			}
+		}
 	}
 
 	void GameBase::UpdateUI() {

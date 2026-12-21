@@ -17,7 +17,6 @@ namespace xx {
             void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
-                RebuildDrawCache();
             }
             void TransUpdate() override {
                 ButtonBase::TransUpdate();
@@ -37,7 +36,6 @@ namespace xx {
             void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
-                RebuildDrawCache();
             }
             void TransUpdate() override {
                 ButtonBase::TransUpdate();
@@ -46,9 +44,10 @@ namespace xx {
             void Draw() override;
         private:
             std::vector<Shader_QuadData> hoverQuads, activeQuads, bodyQuads, indicatorActiveQuads, indicatorInactiveQuads;
-            Texture* iconTex{};
+            friend struct TaskBar;
+            Shared<Texture> iconTex;
             Shader_QuadData iconTexQuad{};
-            bool hasIconTex{};
+            bool active{};
         };
         struct PageButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x000c1111 };
@@ -57,7 +56,6 @@ namespace xx {
             void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
-                RebuildDrawCache();
             }
             void TransUpdate() override {
                 ButtonBase::TransUpdate();
@@ -79,6 +77,7 @@ namespace xx {
         DockEdge GetDockEdge() const { return dockEdge; }
         bool IsVertical() const { return dockEdge == DockEdge::Left || dockEdge == DockEdge::Right; }
         void ApplyLayout() override;
+        void TransUpdate() override;
         void RefreshLayout();
         void RegisterWindow(Window* window_);
         void UnregisterWindow(Window* window_);
@@ -101,6 +100,7 @@ namespace xx {
         int32_t OnMouseDown(int32_t) override { return 1; }
         int32_t OnMouseMove() override { return 1; }
         int32_t Update() override;
+        void UpdateLayout() override;
 
     private:
         struct Entry {
@@ -108,10 +108,11 @@ namespace xx {
             Weak<TaskButton> button;
         };
         std::vector<Entry> entries;
+        std::vector<Shader_QuadData> backgroundQuads;
         DockEdge dockEdge{ DockEdge::Bottom };
         size_t firstVisible{}, visibleCount{};
         XY lastWorkMin{}, lastWorkMax{};
-        bool hasWorkArea{};
+        bool hasWorkArea{}, inputAllowed{};
         bool initialized{}, refreshing{}, destroying{};
         bool layoutDirty{ true }, hasLayoutState{};
         Weak<Window> revealWindow;

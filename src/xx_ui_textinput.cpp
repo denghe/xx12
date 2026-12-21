@@ -134,6 +134,20 @@ namespace xx {
 		return *this;
 	}
 
+	TextInput& TextInput::SetColor(RGBA8 value) {
+		color = value;
+		if (!text.empty()) {
+			value.a = uint8_t(value.a * std::clamp(alpha, 0.f, 1.f));
+			for (auto& glyph : glyphs) glyph.color = value;
+		}
+		return *this;
+	}
+
+	void TextInput::ResetBlink() {
+		blinkTime = GameBase::instance->time;
+		blinkOn = true;
+	}
+
 	void TextInput::ApplyLayout() {
 		ApplyUIState(*this, lastState, GetState());
 		if (metricsDirty) ApplyText();
@@ -199,7 +213,7 @@ namespace xx {
 	TextInput& TextInput::SetCaretPosition(size_t position_, bool selecting_) {
 		caret = std::min(position_, text.size());
 		if (!selecting_) selectionAnchor = caret;
-		blinkTime = GameBase::instance->time;
+		ResetBlink();
 		EnsureCaretVisible();
 		RefreshContent();
 		return *this;
@@ -270,7 +284,7 @@ namespace xx {
 		else {
 			TextInputReplaceOffsets(advances, first_, last_, insertedAdvances);
 			advancesSorted = negativeAdvances == 0;
-			blinkTime = GameBase::instance->time;
+			ResetBlink();
 			EnsureCaretVisible();
 			RefreshContent();
 		}
@@ -298,7 +312,7 @@ namespace xx {
 			}
 		}
 		advancesSorted = negativeAdvances == 0;
-		blinkTime = GameBase::instance->time;
+		ResetBlink();
 		EnsureCaretVisible();
 		RefreshContent();
 	}
@@ -306,12 +320,18 @@ namespace xx {
 	void TextInput::RefreshContent() {
 		auto resolvedFont = Font();
 		auto contentSize = size - paddings.Total();
-		contentMin = worldMinXY + paddings.LeftBottom() * worldScale;
-		contentMax = contentMin + contentSize * worldScale;
-		contentVisible = resolvedFont && !advances.empty() && contentSize.x > 0 && contentSize.y > 0 && worldScale.x > 0 && worldScale.y > 0;
-		glyphs.clear();
-		contentDirty = false;
-		if (!contentVisible) return;
+		glyphs.Clear();
+		runs.Clear();
+		hasSelection = hasCaret = false;
+		if (!resolvedFont || advances.empty() || contentSize.x <= 0 || contentSize.y <= 0
+			|| worldScale.x <= 0 || worldScale.y <= 0) return;
+		auto contentMin = worldMinXY + paddings.LeftBottom() * worldScale;
+		auto contentMax = contentMin + contentSize * worldScale;
+		auto tint = [opacity = std::clamp(alpha, 0.f, 1.f)](RGBA8 c) {
+			c.a = uint8_t(c.a * opacity);
+			return c;
+		};
+		auto glyphColor = tint(text.empty() ? placeholderColor : color);
 		auto layoutScale = (double)fontSize / resolvedFont->fontSize;
 		auto s = (float)layoutScale;
 		auto lineHeight = resolvedFont->lineHeight * s;
@@ -333,28 +353,34 @@ namespace xx {
 				r->yoffset * s } * worldScale;
 			q.scale = worldScale * s;
 			if (TextInputClipQuad(q, contentMin, contentMax)) {
-				glyphs.push_back({ r->tex, q });
+				q.color = glyphColor;
+				if (runs.Empty() || runs.Back().tex != r->tex || runs.Back().count == Shader_Quad::maxNums)
+					runs.Emplace(BMTextQuadRun{ r->tex, glyphs.len, 0 });
+				++runs.Back().count;
+				glyphs.Emplace(q);
 			}
 		}
-		auto first = std::min(caret, selectionAnchor), last = std::max(caret, selectionAnchor);
-		auto clippedX = [&](double x) { return (float)std::clamp(x - scrollX, 0.0, (double)contentSize.x); };
-		auto left = clippedX(advances[first]), right = clippedX(advances[last]);
-		selectionPos = origin + XY{ left, 0 } * worldScale;
-		selectionSize = XY{ std::max(0.f, right - left), lineHeight } * worldScale;
-		left = clippedX(advances[caret]);
-		right = clippedX(advances[caret] + 2.0);
-		caretPos = origin + XY{ left, 0 } * worldScale;
-		caretSize = XY{ right - left, lineHeight } * worldScale;
+		auto& frame = GameBase::instance->whiteTex;
+		if (!focused || !frame) return;
+		auto rect = [&](Shader_QuadData& quad, double x0, double x1, RGBA8 c) {
+			auto left = float(std::clamp(x0 - scrollX, 0.0, double(contentSize.x)));
+			auto right = float(std::clamp(x1 - scrollX, 0.0, double(contentSize.x)));
+			if (left >= right) return false;
+			quad.Fill(frame, origin + XY{ left, 0 } * worldScale,
+				XY{ right - left, lineHeight } * worldScale / frame.Size(), 0, tint(c));
+			return TextInputClipQuad(quad, contentMin, contentMax);
+		};
+		auto [first, last] = std::minmax(caret, selectionAnchor);
+		hasSelection = first != last && rect(selectionQuad, advances[first], advances[last], selectionColor);
+		hasCaret = rect(caretQuad, advances[caret], advances[caret] + 2.0, caretColor);
 	}
 
 	void TextInput::EnsureCaretVisible() {
-		auto oldScrollX = scrollX;
 		auto width = (double)std::max(0.f, size.x - paddings.LeftRight());
 		auto x = advances[caret];
 		scrollX = std::clamp(scrollX, 0.0, std::max(0.0, (text.empty() ? 0.0 : advances.back()) + 2.0 - width));
 		if (x < scrollX) scrollX = x;
 		else if (x + 2.0 > scrollX + width) scrollX = std::max(0.0, x + 2.0 - width);
-		if (scrollX != oldScrollX) contentDirty = true;
 	}
 
 	bool TextInput::CanInput() const {
@@ -378,7 +404,7 @@ namespace xx {
 		g.SetUIKeyboardHandler(WeakFromThis((MouseEventHandlerNode*)this));
 		if (g.GetUIKeyboardHandler().pointer != this) return;
 		focused = true;
-		blinkTime = g.time;
+		ResetBlink();
 		FillTrans();
 		TryRegisterAutoUpdate();
 		onFocus();
@@ -531,8 +557,10 @@ namespace xx {
 				dragging = false;
 				SetToUIHandler(false);
 			}
-			else SetCaretPosition(MousePosToCaret(), true);
+			else if (auto pos = MousePosToCaret(); pos != caret) SetCaretPosition(pos, true);
+			else ResetBlink();
 		}
+		blinkOn = fmodf(g.time - blinkTime, 1.f) < 0.5f;
 		return 0;
 	}
 
@@ -546,32 +574,20 @@ namespace xx {
 		auto& g = *GameBase::instance;
 		auto colorMult = background.colorMult;
 		background.Draw();
-		if (!contentVisible) return;
-		auto tint = [&](RGBA8 c) {
-			c.a = (uint8_t)(c.a * alpha);
-			return c;
-		};
 		Shader_QuadExtra ex;
 		Shader_QuadExtra const* exPtr = nullptr;
 		if (colorMult != 1.f) {
 			ex.colorMult = colorMult;
 			exPtr = &ex;
 		}
-		auto drawRect = [&](XY pos, XY size, RGBA8 c) {
-			auto& frame = g.whiteTex;
-			Shader_QuadData q;
-			q.Fill(frame, pos, size / frame.Size(), 0, c);
-			if (TextInputClipQuad(q, contentMin, contentMax)) *g.Quad().Alloc(frame, 1, QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr) = q;
+		auto drawRect = [&](Shader_QuadData const& quad) {
+			*g.Quad().Alloc(g.whiteTex, 1, QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr) = quad;
 		};
-		if (focused && caret != selectionAnchor) {
-			drawRect(selectionPos, selectionSize, tint(selectionColor));
+		if (focused && hasSelection) drawRect(selectionQuad);
+		for (auto const& run : runs) {
+			auto out = g.Quad().Alloc(run.tex, run.count, QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr);
+			std::copy_n(glyphs.buf + run.offset, run.count, out);
 		}
-		auto c = tint(text.empty() ? placeholderColor : color);
-		for (auto const& glyph : glyphs) {
-			auto out = g.Quad().Alloc(glyph.texture, 1, QuadMode::Normal, QuadAnchorMode::TopLeft, exPtr);
-			*out = glyph.quad;
-			out->color = c;
-		}
-		if (focused && fmodf(g.time - blinkTime, 1.f) < 0.5f) drawRect(caretPos, caretSize, tint(caretColor));
+		if (focused && hasCaret && blinkOn) drawRect(caretQuad);
 	}
 }

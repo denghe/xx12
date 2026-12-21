@@ -15,3 +15,7 @@ target_link_libraries(hello PRIVATE
 )
 
 target_precompile_headers(hello REUSE_FROM xx12)
+
+add_executable(xx12_render_checks WIN32 EXCLUDE_FROM_ALL render_checks.cpp)
+target_link_libraries(xx12_render_checks PRIVATE xx12::xx12)
+target_precompile_headers(xx12_render_checks REUSE_FROM xx12)

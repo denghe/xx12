@@ -134,6 +134,7 @@ namespace xx {
         void* eventForDelay{};
 #endif
 
+        List<ZNode> viewDrawScratch;                        // Shared by clipped views during layout.
         List<ZNode> tmpZNodes;	                            // Temporary storage for sorting the node tree.
 		List<Weak<MouseEventHandlerNode>> tmpWNodes;	    // Temporary storage for traversing the node tree during event handling.
 
@@ -267,6 +268,7 @@ namespace xx {
         void HandleJoystickDisconnected(int jid);
         void UpdateUI();
         // Safe without a renderer. Also called before input dispatch and after user Update.
+        // In custom loops, call after UI mutations to finalize clipped draw lists before drawing.
         void UpdateUILayout();
         void BaseUpdate();
 

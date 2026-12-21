@@ -53,7 +53,7 @@ namespace xx {
 
 	void ScrollView::TransUpdate() {
 		MouseEventHandlerNode::TransUpdate();
-		scrollBarsDirty = true;
+		viewDrawListDirty = scrollBarsDirty = true;
 		UpdateBackground();
 		UpdateScrollBars();
 	}
@@ -325,13 +325,9 @@ namespace xx {
 		if (c->size == contentSize_) return;
 		c->size = contentSize_;
 		CalcDragLimit(contentSize_);
-		if (resetPosition_) {
-			c->position = basePos;
-			c->FillTransRecursive();
-		}
-		else if (UpdateContentPosition(c->position)) {
-			return;
-		}
+		if (resetPosition_) c->position = basePos;
+		else if (MoveContent(c->position)) return; // Clamping already refreshed the subtree.
+		c->FillTransRecursive();
 		UpdateScrollBars();
 	}
 
@@ -369,19 +365,38 @@ namespace xx {
 		}
 	}
 
+	void ViewDrawList::Rebuild(Node& content, Node* bar0, Node* bar1) {
+		nodes.Clear();
+		auto& scratch = GameBase::instance->viewDrawScratch;
+		assert(scratch.Empty());
+		auto append = [&] {
+			if (scratch.len > 1) scratch.StdSort(ZNode::LessThanComparer);
+			for (auto const& entry : scratch) nodes.Emplace(WeakFromThis(entry.n));
+			scratch.Clear();
+		};
+		FillZNodes(scratch, &content, false);
+		append();
+		if (bar0) FillZNodes(scratch, bar0, false);
+		if (bar1) FillZNodes(scratch, bar1, false);
+		append();
+	}
+
+	void ViewDrawList::Draw() const {
+		for (auto const& weak : nodes) {
+			if (auto node = weak.TryGetPointer()) node->Draw();
+		}
+	}
+
+	void ScrollView::RebuildViewDrawList() {
+		if (children.Empty()) drawList.nodes.Clear();
+		else drawList.Rebuild(*children[0], scrollBars[0].TryGetPointer(), scrollBars[1].TryGetPointer());
+	}
+
 	void ScrollView::Draw() {
 		background.Draw();
-		auto drawContent = [&] {
-			FillZNodes(tmpZNodes, children[0], false);
-			OrderByZDrawAndClear(tmpZNodes);
-			for (auto& bar : scrollBars) {
-				if (bar && bar->visible) FillZNodes(tmpZNodes, bar.GetPointer(), false);
-			}
-			if (!tmpZNodes.Empty()) OrderByZDrawAndClear(tmpZNodes);
-		};
-		if (scissorEnabled) DirectDrawTo(worldMinXY, worldSize, drawContent);
-		else drawContent();
-	};
+		if (scissorEnabled) DirectDrawTo(worldMinXY, worldSize, [&] { drawList.Draw(); });
+		else drawList.Draw();
+	}
 
 	void ScrollView::OnDescendantDrag(XY origin) {
 		OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);

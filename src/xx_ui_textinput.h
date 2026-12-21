@@ -1,6 +1,6 @@
 #pragma once
 #include "xx_ui_button.h"
-#include "xx_bmfont.h"
+#include "xx_bmtext.h"
 #include "xx_s9.h"
 #include "xx_shader_quad.h"
 
@@ -26,6 +26,8 @@ namespace xx {
 		TextInput& BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_ = 32);
 		TextInput& SetDefaults(TextInputDefaults const& cfg);
 		TextInput& Commit();
+		// Recolors cached text immediately. For direct color edits call FillTrans().
+		TextInput& SetColor(RGBA8 value);
 		TextInput& SetColorMult(float v);
 		S9& RefBackground() { return background; }
 
@@ -84,16 +86,12 @@ namespace xx {
 		S9 background;
 		// Content is clipped on the CPU; any parent scissor stays active.
 		// Cache only glyphs that intersect the content rectangle.
-		struct Glyph {
-			Texture* texture{};
-			Shader_QuadData quad;
-		};
-		std::vector<Glyph> glyphs;
-		XY contentMin{}, contentMax{};
-		XY selectionPos{}, selectionSize{}, caretPos{}, caretSize{};
-		// Coalesce layout, scroll and transform changes until Draw.
-		bool contentDirty{ true }, contentVisible{}, metricsDirty{};
+		List<Shader_QuadData> glyphs;
+		List<BMTextQuadRun> runs;
+		Shader_QuadData selectionQuad{}, caretQuad{};
+		bool hasSelection{}, hasCaret{}, blinkOn{}, metricsDirty{};
 
+		void ResetBlink();
 		bool CanInput() const;
 		void AssignText(std::u32string txt_);
 		void ReplaceText(size_t first_, size_t last_, std::u32string_view inserted_);

@@ -23,6 +23,7 @@ namespace xx {
 		void SetAppearance(DropDownListItemDefaults const& cfg);
 		void SetColorMult(float v) { RefSelectionMarker().colorMult = v; RefText().SetColorMult(v); }
 		void ApplyLayout() override;
+		void TransUpdate() override;
 		void Draw() override;
 		void SetHighLight(bool enable);
 		Image& RefSelectionMarker() { return At<Image>(0); }
@@ -33,6 +34,7 @@ namespace xx {
 		int32_t Update() override;
 	private:
 		bool markerSelected{};
+		Shader_QuadData highlightQuad;
 		RGBA8 markerColor{}, selectedMarkerColor{};
 	};
 

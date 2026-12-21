@@ -17,6 +17,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(XX12_BUILD_EXAMPLES "Build example projects" ON)
+option(XX12_BUILD_TOOLS "Build utility tools" ON)
 
 # --- Third-party dependencies ---
 
@@ -225,6 +226,10 @@ target_link_libraries(xx12 PUBLIC
     windowscodecs
     shell32
 )
+
+if(XX12_BUILD_TOOLS)
+    add_subdirectory(tools)
+endif()
 
 if(XX12_BUILD_EXAMPLES)
     add_subdirectory(examples)

@@ -50,6 +50,7 @@ namespace xx {
 		worldSize = worldMaxXY - worldMinXY;
 
 		TransUpdate();
+		InvalidateViewDrawList();
 	}
 
 	bool Node::IsVisible() const {
@@ -97,6 +98,7 @@ namespace xx {
 	};
 
 	void Node::SetVisibleRecursive(bool visible_) {
+		if (visible != visible_) InvalidateViewDrawList();
 		visible = visible_;
 		for (auto& c : children) {
 			c->SetVisibleRecursive(visible_);
@@ -118,9 +120,12 @@ namespace xx {
 	}
 
 	void Node::SetScissorRecursive(Weak<Node> scissor_) {
+		InvalidateViewDrawList();
 		scissor = scissor_;
+		InvalidateViewDrawList();
 		for (auto& c : children) {
-			c->SetScissorRecursive(scissor_);
+			// Reparenting a subtree must preserve its nested clipping scopes.
+			if (c->scissor.TryGetPointer() != this) c->SetScissorRecursive(scissor_);
 		}
 	}
 
@@ -150,6 +155,7 @@ namespace xx {
 	void Node::SwapRemove() {
 		assert(parent);
 		assert(parent->children[indexAtParentChildren].pointer == this);
+		InvalidateViewDrawList();
 		auto i = parent->children.Back()->indexAtParentChildren = indexAtParentChildren;
 		indexAtParentChildren = -1;
 		auto p = parent.GetPointer();

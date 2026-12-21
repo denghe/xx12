@@ -183,7 +183,7 @@ namespace xx {
             RGBA8 clearColor = {}, UINT mipLevels = 1);
         D3D12_RESOURCE_DESC GetDesc() const;
         void Upload(void const* data, UINT rowPitch, UINT mipLevel = 0);
-        void Read(void* dst, UINT rowPitch, UINT x, UINT y, UINT width, UINT height) const;
+        void Read(void* dst, UINT rowPitch, UINT x, UINT y, UINT width, UINT height, UINT mipLevel = 0) const;
     };
     // Release copies of the swapchain texture before resize or output changes.
     DX12Texture DX12GetOutputTexture();
@@ -277,6 +277,7 @@ namespace xx {
         void DrawIndexed(UINT indexCount, UINT instanceCount = 1, UINT startIndex = 0);
         void Reset();
     private:
+        friend struct Texture;
         struct Impl;
         std::unique_ptr<Impl> impl;
     };
@@ -371,7 +372,10 @@ namespace xx {
         void Make(XY size_, bool hasAlpha_ = true);
         void SetParm(TextureFilter minFilter, TextureFilter magFilter, TextureWrap sWrap, TextureWrap tWrap);
         void SetParm(TextureFilter minmagFilter = TextureFilter::Nearest, TextureWrap stWrap = TextureWrap::Clamp);
-        void TryGenerateMipmap();
+        // After finishing render-to-texture, rebuild lower levels from mip 0 on the GPU.
+        // levels includes the base level and defaults to the full chain down to 1x1.
+        // Supports single-sample R8/RGBA8 UNORM. Other formats and active targets are skipped.
+        void TryGenerateMipmap(UINT levels = UINT_MAX);
     };
 
     inline void DX12BindTexture(UINT slot, Texture const& texture) {

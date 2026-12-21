@@ -18,7 +18,6 @@ namespace xx {
             void RebuildDrawCache();
             void ApplyLayout() override {
                 if (onStateChanged) ApplyUIState(*this, lastState, GetState());
-                RebuildDrawCache();
             }
             void TransUpdate() override {
                 ButtonBase::TransUpdate();
@@ -87,6 +86,7 @@ namespace xx {
 
     private:
         S9 background;
+        Shader_QuadData modalShade;
         friend struct TaskBar;
         friend struct Node;
         State state{ State::Normal }, beforeMinimize{ State::Normal };

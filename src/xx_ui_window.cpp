@@ -4,14 +4,6 @@
 
 namespace xx {
     namespace {
-        void UIWindowRect(XY pos, XY size, RGBA8 color, float alpha, float radians = 0.f, XY anchor = {}) {
-            auto& g = *GameBase::instance;
-            auto& frame = g.whiteTex;
-            if (!frame.tex || size.x <= 0 || size.y <= 0) return;
-            color.a = uint8_t(color.a * std::clamp(alpha, 0.f, 1.f));
-            g.Quad().Draw(*frame.tex, frame.uvRect, pos, anchor,
-                size / XY{ float(frame.uvRect.w), float(frame.uvRect.h) }, radians, 1.f, color);
-        }
         void UIWindowZRange(Node& node, int64_t& min, int64_t& max) {
             min = std::min(min, node.z);
             max = std::max(max, node.z);
@@ -54,6 +46,7 @@ namespace xx {
             hasWindows = true;
             auto w = static_cast<Window*>(child.pointer);
             if (!windowLimit || !eligible(w)) {
+                if (w->culled) w->InvalidateViewDrawList();
                 w->culled = false;
             } else if (w->culled) {
                 if (!highestCulled || higher(w, highestCulled)) highestCulled = w;
@@ -73,7 +66,10 @@ namespace xx {
             }
             if (windows.size() > windowLimit)
                 std::nth_element(windows.begin(), windows.begin() + windowLimit, windows.end(), higher);
-            for (size_t i = 0; i < windows.size(); ++i) windows[i]->culled = i >= windowLimit;
+            for (size_t i = 0; i < windows.size(); ++i) {
+                if (windows[i]->culled != (i >= windowLimit)) windows[i]->InvalidateViewDrawList();
+                windows[i]->culled = i >= windowLimit;
+            }
         }
         return hasWindows;
     }
@@ -303,6 +299,12 @@ namespace xx {
     void Window::TransUpdate() {
         MouseEventHandlerNode::TransUpdate();
         background.SyncNode(worldMinXY, size, worldScale, alpha);
+        if (modal) {
+            auto& g = *GameBase::instance;
+            auto color = chrome.modalShadeColor;
+            color.a = uint8_t(color.a * std::clamp(alpha, 0.f, 1.f));
+            if (g.whiteTex) modalShade.Fill(g.whiteTex, g.worldMinXY, g.windowSize / g.whiteTex.Size(), 0, color);
+        }
         if (initialized && lastContentSize != RefContent().size) {
             lastContentSize = RefContent().size;
             onResized();
@@ -320,6 +322,7 @@ namespace xx {
             culled = wasCulled;
             return;
         }
+        if (wasCulled) InvalidateViewDrawList();
         auto min = z, max = z;
         UIWindowZRange(*this, min, max);
         int64_t otherMax = std::numeric_limits<int64_t>::min();
@@ -566,7 +569,7 @@ namespace xx {
 
     void Window::Draw() {
         auto& g = *GameBase::instance;
-        if (modal) UIWindowRect(g.worldMinXY, g.windowSize, chrome.modalShadeColor, alpha);
+        if (modal && g.whiteTex) *g.Quad().Alloc(g.whiteTex, 1, QuadMode::Normal, QuadAnchorMode::TopLeft) = modalShade;
         background.Draw();
     }
 

@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_node.h"
 #include "xx_frame.h"
+#include "xx_shader_quad.h"
 
 namespace xx {
 
@@ -17,7 +18,7 @@ namespace xx {
 
 		Frame frame;
 		XY fixedScale{};			// Local fit scale in source axes, before rotation and worldScale.
-		RGBA8 color{ RGBA8_White };	// Tint. Default stays visible when Init is not called.
+		RGBA8 color{ RGBA8_White };	// Tint. Call FillTrans() after direct color/alpha changes.
 		float radians{};
 		float colorMult{ 1.f };
 		bool keepAspect{ true };	// Stored so the fit policy survives later RebuildScale calls.
@@ -48,7 +49,11 @@ namespace xx {
 		// Legacy calls also set the policy for subsequent frame and layout changes.
 		void RebuildScale(bool keepAspect_) { SetKeepAspect(keepAspect_); }
 		void ApplyLayout() override;
+		void TransUpdate() override;
 		void Draw() override;
+	private:
+		Shader_QuadData cachedQuad;
+		void FitScale();
 	};
 
 }

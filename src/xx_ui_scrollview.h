@@ -27,6 +27,14 @@ namespace xx {
 		void RefreshParts(bool force);
 	};
 
+	// A clipped view owns a separate draw order. Overlay bars always follow
+	// content, even if a child already uses the highest possible z.
+	struct ViewDrawList {
+		List<Weak<Node>> nodes;
+		void Rebuild(Node& content, Node* bar0, Node* bar1 = nullptr);
+		void Draw() const;
+	};
+
 	// Align content to the top-left corner.
 	struct ScrollView : MouseEventHandlerNode, Scissor {
 		static constexpr uint32_t cTypeId{ 0x00000411 };
@@ -106,7 +114,6 @@ namespace xx {
 		void CalcDragLimit(XY const& contentSize_);
 		bool UpdateContentPosition(XY pos);
 
-		List<ZNode> tmpZNodes;
 		virtual void Draw() override;
 
 		XY mouseDownPos{}, mouseLastPos{};
@@ -117,6 +124,8 @@ namespace xx {
 		virtual int32_t Update() override;
 
 	private:
+		ViewDrawList drawList;
+		void RebuildViewDrawList() override;
 		bool scissorEnabled{ true };
 		struct DragSample {
 			XY movement;

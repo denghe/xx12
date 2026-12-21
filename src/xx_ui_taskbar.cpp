@@ -37,32 +37,6 @@ namespace xx {
             auto dst = g.Quad().Alloc(whiteTex, int32_t(quads.size()), QuadMode::Normal, anchorMode);
             std::copy_n(quads.data(), quads.size(), dst);
         }
-        void UITaskBarRect(XY position, XY size, RGBA8 color, float alpha, float angle = 0.f, XY anchor = {}) {
-            auto& g = *GameBase::instance;
-            auto& frame = g.whiteTex;
-            if (!frame.tex || size.x <= 0.f || size.y <= 0.f) return;
-            color.a = uint8_t(color.a * std::clamp(alpha, 0.f, 1.f));
-            // The default UI blend uses premultiplied alpha.
-            color.r = uint8_t(uint32_t(color.r) * color.a / 255);
-            color.g = uint8_t(uint32_t(color.g) * color.a / 255);
-            color.b = uint8_t(uint32_t(color.b) * color.a / 255);
-            g.Quad().Draw(*frame.tex, frame.uvRect, position, anchor,
-                size / XY{ float(frame.uvRect.w), float(frame.uvRect.h) }, angle, 1.f, color);
-        }
-        void UITaskBarRound(Node const& node, XY pos, XY size, RGBA8 color, float opacity, float radius = 4.f) {
-            radius = std::min(radius, std::min(size.x, size.y) * .5f);
-            auto rect = [&](XY p, XY s) { UITaskBarRect(node.trans()(p), s * node.worldScale, color, opacity); };
-            if (radius <= 0.f) { rect(pos, size); return; }
-            rect(pos + XY{ 0, radius }, { size.x, size.y - radius * 2 });
-            constexpr int32_t steps = 4;
-            for (int32_t i = 0; i < steps; ++i) {
-                auto y = radius * (i + .5f) / steps;
-                auto inset = radius - std::sqrt(std::max(0.f, radius * radius - (radius - y) * (radius - y)));
-                auto strip = XY{ size.x - inset * 2, radius / steps };
-                rect(pos + XY{ inset, radius * i / steps }, strip);
-                rect(pos + XY{ inset, size.y - radius * (i + 1) / steps }, strip);
-            }
-        }
         bool UITaskBarAttached(Node const* node) {
             for (; node; node = node->parent.TryGetPointer()) {
                 if (!node->IsShown() || !node->enabled) return false;
@@ -101,6 +75,7 @@ namespace xx {
         for (auto const& entry : pending) if (auto window = entry.window.Lock()) RegisterWindow(window.pointer);
         RefreshLayout();
         TryRegisterAutoUpdate();
+        TryRegisterLayoutUpdate();
         return *this;
     }
 
@@ -206,6 +181,7 @@ namespace xx {
         if (maxZ_ < std::numeric_limits<int64_t>::max() - 3 && z <= maxZ_ + 1) {
             z = maxZ_ + 2;
             for (auto& child : children) if (child) child->z = z + 1;
+            InvalidateViewDrawList();
         }
         layoutDirty = true;
         if (IsManaged(window_)) revealWindow = WeakFromThis(window_);
@@ -425,9 +401,52 @@ namespace xx {
         return 0;
     }
 
-    void TaskBar::Draw() {
+    void TaskBar::UpdateLayout() {
+        if (!parent || !IsShown()) return;
+        auto& g = *GameBase::instance;
+        auto allowed = g.IsUIInputAllowed(this);
+        auto changed = inputAllowed != allowed;
+        if (changed) {
+            inputAllowed = allowed;
+            RefStartButton().RebuildDrawCache();
+            RefPreviousButton().RebuildDrawCache();
+            RefNextButton().RebuildDrawCache();
+        }
+        // Visible tasks usually share one window parent. Resolve the highest
+        // eligible z once, including unmanaged siblings and ties.
+        std::optional<int64_t> top;
+        auto eligible = [&](Window* w) {
+            return !w->IsClosed() && !w->IsMinimized() && w->IsShown() && g.IsUIInputAllowed(w);
+        };
+        auto end = std::min(entries.size(), firstVisible + visibleCount);
+        for (auto i = firstVisible; i < end; ++i) {
+            auto button = entries[i].button.TryGetPointer();
+            if (!button) continue;
+            if (changed) button->RebuildDrawCache();
+            button->active = false;
+            auto w = entries[i].window.TryGetPointer();
+            if (!w || !eligible(w)) continue;
+            if (w->parent != parent) {
+                button->active = w->IsActive();
+                continue;
+            }
+            if (!top) {
+                top = w->z;
+                for (auto& child : parent->children) {
+                    if (child && child->z > *top && child->IsBaseOf<Window>()
+                        && eligible(static_cast<Window*>(child.pointer))) top = child->z;
+                }
+            }
+            button->active = w->z == *top;
+        }
+    }
+
+    void TaskBar::TransUpdate() {
+        MouseEventHandlerNode::TransUpdate();
+        inputAllowed = GameBase::instance->IsUIInputAllowed(this);
+        backgroundQuads.clear();
         auto const& cfg = style;
-        UITaskBarRect(worldMinXY, worldSize, cfg.backgroundColor, alpha);
+        UITaskBarAppendRect(backgroundQuads, worldMinXY, worldSize, cfg.backgroundColor, alpha);
         XY borderPosition{}, borderSize{ size.x, std::min(1.f, size.y) };
         switch (dockEdge) {
         case DockEdge::Bottom: borderPosition.y = size.y - borderSize.y; break;
@@ -438,7 +457,11 @@ namespace xx {
             break;
         case DockEdge::Right: borderSize = { std::min(1.f, size.x), size.y }; break;
         }
-        UITaskBarRect(trans()(borderPosition), borderSize * worldScale, cfg.borderColor, alpha);
+        UITaskBarAppendRect(backgroundQuads, trans()(borderPosition), borderSize * worldScale, cfg.borderColor, alpha);
+    }
+
+    void TaskBar::Draw() {
+        UITaskBarFlush(backgroundQuads);
     }
 
     void TaskBar::StartButton::RebuildDrawCache() {
@@ -458,8 +481,8 @@ namespace xx {
 
     void TaskBar::StartButton::Draw() {
         if (!parent) return;
-        auto allowed = GameBase::instance->IsUIInputAllowed(this);
-        if (allowed && (focused || hovered)) UITaskBarFlush(hoverQuads);
+        auto allowed = static_cast<TaskBar*>(parent.GetPointer())->inputAllowed;
+        if (allowed && enabled && (focused || hovered)) UITaskBarFlush(hoverQuads);
         UITaskBarFlush(iconQuads);
     }
 
@@ -474,8 +497,7 @@ namespace xx {
         bodyQuads.clear();
         indicatorActiveQuads.clear();
         indicatorInactiveQuads.clear();
-        iconTex = {};
-        hasIconTex = false;
+        iconTex.Reset();
         auto w = window.TryGetPointer();
         if (!w || w->IsClosed() || !parent) return;
         auto const& cfg = static_cast<TaskBar*>(parent.GetPointer())->style;
@@ -493,7 +515,6 @@ namespace xx {
             auto tint = uint8_t(255 * std::clamp(opacity, 0.f, 1.f));
             iconTex = icon.tex;
             iconTexQuad.Fill(icon.uvRect, trans()(center), XY{ factor, factor } * worldScale, 0.f, RGBA8{ tint, tint, tint, tint });
-            hasIconTex = true;
         }
         else {
             auto origin = center - XY{ extent, extent * .8f } * .5f;
@@ -521,11 +542,10 @@ namespace xx {
         auto w = window.TryGetPointer();
         if (!w || w->IsClosed() || !parent) return;
         auto& g = *GameBase::instance;
-        auto allowed = g.IsUIInputAllowed(this);
-        auto active = w->IsActive();
+        auto allowed = static_cast<TaskBar*>(parent.GetPointer())->inputAllowed;
         if (active) UITaskBarFlush(activeQuads);
-        else if (allowed && (focused || hovered)) UITaskBarFlush(hoverQuads);
-        if (hasIconTex && iconTex) *g.Quad().Alloc(iconTex, 1, QuadMode::Normal, QuadAnchorMode::Center) = iconTexQuad;
+        else if (allowed && enabled && (focused || hovered)) UITaskBarFlush(hoverQuads);
+        if (iconTex) *g.Quad().Alloc(iconTex, 1, QuadMode::Normal, QuadAnchorMode::Center) = iconTexQuad;
         else UITaskBarFlush(bodyQuads);
         UITaskBarFlush(active ? indicatorActiveQuads : indicatorInactiveQuads);
     }
@@ -549,7 +569,7 @@ namespace xx {
 
     void TaskBar::PageButton::Draw() {
         if (!parent) return;
-        auto allowed = GameBase::instance->IsUIInputAllowed(this);
+        auto allowed = static_cast<TaskBar*>(parent.GetPointer())->inputAllowed;
         if (allowed && enabled && (focused || hovered)) UITaskBarFlush(hoverQuads);
         UITaskBarFlush(iconQuads, QuadAnchorMode::Center);
     }

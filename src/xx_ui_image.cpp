@@ -44,6 +44,11 @@ namespace xx {
 	}
 
 	void Image::RebuildScale() {
+		FitScale();
+		Image::TransUpdate();
+	}
+
+	void Image::FitScale() {
 		if (!frame.uvRect.w || !frame.uvRect.h) {
 			fixedScale = 0;
 			return;
@@ -55,17 +60,22 @@ namespace xx {
 	void Image::ApplyLayout() {
 		// A parent or a layouter may change size before the next transform pass, so the draw scale
 		// has to be refit here instead of relying on every caller to call RebuildScale in time.
-		RebuildScale();
+		FitScale();
+	}
+
+	void Image::TransUpdate() {
+		auto tint = color;
+		tint.a = uint8_t(std::lround(std::clamp(float(color.a) * alpha, 0.f, 255.f)));
+		// Quad scales before rotating, so express non-uniform world scale in source axes.
+		cachedQuad.Fill(frame.uvRect, worldMinXY + worldSize * 0.5f,
+			ImageAxes(worldScale, radians) * fixedScale, radians, tint);
 	}
 
 	void Image::Draw() {
-		if (!frame.tex || !frame.uvRect.w || !frame.uvRect.h) return;
-		auto const a = uint8_t(std::lround(std::clamp(float(color.a) * alpha, 0.f, 255.f)));
-		// Quad scales before rotating, so express non-uniform world scale in source axes.
-		GameBase::instance->Quad().Draw(*frame.tex, frame.uvRect
-			, worldMinXY + worldSize * 0.5f, 0.5f
-			, ImageAxes(worldScale, radians) * fixedScale, radians, colorMult
-			, { color.r, color.g, color.b, a });
+		if (!frame.tex || !cachedQuad.texRect.w || !cachedQuad.texRect.h) return;
+		Shader_QuadExtra ex;
+		ex.colorMult = colorMult;
+		*GameBase::instance->Quad().Alloc(frame.tex, 1, QuadMode::Normal, QuadAnchorMode::Center,
+			colorMult == 1.f ? nullptr : &ex) = cachedQuad;
 	}
-
 }
