@@ -1,0 +1,139 @@
+﻿# Robokill GPT-63
+
+本项目从同目录的 `robokill.swf` 移植到 C++23 / xx12，使用 800×600 舞台。运行时读取 `assets/` 中的图像和 24 kbps Opus 音频，无需 Flash Player。
+
+## 构建
+
+在仓库根目录的 VS Developer PowerShell 中运行
+
+```powershell
+cmake -S . -B cmake-build-release -G Ninja -DXX12_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build-release --target robokill_gpt63
+.\cmake-build-release\examples\robokill_gpt63\robokill_gpt63.exe
+```
+
+## 游戏操作
+
+- 标题页按 Enter 或点击 START。上下键选档，Enter、数字键 1～5 或点击槽位开始。
+- 使用 WASD 或方向键移动，鼠标瞄准，按住左键让已装备的枪械按各自射速开火。数字键 1～5 或 Q/E 可把拥有且等级足够的武器换到第一枪位。清敌后朝门口移动，金色钥匙可开锁。
+- 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。暂停后按 S 保存并返回选档页。
+- 五个槽位分别保存到 `%LOCALAPPDATA%\xx12\Robokill\profile0.sav` 至 `profile4.sav`。磁盘序号从 0 开始。
+- 点击 EDIT 或按 F2 / N 修改名称。最多 20 个大写英文字母、数字或空格。Backspace 退格，Enter 确认，Esc 取消。为空槽保存名称会创建初始进度。
+- 点击 DELETE 或按 Delete 后核对槽号和名称。Y、Enter 或弹窗中的 DELETE 确认，N、Esc 或 CANCEL 取消。空槽禁用删除。
+
+## 商店、装备与通关
+
+- 第一关从出生点向上再向右走到商店图标。离开图标后再次靠近可以重新开店。同一关内，货架首次生成后保留 6000 个游戏逻辑步，约为 60 秒。
+- 把商品拖到空背包格或合适的空装备槽购买。把自己的物品拖到货架上出售。购买价是出售价值的 7 倍。悬停查看等级、属性与价格。拖到格子外取消操作。
+- 背包有 28 格，装备区上方有 4 个枪位，下方有 4 个辅助槽。支持五类武器、每类三档，以及护盾、充能、额外现金、复仇、寻宝和应急修复。背包满时可先装备或出售物品，再回来拾取。
+- 按 M 查看目标和当前位置。清完房间后，点击已激活的传送点或商店图标可返回对应房间。第 3、5、8、9 关分别需要完成 4、3、4、4 个不同房间的目标。目标房间须清除敌人、避过剩余敌弹并打开宝箱。第 10 关还要击败十波增援。
+- 结算页按 Enter 或点击 NEXT MISSION 进入下一关。保留角色、现金和装备，重置地图、钥匙和货架。按 Esc 返回选档，再次读档会恢复结算页。最后一关可选择 REPLAY，带着角色和装备重玩。
+
+## 数据和物理
+
+`room_data.h` 收录 10 张地图的 465 个房间及 104 套地板布局。坐标按原版 15×11 网格、每格 52 像素导入。地面单位受坑洞和障碍物阻挡，飞行单位可越过坑洞。普通子弹遇到实体障碍会停止，激光在目标位置判定命中。木箱可击碎，油罐可连锁引爆。
+
+战斗按原版 `GameSceneStack.update` 每 10 毫秒执行一步，每帧最多补算 5 步。`attacks.cpp` 对照敌人及子弹类实现开火窗口、伤害倍率、生命值和各关难度。`motion.cpp` 对照 `PathfindToPoint`、`moveTowardsPlayer`、`moveRandomly` 和惯性参数实现矩形寻路。`inventory.cpp` 处理交易、掉落和装备。`missions.cpp` 处理地图、目标及结算。掉落概率和升级经验已按 `PickupBase.maybeCreatePickup`、`EnemyBase.experience` 和 `PlayerBase.experienceForLevel` 校准。
+
+主角的炮身和头部跟随鼠标，腿部是独立的坦克式底盘。原版在有移动输入时用移动向量设置 `PlayerLegs.baseRotation`，每逻辑步最多转 2 度，停止输入后保留朝向并冻结步行动画。当前移植使用原版 20 张 `player_legs` 序列帧、独立腿部角度、惯性移动和独立炮身旋转。
+
+武器挂点直接按 `PlayerBase.as` 的 `offsetsX=[6,-6,16,-16]`、`offsetsY=[14,14,16,16]` 和 `tformed()` 计算。原版 `baseRotation` 是鼠标方向减 90 度，炮图以炮口反方向为锚点，0、2 号挂点水平翻转。升级页按 `InventoryScreen.LevelUp.as` 的 HUD tick 显示 `shieldCount` 和 `damageCount`，并在第 140 tick 显示该等级新解锁的武器。这里没有加入原版不存在的属性选择分支。掉落图标保留原版 `PickupBase._update` 的速度衰减，并按 `properPluginCount()` 显示 `uncommon_glow` 或 `rare_glow`。
+
+版本 3 存档可读取旧存档的已解锁武器。五槽独立保存角色、装备、背包、货架、已开锁的门、已清房间、地面掉落、已领取奖励和通关目标。重进已清房间不会刷新守敌。障碍物、未清房间的战斗和末关未完成的增援序列会重建。
+
+构建直接使用已生成的数据。如要重新导出，先用 FFDec 将 scripts 导出到临时目录，再执行
+
+```powershell
+python examples/robokill_gpt63/tools/generate_rooms.py "$env:TEMP/robokill_scripts/scripts/Levels"
+```
+
+`prepare_assets.py` 记录图像复制和音效转码步骤。重复使用的位图会由 FFDec 以数字 ID 导出。
+
+## 隐藏桌面回归测试
+
+```powershell
+python examples/robokill_gpt63/tools/run_hidden_interaction.py 50 cmake-build-release/robokill-interaction.log cmake-build-release/examples/robokill_gpt63/robokill_gpt63.exe
+```
+
+测试程序为子进程指定临时 LOCALAPPDATA 和独立 Win32 桌面。它向游戏窗口发送键盘和鼠标消息，核验五槽操作、碰撞、清障、失败重试、拖放买卖、换装、传送、掉落与重启恢复。启动时检查指定攻击的发射步数、伤害、弹速和武器射速，并对每个房间模拟 300 步。
+
+从空的临时存档开始连续测试十关
+
+```powershell
+python examples/robokill_gpt63/tools/run_hidden_campaign.py cmake-build-release/examples/robokill_gpt63/robokill_gpt63.exe cmake-build-release/robokill-campaign.log
+```
+
+该脚本只允许隐藏桌面、`--headless`、`--trace-input` 和新建的测试目录。它不预置武器、金钱、等级或任务目标。角色按实际击杀经验升级，货架和掉落按正常概率生成，失败会按原流程重试。最终日志应包含 `PASS`、十次按顺序的 `COMPLETE` 和每次升级时的等级。
+
+十关结算用例仍保留，用于快速覆盖十个结算分支。它使用预置进度和强化角色，不替代上面的新档连续流程。
+
+调试时可使用 `--state game|saves|map|inventory|paused|help|credits|story`、`--slot 1..5`、`--episode 0..9`、`--room X,Y` 和 `--weapon 1..5`。直接进入游戏会写入所选槽位，请使用独立的测试目录。`--reset-save` 打开所选槽位的确认弹窗。`--trace-input` 开启状态记录，F10 将渲染后缓冲区保存到测试存档目录的 `backbuffer.png`。
+
+自动压力驱动使用隐藏桌面、独立存档和普通窗口消息。它会持续移动、瞄准、开火、清理障碍、收集掉落并经过正常出口和房间构建流程。`--autoplay-cheat` 只在测试进程中启用低护盾回满和清房后的自动出口辅助，`--crash-test-after N` 用于在第 N 个逻辑步主动触发异常以验证日志。
+
+后台回归可以用 `--speed 10` 将逻辑步进提高到十倍。默认值为 `1`，允许范围是 `0.1` 到 `100`。该参数只改变逻辑 tick 的补算速度，渲染和存档格式保持不变。
+
+```powershell
+python examples/robokill_gpt63/tools/run_hidden_autoplay.py `
+  cmake-build-release/examples/robokill_gpt63/robokill_gpt63.exe `
+  cmake-build-release/robokill-autoplay.log 10
+```
+
+该脚本先做一次受控异常回归，再进行长时自动游玩。它检查 `robokill-crash.log` 最多保留 64 条尾部 checkpoint，并从状态遥测核对四个武器挂点和敌人主体动画偏移。
+
+矩阵模式可以按 CPU 核心并发启动多个独立个体。每个个体使用自己的隐藏桌面、临时存档、`--instance` 标识、interaction 日志和 crash 日志。
+
+```powershell
+python examples/robokill_gpt63/tools/run_hidden_matrix.py `
+  cmake-build-release/examples/robokill_gpt63/robokill_gpt63.exe `
+  cmake-build-release/robokill-matrix.json `
+  --jobs 8 --seconds 30
+```
+
+默认矩阵会组合不同速度、敌人密度和四枪配置。可以用 JSON 数组替换默认矩阵，每项使用 `name`、`speed`、`density` 和 `loadout`。加入 `--crash-test-after 200` 会让每个个体主动触发一次异常，汇总报告会记录每个 crash 日志的大小、尾部 checkpoint 数量和最后一条记录。
+
+## 多开与设备恢复
+
+矩阵默认每个 EXE 名字分配至多 8 个用例。父进程按组复制程序，所有副本都从原始 EXE 的目录加载资源。每批文件名独立，所有进程退出后清理副本。超过 8 个并发任务时，默认每次提交间隔 0.1 秒。下例将四个配置各重复五次，按 8、8、4 分组并立即启动。
+
+```powershell
+$exe = "cmake-build-debug/examples/robokill_gpt63/robokill_gpt63.exe"
+python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug/rk20.json --jobs 20 --repeat 5 --seconds 35 --stagger 0 --per-image 8
+python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug/rk20-remove.json --jobs 20 --repeat 5 --seconds 16 --stagger 0 --device-loss-after 500
+
+# 强制所有进程使用 DXGI 适配器 0，并以十倍逻辑速度长时间运行
+python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug/rk50-amd.json --matrix examples/robokill_gpt63/tools/amd10x.json --repeat 50 --jobs 50 --same-exe --shared-desktop --stagger 0 --adapter-index 0 --device-loss-after 500 --seconds 600
+```
+
+报告中的 `images` 列出各副本分配的用例数，`peakPlaying` 和 `allPlayingSeconds` 根据自动游玩区间统计峰值和所有用例共同运行的秒数。`launchSpanSeconds` 记录各工作进程开始启动游戏的时间跨度。报告旁的 `-artifacts` 目录保留各实例的日志。每批使用不同的报告名可避免混入旧日志。
+
+要让所有进程直接运行同一个 Debug EXE，可用 `--same-exe`。这个选项与 `--per-image` 互斥，原程序和原日志都保留在原目录，报告仅收集本轮新增的引擎错误。下例在一个隐藏桌面上同时启动 50 份，每个进程有独立的临时存档。五组配置各跑十份，每份游玩 610 秒。
+
+```powershell
+python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug/rk50.json `
+  --matrix examples/robokill_gpt63/tools/stress50.json --repeat 10 --jobs 50 `
+  --same-exe --shared-desktop --stagger 0 --seconds 610
+```
+
+同一 EXE 的多个进程可能使用不同显卡。AMD 驱动的 DxcCache 在默认目录中复用了固定的十个缓存槽。最小 DX12 探针在同一缓存目录启动 12 份时只有 10 份成功，给每份进程设置独立的 `AMD_SHADER_DISK_CACHE_PATH` 后 12/12 成功，并且每个目录都产生独立的 `.parc` 文件。Robokill 默认启用这个进程级目录，目录名由当前 EXE 名称和 16 位随机串组成，放在当前隔离存档的上级目录中。矩阵的 `--amd-cache isolated` 仍可显式记录该模式。它依赖 AMD 驱动支持这个环境变量。
+
+引擎按 DXGI 的枚举顺序尝试硬件适配器，默认对每张卡最多尝试 3 次。设备创建失败后会继续尝试下一张卡。隐藏测试开启 `--headless --trace-input` 时，`adapter.log` 按顺序记录 PID、适配器编号、厂商、设备 ID、LUID、尝试次数和 HRESULT。矩阵将其归档为每个实例的 `.adapter.log`，并在 JSON 中汇总 `initialVendors`。AMD 为 `0x1002`，Intel 为 `0x8086`。检查各显卡的 3D 计数器和各实例的逻辑步数，可以确认实际吞吐量。
+
+Intel UHD 770 用最小 DX12 探针在共享缓存目录和独立缓存目录各启动 12 份，均为 12/12 成功。当前没有发现 AMD 这类十槽设备创建失败。
+
+若要区分短时卡顿和窗口持续无响应，可用 `--message-timeout-ms 8000` 允许单次窗口消息等待 8 秒。默认等待 1500 毫秒。即使放宽超时，超过 1500 毫秒后才成功的消息仍会记入 `slowMessages`。发送失败会记录 Win32 返回码和耗时，驱动脚本主动结束的进程会标记 `terminatedByHarness`。
+
+标题页诊断脚本专门测试同名启动，默认用一个副本开 12 份，仍使用隐藏桌面和独立存档。第一条命令按顺序暂停并记录设备状态，第二条持续绘制标题页。
+
+```powershell
+python examples/robokill_gpt63/tools/run_hidden_startup.py $exe cmake-build-debug/title-stages --pause font assets uploaded layout recorded drawn presented retired --hold 1 --observe 4
+python examples/robokill_gpt63/tools/run_hidden_startup.py $exe cmake-build-debug/title-live --count 20 --pause --observe 10
+```
+
+`uploaded`、`drawn`、`retired` 会分别等待 GPU 完成资源上传、场景绘制和显示提交。其余暂停点只暂停 CPU，每 20 毫秒检查设备状态和放行信号，30 秒超时。可加 `--variant no-save` 跳过存档选择、`--variant no-sdf` 跳过标题圆角矩形，或用 `--per-image 8` 做改名对照。探针只在隔离测试目录下配合 `--headless --trace-input` 生效。
+
+渲染期间确认设备丢失后，游戏释放旧设备引用，重建交换链、着色器、字体和纹理，在原进程继续。连续两次恢复后，若距上次设备丢失不超过 30 秒且再次失败，则保留致命错误诊断。存档目录下的 `device-recovery.log` 记录原因、PID、逻辑步、角色及战斗状态。设置环境变量 `ROBOKILL_DRED=1` 可启用 DRED 和调试层。受控测试通过 `ID3D12Device5::RemoveDevice` 移除测试进程的设备，并核对恢复前后的状态和后续逻辑步。
+
+## 崩溃现场
+
+程序启动时安装 Windows 未处理异常和 `std::terminate` 处理器。每个存档目录会生成 `robokill-crash.log`，其中包含异常码、异常地址、进程和线程号，以及最近 64 条固定大小的 checkpoint。正常退出会写入 `shutdown clean`，便于区分崩溃、强制结束和正常关闭。checkpoint 覆盖状态变化、进房、保存前后和战斗 tick，和 `interaction.log`、`campaign.log` 配合可以还原最后一个逻辑步。

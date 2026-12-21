@@ -1,0 +1,557 @@
+#!/usr/bin/env python3
+"""Run Robokill on an isolated hidden desktop and post keyboard/mouse messages."""
+import ctypes
+import ctypes.wintypes as wt
+import os
+import subprocess
+import sys
+import time
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+from pathlib import Path
+import tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+user32.CreateDesktopW.restype = wt.HANDLE
+user32.CloseDesktop.argtypes = [wt.HANDLE]
+user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ctypes.c_void_p]
+kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+kernel32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
+
+WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
+WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP = 0x0200, 0x0201, 0x0202
+VK_RETURN, VK_ESCAPE, VK_DELETE, VK_F2 = 0x0D, 0x1B, 0x2E, 0x71
+VK_BACK, VK_UP, VK_DOWN, VK_Y, VK_N, VK_P, VK_M, VK_I = 0x08, 0x26, 0x28, 0x59, 0x4E, 0x50, 0x4D, 0x49
+
+DESKTOP_ALL = 0x01FF
+
+class STARTUPINFOW(ctypes.Structure):
+    _fields_ = [("cb", wt.DWORD), ("lpReserved", wt.LPWSTR), ("lpDesktop", wt.LPWSTR), ("lpTitle", wt.LPWSTR),
+                ("dwX", wt.DWORD), ("dwY", wt.DWORD), ("dwXSize", wt.DWORD), ("dwYSize", wt.DWORD),
+                ("dwXCountChars", wt.DWORD), ("dwYCountChars", wt.DWORD), ("dwFillAttribute", wt.DWORD),
+                ("dwFlags", wt.DWORD), ("wShowWindow", wt.WORD), ("cbReserved2", wt.WORD),
+                ("lpReserved2", ctypes.c_void_p), ("hStdInput", wt.HANDLE), ("hStdOutput", wt.HANDLE), ("hStdError", wt.HANDLE)]
+
+class PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def window(desktop, pid):
+    results = []
+    callback = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+    @callback
+    def visit(hwnd, _):
+        owner = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        title = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, title, 256)
+        if owner.value == pid and title.value.startswith("Robokill"):
+            results.append(hwnd)
+        return True
+
+    user32.EnumDesktopWindows(ctypes.c_void_p(desktop), visit, 0)
+    return results[0] if results else None
+
+
+@contextmanager
+def launch(exe, root, timeout, *extra, desktop_name=None, workdir=None, ready_file="interaction.log"):
+    require(root.resolve()==(Path(os.environ["LOCALAPPDATA"])/"xx12"/"Robokill").resolve()
+            and root.parent.parent.name.startswith("robokill-test-"), "expected an isolated test profile")
+    # CreateDesktopW reopens an existing desktop with the same name.
+    name = desktop_name or f"robokill_{os.getpid()}_{time.monotonic_ns()}"
+    require(name.startswith("robokill_") and name.replace("_","").isalnum(), "invalid test desktop")
+    desktop = user32.CreateDesktopW(name, None, None, 0, DESKTOP_ALL, None)
+    require(desktop, "CreateDesktopW failed")
+    si, pi = STARTUPINFOW(), PROCESS_INFORMATION()
+    si.cb = ctypes.sizeof(si)
+    si.lpDesktop = f"WinSta0\\{name}"
+    trace = root / 'interaction.log'
+    trace.unlink(missing_ok=True)
+    args = [str(exe), '--trace-input', '--headless', '--seconds', str(timeout), *extra]
+    cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
+    try:
+        require(kernel32.CreateProcessW(None, cmd, None, None, False, 0x08000000, None,
+                                        str(workdir or exe.parent), ctypes.byref(si), ctypes.byref(pi)), "CreateProcessW failed")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            hwnd = window(desktop, pi.dwProcessId)
+            if hwnd and (root / ready_file).exists():
+                break
+            require(kernel32.WaitForSingleObject(pi.hProcess, 0) != 0, "game exited at startup")
+            time.sleep(.04)
+        else:
+            raise TimeoutError("no game window or trace")
+        driver = Driver(hwnd, trace, deadline)
+        driver.pid = pi.dwProcessId
+        driver.handle = pi.hProcess
+        yield driver
+        send(hwnd, 0x10, 0, 0)
+        require(kernel32.WaitForSingleObject(pi.hProcess, 5000) == 0, "shutdown timeout")
+        result = wt.DWORD()
+        kernel32.GetExitCodeProcess(ctypes.c_void_p(pi.hProcess), ctypes.byref(result))
+        require(result.value == 0, f"game exit {result.value}")
+    finally:
+        if pi.hProcess:
+            if kernel32.WaitForSingleObject(pi.hProcess, 0) == 0x102:
+                monitor = _message_monitor.get()
+                if monitor:
+                    monitor[0]["terminatedByHarness"] = True
+                kernel32.TerminateProcess(pi.hProcess, 99)
+                kernel32.WaitForSingleObject(pi.hProcess, 3000)
+            kernel32.CloseHandle(pi.hProcess)
+            kernel32.CloseHandle(pi.hThread)
+        user32.CloseDesktop(desktop)
+
+
+_message_monitor = ContextVar("message_monitor", default=None)
+
+
+@contextmanager
+def monitor_messages(result, timeout_ms):
+    # Each worker may run more than one case. Never share their timing records.
+    result.update(maxMessageMs=0, slowMessages=[], sendFailures=[])
+    token = _message_monitor.set((result, timeout_ms))
+    try:
+        yield
+    finally:
+        _message_monitor.reset(token)
+
+
+def send(hwnd, msg, wp, lp):
+    result, timeout = _message_monitor.get() or (None, 1500)
+    start = time.monotonic()
+    ctypes.set_last_error(0)
+    sent = user32.SendMessageTimeoutW(hwnd, msg, wp, lp, 2, timeout, None)
+    error = ctypes.get_last_error() if not sent else 0
+    elapsed = round((time.monotonic() - start) * 1000, 2)
+    if result is not None:
+        result["maxMessageMs"] = max(result["maxMessageMs"], elapsed)
+        if not sent or elapsed >= 1500:
+            result["slowMessages" if sent else "sendFailures"].append(
+                dict(unixMs=round(time.time()*1000), message=hex(msg), elapsedMs=elapsed, winError=error))
+    if not sent:
+        raise RuntimeError(f"SendMessageTimeoutW msg={msg:#x} elapsed={elapsed}ms error={error}")
+
+
+class Driver:
+    def __init__(self, hwnd, trace, deadline):
+        self.hwnd, self.trace, self.deadline = hwnd, trace, deadline
+
+    def wait(self, expected):
+        end = min(self.deadline, time.monotonic()+4)
+        last = ''
+        while time.monotonic() < end:
+            lines = self.trace.read_text().splitlines()
+            if lines:
+                last = lines[-1]
+                if last.startswith(expected):
+                    print(last)
+                    return last.split()
+            time.sleep(.025)
+        raise AssertionError(f"expected {expected}, got {last}")
+
+    def key(self, vk, duration=.065):
+        if isinstance(vk, str):
+            vk = ord(vk)
+        scan = user32.MapVirtualKeyW(vk, 0)
+        flags = 1 | (scan << 16) | (int(vk in (VK_UP, VK_DOWN, VK_DELETE)) << 24)
+        send(self.hwnd, WM_KEYDOWN, vk, flags)
+        time.sleep(duration)
+        send(self.hwnd, WM_KEYUP, vk, flags | 0xC0000000)
+        time.sleep(.04)
+
+    def point(self, x, y):
+        r = wt.RECT()
+        user32.GetClientRect(self.hwnd, ctypes.byref(r))
+        scale = min(r.right/800, r.bottom/600)
+        return round(r.right/2+(x-400)*scale) | (round(r.bottom/2+(y-300)*scale) << 16)
+
+    def drag(self, source, target):
+        start = self.point(*source)
+        send(self.hwnd, WM_MOUSEMOVE, 0, start)
+        send(self.hwnd, WM_LBUTTONDOWN, 1, start)
+        time.sleep(.09)
+        for i in range(1,5):
+            end = self.point(*(a+(b-a)*i/4 for a,b in zip(source,target)))
+            send(self.hwnd, WM_MOUSEMOVE, 1, end)
+            time.sleep(.045)
+        send(self.hwnd, WM_LBUTTONUP, 0, end)
+        time.sleep(.09)
+
+    def click(self, x, y, duration=.08, until=None):
+        lp = self.point(x,y)
+        send(self.hwnd, WM_MOUSEMOVE, 0, lp)
+        send(self.hwnd, WM_LBUTTONDOWN, 1, lp)
+        if until:
+            end=time.monotonic()+duration
+            while time.monotonic()<end and not until(self.trace.read_text().splitlines()[-1].split()):
+                time.sleep(.03)
+        else:
+            time.sleep(duration)
+        send(self.hwnd, WM_LBUTTONUP, 0, lp)
+        time.sleep(.06)
+
+
+def run(exe, root, timeout):
+    slots = [root / f'profile{i}.sav' for i in range(5)]
+    for i, path in enumerate(slots):
+        path.write_text(f"version=1\nname=A{i}\nepisode=0\nroomX=2\nroomY=4\nlevel={i+5}\n"
+                        f"credits={105+i}\nweapon0Unlocked=1\nweapon2Ammo=3\ncustom=keep{i}\n")
+    with launch(exe, root, timeout, "--verify-rooms") as d:
+        report = (root/"rooms.log").read_text().strip()
+        print(report)
+        require(report.startswith("rooms=465 types=20 ") and report.endswith("failures=0"), "room simulation failed")
+        d.wait("title")
+        for key,screen in [("C","credits"),("H","help"),("S","story")]:
+            d.key(key)
+            d.wait(screen)
+            d.key(VK_ESCAPE)
+            d.wait("title")
+        d.click(400,245)
+        d.wait("slots 1 idle")
+        d.key(VK_UP)
+        d.wait("slots 5 idle")
+        d.key(VK_DOWN)
+        for i,path in enumerate(slots):
+            y = 155 + 62*i
+            label = f"slots {i+1} "
+            before = [s.read_bytes() for s in slots]
+            if not i:
+                d.key(VK_F2)
+            else:
+                d.click(565,y)
+            d.wait(label+f"edit A{i}|")
+            d.key(VK_BACK)
+            d.key("B")
+            d.key(str(i))
+            d.wait(label+f"edit AB{i}|")
+            if i%2:
+                d.key(VK_RETURN)
+            else:
+                d.click(295,365)
+            d.wait(label+"idle")
+            before[i] = before[i].replace(f"name=A{i}".encode(), f"name=AB{i}".encode())
+            require([s.read_bytes() for s in slots] == before, "rename changed progress or another slot")
+            d.click(645,y)
+            d.wait(label+"confirm")
+            if i%2:
+                d.key(VK_ESCAPE)
+            else:
+                d.click(505,365)
+            d.wait(label+"idle")
+            require(path.read_bytes()==before[i], "cancel deleted save")
+        d.key(VK_N)
+        d.key("X")
+        d.key(VK_ESCAPE)
+        d.wait("slots 5 idle")
+        require(slots[4].read_bytes()==before[4], "cancel committed rename")
+        d.click(330,403)
+        d.wait("game 5 idle 2 4")
+        d.click(752,568)
+        d.wait("map 5")
+        d.key(VK_ESCAPE)
+        d.click(712,568)
+        d.wait("inventory 5")
+        d.key("I")
+        d.click(788,568)
+        d.wait("paused 5")
+        d.key(VK_RETURN)
+        d.wait("game 5")
+        d.key("A",.8)
+        state = d.wait("game 5 idle 2 4")
+        require(336<=int(state[5])<=345, "walked through pit or did not move")
+        d.key("P")
+        d.key("S")
+        d.wait("slots 5 idle")
+        require("credits=109" in slots[4].read_text(), "load lost credits")
+        d.key(VK_DELETE)
+        d.wait("slots 5 confirm")
+        d.key(VK_Y)
+        d.wait("slots 5 idle")
+        require(not slots[4].exists(), "keyboard deletion failed")
+        d.click(645,155)
+        d.wait("slots 1 confirm")
+        d.click(295,365)
+        d.wait("slots 1 idle")
+        require(not slots[0].exists(), "mouse deletion failed")
+        require([s.read_bytes() for s in slots[1:4]]==before[1:4], "other slots changed")
+        d.click(565,155)
+        d.wait("slots 1 edit PROFILE 1|")
+        d.key("Z")
+        d.key(VK_RETURN)
+        d.wait("slots 1 idle")
+        require("name=PROFILE 1Z" in slots[0].read_text(), "empty slot rename failed")
+        d.key("1")
+        d.wait("game 1 idle 2 4")
+        d.key("W",1.47)
+        d.wait("game 1 idle 2 3")
+    require(not slots[4].exists(), "deleted slot recreated on exit")
+    with launch(exe,root,timeout,"--state","game","--slot","5","--room","3,-2") as d:
+        d.wait("game 5 idle 3 -2")
+        d.key("W",1.1)
+        state = d.wait("game 5 idle 3 -2")
+        require(184<=int(state[6])<=193, "crate failed to block player")
+        d.click(400,90,5,lambda f: f[0]!="game" or int(f[7])<8)
+        state = d.wait("game 5 idle 3 -2")
+        require(int(state[7])<8, "crate did not break")
+        d.key("W",.38)
+        state = d.wait("game 5 idle 3 -2")
+        require(int(state[6])<180, "destroyed crate still blocks")
+        frames = [line.split() for line in d.trace.read_text().splitlines() if line.startswith('game ')]
+        require(any(int(f[9]) and int(f[10]) for f in frames), "no bullets and effects")
+    slots[4].write_text("name=RETRY\nepisode=0\nroomX=3\nroomY=-2\nshield=0.01\n")
+    with launch(exe,root,timeout,"--state","game","--slot","5") as d:
+        d.wait("game 5 idle 3 -2")
+        d.wait("failed 5")
+        d.key(VK_RETURN)
+        d.wait("game 5 idle 3 -2")
+        d.key("P")
+        d.wait("paused 5")
+        d.key("S")
+        d.wait("slots 5 idle")
+    with launch(exe,root,timeout,"--state","game") as d:
+        d.wait("game 1 idle 2 3")
+    require("name=PROFILE 1Z" in slots[0].read_text(), "restart lost name")
+    # Cover the remaining slots and verify the command line cannot silently clear them.
+    with launch(exe,root,timeout,"--reset-save","--slot","2") as d:
+        d.wait("slots 2 confirm")
+        d.key("N")
+        d.wait("slots 2 idle")
+        require(all(path.exists() for path in slots),"reset bypassed confirmation")
+        for i in range(1,4):
+            previous = {p:p.read_bytes() for p in slots if p.exists() and p!=slots[i]}
+            d.click(645,155+62*i)
+            d.wait(f"slots {i+1} confirm")
+            d.key(VK_RETURN)
+            d.wait(f"slots {i+1} idle")
+            require(not slots[i].exists(), "confirmation failed")
+            require(all(p.read_bytes()==data for p,data in previous.items()), "unrelated slot modified")
+
+
+def fight(d,seconds):
+    deadline=time.monotonic()+seconds
+    start=d.point(400,150)
+    send(d.hwnd,WM_MOUSEMOVE,0,start)
+    send(d.hwnd,WM_LBUTTONDOWN,1,start)
+    try:
+        while time.monotonic()<deadline:
+            lines=d.trace.read_text().splitlines()
+            if not lines: continue
+            line=lines[-1]
+            if not line.startswith('game '): break
+            if 'target=' in line:
+                x,y=map(int,line.split('target=')[1].split()[0].split(','))
+                send(d.hwnd,WM_MOUSEMOVE,1,d.point(x,y))
+            time.sleep(.025)
+    finally:
+        send(d.hwnd,WM_LBUTTONUP,0,start)
+    print(d.trace.read_text().splitlines()[-1])
+
+
+def read_profile(save):
+    values, items = {}, {}
+    for line in save.read_text().splitlines():
+        key, value = line.split("=",1)
+        if key == "item":
+            slot, *details = map(int,value.split())
+            items[slot] = details
+        elif key in ("clear","taken","goal","open"):
+            values.setdefault(key,[]).append(value)
+        else:
+            values[key] = value
+    return values,items
+
+
+def shop_and_inventory(exe,root,timeout):
+    save = root/"profile0.sav"
+    def enter_shop(d):
+        d.key("W",.69)
+        d.key("D",1.15)
+        d.wait("shop 1 idle")
+    save.unlink(missing_ok=True)
+    with launch(exe,root,timeout,"--state","game") as d:
+        enter_shop(d)
+        data,items = read_profile(save)
+        require(len(items)==23 and items[0][0]==items[1][0]==1,"starting loadout or stock")
+        d.drag((78,120),(442,120))
+        require("INSUFFICIENT" in " ".join(d.wait("shop 1 idle drag=-1")),"missing funds warning")
+        require(read_profile(save)==(data,items),"unpaid purchase")
+    save.write_text("version=2\nname=TRADER\nepisode=0\nroomX=2\nroomY=4\nlevel=6\ncredits=10150\n"
+                    "stockTicks=6000\nitem=0 1 0 0 0 0\nitem=1 1 0 0 0 0\nitem=8 15 0 0 0 0\n"
+                    "item=36 4 0 0 0 0\nitem=37 17 5 0 0 0\nitem=38 7 0 0 0 0\nitem=39 2 0 2 15 0\n")
+    gun1,gun3,gun4,unit = (193,363),(124,452),(320,452),(124,523)
+    bag1,bag2,bag3 = (442,120),(490,120),(538,120)
+    with launch(exe,root,timeout,"--state","game") as d:
+        enter_shop(d)
+        before = read_profile(save)
+        for source,target,error in [((78,120),bag1,"EMPTY SLOT"),(bag1,gun3,"LEVEL 30"),
+                                    ((126,120),gun3,"WEAPONS ONLY"),((78,120),unit,"UPGRADES ONLY"),
+                                    ((78,120),(394,296),""),((78,120),(126,120),"")]:
+            d.drag(source,target)
+            state = " ".join(d.wait("shop 1 idle drag=-1"))
+            require(error in state and read_profile(save)==before,"invalid trade mutated state")
+        d.drag((78,120),bag2)
+        d.drag(bag2,gun3)
+        d.drag((126,120),unit)
+        d.drag((174,120),gun4)
+        d.drag((222,120),bag2)
+        data,items = read_profile(save)
+        require(data["credits"]=="0" and [items[i][0] for i in range(5)]==[1,1,4,7,17],"four guns or balance")
+        require(not any(i>=36 for i in items),"purchase duplicated stock")
+        d.drag(bag2,bag3)
+        d.drag(bag3,gun1)
+        require(read_profile(save)[1][0]==[2,0,2,15,0],"plugin lost on swap")
+        d.drag(bag3,(78,264))
+        data,items = read_profile(save)
+        require(data["credits"]=="100" and 10 not in items,"sale")
+        d.click(691,520)
+        d.wait("game 1 idle")
+        d.key("I")
+        d.wait("inventory 1")
+        d.drag(gun4,bag3)
+        d.drag(bag3,gun4)
+        require(read_profile(save)[1]==items,"unequip and re-equip")
+        d.key(VK_ESCAPE)
+        d.key("A",.36)
+        d.key("D",.6)
+        d.wait("shop 1")
+        require(read_profile(save)[1]==items,"shop refilled early")
+    with launch(exe,root,timeout,"--state","inventory") as d:
+        d.wait("inventory 1")
+        data,saved = read_profile(save)
+        require(saved==items and data["credits"]=="100","restart changed inventory")
+        d.key("I")
+        d.click(400,80,.7)
+        states = [line.split() for line in d.trace.read_text().splitlines() if line.startswith("game ")]
+        require(max(int(f[9]) for f in states)>=4,"equipped weapons did not fire")
+    save.write_text(save.read_text().replace("roomY=4","roomY=3")+"clear=2 3\n")
+    with launch(exe,root,timeout,"--state","game") as d:
+        d.wait("game 1 idle 2 3")
+        d.key("M")
+        d.wait("map 1")
+        d.click(381,408)
+        d.wait("game 1 idle 2 4")
+        enter_shop(d)
+        require(read_profile(save)[1]==items,"teleport changed inventory")
+    print("PASS shop, equipment, swaps, prices, persistence, map teleport")
+
+
+def pickups(exe,root,timeout):
+    save=root/"profile0.sav"
+    # Leave the pickups away from the player through several Draw calls.
+    # Collecting a shield before the first draw would miss the -1 icon regression.
+    save.write_text("version=3\nname=ICONS\nepisode=0\nroomX=2\nroomY=4\nlevel=6\nshield=.5\n"
+                    "drop=2 4 492 350 -1 25 0 0 0\ndrop=2 4 544 350 0 250 0 0 0\n"
+                    "drop=2 4 596 350 21 0 0 0 0\n")
+    with launch(exe,root,timeout,"--state","game") as d:
+        d.wait("game 1 idle 2 4")
+        capture = root / "backbuffer.png"
+        capture.unlink(missing_ok=True)
+        d.key(0x79)  # F10
+        require(capture.exists() and capture.stat().st_size > 1024, "drop frame missing")
+        require("drops=3 " in d.trace.read_text().splitlines()[-1], "missing shield, cash or item")
+    print("PASS shield, cash and last item icon rendered together")
+    save.write_text("version=2\nname=LOOT\nepisode=0\nroomX=2\nroomY=4\nlevel=6\nshield=.5\n"
+                    "drop=2 4 400 300 0 52 0 0 0\ndrop=2 4 400 300 -1 0 0 0 0\n"
+                    "drop=2 4 400 300 4 0 8 0 0\ndrop=2 4 556 300 17 5 0 0 0\n")
+    with launch(exe,root,timeout,"--state","game") as d:
+        d.wait("game 1 idle 2 4")
+        d.key("I")
+        data,items=read_profile(save)
+        require(data["credits"]=="52" and abs(float(data["shield"])-.55)<.001,"resource pickup")
+        require(items[8]==[4,0,8,0,0],"weapon pickup")
+    with launch(exe,root,timeout,"--state","game") as d:
+        d.key("D",.92)
+        data,items=read_profile(save)
+        require(items[9][0]==17 and data["credits"]=="52" and "drop" not in data,"ground item persistence")
+    save.write_text("version=2\nname=FULL\nepisode=8\nroomX=-3\nroomY=5\nlevel=30\n"
+                    "clear=-3 5\ngoal=-4 -3\ngoal=-2 6\ngoal=5 2\n"
+                    + "".join(f"item={i} 1 0 0 0 0\n" for i in range(8,36)))
+    with launch(exe,root,timeout,"--state","game") as d:
+        d.wait("game 1 idle -3 5")
+        d.key("I")
+        d.wait("inventory 1")
+        before,items=read_profile(save)
+        require("taken" not in before and before["completed"]=="0","full bag consumed chest")
+        d.drag((442,120),(124,452))
+        d.key("I")
+        d.wait("complete 1 idle episode=8 goals=4")
+        after,items=read_profile(save)
+        require(items[8][0] in (9,12,15) and len(after["taken"])==1,"reward lost")
+    print("PASS pickups, unclaimed loot, full backpack and mission chest")
+
+
+def missions(exe,root,timeout):
+    save = root/"profile0.sav"
+    # Start each scenario in the actual last objective room. Seed only the preceding objectives.
+    fixtures = [(5,-5,[]),(-3,1,[]),(-1,-8,[(-2,-3),(3,-6),(2,5)]),(0,-5,[]),
+                (7,-1,[(4,-6),(-5,1)]),(6,-5,[]),(-10,12,[]),(6,2,[(-5,2),(1,10),(1,0)]),
+                (-3,5,[(-4,-3),(-2,6),(5,2)]),(-3,-7,[])]
+    for ep,(x,y,goals) in enumerate(fixtures):
+        level = 30 if ep in (0,1,3,4) else 250
+        save.write_text(f"version=2\nname=VICTORY\nepisode={ep}\nroomX={x}\nroomY={y}\nlevel={level}\n"
+                        "credits=5000\nkeys=3\nopen=3 4\n"
+                        + "".join(f"goal={a} {b}\n" for a,b in goals)
+                        + "".join(f"item={i} 12 0 2 20 0\n" for i in range(4)))
+        with launch(exe,root,timeout,"--state","game") as d:
+            initial=d.wait(f"game 1 idle {x} {y}")
+            require(int(initial[8])>0,"missing objective guards")
+            fight(d,24)
+            d.wait(f"complete 1 idle episode={ep} goals={len(goals)+1}")
+            data,items = read_profile(save)
+            require(data["completed"]=="1" and len(data["goal"])==len(goals)+1,"mission progress")
+            if ep==8:
+                require(data.get("taken") and any(it[0] in (9,12,15) and it[2].bit_count()>=2
+                        for slot,it in items.items() if slot>=8),"rare weapon reward")
+            if ep==9:
+                require(data["score"]=="14" and "wave=10" in d.trace.read_text(),"missing reinforcement")
+            if ep==0:
+                continue
+            if ep==9:
+                d.key(VK_ESCAPE)
+                d.wait("slots 1")
+                d.key(VK_RETURN)
+                d.wait("complete 1")
+            d.key(VK_RETURN)
+            d.wait("game 1 idle")
+            after,kept = read_profile(save)
+            require(int(after["episode"])==(ep+1)%10 and after["completed"]=="0","mission advance")
+            require(after["keys"]=="0" and not {"open","goal","taken"}.intersection(after),"map leaked")
+            require(items==kept and data["credits"]==after["credits"],"equipment lost on transition")
+        if ep==0:
+            with launch(exe,root,timeout,"--state","game") as d:
+                d.wait("complete 1 idle episode=0")
+                d.click(288,390)
+                d.wait("game 1 idle 2 3")
+                require(read_profile(save)[0]["episode"]=="1","next mission button")
+            with launch(exe,root,timeout,"--state","game") as d:
+                d.wait("game 1 idle 2 3")
+                require(read_profile(save)[1]==items,"restart lost equipment")
+    print("PASS ten mission endings and campaign replay")
+
+
+if __name__ == "__main__":
+    if len(sys.argv)!=4:
+        raise SystemExit("usage: run_hidden_interaction.py timeout_seconds log_file exe")
+    log = Path(sys.argv[2])
+    with tempfile.TemporaryDirectory(prefix="robokill-test-") as tmp:
+        os.environ["LOCALAPPDATA"] = tmp
+        root = Path(tmp)/"xx12"/"Robokill"
+        root.mkdir(parents=True)
+        with log.open("w",buffering=1) as stream:
+            from contextlib import redirect_stdout
+            with redirect_stdout(stream):
+                for test in (run,shop_and_inventory,pickups,missions):
+                    test(Path(sys.argv[3]).resolve(), root, int(sys.argv[1]))
+                print("PASS")
+    print("PASS",log)
