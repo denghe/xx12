@@ -33,6 +33,10 @@ namespace xx {
         bool vsync{};
         float paperWhiteNits{ 203.f };
         RGBA8 clearColor{};
+        // Optional CPU pacing for hidden or multi-instance runs.  Zero keeps
+        // the normal uncapped behavior used by visible games.
+        float maxFrameRate{};
+        float startupDelayMs{};
     };
 
     struct DX12OutputInfo {

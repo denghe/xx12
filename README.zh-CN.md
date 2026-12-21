@@ -223,7 +223,8 @@ onFinished = [weakEnemy] {
 - `xx::List<Bullet>` 保存高频值类型，`Update()` 使用倒循环和 `SwapRemoveAt()`。
 - `xx::List<xx::Shared<Actor>>` 保存需要稳定堆对象地址的实体，`Actor::target` 使用 `Weak<Actor>`，回调只捕获 `Weak`。
 - `Pulse` 使用 `XX_BEGIN(state)` 和 `XX_YIELD_I(state)` 表达跨帧时间线。
-- `Draw()` 只提交矩形绘制命令，逻辑更新全部位于 `Update()`。程序默认运行约一秒后自动退出，适合隐藏桌面冒烟测试。
+- `GfxInit()` 加载 Orb PNG 资源并准备缓存文字，`Camera` 把 640×360 设计坐标映射到调整后的窗口，同时保持等比缩放和留白。左键点击使用 `Camera::ToLogicPos()` 移动逻辑坐标中的 leader，再用 `Camera::ToScreenPos()` 把标记绘制回窗口像素。
+- `Draw()` 只提交矩形、纹理和文字绘制命令，逻辑更新全部位于 `Update()`。程序默认持续运行，可以关闭窗口或按 `Esc` 退出。自动化运行时可以传入 `--seconds 2`。
 
 独立构建和运行命令如下：
 
@@ -244,7 +245,7 @@ cmake --build build --target ai_startkit -j 8
 
 ```powershell
 python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai_startkit.log `
-    build/examples/ai_startkit/ai_startkit.exe
+    build/examples/ai_startkit/ai_startkit.exe --seconds 2
 ```
 
 `run_hidden.py` 应报告 `exit 0`。它会创建独立桌面，不会在用户当前桌面弹窗、抢焦点或移动鼠标。默认 startkit 不输出日志，日志文件为空属于正常结果。若需要独立配置 startkit，也可以使用下面的命令：
@@ -253,7 +254,7 @@ python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai_startkit.log `
 
 ```powershell
 python examples/zookeeper_ds/tools/run_hidden.py 15 cmake-build-debug/ai_startkit.log `
-    cmake-build-debug/examples/ai_startkit/ai_startkit.exe
+    cmake-build-debug/examples/ai_startkit/ai_startkit.exe --seconds 2
 ```
 
 Release preset 的目录结构相同，只需将 `cmake-build-debug` 替换为 `cmake-build-release`。
@@ -344,7 +345,7 @@ cmake -S . -B build/ai -G Ninja -DCMAKE_BUILD_TYPE=Release -DXX12_BUILD_EXAMPLES
 cmake --build build/ai -j 8
 
 python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai/startkit.log `
-    build/ai/examples/ai_startkit/ai_startkit.exe
+    build/ai/examples/ai_startkit/ai_startkit.exe --seconds 2
 python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai/hello.log `
     build/ai/examples/hello/hello.exe --seconds 2
 
@@ -447,6 +448,31 @@ cmake --build build --target ai_startkit -j 8
 ```
 
 > 请在 MSVC x64 Developer Prompt 中执行，或先加载 `VsDevCmd.bat`。默认 `XX12_BUILD_EXAMPLES=ON`。作为 CMake 子项目使用时，链接 `xx12::xx12`。
+
+### MSVC 环境检查
+
+请在 MSVC x64 Developer Prompt 或 Visual Studio Developer PowerShell 中运行 CMake 和 Ninja。普通 PowerShell 可能只通过 `PATH` 找到了 `cl.exe`，但没有加载 MSVC 和 Windows SDK 的头文件路径。常见表现是：
+
+```text
+fatal error C1083: Cannot open include file: 'chrono': No such file or directory
+```
+
+构建前可以检查当前环境：
+
+```powershell
+$env:INCLUDE
+Get-Command cl
+```
+
+`INCLUDE` 应该包含 MSVC 的 `VC\Tools\MSVC\...\include` 目录以及 Windows SDK 的 include 目录。在 PowerShell 中，可以先把 Visual Studio 环境加载到当前会话，再运行 CMake。路径中的 Visual Studio 版本和版本类型需要按本机安装情况调整：
+
+```powershell
+. "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXX12_BUILD_EXAMPLES=ON
+cmake --build build -j 8
+```
+
+如果构建目录是在不完整的工具链环境中配置的，请在 Developer Prompt 或 Developer PowerShell 中重新运行 CMake 配置。CLion 用户应在 CMake Profile 中选择 MSVC Visual Studio 工具链，切换工具链后重新加载 Profile。
 
 CLion 可以直接使用仓库中的 CMake Presets。两个 profile 都启用了 examples，因此 Debug 和 Release 都会生成 `ai_startkit`：
 

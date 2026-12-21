@@ -81,6 +81,31 @@ cmake --build build --target ai_startkit -j 8
 
 > Run these commands from an MSVC x64 Developer Prompt, or after loading `VsDevCmd.bat`. `XX12_BUILD_EXAMPLES=ON` is the default. When consuming `xx12` as a CMake subproject, link against `xx12::xx12`.
 
+### MSVC environment check
+
+Run CMake and Ninja from an MSVC x64 Developer Prompt or a Developer PowerShell for Visual Studio. A regular PowerShell can find `cl.exe` through `PATH` while still missing the MSVC and Windows SDK include paths. The usual symptom is:
+
+```text
+fatal error C1083: Cannot open include file: 'chrono': No such file or directory
+```
+
+Check the environment before building:
+
+```powershell
+$env:INCLUDE
+Get-Command cl
+```
+
+`INCLUDE` should contain the MSVC `VC\Tools\MSVC\...\include` directory and Windows SDK include directories. From PowerShell, load the Visual Studio environment into the current session before running CMake. Adjust the Visual Studio version and edition in the path when needed:
+
+```powershell
+. "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXX12_BUILD_EXAMPLES=ON
+cmake --build build -j 8
+```
+
+If the build directory was configured with an incomplete toolchain environment, configure it again from the Developer Prompt or Developer PowerShell. CLion users should select an MSVC Visual Studio toolchain in the CMake profile and reload the profile after changing the toolchain.
+
 CLion can use the checked-in CMake presets. Both profiles enable the examples, so `ai_startkit` is available in Debug as well as Release:
 
 ```powershell
@@ -97,13 +122,13 @@ The preset output directories are `cmake-build-debug` and `cmake-build-release`.
 
 ## AI startkit smoke test
 
-`examples/ai_startkit` is the smallest compilable example for AI-generated games. It demonstrates `xx::List` with reverse `SwapRemoveAt`, `Shared` / `Weak` object ownership, and an `XX_BEGIN` / `XX_YIELD_I` timeline. It is registered through `examples/CMakeLists.txt`, so the normal root build compiles it automatically.
+`examples/ai_startkit` is the smallest compilable example for AI-generated games. It demonstrates `xx::List` with reverse `SwapRemoveAt`, `Shared` / `Weak` object ownership, an `XX_BEGIN` / `XX_YIELD_I` timeline, resource loading in `GfxInit()`, and a `Camera` that maps the 640×360 design view to the resized window while preserving its aspect ratio. A left click uses `Camera::ToLogicPos()` to move the leader in design coordinates, then `Camera::ToScreenPos()` draws the marker back in window pixels. It is registered through `examples/CMakeLists.txt`, so the normal root build compiles it automatically. The default run stays open until the window is closed or `Esc` is pressed. Pass `--seconds 2` for an automated run.
 
 After a root build, run it on an isolated hidden Win32 desktop:
 
 ```powershell
 python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai_startkit.log `
-    build/examples/ai_startkit/ai_startkit.exe
+    build/examples/ai_startkit/ai_startkit.exe --seconds 2
 ```
 
 The runner must report `exit 0`. It creates a separate desktop, keeps the executable off the user's active desktop, and does not move the mouse or steal focus. An empty log is expected for the default startkit.
@@ -112,7 +137,7 @@ When using the Debug preset, use the corresponding preset output path:
 
 ```powershell
 python examples/zookeeper_ds/tools/run_hidden.py 15 cmake-build-debug/ai_startkit.log `
-    cmake-build-debug/examples/ai_startkit/ai_startkit.exe
+    cmake-build-debug/examples/ai_startkit/ai_startkit.exe --seconds 2
 ```
 
 The Release preset uses the same layout under `cmake-build-release`.
@@ -133,7 +158,7 @@ cmake -S . -B build/ai -G Ninja -DCMAKE_BUILD_TYPE=Release -DXX12_BUILD_EXAMPLES
 cmake --build build/ai -j 8
 
 python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai/startkit.log `
-    build/ai/examples/ai_startkit/ai_startkit.exe
+    build/ai/examples/ai_startkit/ai_startkit.exe --seconds 2
 python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai/hello.log `
     build/ai/examples/hello/hello.exe --seconds 2
 

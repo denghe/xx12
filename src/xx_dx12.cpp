@@ -7,10 +7,12 @@
 #include "shaders/mipmap.ps.h"
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <format>
 #include <mutex>
+#include <thread>
 #include <vector>
 #include <d3d12sdklayers.h>
 #include <wincodec.h>
@@ -32,8 +34,15 @@ namespace {
     constexpr UINT textureCount = 16;
     constexpr UINT constantCount = 14;
 
+    void DumpDxHistory();
+
     void CheckDX(HRESULT hr, char const* operation) {
-        if (FAILED(hr)) XX_THROW(std::format("{} failed (HRESULT 0x{:08x})", operation, UINT(hr)));
+        if (FAILED(hr)) {
+            if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG
+                || hr == DXGI_ERROR_DEVICE_RESET)
+                DumpDxHistory();
+            XX_THROW(std::format("{} failed (HRESULT 0x{:08x})", operation, UINT(hr)));
+        }
     }
 
     struct UploadPage {
@@ -112,6 +121,8 @@ namespace {
         DX12Pipeline compositor, mipmap;
         D3D12_SAMPLER_DESC compositorSampler{};
         std::array<TextureBinding, textureCount> textures;
+        std::array<std::string, 64> drawHistory;
+        uint64_t drawHistoryCount{};
         GraphicsState graphics;
         D3D12_RECT rect{};
         D3D12_VIEWPORT viewport{};
@@ -119,6 +130,10 @@ namespace {
         HWND hwnd{};
         int backBufferWidth{}, backBufferHeight{};
         bool hdrActive{}, hdrAvailable{}, vsync{}, tearingSupported{}, outputDirty{};
+        double frameInterval{};
+        double startupDelay{};
+        bool startupPaced{};
+        std::chrono::steady_clock::time_point nextFrame{};
         ULONGLONG nextOutputCheck{};
         HMONITOR currentMonitor{};
         float paperWhiteNits{ 203.f };
@@ -143,10 +158,30 @@ namespace {
         std::array<ReadbackSlot, cReadbackSlots> readbackPool{};
         std::mutex readbackMutex;
 
-        ~DX12State() { if (event) CloseHandle(event); }
+        ~DX12State() {
+            if (event) CloseHandle(event);
+        }
     };
     // GameBase may be a global in another translation unit. Its destructor owns shutdown.
     DX12State* dx{};
+
+    void DumpDxHistory() {
+        if (!dx || !dx->drawHistoryCount) return;
+        auto first = dx->drawHistoryCount > dx->drawHistory.size()
+            ? dx->drawHistoryCount - dx->drawHistory.size() : 0;
+        for (uint64_t n = first; n < dx->drawHistoryCount; ++n) {
+            auto const& line = dx->drawHistory[n % dx->drawHistory.size()];
+            if (!line.empty()) XX_LOG_ERROR(line);
+        }
+    }
+
+    void RecordDxDraw(UINT vertices, UINT instances, bool indexed, bool usesHeap, uint64_t pageId) {
+        if (!dx) return;
+        auto index = dx->drawHistoryCount++ % dx->drawHistory.size();
+        dx->drawHistory[index] = std::format("DX12 draw serial={} ordinal={} {} vertices={} instances={} heap={} page={}",
+            dx->serial, dx->drawHistoryCount, indexed ? "indexed" : "instanced", vertices, instances,
+            usesHeap ? 1 : 0, pageId);
+    }
 
     UINT64 Completed() {
         auto done = dx->fence->GetCompletedValue();
@@ -172,6 +207,33 @@ namespace {
         if (failed) XX_THROW("DX12 validation failed");
     }
 
+    void PaceFrame() {
+        if (!dx->frameInterval && !dx->startupDelay) return;
+        auto now = std::chrono::steady_clock::now();
+        if (!dx->startupPaced) {
+            dx->startupPaced = true;
+            if (dx->startupDelay > 0) {
+                std::this_thread::sleep_for(std::chrono::duration<double>(dx->startupDelay));
+                now = std::chrono::steady_clock::now();
+            }
+        }
+        if (!dx->frameInterval) return;
+        if (dx->nextFrame.time_since_epoch().count() == 0) {
+            dx->nextFrame = now;
+        } else if (now < dx->nextFrame) {
+            std::this_thread::sleep_until(dx->nextFrame);
+        }
+        auto scheduled = dx->nextFrame.time_since_epoch().count() == 0 ? now : dx->nextFrame;
+        dx->nextFrame = scheduled + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(dx->frameInterval));
+        // A debugger stop or a long shader compile must not cause an
+        // unbounded catch-up burst that recreates the multi-process queue
+        // flood.  Restart the pacing clock after a missed interval.
+        auto after = std::chrono::steady_clock::now();
+        if (after > dx->nextFrame + std::chrono::duration<double>(dx->frameInterval * 4.0))
+            dx->nextFrame = after;
+    }
+
     void WaitFor(UINT64 value) {
         if (Completed() >= value) return;
         CheckDX(dx->fence->SetEventOnCompletion(value, dx->event), "SetEventOnCompletion");
@@ -186,13 +248,22 @@ namespace {
             WaitFor(slot.fence);
             slot.keep.clear();
             slot.borrowed.clear();
-            // Bindings can survive a submission (e.g. the four quad corners). Never
-            // overwrite such a page, even after this slot's original fence retired.
-            // Reclaim peak allocations after a scene change, not every quiet frame.
+            // A page can be referenced by a persistent stream (for example the
+            // quad corner buffer) after the slot that allocated it has retired.
+            // Resetting such a page here lets a later upload overwrite bytes that
+            // an in-flight command list still reads.  Only pages owned solely by
+            // this slot may be recycled.  Persistent pages remain append-only and
+            // a new page is allocated when they run out of space.
             std::erase_if(slot.pages, [](auto const& page) {
                 return page.use_count() != 1 || dx->serial - page->submission > 60;
             });
-            for (auto& page : slot.pages) page->used = 0;
+            auto completed = dx->fence->GetCompletedValue();
+            for (auto& page : slot.pages) {
+                if (page.use_count() == 1 && page->submission <= completed) {
+                    page->used = 0;
+                    page->submission = 0;
+                }
+            }
             for (auto& heap : slot.descriptors) heap.id = 0;
             slot.activeHeap = 0;
             CheckDX(slot.allocator->Reset(), "Reset command allocator");
@@ -1057,10 +1128,12 @@ void DX12Pipeline::SetConstants(UINT slot, void const* data, UINT bytes, bool se
 void DX12Pipeline::Bind(D3D_PRIMITIVE_TOPOLOGY topology) { impl->topology = topology; }
 void DX12Pipeline::Draw(UINT count, UINT instances, UINT firstVertex) {
     impl->Prepare(false);
+    RecordDxDraw(count, instances, false, impl->usesHeap, DX12GetBindlessPageId());
     Commands()->DrawInstanced(count, instances, firstVertex, 0);
 }
 void DX12Pipeline::DrawIndexed(UINT count, UINT instances, UINT start) {
     impl->Prepare(true);
+    RecordDxDraw(count, instances, true, impl->usesHeap, DX12GetBindlessPageId());
     Commands()->DrawIndexedInstanced(count, instances, start, 0, 0);
 }
 
@@ -1337,15 +1410,36 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
     dx->vsync = config.vsync;
     dx->clearColor = config.clearColor;
     dx->paperWhiteNits = std::clamp(config.paperWhiteNits, 80.f, 1000.f);
+    if (std::isfinite(config.maxFrameRate) && config.maxFrameRate > 0.f)
+        dx->frameInterval = 1.0 / std::clamp<double>(config.maxFrameRate, 1.0, 1000.0);
+    if (std::isfinite(config.startupDelayMs) && config.startupDelayMs > 0.f)
+        dx->startupDelay = std::clamp<double>(config.startupDelayMs, 0.0, 2000.0) / 1000.0;
 
     try {
-        bool debugLayer = GetEnvironmentVariableW(L"XX12_DEBUG", nullptr, 0) != 0;
+        // DRED diagnostics are most useful together with the validation queue.
+        // ROBOKILL_DRED is a deliberate test switch, so enable the layer for
+        // that mode as well as for the explicit XX12_DEBUG switch.
+        bool debugLayer = GetEnvironmentVariableW(L"XX12_DEBUG", nullptr, 0) != 0
+            || GetEnvironmentVariableW(L"ROBOKILL_DRED", nullptr, 0) != 0;
         if (debugLayer) {
             ComPtr<ID3D12Debug> debug;
             CheckDX(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "DX12 debug layer");
             debug->EnableDebugLayer();
         }
         CheckDX(CreateDXGIFactory2(0, IID_PPV_ARGS(&dx->factory)), "CreateDXGIFactory2");
+        int requestedAdapter = -1;
+        if (auto bytes = GetEnvironmentVariableW(L"ROBOKILL_ADAPTER_INDEX", nullptr, 0); bytes) {
+            wchar_t value[32]{};
+            if (GetEnvironmentVariableW(L"ROBOKILL_ADAPTER_INDEX", value, std::size(value)))
+                requestedAdapter = _wtoi(value);
+        }
+        UINT hardwareOrdinal{};
+        UINT initRetries = 3;
+        if (auto bytes = GetEnvironmentVariableW(L"ROBOKILL_DX12_INIT_RETRIES", nullptr, 0); bytes) {
+            wchar_t value[32]{};
+            if (GetEnvironmentVariableW(L"ROBOKILL_DX12_INIT_RETRIES", value, std::size(value)))
+                initRetries = std::clamp<UINT>(_wtoi(value), 1u, 8u);
+        }
         for (UINT i = 0;; ++i) {
             auto hr = dx->factory->EnumAdapters1(i, &dx->adapter);
             if (hr == DXGI_ERROR_NOT_FOUND) break;
@@ -1353,7 +1447,24 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
             DXGI_ADAPTER_DESC1 adapter{};
             CheckDX(dx->adapter->GetDesc1(&adapter), "Get adapter description");
             if (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-            if (SUCCEEDED(D3D12CreateDevice(dx->adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&dx->device)))) break;
+            if (requestedAdapter >= 0 && hardwareOrdinal++ != UINT(requestedAdapter)) continue;
+            HRESULT deviceHr = E_FAIL;
+            UINT successfulAttempt = 0;
+            for (UINT attempt = 1; attempt <= initRetries; ++attempt) {
+                dx->device.Reset();
+                deviceHr = D3D12CreateDevice(dx->adapter.Get(), D3D_FEATURE_LEVEL_11_0,
+                    IID_PPV_ARGS(&dx->device));
+                if (SUCCEEDED(deviceHr)) { successfulAttempt = attempt; break; }
+                XX_LOG_ERROR(std::format("DX12CreateDevice adapter={} vendor=0x{:04X} attempt={}/{} failed (HRESULT 0x{:08X})",
+                    i, adapter.VendorId, attempt, initRetries, UINT(deviceHr)));
+                if (attempt != initRetries) Sleep(50u * attempt);
+            }
+            if (SUCCEEDED(deviceHr)) {
+                XX_LOG_ERROR(std::format("DX12CreateDevice adapter={} vendor=0x{:04X} dedicatedMB={} succeeded attempt={}",
+                    i, adapter.VendorId, adapter.DedicatedVideoMemory / (1024 * 1024),
+                    successfulAttempt));
+                break;
+            }
         }
         if (!dx->device) {
             DX12Shutdown();
@@ -1598,6 +1709,15 @@ void DX12ReleaseReadback(DX12ReadbackHandle const& handle) {
 
 void DX12Present() {
     if (!dx || !dx->swapChain) return;
+    PaceFrame();
+    // Test-only offscreen mode keeps the normal command submission and fence
+    // lifetime while bypassing the hidden swap-chain Present path.  This is
+    // useful for separating command/resource faults from driver behavior tied
+    // to occluded windows during multi-instance stress runs.
+    if (GetEnvironmentVariableW(L"ROBOKILL_OFFSCREEN", nullptr, 0)) {
+        DX12Submit();
+        return;
+    }
     DX12Compose();
 
     // If an async screenshot was requested, record a zero-wait DMA copy into a pooled readback slot.
