@@ -11,10 +11,10 @@
 ## Key Features
 
 ### 1. Extreme Rendering Performance (Measured)
-- **DX12 Bindless + zero-copy direct upload writes**: `Shader_Quad` (48-byte instance data) writes straight into mapped GPU upload pages with per-texture `bindlessPage` caching and doubling batch capacity (`4096` → `200,000`), avoiding per-frame hash lookups and extra `memcpy`.
+- **DX12 Bindless + zero-copy direct upload writes**: `Shader_Quad` (`Shader_QuadData` is currently 32 bytes) writes straight into mapped GPU upload pages with per-texture `bindlessPage` caching and doubling batch capacity (`4096` → `200,000`), avoiding per-frame hash lookups and extra `memcpy`.
 - **Native multi-threaded fill support**: Built-in `enkiTS` tuning constants (`cParallelThreshold = 20000`, `cMaxParallelWorkers = 6`) keep small batches free of wake-up overhead while saturating write-combining bandwidth at scale.
 - **Offline Shader Model 6.0 compilation**: `dxc.exe` compiles HLSL into embedded DXIL byte arrays at build time—zero runtime shader stutter and no loose `.hlsl` files to deploy.
-- **Measured benchmarks** (Release, VSync off, hidden Win32 desktop, `1280×800`, `sizeof(Shader_QuadData) = 48`):
+- **Measured benchmarks** (Release, VSync off, hidden Win32 desktop, `1280×800`, `sizeof(Shader_QuadData) = 32`):
 
 | Workload | Legacy (Before) | Single-Threaded Direct Write | Multi-Threaded (`workers=6`) | Speedup |
 |---|---:|---:|---:|---:|
@@ -69,13 +69,79 @@ All third-party dependencies are vendored and statically integrated—no externa
 From an MSVC x64 developer prompt (or directly inside CLion):
 
 ```powershell
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target hello
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXX12_BUILD_EXAMPLES=ON
+cmake --build build -j 8
 ```
 
-> `XX12_BUILD_EXAMPLES=ON` by default. When consuming `xx12` as a CMake subproject, link against `xx12::xx12`.
+The regular root build includes every registered example, including `ai_startkit`. To build that target alone after configuration:
+
+```powershell
+cmake --build build --target ai_startkit -j 8
+```
+
+> Run these commands from an MSVC x64 Developer Prompt, or after loading `VsDevCmd.bat`. `XX12_BUILD_EXAMPLES=ON` is the default. When consuming `xx12` as a CMake subproject, link against `xx12::xx12`.
+
+CLion can use the checked-in CMake presets. Both profiles enable the examples, so `ai_startkit` is available in Debug as well as Release:
+
+```powershell
+cmake --preset debug
+cmake --build --preset debug -j 8
+
+cmake --preset release
+cmake --build --preset release -j 8
+```
+
+The preset output directories are `cmake-build-debug` and `cmake-build-release`. For example, the Debug startkit executable is `cmake-build-debug/examples/ai_startkit/ai_startkit.exe`.
 
 ---
+
+## AI startkit smoke test
+
+`examples/ai_startkit` is the smallest compilable example for AI-generated games. It demonstrates `xx::List` with reverse `SwapRemoveAt`, `Shared` / `Weak` object ownership, and an `XX_BEGIN` / `XX_YIELD_I` timeline. It is registered through `examples/CMakeLists.txt`, so the normal root build compiles it automatically.
+
+After a root build, run it on an isolated hidden Win32 desktop:
+
+```powershell
+python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai_startkit.log `
+    build/examples/ai_startkit/ai_startkit.exe
+```
+
+The runner must report `exit 0`. It creates a separate desktop, keeps the executable off the user's active desktop, and does not move the mouse or steal focus. An empty log is expected for the default startkit.
+
+When using the Debug preset, use the corresponding preset output path:
+
+```powershell
+python examples/zookeeper_ds/tools/run_hidden.py 15 cmake-build-debug/ai_startkit.log `
+    cmake-build-debug/examples/ai_startkit/ai_startkit.exe
+```
+
+The Release preset uses the same layout under `cmake-build-release`.
+
+For an isolated standalone configuration, use:
+
+```powershell
+cmake -S examples/ai_startkit -B build/ai-startkit -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/ai-startkit --target ai_startkit -j 8
+```
+
+## Recommended automated verification
+
+Run this sequence after a larger change. It builds the root examples, runs both the startkit and `hello` on isolated hidden Win32 desktops, then builds the logic test target:
+
+```powershell
+cmake -S . -B build/ai -G Ninja -DCMAKE_BUILD_TYPE=Release -DXX12_BUILD_EXAMPLES=ON -DXX12_BUILD_TOOLS=OFF
+cmake --build build/ai -j 8
+
+python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai/startkit.log `
+    build/ai/examples/ai_startkit/ai_startkit.exe
+python examples/zookeeper_ds/tools/run_hidden.py 15 build/ai/hello.log `
+    build/ai/examples/hello/hello.exe --seconds 2
+
+cmake --build build/ai --target zookeeper_tests -j 8
+build/ai/examples/zookeeper_gpt63/zookeeper_tests.exe
+```
+
+The hidden runner should print `exit 0` for each GUI executable. It uses an isolated desktop and does not pop up a window on the user's active desktop, steal focus, or move the mouse.
 
 ## Examples & Benchmarks
 
@@ -106,6 +172,7 @@ xx12/
 ├── src/                # Engine source (DX12, shaders, UI, BMFont/BMText, audio, gamepad, capture)
 │   └── shaders/        # HLSL shaders compiled offline to SM 6.0 (DXIL)
 ├── examples/hello/     # Interactive demos and benchmark scenes
+├── examples/ai_startkit/ # Minimal AI-oriented compilable startkit
 ├── AGENTS.md           # Engine conventions and AI collaboration guidelines
 ├── CMakeLists.txt      # Root build script (Unity Build / PCH / DXC / vendored deps)
 └── LICENSE             # MITNC-1.0

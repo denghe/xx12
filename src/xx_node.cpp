@@ -139,6 +139,9 @@ namespace xx {
 		isUIRoot = true;
 		return Init(0, 0, 0, scale_);
 	}
+	Node& Node::InitRoot() {
+		return InitRoot(GameBase::instance->scale);
+	}
 
 	void Node::SetToUIHandler(bool handle) {
 		auto& h = GameBase::instance->uiHandler;

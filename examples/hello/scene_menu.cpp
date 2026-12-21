@@ -8,7 +8,7 @@
 #include "scene_shaders.h"
 
 void SceneMenu::Init() {
-	ui.Emplace()->InitRoot(gg.scale);
+	ui.Emplace()->InitRoot();
 	auto& title = *ui->Make<xx::Label>();
 	title.screenAnchor = xx::ScreenAnchor::Center;
 	title.Init(1, { 0, -270 }, 0.5f, 44).SetText("Main Menu");

@@ -125,6 +125,7 @@ namespace xx {
 
         // for ui root node only
         Node& InitRoot(XY scale_);
+        Node& InitRoot();   // InitRoot( gamebase.scale )
 
         // Maximum ordinary Window children shown at once. Zero disables culling.
         // The next UpdateUILayout synchronizes the limit and direct z / visible edits.
