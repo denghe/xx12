@@ -12,3 +12,7 @@ No Anthropic models or agents are permitted. Anthropic models, agents, and autom
 
 - **Run GUI binaries on a hidden Win32 desktop.** When launching GUI executables (such as `hello.exe`) for automated smoke tests, do not pop windows up on the user's active desktop, do not steal focus (`SetForegroundWindow`, `TOPMOST`), and do not move or click the user's mouse cursor (`SetCursorPos`, `mouse_event`). Spawn them on an isolated hidden desktop created via `CreateDesktopW` + `STARTUPINFOW.lpDesktop = "WinSta0\\<name>"` and close the desktop handle afterwards.
 - **Avoid screen-scraping the active desktop.** If visual screenshot verification is needed, prefer an offscreen / backbuffer capture path (or a non-intrusive CLI screenshot option) instead of `CopyFromScreen` on the user's foreground screen.
+
+## AI-Generated C++ Projects
+
+- **Use Opus for sound resources.** When generating a C++ project from an AI reference or existing project, encode project sound assets as Opus at a 24 kbps bitrate, update resource references and loading logic to use `.opus`, and avoid leaving the original WAV assets as the active project resources.

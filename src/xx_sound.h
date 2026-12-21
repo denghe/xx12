@@ -39,8 +39,11 @@ namespace xx {
 		} bgm;
 
 		Sound() = default;
+		Sound(Sound const&) = delete;
+		Sound& operator=(Sound const&) = delete;
 		~Sound();
 
+		// Shut down on the thread that initialized the audio device.
 		bool Init(bool headless = false);
 		void Shutdown();
 		int32_t Update();
@@ -73,6 +76,7 @@ namespace xx {
 		void ApplyPan(IXAudio2SourceVoice* voice, uint16_t srcChannels, float pan);
 
 		bool m_enabled = false;
+		bool m_comInitialized = false;
 		Microsoft::WRL::ComPtr<IXAudio2> m_xaudio;
 		IXAudio2MasteringVoice* m_master = nullptr;
 		XAUDIO2_VOICE_DETAILS m_masterDetails{};

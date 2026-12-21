@@ -1,7 +1,9 @@
 ﻿#include "xx_sound.h"
+#include "xx_log.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <format>
 #include <fstream>
 
 namespace xx {
@@ -98,24 +100,24 @@ namespace {
 
 	bool Sound::Init(bool headless) {
 		Shutdown();
-		playingWavs.clear();
-		bgm = {};
 		m_paused = false;
+		if (headless) return true;
 
-		if (headless) {
-			m_enabled = false;
-			return true;
-		}
+		auto fail = [this](char const* operation, HRESULT hr) {
+			Shutdown();
+			XX_LOG_ERROR(std::format("Audio: {} failed (0x{:08X})", operation, uint32_t(hr)));
+			return false;
+		};
+		// CreateMasteringVoice requires COM. S_FALSE also needs a matching
+		// CoUninitialize. RPC_E_CHANGED_MODE leaves the caller's apartment intact.
+		auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		m_comInitialized = SUCCEEDED(hr);
+		if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) return fail("CoInitializeEx", hr);
 
-		if (FAILED(XAudio2Create(&m_xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR))) {
-			m_xaudio.Reset();
-			return false;
-		}
-		if (FAILED(m_xaudio->CreateMasteringVoice(&m_master))) {
-			m_master = nullptr;
-			m_xaudio.Reset();
-			return false;
-		}
+		hr = XAudio2Create(&m_xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR);
+		if (FAILED(hr)) return fail("XAudio2Create", hr);
+		hr = m_xaudio->CreateMasteringVoice(&m_master);
+		if (FAILED(hr)) return fail("CreateMasteringVoice", hr);
 		m_master->GetVoiceDetails(&m_masterDetails);
 		m_master->SetVolume(m_globalVolume);
 		m_enabled = true;
@@ -138,6 +140,10 @@ namespace {
 		}
 		m_xaudio.Reset();
 		m_enabled = false;
+		if (m_comInitialized) {
+			m_comInitialized = false;
+			CoUninitialize();
+		}
 	}
 
 	void Sound::ReclaimFinishedVoices() {

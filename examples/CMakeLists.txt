@@ -1,3 +1,6 @@
 add_subdirectory(hello)
-add_subdirectory(zookeeper)
-add_subdirectory(xenotactic)
+add_subdirectory(zookeeper_ds)
+add_subdirectory(zookeeper_gh)
+add_subdirectory(zookeeper_gpt63)
+add_subdirectory(xenotactic_gh)
+add_subdirectory(cannon_gpt63)
