@@ -121,6 +121,7 @@ namespace {
         DX12Pipeline compositor, mipmap;
         D3D12_SAMPLER_DESC compositorSampler{};
         std::array<TextureBinding, textureCount> textures;
+        bool traceDraws{};
         std::array<std::string, 64> drawHistory;
         uint64_t drawHistoryCount{};
         GraphicsState graphics;
@@ -1128,12 +1129,12 @@ void DX12Pipeline::SetConstants(UINT slot, void const* data, UINT bytes, bool se
 void DX12Pipeline::Bind(D3D_PRIMITIVE_TOPOLOGY topology) { impl->topology = topology; }
 void DX12Pipeline::Draw(UINT count, UINT instances, UINT firstVertex) {
     impl->Prepare(false);
-    RecordDxDraw(count, instances, false, impl->usesHeap, DX12GetBindlessPageId());
+    if (dx->traceDraws) RecordDxDraw(count, instances, false, impl->usesHeap, DX12GetBindlessPageId());
     Commands()->DrawInstanced(count, instances, firstVertex, 0);
 }
 void DX12Pipeline::DrawIndexed(UINT count, UINT instances, UINT start) {
     impl->Prepare(true);
-    RecordDxDraw(count, instances, true, impl->usesHeap, DX12GetBindlessPageId());
+    if (dx->traceDraws) RecordDxDraw(count, instances, true, impl->usesHeap, DX12GetBindlessPageId());
     Commands()->DrawIndexedInstanced(count, instances, start, 0, 0);
 }
 
@@ -1403,6 +1404,7 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
     if (!hwnd || width <= 0 || height <= 0) return false;
     DX12Shutdown();
     dx = new DX12State;
+    dx->traceDraws = GetEnvironmentVariableW(L"ROBOKILL_DX12_TRACE", nullptr, 0) != 0;
     dx->hwnd = static_cast<HWND>(hwnd);
     dx->backBufferWidth = width;
     dx->backBufferHeight = height;
@@ -1449,22 +1451,14 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
             if (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
             if (requestedAdapter >= 0 && hardwareOrdinal++ != UINT(requestedAdapter)) continue;
             HRESULT deviceHr = E_FAIL;
-            UINT successfulAttempt = 0;
             for (UINT attempt = 1; attempt <= initRetries; ++attempt) {
                 dx->device.Reset();
                 deviceHr = D3D12CreateDevice(dx->adapter.Get(), D3D_FEATURE_LEVEL_11_0,
                     IID_PPV_ARGS(&dx->device));
-                if (SUCCEEDED(deviceHr)) { successfulAttempt = attempt; break; }
-                XX_LOG_ERROR(std::format("DX12CreateDevice adapter={} vendor=0x{:04X} attempt={}/{} failed (HRESULT 0x{:08X})",
-                    i, adapter.VendorId, attempt, initRetries, UINT(deviceHr)));
+                if (SUCCEEDED(deviceHr)) break;
                 if (attempt != initRetries) Sleep(50u * attempt);
             }
-            if (SUCCEEDED(deviceHr)) {
-                XX_LOG_ERROR(std::format("DX12CreateDevice adapter={} vendor=0x{:04X} dedicatedMB={} succeeded attempt={}",
-                    i, adapter.VendorId, adapter.DedicatedVideoMemory / (1024 * 1024),
-                    successfulAttempt));
-                break;
-            }
+            if (SUCCEEDED(deviceHr)) break;
         }
         if (!dx->device) {
             DX12Shutdown();
@@ -1785,7 +1779,9 @@ void DX12Present() {
 
 void DX12Shutdown() {
     if (!dx) return;
-    try { DX12WaitIdle(); }
+    try {
+        if (dx->device && SUCCEEDED(dx->device->GetDeviceRemovedReason())) DX12WaitIdle();
+    }
     catch (...) { XX_LOG_ERROR("DX12 shutdown failed to drain queue"); }
     delete dx;
     dx = nullptr;

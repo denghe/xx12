@@ -35,6 +35,9 @@ float sdRoundBox(float2 p, float2 b, float r) {
 
 float4 main(I i) : SV_TARGET {
     uint mode = i.modeExtra.x;
+    // A wave can contain both sprites (zero sentinel) and procedural quads.
+    // Keep the address valid even when a lane's load is evaluated speculatively.
+    uint extraIndex = max(i.modeExtra.y, 1u) - 1u;
     float3 addRgb = UnpackRGBA8(i.addColor).rgb;
 
     if (mode < 4u) {
@@ -53,7 +56,7 @@ float4 main(I i) : SV_TARGET {
         }
 
         if (mode == 2u) {
-            QuadExtra ex = extraBuf[i.modeExtra.y - 1u];
+            QuadExtra ex = extraBuf[extraIndex];
             float4 outlineColor = UnpackRGBA8(ex.param.x);
             float2 t = asfloat(ex.param.yz);
             float2 d = t * 0.70710678;
@@ -88,7 +91,7 @@ float4 main(I i) : SV_TARGET {
     }
 
     // Procedural SDF modes (4..7)
-    QuadExtra ex = extraBuf[i.modeExtra.y - 1u];
+    QuadExtra ex = extraBuf[extraIndex];
 
     if (mode == 4u) {
         // Ring / Solid circle / Dashed ring / Optional radial inner fill (xx2 Shader_Ring)

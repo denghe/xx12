@@ -13,6 +13,7 @@ namespace xx {
         Shader() = default;
         Shader(Shader const&) = delete;
         Shader& operator=(Shader const&) = delete;
+        Shader& operator=(Shader&&) noexcept = default;
         virtual ~Shader() = default;
         virtual void Begin() = 0;
         virtual void End() = 0;

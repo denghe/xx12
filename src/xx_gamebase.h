@@ -38,6 +38,10 @@ namespace xx {
         // Override these callbacks as needed.
         virtual void Init() {}
         virtual void GfxInit() {}
+        // Opt in by releasing all application GPU references and returning true.
+        // A completed GfxInit is never replayed when rebuilding the renderer.
+        virtual bool OnDeviceLost(HRESULT reason) { return false; }
+        virtual void OnDeviceRestored() {}
         virtual void Update() {}
         // Update logic and layout before this optional rendering phase.
         virtual void Draw() {}

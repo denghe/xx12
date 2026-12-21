@@ -56,7 +56,7 @@ O main(I i) {
     }
 
     if (extraIdx != 0u) {
-        QuadExtra ex = extraBuf[extraIdx - 1u];
+        QuadExtra ex = extraBuf[max(extraIdx, 1u) - 1u];
         if (anchorMode == 2u) {
             anchor = ex.anchor;
         }
