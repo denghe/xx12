@@ -79,9 +79,12 @@ def launch(exe, root, timeout, *extra, desktop_name=None, workdir=None, ready_fi
     trace.unlink(missing_ok=True)
     args = [str(exe), '--trace-input', '--headless', '--seconds', str(timeout), *extra]
     cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
+    monitor = _message_monitor.get()
     try:
         require(kernel32.CreateProcessW(None, cmd, None, None, False, 0x08000000, None,
                                         str(workdir or exe.parent), ctypes.byref(si), ctypes.byref(pi)), "CreateProcessW failed")
+        if monitor:
+            monitor[0]["pid"] = pi.dwProcessId
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             hwnd = window(desktop, pi.dwProcessId)
@@ -102,12 +105,16 @@ def launch(exe, root, timeout, *extra, desktop_name=None, workdir=None, ready_fi
         require(result.value == 0, f"game exit {result.value}")
     finally:
         if pi.hProcess:
-            if kernel32.WaitForSingleObject(pi.hProcess, 0) == 0x102:
-                monitor = _message_monitor.get()
+            # A dying window may reject input before the process finishes flushing logs.
+            if kernel32.WaitForSingleObject(pi.hProcess, 2000 if monitor else 0) == 0x102:
                 if monitor:
                     monitor[0]["terminatedByHarness"] = True
                 kernel32.TerminateProcess(pi.hProcess, 99)
                 kernel32.WaitForSingleObject(pi.hProcess, 3000)
+            if monitor:
+                code = wt.DWORD()
+                if kernel32.GetExitCodeProcess(ctypes.c_void_p(pi.hProcess), ctypes.byref(code)):
+                    monitor[0]["exitCode"] = f"0x{code.value:08X}"
             kernel32.CloseHandle(pi.hProcess)
             kernel32.CloseHandle(pi.hThread)
         user32.CloseDesktop(desktop)
@@ -129,6 +136,12 @@ def monitor_messages(result, timeout_ms):
 
 def send(hwnd, msg, wp, lp):
     result, timeout = _message_monitor.get() or (None, 1500)
+    if result is not None:
+        # The game may have exited between polls. Never send cleanup input to a recycled HWND.
+        owner = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value != result["pid"]:
+            raise ProcessLookupError("game window closed")
     start = time.monotonic()
     ctypes.set_last_error(0)
     sent = user32.SendMessageTimeoutW(hwnd, msg, wp, lp, 2, timeout, None)

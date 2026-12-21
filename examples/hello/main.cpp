@@ -8,6 +8,8 @@
 // Windowed build: no console window is created. Output goes to the in-game console (press Ctrl+Shift+Tab)
 // and to inherited stdout / stderr handles when the process was started with them.
 static int32_t RunApp(int argc, char** argv) {
+	xx::LogInit();
+	auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
 	for (int i = 1; i < argc; ++i) {
 		auto arg = std::string_view(argv[i]);
 		if (arg == "--sdr") gg.outputConfig.mode = xx::DXOutputMode::SDR;

@@ -200,6 +200,8 @@ struct StartKitGame final : GameBase {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int) {
+    xx::LogInit();
+    auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
     StartKitGame game;
     // Keep the interactive sample open by default. Automated runs may pass
     // --seconds N to request a finite run.

@@ -247,6 +247,8 @@ struct RenderChecks : GameBase {
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    xx::LogInit();
+    auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
     RenderChecks game;
     auto result = game.Run();
     return result ? result : game.failures;

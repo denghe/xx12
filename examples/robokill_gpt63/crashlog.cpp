@@ -87,6 +87,10 @@ void RoboCrashCheckpoint(std::string_view line) {
     if (count>64) InterlockedExchange(&g.count,64);
 }
 
+void RoboWriteCrashReport(std::string const& reason) {
+    WriteCrashFile(nullptr, reason.c_str());
+}
+
 void RoboCrashShutdownMarker() {
     RoboCrashCheckpoint("shutdown clean");
 }
@@ -95,5 +99,6 @@ void RoboCrashShutdownMarker() {
 void RoboInstallCrashHandler() {}
 void RoboSetCrashDirectory(std::filesystem::path const&) {}
 void RoboCrashCheckpoint(std::string_view) {}
+void RoboWriteCrashReport(std::string const&) {}
 void RoboCrashShutdownMarker() {}
 #endif

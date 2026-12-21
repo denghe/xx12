@@ -92,7 +92,7 @@ python examples/robokill_gpt63/tools/run_hidden_matrix.py `
 
 默认矩阵会组合不同速度、敌人密度和四枪配置。可以用 JSON 数组替换默认矩阵，每项使用 `name`、`speed`、`density` 和 `loadout`。加入 `--crash-test-after 200` 会让每个个体主动触发一次异常，汇总报告会记录每个 crash 日志的大小、尾部 checkpoint 数量和最后一条记录。
 
-## 多开与设备恢复
+## 多开与设备丢失诊断
 
 矩阵默认每个 EXE 名字分配至多 8 个用例。父进程按组复制程序，所有副本都从原始 EXE 的目录加载资源。每批文件名独立，所有进程退出后清理副本。超过 8 个并发任务时，默认每次提交间隔 0.1 秒。下例将四个配置各重复五次，按 8、8、4 分组并立即启动。
 
@@ -102,7 +102,7 @@ python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug
 python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug/rk20-remove.json --jobs 20 --repeat 5 --seconds 16 --stagger 0 --device-loss-after 500
 
 # 强制所有进程使用 DXGI 适配器 0，并以十倍逻辑速度长时间运行
-python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug/rk50-amd.json --matrix examples/robokill_gpt63/tools/amd10x.json --repeat 50 --jobs 50 --same-exe --shared-desktop --stagger 0 --adapter-index 0 --device-loss-after 500 --seconds 600
+python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug/rk50-amd.json --matrix examples/robokill_gpt63/tools/amd10x.json --repeat 50 --jobs 50 --same-exe --shared-desktop --stagger 0 --adapter-index 0 --seconds 600
 ```
 
 报告中的 `images` 列出各副本分配的用例数，`peakPlaying` 和 `allPlayingSeconds` 根据自动游玩区间统计峰值和所有用例共同运行的秒数。`launchSpanSeconds` 记录各工作进程开始启动游戏的时间跨度。报告旁的 `-artifacts` 目录保留各实例的日志。每批使用不同的报告名可避免混入旧日志。
@@ -132,7 +132,9 @@ python examples/robokill_gpt63/tools/run_hidden_startup.py $exe cmake-build-debu
 
 `uploaded`、`drawn`、`retired` 会分别等待 GPU 完成资源上传、场景绘制和显示提交。其余暂停点只暂停 CPU，每 20 毫秒检查设备状态和放行信号，30 秒超时。可加 `--variant no-save` 跳过存档选择、`--variant no-sdf` 跳过标题圆角矩形，或用 `--per-image 8` 做改名对照。探针只在隔离测试目录下配合 `--headless --trace-input` 生效。
 
-渲染期间确认设备丢失后，游戏释放旧设备引用，重建交换链、着色器、字体和纹理，在原进程继续。连续两次恢复后，若距上次设备丢失不超过 30 秒且再次失败，则保留致命错误诊断。存档目录下的 `device-recovery.log` 记录原因、PID、逻辑步、角色及战斗状态。设置环境变量 `ROBOKILL_DRED=1` 可启用 DRED 和调试层。受控测试通过 `ID3D12Device5::RemoveDevice` 移除测试进程的设备，并核对恢复前后的状态和后续逻辑步。
+运行期间确认设备丢失后，引擎记录 HRESULT、PID 和可用的 DRED 数据，释放设备并以该 HRESULT 退出。游戏不再尝试重建设备，未存档的进度会丢失。Robokill 同时在存档目录的 `robokill-crash.log` 中保存设备报告、角色和战斗状态以及最近最多 64 条 checkpoint。设置环境变量 `ROBOKILL_DRED=1` 可启用 DRED 和调试层。
+
+`--device-loss-after N` 通过 `ID3D12Device5::RemoveDevice` 主动移除设备。矩阵核对单次设备选择、逻辑步、两份日志和退出码 `0x887A0005`，并归档每个实例的 `.engine.log` 和 `.crash.log`。注入导致的退出计入 `crashes` 和 `expectedDeviceExit`。没有注入时，设备丢失一律计为失败。
 
 ## 崩溃现场
 

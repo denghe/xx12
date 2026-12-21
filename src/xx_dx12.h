@@ -41,10 +41,13 @@ namespace xx {
         uint32_t adapterVendorId{}; // PCI vendor ID, zero for any.
         bool traceDraws{};
         bool debugLayer{};
+        bool dred{};                // Force DRED breadcrumbs and page fault tracking before device creation.
         bool offscreen{};           // Submit commands without composition or Present.
         UINT initRetries{ 3 };      // Total device creation attempts per adapter, clamped to 1..8.
         // Optional diagnostics for hardware selection, including failed attempts before fallback.
         void (*onDeviceAttempt)(UINT index, DXGI_ADAPTER_DESC1 const&, UINT attempt, HRESULT result){};
+        // Optional copy of the engine log report, delivered once per removed device.
+        void (*onDeviceDiagnostic)(std::string const& report){};
     };
 
     struct DX12OutputInfo {
@@ -147,7 +150,8 @@ namespace xx {
     void DX12Clear(RGBA8 color);
     void DX12Viewport(int width, int height, int x = 0, int y = 0);
     void DX12Present();
-    void DX12Shutdown();
+    // A removed device is diagnosed once and its HRESULT becomes the process exit code.
+    HRESULT DX12Shutdown() noexcept;
     void DX12SetBlend(BlendState const& state);
 
     void DX12BindBackBuffer();
@@ -347,7 +351,7 @@ namespace xx {
         DX12Viewport(width, height, x, y);
     }
     inline void DXPresent() { DX12Present(); }
-    inline void DXShutdown() { DX12Shutdown(); }
+    inline HRESULT DXShutdown() noexcept { return DX12Shutdown(); }
     inline auto DXGetDevice() { return DX12GetDevice(); }
     inline void DXSetBlend(BlendState const& state) { DX12SetBlend(state); }
     inline void DXBindBackBuffer() { DX12BindBackBuffer(); }

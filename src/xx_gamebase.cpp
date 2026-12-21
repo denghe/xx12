@@ -1104,115 +1104,67 @@ namespace xx {
 		windowSize = { (float)client.width, (float)client.height };
 		ResizeCalc();
 		outputConfig.clearColor = clearColor;
-		auto shutdown = MakeScopeGuard([this] {
-			rendererReady = false;
-			ShutdownCapture();
-			DXShutdown();
-		});
-
-		bool gamepadReady{}, gameReady{};
-		double lastLoss = -60.;
-		unsigned consecutiveLosses{};
-		for (;;) {
-			try {
-				if (!DXInit(wnd->NativeHandle(), int(windowSize.x), int(windowSize.y), outputConfig)) {
-					if (consecutiveLosses) XX_THROW("DX device recreation failed");
-					printf("%s initialization failed\n", DXName);
-					return __LINE__;
-				}
-				rendererReady = true;
-				DXSetScissorEnabled(false);
-				Viewport();
-				BlendFunc();
-
-				if (!gamepadReady) {
-					if (!GamepadInit(wnd->NativeHandle())) {
-						printf("GamepadInit warning: %s\n", GamepadDiagnostics());
-					}
-					for (auto jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
-						if (GamepadPresent(jid)) HandleJoystickConnected(jid);
-					}
-					gamepadReady = true;
-				}
-
-				// Initialize embedded resources.
-				embed.png_numbers = xx::LoadTexture(embeds::png::numbers);
-				RGBA8 white = RGBA8_White;
-				whiteTex = MakeShared<Texture>(xx::LoadTexture(&white, 1, 1, TextureFormat::RGBA8));
-				uiColorPickerFrames = GetColorPickerFrames();
-
-				// init shaders
-				shaderQuad.Init();
-				shaderQuadLight.Init();
-				shaderSpine.Init();
-				shaderTexVert.Init();
-				shaderLine.Init();
-				shaderNumbers.Init();
-				shaderHPBar.Init();
-				shaderTiled.Init();
-
-				DXPresent();
-#ifdef _WIN32
-				if (autoLoadSysFont) {
-					assert(!uiDefaults.font);
-					uiDefaults.font.Emplace()->FillSystemFont(128, sysFontChars.empty() ? cDefaultSysFontChars : std::u32string_view{ sysFontChars });
-				}
-#endif
-				if (gameReady) OnDeviceRestored();
-				else {
-					GfxInit();
-					gameReady = true;
-				}
-				time = (float)PlatformTime();
-				delta = 0.001f;
-				while (running && wnd && !wnd->ShouldClose()) {
-					isResizing = false;
-					wnd->PollEvents();
-					ApplyPendingWindowResize();
-					if (!wnd->Minimized()) Loop(false);
-				}
-				break;
-			} catch (std::string const&) {
-				auto device = DXGetDevice();
-				if (!device) throw;
-				auto reason = device->GetDeviceRemovedReason();
-				if (SUCCEEDED(reason)) throw;
-				auto now = PlatformTime();
-				if (now - lastLoss > 30.) consecutiveLosses = 0;
-				if (++consecutiveLosses > 2 || !OnDeviceLost(reason)) throw;
-				lastLoss = now;
-
-				// SystemWindow::Notify marks callback exceptions for close before
-				// rethrowing them from PollEvents (including modal refresh draws).
-				wnd->SetShouldClose(false);
-				rendererReady = inLoop = false;
+		HRESULT deviceStatus = S_OK;
+		try {
+			auto shutdown = MakeScopeGuard([&] {
+				rendererReady = false;
 				ShutdownCapture();
-				shader = nullptr;
-				delayUpdates.Clear();
-				console.Reset();
-				uiDefaults.font.Reset();
-				uiColorPickerFrames = {};
-				whiteTex.Clear();
-				uiCursor.Clear();
-				uiCursor_arrow.Clear();
-				uiCursor_hand.Clear();
-				embed.png_numbers = Texture{};
-				// Discard unfinished batches and mapped pointers as well as PSOs.
-				shaderQuad = {};
-				shaderQuadLight = {};
-				shaderSpine = {};
-				shaderTexVert = {};
-				shaderLine = {};
-				shaderNumbers = {};
-				shaderHPBar = {};
-				shaderTiled = {};
-				DXShutdown();
-				console.Emplace();
+				deviceStatus = DXShutdown();
+			});
+			if (!DXInit(wnd->NativeHandle(), int(windowSize.x), int(windowSize.y), outputConfig)) {
+				printf("%s initialization failed\n", DXName);
+				return __LINE__;
 			}
-		}
+			rendererReady = true;
+			DXSetScissorEnabled(false);
+			Viewport();
+			BlendFunc();
 
-		OnExit();
-		return EXIT_SUCCESS;
+			if (!GamepadInit(wnd->NativeHandle())) {
+				printf("GamepadInit warning: %s\n", GamepadDiagnostics());
+			}
+			for (auto jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
+				if (GamepadPresent(jid)) HandleJoystickConnected(jid);
+			}
+
+			// Initialize embedded resources.
+			embed.png_numbers = xx::LoadTexture(embeds::png::numbers);
+			RGBA8 white = RGBA8_White;
+			whiteTex = MakeShared<Texture>(xx::LoadTexture(&white, 1, 1, TextureFormat::RGBA8));
+			uiColorPickerFrames = GetColorPickerFrames();
+
+			// init shaders
+			shaderQuad.Init();
+			shaderQuadLight.Init();
+			shaderSpine.Init();
+			shaderTexVert.Init();
+			shaderLine.Init();
+			shaderNumbers.Init();
+			shaderHPBar.Init();
+			shaderTiled.Init();
+
+			DXPresent();
+#ifdef _WIN32
+			if (autoLoadSysFont) {
+				assert(!uiDefaults.font);
+				uiDefaults.font.Emplace()->FillSystemFont(128, sysFontChars.empty() ? cDefaultSysFontChars : std::u32string_view{ sysFontChars });
+			}
+#endif
+			GfxInit();
+			time = (float)PlatformTime();
+			delta = 0.001f;
+			while (running && wnd && !wnd->ShouldClose()) {
+				isResizing = false;
+				wnd->PollEvents();
+				ApplyPendingWindowResize();
+				if (!wnd->Minimized()) Loop(false);
+			}
+			if (SUCCEEDED(DXGetDevice()->GetDeviceRemovedReason())) OnExit();
+		} catch (...) {
+			// Only a confirmed device removal turns a rendering error into a process exit code.
+			if (SUCCEEDED(deviceStatus)) throw;
+		}
+		return deviceStatus;
 	}
 
     void GameBase::ApplyPendingWindowResize() {

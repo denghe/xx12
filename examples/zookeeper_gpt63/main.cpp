@@ -491,5 +491,7 @@ App app;
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    xx::LogInit();
+    auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
     return app.Run();
 }

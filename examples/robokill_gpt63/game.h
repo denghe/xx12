@@ -169,7 +169,6 @@ struct Game : xx::GameBaseEx {
     // AMD's DxcCache has a ten-slot shared-directory limit on the tested driver.
     // Give every process a private cache directory by default.
     bool isolatedAmdCache{true};
-    Microsoft::WRL::ComPtr<ID3D12Device> diagnosticDevice;
     float enemyDensity{1.f};
     int requestedEpisode{-1};
     int requestedRoomX{}, requestedRoomY{};
@@ -240,15 +239,11 @@ struct Game : xx::GameBaseEx {
     bool slotsDirty{true}, saveError{}, traceInput{};
     bool autoplayCheat{};
     int crashTestAfter{-1}, deviceLossAfter{-1};
-    bool restoringGraphics{};
     std::string startupProbe;
     int probeFrame{};
     bool probeNoSdf{}, probeNoText{}, probeNoImages{}, probeClearOnly{};
     void ProbeStage(std::string_view stage);
     void Delay() override;
-    void RecordRecovery(std::string_view event, HRESULT reason = S_OK) const;
-    bool OnDeviceLost(HRESULT reason) override;
-    void OnDeviceRestored() override;
     void LoadGraphicsAssets();
     int autoplayDoorCursor{};
     float simulationSpeed{1.f};

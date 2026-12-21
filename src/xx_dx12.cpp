@@ -123,6 +123,7 @@ namespace {
         std::array<TextureBinding, textureCount> textures;
         bool traceDraws{};
         bool offscreen{};
+        decltype(DX12OutputConfig::onDeviceDiagnostic) onDeviceDiagnostic{};
         std::array<std::string, 64> drawHistory;
         uint64_t drawHistoryCount{};
         GraphicsState graphics;
@@ -166,6 +167,31 @@ namespace {
     };
     // GameBase may be a global in another translation unit. Its destructor owns shutdown.
     DX12State* dx{};
+
+    void AppendDredReport(std::string& report) {
+        ComPtr<ID3D12DeviceRemovedExtendedData> dred;
+        if (FAILED(dx->device.As(&dred))) return;
+        D3D12_DRED_PAGE_FAULT_OUTPUT fault{};
+        if (SUCCEEDED(dred->GetPageFaultAllocationOutput(&fault))) {
+            report += std::format("\nDRED faultVA=0x{:X}", fault.PageFaultVA);
+            auto allocations = [&](D3D12_DRED_ALLOCATION_NODE const* node, char const* kind) {
+                for (int i = 0; node && i < 16; node = node->pNext, ++i) {
+                    report += std::format("\nDRED {} type={} name={}", kind, int(node->AllocationType),
+                        node->ObjectNameA ? node->ObjectNameA : "unnamed");
+                }
+            };
+            allocations(fault.pHeadExistingAllocationNode, "existing");
+            allocations(fault.pHeadRecentFreedAllocationNode, "freed");
+        }
+        D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT history{};
+        if (FAILED(dred->GetAutoBreadcrumbsOutput(&history))) return;
+        for (auto node = history.pHeadAutoBreadcrumbNode; node; node = node->pNext) {
+            if (!node->pLastBreadcrumbValue || !node->pCommandHistory) continue;
+            auto done = *node->pLastBreadcrumbValue;
+            report += std::format("\nDRED completed={}/{} nextOp={}", done, node->BreadcrumbCount,
+                done < node->BreadcrumbCount ? int(node->pCommandHistory[done]) : -1);
+        }
+    }
 
     void DumpDxHistory() {
         if (!dx || !dx->drawHistoryCount) return;
@@ -1405,6 +1431,7 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
     if (!hwnd || width <= 0 || height <= 0) return false;
     DX12Shutdown();
     dx = new DX12State;
+    dx->onDeviceDiagnostic = config.onDeviceDiagnostic;
     dx->traceDraws = config.traceDraws;
     dx->hwnd = static_cast<HWND>(hwnd);
     dx->backBufferWidth = width;
@@ -1420,6 +1447,13 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         dx->startupDelay = std::clamp<double>(config.startupDelayMs, 0.0, 2000.0) / 1000.0;
 
     try {
+        if (config.dred) {
+            ComPtr<ID3D12DeviceRemovedExtendedDataSettings> settings;
+            if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&settings)))) {
+                settings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+                settings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+            }
+        }
         bool debugLayer = config.debugLayer || GetEnvironmentVariableW(L"XX12_DEBUG", nullptr, 0) != 0;
         if (debugLayer) {
             ComPtr<ID3D12Debug> debug;
@@ -1508,7 +1542,7 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         DX12SetBlend({ BlendFactor::One, BlendFactor::OneMinusSrcAlpha, BlendOp::Add });
     }
     catch (...) {
-        DX12Shutdown();
+        if (FAILED(DX12Shutdown())) return false;
         throw;
     }
     return true;
@@ -1766,14 +1800,30 @@ void DX12Present() {
     CheckDX(hr, "Present");
 }
 
-void DX12Shutdown() {
-    if (!dx) return;
-    try {
-        if (dx->device && SUCCEEDED(dx->device->GetDeviceRemovedReason())) DX12WaitIdle();
+HRESULT DX12Shutdown() noexcept {
+    if (!dx) return S_OK;
+    auto reason = dx->device ? dx->device->GetDeviceRemovedReason() : S_OK;
+    if (dx->device && SUCCEEDED(reason)) {
+        try {
+            DX12WaitIdle();
+        } catch (...) {
+            XX_LOG_ERROR("DX12 shutdown failed to drain queue");
+        }
+        reason = dx->device->GetDeviceRemovedReason();
     }
-    catch (...) { XX_LOG_ERROR("DX12 shutdown failed to drain queue"); }
+    if (FAILED(reason)) {
+        try {
+            auto report = std::format("DX12 device reason=0x{:08X} pid={}", UINT(reason), GetCurrentProcessId());
+            AppendDredReport(report);
+            XX_LOG_ERROR(report);
+            if (dx->onDeviceDiagnostic) dx->onDeviceDiagnostic(report);
+        } catch (...) {
+            XX_LOG_ERROR("DX12 device loss reporting failed");
+        }
+    }
     delete dx;
     dx = nullptr;
+    return reason;
 }
 
 // --- Texture / framebuffer helpers ---

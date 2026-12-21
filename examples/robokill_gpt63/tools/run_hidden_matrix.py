@@ -33,25 +33,23 @@ def read_crash(path):
             "last": tails[-1] if tails else ""}
 
 
-def audit_recovery(path, result, loss_tick):
-    lines = path.read_text().splitlines() if path.exists() else []
-    lines = [line for line in lines if not line.startswith("diagnostic ")]
-    result["deviceLosses"] = sum(line.startswith("lost ") for line in lines)
-    result["recoveries"] = sum(line.startswith("restored ") for line in lines)
-    if loss_tick is not None:
-        require(len(lines) == 2, "expected one device removal and one restoration")
-    require(len(lines) % 2 == 0, "unfinished device recovery")
-    for lost, restored in zip(lines[::2], lines[1::2]):
-        require(lost.startswith("lost ") and restored.startswith("restored "), "invalid recovery sequence")
-        before = dict(field.split("=", 1) for field in lost.split()[1:])
-        after = dict(field.split("=", 1) for field in restored.split()[1:])
-        require(before.pop("reason") != "0x00000000" and after.pop("reason") == "0x00000000",
-                "invalid device status")
-        require(before == after and int(after["pid"]) == result["pid"], "game state or PID changed")
-        tick = int(after["tick"])
-        if loss_tick is not None:
-            require(tick >= loss_tick, "unexpected early removal")
-        require(result["ticks"] > tick, "simulation stalled after device recovery")
+def audit_device_exit(root, result, loss_tick):
+    text = (root / "robokill-crash.log").read_text(errors="replace")
+    report = f"DX12 device reason=0x887A0005 pid={result['pid']}"
+    require(result.get("exitCode") == "0x887A0005" and not result.get("terminatedByHarness"),
+            "expected DXGI_ERROR_DEVICE_REMOVED from the game")
+    require(text.count(report) == 1 and not result["crash"]["exceptions"], "invalid device crash report")
+    engine = (root / "engine.log").read_text(errors="replace")
+    require(engine.count(report) == 1, "missing or duplicate device report in engine log")
+    require(sum(a["selected"] == "1" for a in result["deviceAttempts"]) == 1, "unexpected device recreation")
+    tails = re.findall(r"^tail\[(\d+)\]=(.*)$", text, re.M)
+    require(0 < len(tails) <= 64 and all(int(n) == i for i, (n, _) in enumerate(tails)), "invalid crash ring")
+    last = re.match(r"device lost tick=(\d+) ", tails[-1][1])
+    require(last and int(last[1]) >= loss_tick, "premature device loss or missing final checkpoint")
+    result["deviceLossTick"] = int(last[1])
+    result["dredLines"] = sum(line.startswith("DRED ") for line in text.splitlines())
+    require(all(line in engine for line in text.splitlines() if line.startswith("DRED ")), "DRED log mismatch")
+    result["expectedDeviceExit"] = True
 
 
 def case_name(case):
@@ -85,9 +83,9 @@ def run_case(args):
                         *( ["--amd-cache", "isolated"] if cache_mode == "isolated" else [] ),
                         *( ["--adapter", "amd"] if adapter_index == 0 else [] ),
                         *(["--crash-test-after", str(crash_after)] if crash_after is not None else []),
-                        *(["--device-loss-after", str(loss_tick)] if loss_tick is not None else []),
+                        *(["--device-loss-after", str(loss_tick), "--log-file", str(root / "engine.log")]
+                          if loss_tick is not None else []),
                         desktop_name=desktop_name, workdir=workdir) as driver:
-                result["pid"] = driver.pid
                 driver.wait("game 1 idle")
                 started = result["playStart"] = time.monotonic()
                 print(f"playing {safe} pid={driver.pid} root={root}", flush=True)
@@ -102,7 +100,9 @@ def run_case(args):
             if "playStart" in result and "playEnd" not in result:
                 result["playEnd"] = time.monotonic()
                 result["wallSeconds"] = round(result["playEnd"] - result["playStart"], 2)
-            result.update(ok=False, error=repr(exc))
+            result["ok"] = False
+            if loss_tick is None or not isinstance(exc, ProcessLookupError):
+                result["error"] = repr(exc)
         trace = root / "interaction.log"
         try:
             rooms = set()
@@ -119,7 +119,8 @@ def run_case(args):
                     for key, idx in (("maxBlocks",7),("maxEnemies",8),("maxBullets",9)):
                         result[key] = max(result.get(key,0), int(fields[idx]))
             result.update(rooms=len(rooms), ticks=ticks[-1], samples=len(ticks))
-            require(ticks[-1] > ticks[0], "simulation did not advance")
+            if loss_tick is None:
+                require(ticks[-1] > ticks[0], "simulation did not advance")
             mounts, enemies, mount_error, sprite_offset = audit_visual_trace(trace)
             result.update({"mountSamples": mounts, "enemySamples": enemies,
                            "maxMountError": round(mount_error, 3),
@@ -132,24 +133,26 @@ def run_case(args):
                         for line in adapter.read_text().splitlines()]
             result["deviceAttempts"] = attempts
             result["initialVendor"] = next((a["vendor"] for a in attempts if a["selected"] == "1"), "none")
-        recovery = root / "device-recovery.log"
-        try:
-            audit_recovery(recovery, result, loss_tick)
-        except Exception as exc:
-            result.update(ok=False, recoveryError=repr(exc))
         crash = read_crash(root / "robokill-crash.log")
         result["crash"] = crash
-        if crash_after is not None:
+        result["deviceLosses"] = int(crash["present"] and "device lost tick=" in crash["last"])
+        if loss_tick is not None:
+            try:
+                audit_device_exit(root, result, loss_tick)
+                result["ok"] = "auditError" not in result and "error" not in result
+            except Exception as exc:
+                result.update(ok=False, deviceExitError=repr(exc))
+        elif crash_after is not None:
             result["expectedCrash"] = (crash.get("exceptions")==["0xC0000005"]
                 and crash["tails"] == 64 and crash["last"].startswith(f"tail[63]=crash test requested tick={crash_after} "))
-            result["ok"] = result["expectedCrash"] and "auditError" not in result and "recoveryError" not in result
+            result["ok"] = result["expectedCrash"] and "auditError" not in result
         elif crash["present"]:
             result["ok"] = False
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         for source, suffix in ((root / "interaction.log", ".interaction.log"),
                                (adapter, ".adapter.log"),
-                               (recovery, ".device-recovery.log"),
+                               (root / "engine.log", ".engine.log"),
                                (root / "robokill-crash.log", ".crash.log")):
             if source.exists():
                 shutil.copyfile(source, out / f"{safe}{suffix}")
@@ -177,9 +180,10 @@ def main():
                         help="set AMD_SHADER_DISK_CACHE_PATH to a private per-instance directory")
     parser.add_argument("--adapter-index", type=int,
                         help="force a DXGI hardware adapter index, for example 0 for the first AMD adapter")
-    parser.add_argument("--device-loss-after", type=int, help="remove the test device once after this tick")
     parser.add_argument("--shared-desktop", action="store_true", help="use one hidden desktop for this batch")
-    parser.add_argument("--crash-test-after", type=int, help="inject a test exception at this logic tick")
+    injection = parser.add_mutually_exclusive_group()
+    injection.add_argument("--device-loss-after", type=int, help="remove the device and verify the fatal exit at this tick")
+    injection.add_argument("--crash-test-after", type=int, help="inject a test exception at this logic tick")
     ns = parser.parse_args()
     if ns.matrix:
         config = json.loads(ns.matrix.read_text())
@@ -255,7 +259,7 @@ def main():
     summary.update(images=dict(Counter(row["exe"] for row in results)), peakPlaying=peak,
                    allPlayingSeconds=round(overlap, 3),
                    launchSpanSeconds=round(max(r["launchTime"] for r in results) - min(r["launchTime"] for r in results),3))
-    for key in ("deviceLosses", "recoveries", "mountSamples", "enemySamples"):
+    for key in ("deviceLosses", "expectedDeviceExit", "mountSamples", "enemySamples"):
         summary[key] = sum(row.get(key, 0) for row in results)
     for key in ("maxMountError", "maxEnemySpriteOffset"):
         summary[key] = max(row.get(key, 0) for row in results)

@@ -6,6 +6,8 @@
 #endif
 
 static int32_t RunApp(int argc, char** argv) {
+    xx::LogInit();
+    auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
     for (int i = 1; i < argc; ++i) {
         auto arg = std::string_view(argv[i]);
         if (arg == "--headless") gg.headless = true;

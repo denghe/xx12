@@ -106,4 +106,8 @@ struct App final : xx::GameBase {
 App app;
 }
 
-int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) { return app.Run(); }
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
+    xx::LogInit();
+    auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
+    return app.Run();
+}

@@ -100,6 +100,14 @@ void Game::Init() {
     }
 #endif
     RoboSetCrashDirectory(saveRoot);
+    outputConfig.onDeviceDiagnostic = [](std::string const& report) {
+        RoboCrashCheckpoint(std::format("device lost tick={} screen={} episode={} room={},{} player={},{} "
+            "shield={} enemies={} bullets={} blocks={} drops={} credits={} gear={},{},{},{}",
+            gg.gameTicks, int(gg.screen), gg.episode, gg.roomX, gg.roomY, gg.player.x, gg.player.y,
+            gg.shield, gg.enemies.size(), gg.bullets.size(), gg.blocks.size(), gg.drops.size(), gg.credits,
+            gg.gear[0].id, gg.gear[1].id, gg.gear[2].id, gg.gear[3].id));
+        RoboWriteCrashReport(report);
+    };
     if (traceInput) traceChannel = xx::LogOpenChannel(
         std::format("robokill-interaction-{}", testInstance.empty() ? "default" : testInstance),
         saveRoot / "interaction.log");
@@ -187,7 +195,6 @@ void Game::Delay() {
 }
 
 void Game::LoadGraphicsAssets() {
-    diagnosticDevice = xx::DX12GetDevice();
     assets.menu = LoadFrame("menu.jpg");
     assets.logo = LoadFrame("logo_glow.png");
     if (startupProbe.find("menu-only") != std::string::npos) return;
@@ -227,15 +234,6 @@ void Game::LoadGraphicsAssets() {
     assets.menuMusic = LoadSound("menuTrack_menuTrack_embed.opus", true);
 }
 
-void Game::OnDeviceRestored() {
-    LoadGraphicsAssets();
-    for (auto& tile : tiles) tile.base.tex = assets.floor.tex;
-    if (screen == RoboScreen::Map) LayoutMap();
-    RefreshTextLayout();
-    RecordRecovery("restored");
-    restoringGraphics = false;
-}
-
 void Game::GfxInit() {
     ProbeStage("font");
     LoadGraphicsAssets();
@@ -243,10 +241,6 @@ void Game::GfxInit() {
     if (startupProbe.find("uploaded") != std::string::npos) {
         xx::DX12WaitIdle();
         ProbeStage("uploaded");
-    }
-    if (restoringGraphics) {
-        RecordRecovery("restored");
-        restoringGraphics = false;
     }
     if (verifyRooms) VerifyRooms();
     if (!started && screen >= RoboScreen::Game) {
@@ -276,7 +270,6 @@ void Game::OnExit() {
     sound.StopAll();
     delayUpdates.Clear();
     ShaderEnd();
-    diagnosticDevice.Reset();
     if (traceChannel.handle) xx::LogCloseChannel(traceChannel);
     RoboCrashShutdownMarker();
 }
@@ -728,9 +721,10 @@ void Game::Update() {
         TraceState();
         if (deviceLossAfter >= 0 && gameTicks >= deviceLossAfter) {
             deviceLossAfter = -1;
-            delayUpdates.Emplace([this] {
+            delayUpdates.Emplace([] {
                 Microsoft::WRL::ComPtr<ID3D12Device5> device;
-                if (SUCCEEDED(diagnosticDevice.As(&device))) device->RemoveDevice();
+                if (auto current = xx::DX12GetDevice(); current && SUCCEEDED(current->QueryInterface(IID_PPV_ARGS(&device))))
+                    device->RemoveDevice();
             });
         }
         if (keyboard[GLFW_KEY_F10].Once()) delayUpdates.Emplace([this] {

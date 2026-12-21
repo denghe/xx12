@@ -93,7 +93,7 @@ def main():
         if (tmp / "xx_error.log").exists():
             shutil.copyfile(tmp / "xx_error.log", out / "xx_error.log")
         failed = [name for name, root, _, _ in players if
-                  (root / "robokill-crash.log").exists() or (root / "device-recovery.log").exists()]
+                  (root / "robokill-crash.log").exists()]
     ok = not errors and not failed and all(row["alive"] and row["reached"] and not row["timeout"] and not row["lost"]
                                          for stage in snapshots for row in stage["processes"])
     report = dict(ok=ok, deviceOrCrashLogs=failed, count=ns.count, variants=ns.variant, stages=stages, hold=ns.hold, observe=ns.observe,
