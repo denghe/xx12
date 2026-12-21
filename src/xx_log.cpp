@@ -1,4 +1,4 @@
-#include "xx_log.h"
+﻿#include "xx_log.h"
 #include "xx_string.h"
 
 #if defined(_WIN32)
@@ -11,25 +11,92 @@
 #include <windows.h>
 #endif
 
+#include "quill/Backend.h"
+#include "quill/Frontend.h"
+#include "quill/LogMacros.h"
+#include "quill/Logger.h"
+#include "quill/core/PatternFormatterOptions.h"
+#include "quill/sinks/FileSink.h"
+
+namespace xx::detail {
+namespace {
+quill::Logger* gLogger{};
+
+std::filesystem::path ErrorPath(std::filesystem::path const& requested) {
+    if (!requested.empty()) return requested;
+#if defined(_WIN32)
+    wchar_t buffer[32768]{};
+    auto length = GetModuleFileNameW(nullptr, buffer, static_cast<DWORD>(std::size(buffer)));
+    if (length && length < std::size(buffer))
+        return std::filesystem::path(buffer, buffer + length).parent_path() / L"xx_error.log";
+#endif
+    return std::filesystem::current_path() / "xx_error.log";
+}
+
+void EnsureBackend() noexcept {
+    if (!quill::Backend::is_running()) quill::Backend::start();
+}
+
+void* OpenLogger(std::string_view name, std::filesystem::path const& path) noexcept {
+    EnsureBackend();
+    if (!path.parent_path().empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+    auto sink = quill::Frontend::create_or_get_sink<quill::FileSink>(
+        path, [] {
+            quill::FileSinkConfig config;
+            config.set_open_mode('a');
+            return config;
+        }());
+    quill::PatternFormatterOptions format;
+    format.format_pattern = "%(message)";
+    return quill::Frontend::create_or_get_logger(std::string(name), std::move(sink), format);
+}
+}
+
+void QuillLogInit(std::filesystem::path const& path) noexcept {
+    if (gLogger) return;
+    gLogger = static_cast<quill::Logger*>(OpenLogger("xx-error", ErrorPath(path)));
+}
+
+void QuillLogWrite(void* handle, LogSeverity severity, std::string_view message, bool flush) noexcept {
+    auto* logger = static_cast<quill::Logger*>(handle);
+    if (!message.empty() && message.back() == '\n') message.remove_suffix(1);
+    auto text = std::string(message);
+    switch (severity) {
+    case LogSeverity::Trace: QUILL_LOG_TRACE_L1(logger, "{}", text); break;
+    case LogSeverity::Debug: QUILL_LOG_DEBUG(logger, "{}", text); break;
+    case LogSeverity::Info: QUILL_LOG_INFO(logger, "{}", text); break;
+    case LogSeverity::Notice: QUILL_LOG_NOTICE(logger, "{}", text); break;
+    case LogSeverity::Warning: QUILL_LOG_WARNING(logger, "{}", text); break;
+    case LogSeverity::Error: QUILL_LOG_ERROR(logger, "{}", text); break;
+    case LogSeverity::Critical: QUILL_LOG_CRITICAL(logger, "{}", text); break;
+    }
+    if (flush) logger->flush_log();
+}
+
+void* QuillLogDefaultHandle() noexcept {
+    return gLogger;
+}
+
+void* QuillLogOpenChannel(std::string_view name, std::filesystem::path const& path) noexcept {
+    return OpenLogger(name, path);
+}
+
+void QuillLogCloseChannel(void* handle) noexcept {
+    static_cast<quill::Logger*>(handle)->flush_log();
+}
+
+void QuillLogShutdown() noexcept {
+    gLogger->flush_log();
+    quill::Backend::stop();
+    gLogger = nullptr;
+}
+}
+
 namespace xx {
 namespace {
-
-    std::mutex& ErrorLogMutex() noexcept {
-        static std::mutex mutex;
-        return mutex;
-    }
-
-    std::filesystem::path ErrorLogPath() {
-#if defined(_WIN32)
-        std::wstring buffer(32768, L'\0');
-        auto length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-        if (length && length < buffer.size()) {
-            buffer.resize(length);
-            return std::filesystem::path(buffer).parent_path() / L"xx_error.log";
-        }
-#endif
-        return std::filesystem::current_path() / "xx_error.log";
-    }
 
     std::string ErrorLogLine(std::string_view message, char const* file, int line) {
         using namespace std::chrono;
@@ -71,18 +138,34 @@ namespace {
 
 }
 
+void LogInit(std::filesystem::path const& path) noexcept {
+    detail::QuillLogInit(path);
+}
+
+void LogShutdown() noexcept {
+    detail::QuillLogShutdown();
+}
+
+LogChannel LogOpenChannel(std::string_view name, std::filesystem::path const& path) noexcept {
+    return { detail::QuillLogOpenChannel(name, path) };
+}
+
+void LogChannelWrite(LogChannel channel, LogSeverity severity, std::string_view message, bool flush) noexcept {
+    detail::QuillLogWrite(channel.handle, severity, message, flush);
+}
+
+void LogCloseChannel(LogChannel channel) noexcept {
+    detail::QuillLogCloseChannel(channel.handle);
+}
+
+void LogMessage(LogSeverity severity, std::string_view message) noexcept {
+    detail::QuillLogWrite(detail::QuillLogDefaultHandle(), severity, message, false);
+}
+
 void LogError(std::string_view message, char const* file, int line) noexcept {
     try {
         auto text = ErrorLogLine(message, file, line);
-        std::lock_guard lock(ErrorLogMutex());
-        auto path = ErrorLogPath();
-        {
-            std::ofstream output(path, std::ios::binary | std::ios::app);
-            if (output) {
-                output.write(text.data(), static_cast<std::streamsize>(text.size()));
-                output.flush();
-            }
-        }
+        detail::QuillLogWrite(detail::QuillLogDefaultHandle(), LogSeverity::Error, text, true);
 #if defined(_WIN32)
         OutputDebugStringA(text.c_str());
 #endif
@@ -116,3 +199,5 @@ void LogError(std::string_view message, char const* file, int line) noexcept {
 }
 
 }
+
+

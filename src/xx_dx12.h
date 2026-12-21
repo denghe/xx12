@@ -37,6 +37,14 @@ namespace xx {
         // the normal uncapped behavior used by visible games.
         float maxFrameRate{};
         float startupDelayMs{};
+        int adapterIndex{ -1 };     // Hardware ordinal after vendor filtering, -1 for any.
+        uint32_t adapterVendorId{}; // PCI vendor ID, zero for any.
+        bool traceDraws{};
+        bool debugLayer{};
+        bool offscreen{};           // Submit commands without composition or Present.
+        UINT initRetries{ 3 };      // Total device creation attempts per adapter, clamped to 1..8.
+        // Optional diagnostics for hardware selection, including failed attempts before fallback.
+        void (*onDeviceAttempt)(UINT index, DXGI_ADAPTER_DESC1 const&, UINT attempt, HRESULT result){};
     };
 
     struct DX12OutputInfo {

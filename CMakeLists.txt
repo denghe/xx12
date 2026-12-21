@@ -34,6 +34,14 @@ add_subdirectory(zstd/build/cmake EXCLUDE_FROM_ALL)
 # lmdb
 add_subdirectory(lmdb EXCLUDE_FROM_ALL)
 
+# quill is used by selected examples for asynchronous interaction telemetry.
+# Keep all optional example code out of the base engine target.
+set(QUILL_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(QUILL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(QUILL_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+set(QUILL_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+add_subdirectory(quill EXCLUDE_FROM_ALL)
+
 # ogg + opus
 set(INSTALL_DOCS OFF CACHE BOOL "" FORCE)
 set(INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
@@ -226,6 +234,10 @@ target_link_libraries(xx12 PUBLIC
     windowscodecs
     shell32
 )
+
+# xx_quill_log.cpp is the only engine translation unit that includes Quill.
+# Keep Quill's headers private so downstream targets do not inherit them.
+target_link_libraries(xx12 PRIVATE quill::quill)
 
 if(XX12_BUILD_TOOLS)
     add_subdirectory(tools)

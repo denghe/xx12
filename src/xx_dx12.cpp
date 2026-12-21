@@ -122,6 +122,7 @@ namespace {
         D3D12_SAMPLER_DESC compositorSampler{};
         std::array<TextureBinding, textureCount> textures;
         bool traceDraws{};
+        bool offscreen{};
         std::array<std::string, 64> drawHistory;
         uint64_t drawHistoryCount{};
         GraphicsState graphics;
@@ -1404,12 +1405,13 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
     if (!hwnd || width <= 0 || height <= 0) return false;
     DX12Shutdown();
     dx = new DX12State;
-    dx->traceDraws = GetEnvironmentVariableW(L"ROBOKILL_DX12_TRACE", nullptr, 0) != 0;
+    dx->traceDraws = config.traceDraws;
     dx->hwnd = static_cast<HWND>(hwnd);
     dx->backBufferWidth = width;
     dx->backBufferHeight = height;
     dx->requestedMode = config.mode;
     dx->vsync = config.vsync;
+    dx->offscreen = config.offscreen;
     dx->clearColor = config.clearColor;
     dx->paperWhiteNits = std::clamp(config.paperWhiteNits, 80.f, 1000.f);
     if (std::isfinite(config.maxFrameRate) && config.maxFrameRate > 0.f)
@@ -1418,30 +1420,15 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         dx->startupDelay = std::clamp<double>(config.startupDelayMs, 0.0, 2000.0) / 1000.0;
 
     try {
-        // DRED diagnostics are most useful together with the validation queue.
-        // ROBOKILL_DRED is a deliberate test switch, so enable the layer for
-        // that mode as well as for the explicit XX12_DEBUG switch.
-        bool debugLayer = GetEnvironmentVariableW(L"XX12_DEBUG", nullptr, 0) != 0
-            || GetEnvironmentVariableW(L"ROBOKILL_DRED", nullptr, 0) != 0;
+        bool debugLayer = config.debugLayer || GetEnvironmentVariableW(L"XX12_DEBUG", nullptr, 0) != 0;
         if (debugLayer) {
             ComPtr<ID3D12Debug> debug;
             CheckDX(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "DX12 debug layer");
             debug->EnableDebugLayer();
         }
         CheckDX(CreateDXGIFactory2(0, IID_PPV_ARGS(&dx->factory)), "CreateDXGIFactory2");
-        int requestedAdapter = -1;
-        if (auto bytes = GetEnvironmentVariableW(L"ROBOKILL_ADAPTER_INDEX", nullptr, 0); bytes) {
-            wchar_t value[32]{};
-            if (GetEnvironmentVariableW(L"ROBOKILL_ADAPTER_INDEX", value, std::size(value)))
-                requestedAdapter = _wtoi(value);
-        }
         UINT hardwareOrdinal{};
-        UINT initRetries = 3;
-        if (auto bytes = GetEnvironmentVariableW(L"ROBOKILL_DX12_INIT_RETRIES", nullptr, 0); bytes) {
-            wchar_t value[32]{};
-            if (GetEnvironmentVariableW(L"ROBOKILL_DX12_INIT_RETRIES", value, std::size(value)))
-                initRetries = std::clamp<UINT>(_wtoi(value), 1u, 8u);
-        }
+        UINT initRetries = std::clamp<UINT>(config.initRetries, 1u, 8u);
         for (UINT i = 0;; ++i) {
             auto hr = dx->factory->EnumAdapters1(i, &dx->adapter);
             if (hr == DXGI_ERROR_NOT_FOUND) break;
@@ -1449,12 +1436,14 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
             DXGI_ADAPTER_DESC1 adapter{};
             CheckDX(dx->adapter->GetDesc1(&adapter), "Get adapter description");
             if (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-            if (requestedAdapter >= 0 && hardwareOrdinal++ != UINT(requestedAdapter)) continue;
+            if (config.adapterVendorId && adapter.VendorId != config.adapterVendorId) continue;
+            if (config.adapterIndex >= 0 && hardwareOrdinal++ != UINT(config.adapterIndex)) continue;
             HRESULT deviceHr = E_FAIL;
             for (UINT attempt = 1; attempt <= initRetries; ++attempt) {
                 dx->device.Reset();
                 deviceHr = D3D12CreateDevice(dx->adapter.Get(), D3D_FEATURE_LEVEL_11_0,
                     IID_PPV_ARGS(&dx->device));
+                if (config.onDeviceAttempt) config.onDeviceAttempt(i, adapter, attempt, deviceHr);
                 if (SUCCEEDED(deviceHr)) break;
                 if (attempt != initRetries) Sleep(50u * attempt);
             }
@@ -1708,7 +1697,7 @@ void DX12Present() {
     // lifetime while bypassing the hidden swap-chain Present path.  This is
     // useful for separating command/resource faults from driver behavior tied
     // to occluded windows during multi-instance stress runs.
-    if (GetEnvironmentVariableW(L"ROBOKILL_OFFSCREEN", nullptr, 0)) {
+    if (dx->offscreen) {
         DX12Submit();
         return;
     }
