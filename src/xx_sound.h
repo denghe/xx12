@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_ptr.h"
 #include "xx_queue.h"
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <unordered_map>
@@ -38,14 +39,16 @@ namespace xx {
 			bool loop{};
 		} bgm;
 
-		Sound() = default;
+		Sound();
 		Sound(Sound const&) = delete;
 		Sound& operator=(Sound const&) = delete;
 		~Sound();
 
-		// Shut down on the thread that initialized the audio device.
+		// Call Init, Update and Shutdown on the same thread. A failed device
+		// open is retried by Update unless headless or explicitly shut down.
 		bool Init(bool headless = false);
 		void Shutdown();
+		// Returns 1 once when the device has been reopened.
 		int32_t Update();
 
 		// Play with a limit on concurrent instances per SoundSource.
@@ -65,17 +68,34 @@ namespace xx {
 		bool IsEnabled() const { return m_enabled; }
 
 	private:
+		struct EndpointListener;
+		Microsoft::WRL::ComPtr<EndpointListener> m_listener;
+
+		struct EngineCallback final : IXAudio2EngineCallback {
+			std::atomic<HRESULT> error{ S_OK };
+			void STDMETHODCALLTYPE OnProcessingPassStart() override {}
+			void STDMETHODCALLTYPE OnProcessingPassEnd() override {}
+			void STDMETHODCALLTYPE OnCriticalError(HRESULT hr) override { error.store(hr); }
+		} m_callback;
+
 		struct ActiveVoice {
 			SoundHandle h{};
 			IXAudio2SourceVoice* voice{};
 			bool isBgm{};
+			Shared<SoundSource> source; // XAudio2 borrows the PCM until DestroyVoice.
 		};
 
+		bool OpenDevice();
+		void CloseDevice();
+		void RetryDevice(char const* operation, HRESULT hr);
 		void ReclaimFinishedVoices();
 		SoundHandle StartVoice(Shared<SoundSource> const& w, float volume, float pan, float speed, bool loop, bool isBgm);
 		void ApplyPan(IXAudio2SourceVoice* voice, uint16_t srcChannels, float pan);
 
 		bool m_enabled = false;
+		uint64_t m_retryAt = 0;
+		uint64_t m_nextNotificationRetry = 0;
+		unsigned m_retryStep = 0;
 		bool m_comInitialized = false;
 		Microsoft::WRL::ComPtr<IXAudio2> m_xaudio;
 		IXAudio2MasteringVoice* m_master = nullptr;

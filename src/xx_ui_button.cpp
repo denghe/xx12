@@ -7,6 +7,8 @@ namespace xx {
 		assert(!focused);
 		focused = true;
 		SetToUIHandler(true);
+		auto& g = *GameBase::instance;
+		if (g.focusSound) g.PlayAudio(g.focusSound);
 		// Selection or hover may already have applied the same appearance.
 		if (lastState != GetState()) FillTransRecursive();
 	}
