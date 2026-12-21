@@ -1,0 +1,253 @@
+#include "pch.h"
+#include "xx_framebuffer.h"
+
+namespace {
+using namespace xx;
+
+// Keep these checks enabled in Release builds.
+#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d failed: %s\n", __LINE__, #expr); ++failures; } } while (false)
+
+struct RenderChecks : GameBase {
+    int failures{};
+
+    void Init() override {
+        hiddenWindow = true;
+        windowSize = designSize = { 512, 256 };
+        sysFontChars = U" ABC";
+    }
+
+    void CheckMips() {
+        uint8_t row[]{ 0, 0, 0, 0, 255 }, result[5]{};
+        auto a = xx::LoadTexture(row, 5, 1, TextureFormat::R8, 2);
+        CHECK(a.texture.GetDesc().MipLevels == 2);
+        a.texture.Read(result, 2, 0, 0, 2, 1, 1);
+        CHECK(result[0] == 0 && result[1] == 102);
+        a.TryGenerateMipmap();
+        CHECK(a.texture.GetDesc().MipLevels == 3);
+        a.texture.Read(result, 5, 0, 0, 5, 1);
+        CHECK(!memcmp(result, row, 5));
+        a.texture.Read(result, 1, 0, 0, 1, 1, 2);
+        CHECK(result[0] == 51);
+        memset(row, 73, sizeof(row));
+        a.texture.Upload(row, 5);
+        a.TryGenerateMipmap();
+        a.texture.Read(result, 1, 0, 0, 1, 1, 2);
+        CHECK(result[0] == 73);
+        uint8_t col[]{ 0, 0, 255 };
+        auto b = xx::LoadTexture(col, 1, 3, TextureFormat::R8, 99);
+        CHECK(b.texture.GetDesc().MipLevels == 2);
+        b.texture.Read(result, 1, 0, 0, 1, 1, 1);
+        CHECK(result[0] == 85);
+        auto c = xx::LoadTexture(col, 1, 1, TextureFormat::RGB8);
+        c.TryGenerateMipmap();
+        CHECK(c.texture.GetDesc().MipLevels == 1);
+        uint8_t pixels[16]{ 20, 40, 60, 80 };
+        auto rgba = xx::LoadTexture(pixels, 2, 2, TextureFormat::RGBA8, 2);
+        rgba.texture.Read(result, 4, 0, 0, 1, 1, 1);
+        CHECK(result[0] == 5 && result[1] == 10 && result[2] == 15 && result[3] == 20);
+
+        // A point-sampled checkerboard turns gray only if the quad shader
+        // actually sees the new mip chain after the first draw.
+        uint8_t checker[8 * 8 * 3];
+        for (int i = 0; i < 64; ++i) memset(checker + i * 3, ((i / 8 + i) & 1) * 255, 3);
+        auto rgb = xx::LoadTexture(checker, 8, 8, TextureFormat::RGB8);
+        FrameBuffer fb;
+        fb.Init();
+        auto dst = fb.Draw({ 16, 8 }, true, RGBA8{}, [&] {
+            Quad().Draw(rgb, rgb, {}, 0, 0.5f);
+            rgb.TryGenerateMipmap();
+            Quad().Draw(rgb, rgb, { 8, 0 }, 0, 0.5f);
+        });
+        dst->texture.Read(result, 4, 2, 2, 1, 1);
+        CHECK(result[0] == 0 || result[0] == 255);
+        dst->texture.Read(result, 4, 10, 2, 1, 1);
+        CHECK((result[0] == 127 || result[0] == 128) && result[3] == 255);
+    }
+
+    void CheckTargets() {
+        FrameBuffer fb, output;
+        fb.Init();
+        output.Init();
+        auto paint = [&](RGBA8 tint) {
+            Quad().Draw(whiteTex, whiteTex, {}, 0, windowSize / whiteTex.Size(), 0, 1, tint);
+        };
+        auto tex = fb.Draw({ 7, 5 }, true, RGBA8{}, [&] { paint({ 11, 22, 33, 255 }); });
+        auto dst = output.Draw({ 32, 32 }, true, RGBA8{}, [&] {
+            DX12SetScissorRect(0, 0, 24, 24);
+            DX12SetScissorEnabled(true);
+            Quad().Draw(tex, tex->Rect(), {}, 0);
+            tex->TryGenerateMipmap();
+            CHECK(fb.fb.view.GetDesc().MipLevels == 3);
+            CHECK(!tex->bindlessPage);
+            Quad().Draw(tex, tex->Rect(), { 20, 20 }, 0);
+        });
+        uint8_t pixel[4]{};
+        for (UINT p : { 2u, 22u }) {
+            dst->texture.Read(pixel, 4, p, p, 1, 1);
+            CHECK(pixel[0] == 11 && pixel[1] == 22 && pixel[2] == 33 && pixel[3] == 255);
+        }
+        dst->texture.Read(pixel, 4, 25, 22, 1, 1);
+        CHECK(pixel[0] == 0);
+        fb.DrawTo(tex, RGBA8{}, [&] {
+            paint({ 42, 53, 64, 255 });
+            tex->TryGenerateMipmap(2);
+            CHECK(tex->texture.GetDesc().MipLevels == 3);
+        });
+        tex->TryGenerateMipmap();
+        fb.fb.view.Read(pixel, 4, 0, 0, 1, 1, 2);
+        CHECK(pixel[0] == 42 && pixel[1] == 53 && pixel[2] == 64 && pixel[3] == 255);
+    }
+
+    int CountQuads(Node& node) {
+        auto before = drawVerts;
+        node.Draw();
+        ShaderEnd();
+        return (drawVerts - before) / 6;
+    }
+
+    void CheckUI() {
+        auto root = MakeShared<Node>();
+        root->InitRoot(1);
+        auto view = root->Make<ScrollView>();
+        view->Init(0, {}, {}, 1, 64, { 64, 128 }, {});
+        auto red = view->MakeContent<Image>();
+        auto green = view->MakeContent<Image>();
+        red->Init(2, {}, {}, whiteTex, 32, false, ImageRadians::Zero, RGBA8_Red);
+        green->Init(1, {}, {}, whiteTex, 32, false, ImageRadians::Zero, RGBA8_Green);
+        FrameBuffer fb;
+        fb.Init();
+        auto sample = [&] {
+            auto dst = fb.Draw({ 64, 64 }, true, RGBA8{}, [&] { view->Draw(); });
+            RGBA8 pixel{};
+            dst->texture.Read(&pixel, 4, 10, 10, 1, 1);
+            return pixel;
+        };
+        UpdateUILayout();
+        CHECK(sample().r == 255);
+        CHECK(sample().r == 255);
+        green->z = 3;
+        green->InvalidateViewDrawList();
+        UpdateUILayout();
+        CHECK(sample().g == 255);
+        red->z = 4;
+        red->FillTrans();
+        UpdateUILayout();
+        CHECK(sample().r == 255);
+        red->SetVisibleRecursive(false);
+        UpdateUILayout();
+        CHECK(sample().g == 255);
+        green->position.y = 64;
+        green->FillTrans();
+        UpdateUILayout(); // No render between updates.
+        view->UpdateContentPosition({ 0, -64 });
+        UpdateUILayout();
+        CHECK(sample().g == 255);
+        green->SetFrame({});
+        CHECK(sample().g == 0);
+        green->SetFrame(whiteTex);
+        CHECK(sample().g == 255);
+        green->SwapRemove();
+        UpdateUILayout();
+        CHECK(sample().g == 0);
+        view->InitContentSize({ 64, 160 }, false);
+        CHECK(view->children[0]->worldSize.y == 160);
+
+        auto input = root->Make<TextInput>();
+        input->Init(1, {}, {}, { 180, 42 }, 24).SetText("ABC").SelectAll();
+        input->SetFocus();
+        auto n = CountQuads(*input);
+        CHECK(n >= 5 && CountQuads(*input) == n);
+        time += 0.6f;
+        input->Update();
+        CHECK(CountQuads(*input) == n - 1);
+        input->LostFocus();
+        CHECK(CountQuads(*input) == n - 2);
+        auto log = root->Make<LogView>();
+        log->Init(0, {}, {}, 1, 64, 4, {}).Image(whiteTex, 16);
+        UpdateUILayout();
+        CHECK(CountQuads(*log) == 1);
+        log->ClearLogs();
+        UpdateUILayout();
+        CHECK(CountQuads(*log) == 0);
+        view->SwapRemove();
+        log->Append(view);
+        UpdateUILayout();
+        CHECK(view->scissor.TryGetPointer() == log.pointer);
+        CHECK(red->scissor.TryGetPointer() == view.pointer);
+        view->UpdateContentPosition({});
+        red->SetVisibleRecursive(true);
+        UpdateUILayout();
+        CHECK(CountQuads(*log) == 1);
+    }
+
+    void CheckControls() {
+        auto root = MakeShared<Node>();
+        root->InitRoot(1);
+        auto link = root->Make<Link>();
+        LinkDefaults style;
+        style.underlineThickness = 2;
+        link->Init(1, {}, {}, 20, "ABC", style);
+        CHECK(CountQuads(*link) == 1);
+        link->SetTextFTR("");
+        CHECK(CountQuads(*link) == 0);
+
+        auto menu = root->Make<DropDownList>();
+        menu->InitBegin(1, {}, {}, { 120, 30 });
+        menu->itemDefaults.hoverBackgroundBrightness = 0.5f;
+        menu->items.Emplace(U"A");
+        menu->items.Emplace(U"B");
+        menu->InitEnd();
+        menu->PopList();
+        UpdateUILayout();
+        CHECK(menu->IsOpen());
+        if (menu->IsOpen()) {
+            auto item = menu->ItemsAt(0);
+            CHECK(CountQuads(*item) == 0);
+            item->SetHighLight(true);
+            CHECK(CountQuads(*item) == 1);
+            item->SetHighLight(false);
+            CHECK(CountQuads(*item) == 0);
+            menu->CloseList();
+        }
+
+        auto bar = root->Make<TaskBar>();
+        bar->Init();
+        auto a = root->Make<Window>();
+        auto b = root->Make<Window>();
+        a->Init(10, {}, {}, { 220, 140 }, "A").SetTaskBar(bar);
+        b->Init(20, {}, {}, { 220, 140 }, "B").SetTaskBar(bar);
+        bar->Update();
+        UpdateUILayout();
+        CHECK(CountQuads(*bar) == 2);
+        auto task = bar->FindButton(a.pointer);
+        CHECK(task);
+        if (task) {
+            auto inactive = CountQuads(*task);
+            a->BringToFront();
+            UpdateUILayout();
+            CHECK(CountQuads(*task) > inactive);
+        }
+        auto normal = CountQuads(*a);
+        a->SetModal();
+        UpdateUILayout();
+        CHECK(CountQuads(*a) == normal + 1);
+        a->SetModal(false);
+        CHECK(CountQuads(*a) == normal);
+    }
+
+    void GfxInit() override {
+        CheckMips();
+        CheckTargets();
+        CheckUI();
+        CheckControls();
+        fprintf(stderr, "Render checks finished with %d failures\n", failures);
+        running = false;
+    }
+};
+}
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    RenderChecks game;
+    auto result = game.Run();
+    return result ? result : game.failures;
+}
