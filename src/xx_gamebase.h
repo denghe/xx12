@@ -116,6 +116,7 @@ namespace xx {
         Shader* shader{};
 
         Sound sound;
+        Shared<SoundSource> focusSound{}; // Optional feedback when a UI control gains pointer focus.
 
         std::string rootPath;
         std::vector<std::string> searchPaths;
