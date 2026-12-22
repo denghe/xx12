@@ -68,7 +68,8 @@ def run_case(args):
     with tempfile.TemporaryDirectory(prefix=prefix) as tmp:
         os.environ["LOCALAPPDATA"] = tmp
         if cache_mode == "isolated":
-            os.environ["AMD_SHADER_DISK_CACHE_PATH"] = str(Path(tmp) / "AMDShaderCache")
+            # Exercise the engine's isolation rather than supplying a private path here.
+            os.environ.pop("AMD_SHADER_DISK_CACHE_PATH", None)
         if adapter_index is not None:
             os.environ["ROBOKILL_ADAPTER_INDEX"] = str(adapter_index)
         root = Path(tmp) / "xx12" / "Robokill"
@@ -148,6 +149,11 @@ def run_case(args):
             result["ok"] = result["expectedCrash"] and "auditError" not in result
         elif crash["present"]:
             result["ok"] = False
+        caches = [p.parent for p in root.parent.glob("*-amd-cache-*/xx12.lock")]
+        result["amdCacheDirs"] = len(caches)
+        result["amdCacheFiles"] = sum(1 for p in caches for _ in p.glob("AMD/DxcCache/*.parc"))
+        if cache_mode == "isolated" and result.get("initialVendor") == "0x1002" and len(caches) != 1:
+            result.update(ok=False, cacheError="expected one engine-managed AMD cache")
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         for source, suffix in ((root / "interaction.log", ".interaction.log"),
@@ -177,7 +183,7 @@ def main():
     parser.add_argument("--message-timeout-ms", type=int, default=1500,
                         help="maximum wait for one window message; waits >= 1500 ms always recorded")
     parser.add_argument("--amd-cache", choices=("default", "isolated"), default="default",
-                        help="set AMD_SHADER_DISK_CACHE_PATH to a private per-instance directory")
+                        help="use the engine default or ignore any inherited AMD cache path to test isolation")
     parser.add_argument("--adapter-index", type=int,
                         help="force a DXGI hardware adapter index, for example 0 for the first AMD adapter")
     parser.add_argument("--shared-desktop", action="store_true", help="use one hidden desktop for this batch")
@@ -259,7 +265,7 @@ def main():
     summary.update(images=dict(Counter(row["exe"] for row in results)), peakPlaying=peak,
                    allPlayingSeconds=round(overlap, 3),
                    launchSpanSeconds=round(max(r["launchTime"] for r in results) - min(r["launchTime"] for r in results),3))
-    for key in ("deviceLosses", "expectedDeviceExit", "mountSamples", "enemySamples"):
+    for key in ("deviceLosses", "expectedDeviceExit", "amdCacheDirs", "amdCacheFiles", "mountSamples", "enemySamples"):
         summary[key] = sum(row.get(key, 0) for row in results)
     for key in ("maxMountError", "maxEnemySpriteOffset"):
         summary[key] = max(row.get(key, 0) for row in results)

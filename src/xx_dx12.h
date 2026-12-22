@@ -48,6 +48,8 @@ namespace xx {
         void (*onDeviceAttempt)(UINT index, DXGI_ADAPTER_DESC1 const&, UINT attempt, HRESULT result){};
         // Optional copy of the engine log report, delivered once per removed device.
         void (*onDeviceDiagnostic)(std::string const& report){};
+        // Isolate concurrent AMD devices unless the launcher supplied a cache path.
+        bool isolateAmdShaderCache{ true };
     };
 
     struct DX12OutputInfo {

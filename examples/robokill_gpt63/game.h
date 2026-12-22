@@ -166,9 +166,6 @@ struct Game : xx::GameBaseEx {
     int requestedSaveSlot{-1}, requestedWeapon{-1};
     std::string requestedLoadout;
     std::string testInstance;
-    // AMD's DxcCache has a ten-slot shared-directory limit on the tested driver.
-    // Give every process a private cache directory by default.
-    bool isolatedAmdCache{true};
     float enemyDensity{1.f};
     int requestedEpisode{-1};
     int requestedRoomX{}, requestedRoomY{};

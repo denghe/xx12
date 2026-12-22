@@ -491,6 +491,8 @@ Preset 的输出目录分别是 `cmake-build-debug` 和 `cmake-build-release`。
 
 ## 示例与压测命令
 
+创建 AMD 设备时，xx12 默认用独占文件锁为每个并发实例分配独立的着色器缓存目录。后续启动优先复用 `%LOCALAPPDATA%\xx12` 下同名程序的空闲目录。外部指定的 `AMD_SHADER_DISK_CACHE_PATH` 优先。设置 `outputConfig.isolateAmdShaderCache = false` 可将缓存选择交给驱动。
+
 构建完成后，运行 `build\examples\hello\hello.exe`：
 
 | 参数 | 说明 |

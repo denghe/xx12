@@ -115,7 +115,9 @@ python examples/robokill_gpt63/tools/run_hidden_matrix.py $exe cmake-build-debug
   --same-exe --shared-desktop --stagger 0 --seconds 610
 ```
 
-同一 EXE 的多个进程可能使用不同显卡。AMD 驱动的 DxcCache 在默认目录中复用了固定的十个缓存槽。最小 DX12 探针在同一缓存目录启动 12 份时只有 10 份成功，给每份进程设置独立的 `AMD_SHADER_DISK_CACHE_PATH` 后 12/12 成功，并且每个目录都产生独立的 `.parc` 文件。Robokill 默认启用这个进程级目录，目录名由当前 EXE 名称和 16 位随机串组成，放在当前隔离存档的上级目录中。矩阵的 `--amd-cache isolated` 仍可显式记录该模式。它依赖 AMD 驱动支持这个环境变量。
+同一 EXE 的多个进程可能使用不同显卡。在本机 AMD 驱动上，最小 DX12 探针共用 DxcCache 目录时只有 10/12 份启动成功，使用独立的 `AMD_SHADER_DISK_CACHE_PATH` 后 12/12 成功，每个目录都生成了 `.parc` 文件。
+
+xx12 默认在创建 AMD 设备前独占一个缓存目录，优先复用同名 EXE 的空闲目录。新目录使用 EXE 名称和 16 位随机串。外部提供的缓存路径优先。矩阵的 `--amd-cache isolated` 会清除测试进程继承的路径，以验证引擎的隔离逻辑。直接启动游戏时可用 `--shader-cache default` 关闭引擎隔离。
 
 引擎按 DXGI 的枚举顺序尝试硬件适配器，默认对每张卡最多尝试 3 次。设备创建失败后会继续尝试下一张卡。隐藏测试开启 `--headless --trace-input` 时，`adapter.log` 按顺序记录 PID、适配器编号、厂商、设备 ID、LUID、尝试次数和 HRESULT。矩阵将其归档为每个实例的 `.adapter.log`，并在 JSON 中汇总 `initialVendors`。AMD 为 `0x1002`，Intel 为 `0x8086`。检查各显卡的 3D 计数器和各实例的逻辑步数，可以确认实际吞吐量。
 

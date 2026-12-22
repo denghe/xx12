@@ -11,23 +11,6 @@ constexpr xx::RGBA8 kGold{ 255, 205, 70, 255 };
 constexpr xx::RGBA8 kBlue{ 40, 145, 220, 255 };
 constexpr xx::RGBA8 kPanel{ 5, 13, 28, 235 };
 constexpr float kPi = 3.14159265358979323846f;
-
-#if defined(_WIN32)
-std::wstring AmdCacheRandomName() {
-    constexpr char chars[] = "0123456789abcdefghijklmnopqrstuvwxyz";
-    std::wstring result;
-    result.reserve(16);
-    std::random_device random;
-    for (int i = 0; i < 16; ++i) {
-        auto value = random();
-        result.push_back(wchar_t(chars[value % (sizeof(chars) - 1)]));
-    }
-    wchar_t module[32768]{};
-    auto length = GetModuleFileNameW(nullptr, module, std::size(module));
-    auto process = length ? std::filesystem::path(module).stem().wstring() : L"robokill";
-    return process + L"-amd-cache-" + result;
-}
-#endif
 }
 
 XY Game::StageOrigin() const {
@@ -90,15 +73,6 @@ void Game::Init() {
 #endif
     std::error_code crashDirectoryError;
     std::filesystem::create_directories(saveRoot,crashDirectoryError);
-#if defined(_WIN32)
-    if (isolatedAmdCache) {
-        auto cache = saveRoot.parent_path() / AmdCacheRandomName();
-        std::error_code cacheError;
-        std::filesystem::create_directories(cache, cacheError);
-        SetEnvironmentVariableW(L"AMD_SHADER_DISK_CACHE_PATH", cache.wstring().c_str());
-        RoboCrashCheckpoint(std::format("AMD shader cache isolated path={} error={}", cache.string(), cacheError.value()));
-    }
-#endif
     RoboSetCrashDirectory(saveRoot);
     outputConfig.onDeviceDiagnostic = [](std::string const& report) {
         RoboCrashCheckpoint(std::format("device lost tick={} screen={} episode={} room={},{} player={},{} "

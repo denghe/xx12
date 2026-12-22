@@ -56,12 +56,8 @@ static int32_t RunApp(int argc, char** argv) {
             gg.requestedLoadout = argv[++i];
         else if (arg == "--instance" && i + 1 < argc)
             gg.testInstance = argv[++i];
-        else if (arg == "--amd-cache" && i + 1 < argc) {
-            auto mode = std::string_view(argv[++i]);
-            if (mode == "isolated") gg.isolatedAmdCache = true;
-        }
-        else if (arg == "--shader-cache" && i + 1 < argc)
-            gg.isolatedAmdCache = std::string_view(argv[++i]) == "isolated";
+        else if ((arg == "--amd-cache" || arg == "--shader-cache") && i + 1 < argc)
+            gg.outputConfig.isolateAmdShaderCache = std::string_view(argv[++i]) == "isolated";
         else if (arg == "--adapter" && i + 1 < argc) {
             auto adapter = std::string_view(argv[++i]);
             if (adapter == "amd") gg.outputConfig.adapterVendorId = 0x1002;

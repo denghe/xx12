@@ -170,6 +170,8 @@ The hidden runner should print `exit 0` for each GUI executable. It uses an isol
 
 ## Examples & Benchmarks
 
+When creating an AMD device, xx12 reserves a separate shader cache directory for each concurrent instance by default. It reuses idle directories under `%LOCALAPPDATA%\xx12` using an exclusive file lock. An existing `AMD_SHADER_DISK_CACHE_PATH` takes precedence. Set `outputConfig.isolateAmdShaderCache = false` to leave cache selection to the driver.
+
 Run `build\examples\hello\hello.exe`:
 
 | Flag | Description |

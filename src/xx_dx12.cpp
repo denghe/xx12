@@ -10,8 +10,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <mutex>
+#include <random>
 #include <thread>
 #include <vector>
 #include <d3d12sdklayers.h>
@@ -98,7 +100,70 @@ namespace {
         }
     };
 
+    // Some AMD drivers have a small number of DxcCache slots per executable.
+    // Set the process environment before the first AMD device creation, including retries.
+    struct AmdShaderCache {
+        static constexpr auto variable = L"AMD_SHADER_DISK_CACHE_PATH";
+        HANDLE lock{ INVALID_HANDLE_VALUE };
+        std::filesystem::path path;
+
+        // The driver can keep .parc files open past DX12Shutdown. Reuse idle
+        // directories instead of deleting them or accumulating one per launch.
+        bool TryAcquire(std::filesystem::path dir, DWORD creation) {
+            auto handle = CreateFileW((dir / L"xx12.lock").c_str(), GENERIC_WRITE, 0, nullptr,
+                creation, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE) return false;
+            if (!SetEnvironmentVariableW(variable, dir.c_str())) {
+                auto error = GetLastError();
+                CloseHandle(handle);
+                throw std::system_error(int(error), std::system_category(), "SetEnvironmentVariableW");
+            }
+            lock = handle;
+            path = std::move(dir);
+            return true;
+        }
+
+        void Init() {
+            if (lock != INVALID_HANDLE_VALUE || GetEnvironmentVariableW(variable, nullptr, 0)) return;
+            try {
+                std::wstring buf(32768, L'\0');
+                auto n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
+                if (!n || n >= buf.size()) {
+                    XX_LOG_WARN("Cannot determine executable name for AMD shader cache");
+                    return;
+                }
+                auto prefix = std::filesystem::path(std::wstring_view(buf.data(), n)).stem().wstring() + L"-amd-cache-";
+                n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf.data(), DWORD(buf.size()));
+                auto root = n && n < buf.size() ? std::filesystem::path(std::wstring_view(buf.data(), n))
+                                                : std::filesystem::temp_directory_path();
+                root /= L"xx12";
+                std::filesystem::create_directories(root);
+                for (auto const& entry : std::filesystem::directory_iterator(root)) {
+                    auto name = entry.path().filename().wstring();
+                    if (name.size() == prefix.size() + 16 && name.starts_with(prefix)
+                        && TryAcquire(entry.path(), OPEN_EXISTING)) return;
+                }
+                std::random_device random;
+                auto dir = root / std::format(L"{}{:08x}{:08x}", prefix, random(), random());
+                if (!std::filesystem::create_directory(dir) || !TryAcquire(dir, CREATE_NEW))
+                    XX_LOG_WARN("Cannot reserve an isolated AMD shader cache directory");
+            } catch (std::exception const& e) {
+                XX_LOG_WARN(std::format("Cannot isolate AMD shader cache: {}", e.what()));
+            }
+        }
+
+        ~AmdShaderCache() {
+            if (lock == INVALID_HANDLE_VALUE) return;
+            wchar_t current[32768];
+            auto n = GetEnvironmentVariableW(variable, current, DWORD(std::size(current)));
+            if (n && n < std::size(current) && path.native() == current)
+                SetEnvironmentVariableW(variable, nullptr);
+            CloseHandle(lock);
+        }
+    };
+
     struct DX12State {
+        AmdShaderCache amdCache; // Destroy after releasing the DX12 objects.
         ComPtr<ID3D12Device> device;
         ComPtr<ID3D12InfoQueue> diagnostics;
         ComPtr<IDXGIFactory4> factory;
@@ -1472,6 +1537,7 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
             if (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
             if (config.adapterVendorId && adapter.VendorId != config.adapterVendorId) continue;
             if (config.adapterIndex >= 0 && hardwareOrdinal++ != UINT(config.adapterIndex)) continue;
+            if (adapter.VendorId == 0x1002 && config.isolateAmdShaderCache) dx->amdCache.Init();
             HRESULT deviceHr = E_FAIL;
             for (UINT attempt = 1; attempt <= initRetries; ++attempt) {
                 dx->device.Reset();
