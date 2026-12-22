@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <istream>
@@ -7,7 +8,7 @@
 #include <vector>
 
 namespace smc {
-constexpr int width = 512, height = 480, tile = 32;
+constexpr int width = 854, height = 480, tile = 32;
 constexpr int stageCount = 32;
 enum Hero { Mario, Link, Bill, Simon, Mega, Samus };
 enum class PipePhase { None, Down, Right, Wait, Up };
@@ -164,6 +165,12 @@ struct Game {
     bool solid(int col, int row) const;
     bool move(Body& b, float half, float h, bool main = false);
     bool water() const { return room.music == "water"; }
+    // Clamp the camera inside rooms wider than the viewport; centre narrow rooms.
+    float cameraAt(float x, float offset = width * .5f) const {
+        float span = room.columns * float(tile);
+        if (span <= width) return (span - width) * .5f;
+        return std::clamp(x - offset, 0.f, span - width);
+    }
     void sound(int id) { sounds.push_back(id); }
     void page(Screen s) { screen = s; frame = 0; menu = 0; if (s == Screen::Select) selection = {}; }
 };

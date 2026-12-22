@@ -21,7 +21,15 @@ int main(int argc,char** argv) try {
         for (auto& s : scene.drawList)
             out<<s.u<<' '<<s.v<<' '<<s.w<<' '<<s.h<<' '<<s.x<<' '<<s.y<<' '<<s.sx<<' '<<s.sy<<' '<<s.rgb<<' '<<int(s.alpha)<<'\n';
     };
+    auto has = [&](char const* clip, int index, int x, int y, bool left=false) {
+        auto f = scene.clips.at(clip).at(index);
+        for (auto& s : scene.drawList)
+            if (s.u==f.u && s.v==f.v && s.w==f.w && s.h==f.h && s.sx==(left ? -1 : 1) &&
+                s.x==x+(left ? -f.x : f.x) && s.y==y+f.y) return true;
+        return false;
+    };
     check(g.screen == Screen::Title && g.areas.size() == 61, "initial state");
+    check(width==854 && height==480 && std::abs(float(width)/height-16.f/9)<.002f,"widescreen geometry");
     capture("logo");
     for (int i=0;i<1200;++i) { g.tick({}); scene.compose(g); }
     capture("title");
@@ -29,6 +37,7 @@ int main(int argc,char** argv) try {
     check(g.screen == Screen::Select, "title to select");
     g.tick({});
     capture("select");
+    check(has("Font",int('W'),287+width-512,32) && has("Lives",0,width-512,0),"wide select HUD");
     g.tick({.enter=true});
     for (int i=0;i<102;++i) { g.tick({}); scene.compose(g); }
     check(g.screen == Screen::Ready, "select to ready");
@@ -39,6 +48,13 @@ int main(int argc,char** argv) try {
     check(g.screen==Screen::Playing && g.player.grounded,"start");
     check(g.room.stage == 0 && g.room.id == 'a' && g.player.x > 0, "first room");
     capture("start");
+    check(std::ranges::any_of(scene.drawList,[](Sprite const& s) {
+        return s.sx==float(width) && s.sy==float(height);
+    }),"wide sky box");
+    check(std::ranges::any_of(scene.drawList,[](Sprite const& s) {
+        return s.x>=512 && s.x<width && s.y>=384;
+    }),"tiles rendered beyond original 4:3 edge");
+    check(has("Font",int('T'),400+width-512,32) && has("Font",int('W'),287+width-512,32),"wide play HUD");
     auto startX = g.player.x;
     for (int i=0;i<20;++i) g.tick({.right=true});
     check(g.player.x > startX, "walk right");
@@ -52,13 +68,6 @@ int main(int argc,char** argv) try {
     // the 25 ms Bill timer and Simon's candle/heart sequence.
     constexpr int selected[] = {102,102,117,120,102,120};
     constexpr int ready[] = {120,108,132,120,120,150};
-    auto has = [&](char const* clip, int index, int x, int y, bool left=false) {
-        auto f = scene.clips.at(clip).at(index);
-        for (auto& s : scene.drawList)
-            if (s.u==f.u && s.v==f.v && s.w==f.w && s.h==f.h && s.sx==(left ? -1 : 1) &&
-                s.x==x+(left ? -f.x : f.x) && s.y==y+f.y) return true;
-        return false;
-    };
     for (int power=0;power<3;++power) for (Hero h : {Mario,Link,Bill,Simon,Mega,Samus}) {
         g.stage = 0;
         g.hero = h;
@@ -69,13 +78,13 @@ int main(int argc,char** argv) try {
         g.page(Screen::Select);
         g.tick({});
         scene.compose(g);
-        if (h==Mario) check(has("Triangle",0,64,power ? 117 : 149),"cursor registration");
+        if (h==Mario) check(has("Triangle",0,64+(width-512)/2,power ? 117 : 149),"cursor registration");
         g.tick({.enter=true});
         for (int n=0;n<selected[h];++n) {
             check(g.screen==Screen::Select && g.selection.chosen(),"selection ended early");
             scene.compose(g);
             if (h==Mario && n==20) check(g.selection.marioY<85,"selection jump apex");
-            if (h==Bill) check(has("SelBill",24+n*2/3%2,197,298),"electrocution timing");
+            if (h==Bill) check(has("SelBill",24+n*2/3%2,197+(width-512)/2,298),"electrocution timing");
             if (h==Mega && n==24) check(g.selection.megaY==238,"teleport motion");
             if (!power && n==(h==Simon ? 29 : 18)) capture(("choice"+std::to_string(h)).c_str());
             g.tick({});
@@ -271,9 +280,20 @@ int main(int argc,char** argv) try {
     g.player = {};
     g.start();
     g.page(Screen::Playing);
-    g.player.x = 300;
+    g.player.x = 520;
     g.tick({.right=true});
-    check(g.player.vx==2.5f && g.camera==g.player.x-256,"Samus cap or camera");
+    check(g.player.vx==2.5f && g.camera>0 && g.camera==g.player.x-width*.5f,"Samus cap or camera");
+    g.hero = Mario;
+    g.player = {};
+    g.enterRoom('b');
+    g.page(Screen::Playing);
+    float narrow = (g.room.columns*32.f-width)*.5f;
+    check(g.room.columns==16 && g.camera==narrow,"narrow room centred");
+    g.player.x = 2;
+    g.player.y = 416;
+    g.player.grounded = true;
+    g.updatePlayer({});
+    check(g.camera==narrow && g.player.x>=13.f,"narrow room keeps room fixed and player inside");
     for (int digit : {0,1,3,6,7}) {
         g.stage = 0;
         g.player = {};
@@ -392,6 +412,17 @@ int main(int argc,char** argv) try {
         }
     }
     check(shifted==7 && platforms>0,"map modifiers");
+    g.stage = 0;
+    g.hero = Mario;
+    g.player = {};
+    g.enterRoom('b');
+    g.page(Screen::Playing);
+    capture("narrow");
+    g.stage = 1;
+    g.player = {};
+    g.enterRoom('a');
+    g.page(Screen::Playing);
+    capture("intro");
     std::cout<<"OK: 18 hero/power combinations, "<<exits<<" flag exits, "<<platforms<<" platforms, "<<shifted<<" warp labels, "<<g.areas.size()<<" rooms, "<<samples<<" animation samples\n";
 } catch (std::exception const& e) { std::cerr<<e.what()<<'\n'; return 1; }
 

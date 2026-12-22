@@ -130,6 +130,8 @@ struct App final : xx::GameBase {
             game.player.y = actionMode=="pipe" ? 288.f : flag ? 300.f : 416.f;
             game.player.vx = flag ? 2.f : 0.f;
             game.player.grounded = !flag;
+            // Keep the actor-action regression aligned with the original 4:3
+            // camera so its Flash-derived 512px crops remain directly comparable.
             game.camera = std::max(0.f,game.player.x-(flag ? 272.f : 256.f));
             if (actionMode.empty()) *game.at(6,9) = {smc::Block::Brick,"brickBrownDay","coinBrown"};
             std::ofstream(save.parent_path()/"action_init.log") << "hero=" << number
@@ -139,7 +141,7 @@ struct App final : xx::GameBase {
         game.player.x = game.goal-24;
         game.player.y = 300;
         game.player.vx = 2;
-        game.camera = std::clamp(game.player.x-256.f,0.f,game.room.columns*32.f-smc::width);
+        game.camera = game.cameraAt(game.player.x);
         flagTestLog << "hero=" << number << " goal=" << game.goal << " exit=" << game.exitX << '\n';
     }
 
@@ -175,10 +177,11 @@ struct App final : xx::GameBase {
     }
     void Init() override {
         title = "Super Mario Bros. Crossover";
-        designSize = minSize = {512,480};
-        windowSize = {768,720};
+        designSize = {smc::width,smc::height};
+        minSize = {640,360};
+        windowSize = {1280,720};
         outputConfig.vsync = true;
-        outputConfig.mode = xx::DXOutputMode::SDR;
+        outputConfig.mode = xx::DXOutputMode::Auto;
         clearColor = {0,0,0,255};
         auto frames = data(2), levels = data(3);
         scene.read(frames);
@@ -203,7 +206,7 @@ struct App final : xx::GameBase {
     void GfxInit() override {
         atlas = LoadTextureFromData(resource(1));
         atlas->SetParm(xx::TextureFilter::Nearest);
-        quads.reserve(512);
+        quads.reserve(1024);
     }
     void OnExit() override {
         sound.StopAll();

@@ -204,7 +204,7 @@ void Game::enterRoom(char id, int endpoint) {
         }
         if (c.art.starts_with("flagPoleTop")) goal = (i%room.columns)*32.f + 16;
     }
-    camera = clamp(player.x-width*.5f,0.f,room.columns*32.f-width);
+    camera = cameraAt(player.x);
 }
 
 void Game::start() {
@@ -263,7 +263,7 @@ void Game::flagTouch() {
     player.vy = dropStep;
     player.climbing = true;
     player.animate(hero);
-    camera = clamp(player.x-width/2,0.f,room.columns*32.f-width);
+    camera = cameraAt(player.x);
     std::erase_if(actors,[](Actor const& a) { return a.kind<=FlyingFish; });
     shots.clear();
     sound(127);
@@ -721,7 +721,7 @@ void Game::updatePlayer(Input in) {
     p.h = -bounds.top;
     float half = -bounds.left;
     if (move(p,half,p.h,true)) p.vx = 0;
-    p.x = clamp(p.x,camera+half,room.columns*32.f-half);
+    p.x = clamp(p.x,half,room.columns*32.f-half);
     if (p.y < 0 || (swim && p.y < p.h+32)) { p.y = swim ? p.h+32 : 0; p.vy = 0; }
     for (auto& a : actors) {
         if (a.kind != Platform || a.removed || abs(p.x-a.x)>a.radius+10 || p.vy<0) continue;
@@ -758,7 +758,7 @@ void Game::updatePlayer(Input in) {
     } else p.charge = 0;
     // Level.scrollScreen and Mario.flagDelayTmrLsr keep his 6px dismount offset.
     float scrollX = width*.5f+(screen==Screen::Clear && hero==Mario ? 6 : 0);
-    camera = clamp(p.x-scrollX,0.f,room.columns*32.f-width);
+    camera = cameraAt(p.x,scrollX);
     if (checkpoint && room.id == checkpointRoom && p.x>=checkpoint) midway = true;
 }
 
@@ -983,7 +983,7 @@ void Game::updateShots() {
                     impact(s);
             }
     }
-    std::erase_if(shots,[&](auto& s) { return s.life<=0 || s.x<camera-80 || s.x>camera+620 || s.y>540; });
+    std::erase_if(shots,[&](auto& s) { return s.life<=0 || s.x<camera-80 || s.x>camera+width+108 || s.y>540; });
 }
 
 Offset barOffset(int ticks, int side, int segment) {
@@ -996,7 +996,7 @@ void Game::updateActors(Input in) {
     melee();
     for (size_t i=0, count=actors.size(); i<count; ++i) {
         auto& a = actors[i];
-        if (a.removed || a.x>camera+580 || a.x<camera-100) continue;
+        if (a.removed || a.x>camera+width+68 || a.x<camera-100) continue;
         bool stopped = a.stun>0;
         if (!stopped && a.kind!=Fallen) ++a.age;
         if (a.stun) --a.stun;
@@ -1162,7 +1162,7 @@ void Game::updateActors(Input in) {
             }
             break;
         case Cloud:
-            a.x = camera+260+std::sin(phase*.6f)*162;
+            a.x = camera+width*.5f+4+std::sin(phase*.6f)*162;
             if (a.age%120 == 0) {
                 auto& spine = spawn(Spiny,a.x,a.y);
                 spine.vx = 0;
@@ -1409,7 +1409,7 @@ void Game::triggers(Input in) {
                         float x = target.x()+10, y = target.y();
                         if (x<p.x) enterRoom(room.id);
                         p.x = x; p.y = y; p.vy = 0;
-                        camera = std::max(0.f,x-width*.5f);
+                        camera = cameraAt(x);
                         maze = 0;
                         return;
                     }
@@ -1424,7 +1424,7 @@ void Game::triggers(Input in) {
     if (!zone.empty() && --nextSpawn<=0) {
         nextSpawn = 105;
         if (zone == "lakituStart") {
-            spawn(Cloud,camera+460,105);
+            spawn(Cloud,camera+width-52,105);
             nextSpawn = 10000;
         } else if (zone == "flyingCheepStart") {
             auto& a = spawn(FlyingFish,camera+float(std::uniform_int_distribution<int>(0,width-1)(rng)),height+32);
@@ -1441,7 +1441,7 @@ void Game::triggers(Input in) {
             float y = p.y+32.f*std::uniform_int_distribution<int>(-2,2)(rng);
             while (y>448) y -= 32;
             while (y<96) y += 32;
-            spawn(Bullet,camera+528,y,zone.find("Gray")!=string::npos).vx = -170.f/60;
+            spawn(Bullet,camera+width+16,y,zone.find("Gray")!=string::npos).vx = -170.f/60;
             sound(53);
         }
     }

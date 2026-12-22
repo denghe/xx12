@@ -66,7 +66,9 @@ def compare(ref, flash, cpp, out, hero, mode):
         ms = int(row[1])
         j = (ms*60+500)//1000
         r = game[j]
-        a,b = load(original/f"{i}.png"),load(native/f"{hero}_{j}.png")
+        # The action harness keeps the Adobe-era camera; compare its original
+        # 512px left viewport against the 854x480 widescreen backbuffer.
+        a,b = load(original/f"{i}.png"),load(native/f"{hero}_{j}.png").crop((0,0,512,480))
         actor = load(original/f"actor_{i}.png")
         other = load(native/f"actor_{j}.png").crop((0,0,160,112))
         ImageChops.difference(a,b).save(folder/f"diff_{i}.png",compress_level=1)

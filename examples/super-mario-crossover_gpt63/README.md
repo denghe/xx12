@@ -13,6 +13,31 @@ Run \`cmake-build-release/examples/super-mario-crossover_gpt63/super-mario-cross
 
 Controls use the original keyboard style. Arrow keys move, Z or Space jumps, X attacks, S uses a character special move, P pauses, M toggles sound, and Escape returns to the title screen.
 
+## Widescreen edition
+
+The original Flash movie is a 512x480 (4:3) stage. This port now renders a
+16:9 widescreen logical viewport of 854x480, preserving the 32 px tile grid
+and the 480 px gameplay height, and opens in a 1280x720 window (minimum
+640x360). The framebuffer is still letterboxed correctly by the engine when
+the window is resized to another aspect ratio.
+
+- The gameplay camera keeps the player centred and shows 854 px of each room.
+  Rooms narrower than the viewport (the 512 px pipe/treasure/intro rooms) are
+  centred horizontally with sky or black margins instead of being stretched.
+- Score/character/coin HUD stays on the left; WORLD, TIME and lives are
+  anchored to the right edge. Pause, Ready, Game Over and Ending overlays are
+  centred for the wider frame.
+- The title diorama is tiled across the full width, the logo/prompt are
+  centred, and the six character stops are spread across the stage while still
+  finishing their entrances by the original 1200-tick mark.
+- The hand-layered character-select islands keep their original 512x480
+  geometry, centred in the widescreen stage, while scrolling clouds and HUD
+  span the full width. Selection timing and animation offsets are unchanged.
+- Enemy/projectile activation, culling, Cannon/Cheep/Bullet Bill/Lakitu/Bowser
+  flame spawn positions and room-edge camera clamps all derive from the new
+  viewport width.
+
+
 \`extract.py\` documents the SWF conversion pipeline. It extracts the embedded level XML, renders symbol timelines into a pixel atlas, converts embedded sounds to 24 kbps Opus, and writes the resource script. Re-run it with Python and Pillow plus FFmpeg when regenerating assets.
 
 The port includes all 32 stages, alternate rooms and passages, six playable characters, enemies, moving platforms, pipes, vines, teleporters, bosses, audio, score, lives, checkpoints and persistent unlocked-world progress.
@@ -49,8 +74,10 @@ than estimated in C++.
 
 smc_tests verifies 18 hero and power combinations, selection end animations,
 weapon release frames, collision rectangles, death effects, moving-platform
-registration, shifted warp labels, and 31,020 off-screen animation samples over
-all 61 exported rooms.
+registration, shifted warp labels, 31,020 off-screen animation samples over
+all 61 exported rooms, plus widescreen geometry, full-width HUD anchoring,
+tiles rendered beyond the old 4:3 edge, scrolling camera and centred narrow
+rooms.
 
 verify_swf.py independently compares FFDec-rendered frames with the generated
 atlas. The current audit reports 22 symbols and 1,000 frames with exact RGBA
@@ -72,7 +99,7 @@ python examples/super-mario-crossover_gpt63/flag_hidden_test.py
 The script launches six instances in parallel on separate hidden desktops.
 Each gets its own `SMC_TEST_DIR` and `SMC_FLAG_TEST_HERO` (0 through 5).
 Each character starts in base form beside the 1-1 flag. The test captures
-one 512×480 backbuffer per tick from flag contact through the final clear
+one 854×480 backbuffer per tick from flag contact through the final clear
 frame. It checks every pixel in rows 64–479 and the high-grab strip between
 HUD elements against a reference composed from the exported map, atlas,
 logged player coordinates and expected poses. Horizontal motion, camera

@@ -57,7 +57,7 @@ void Scene::text(string const& s, int x, int y, unsigned color, float scale) {
     }
 }
 void Scene::center(string const& s, int y, unsigned color, float scale) {
-    text(s,256-int(s.size()*8*scale),y,color,scale);
+    text(s,width/2-int(s.size()*8*scale),y,color,scale);
 }
 // Text positions are the DefineEditText placements. replaceTextField
 // subtracts one from y. The font baseline is 18 px (ascent 23040 at 16 pt)
@@ -67,26 +67,28 @@ void Scene::hud(Game const& g) {
     bool black = g.screen == Screen::Ready || g.screen == Screen::Over || g.screen == Screen::Ending;
     int coin = black ? 39 : selecting ? 0 : g.water() ? 13 : g.room.music=="dungeon" ? 26 :
                g.room.music=="underGround" ? 39 : 0;
+    // Keep the score block at the left edge and anchor world/time to the right.
+    constexpr int wide = width-512;
     text(names[g.hero],47,32);
     text(number(g.score,6),47,48);
     pic("HudCoin",coin+(black ? 0 : (selecting ? g.frame : g.ticks)/6%12),184,56);
     pic("HudTimes",0,0,0);
     text(number(g.coins,2),208,48);
-    text("WORLD",287,32);
-    text(level(g.stage),303,48);
+    text("WORLD",287+wide,32);
+    text(level(g.stage),303+wide,48);
     if (selecting) {
-        pic("Lives",0,0,0);
-        text(number(g.lives,2),433,48);
+        pic("Lives",0,float(wide),0);
+        text(number(g.lives,2),433+wide,48);
     } else {
-        text("TIME",400,32);
-        if (!black && g.room.music!="intro") text(number((g.timer+116)/117,3),416,48);
+        text("TIME",400+wide,32);
+        if (!black && g.room.music!="intro") text(number((g.timer+116)/117,3),416+wide,48);
     }
 }
 
 // Stage symbols 330/201/238/605/142/503 have different timelines from
 // their playable counterparts, including different power-state boundaries.
 void Scene::stageHero(Hero hero, int power, float x, float y, bool left, int walk, int wind,
-                      Selection const* choice, int elapsed) {
+                      Selection const* choice, int elapsed, float ox) {
     constexpr char const* clipsByHero[] = {"SelMario","SelLink","SelBill","SelSimon","SelMega","SelSamus"};
     constexpr int length[] = {3,2,6,4,4,3};
     string name = clipsByHero[hero];
@@ -107,9 +109,9 @@ void Scene::stageHero(Hero hero, int power, float x, float y, bool left, int wal
         case Link: n = pose("raiseArms"); break;
         case Bill: n = frames.at("electrocuteStart") + elapsed*2/3%2; break;
         case Simon:
-            x = s.simonX;
+            x = s.simonX+ox;
             left = s.simonPhase == 0;
-            if (s.candle >= 0) pic("Candle",s.candle,293,s.candleY);
+            if (s.candle >= 0) pic("Candle",s.candle,293+ox,s.candleY);
             if (s.simonPhase == 0 || s.simonPhase == 2) n = first+s.animTick%4;
             else if (s.simonPhase == 1 && s.animTick<3) n = pose("attackStart")+s.animTick;
             break;
@@ -128,39 +130,50 @@ void Scene::stageHero(Hero hero, int power, float x, float y, bool left, int wal
 }
 
 void Scene::title(Game const& g) {
+    constexpr float centerX = width*.5f;
     box(0,0,width,height,sky);
-    pic("Title",0,0,0);
+    // Tile the original 512-wide title diorama to fill the widescreen sky.
+    for (int x=0;x<width;x+=512) pic("Title",0,float(x),0);
     // TitleScreen: scale 7/s, hold 4500 ms, shrink, grow title, wait 700 ms.
     constexpr int scaleTicks = (60+6)/7, logoEnd = 2*scaleTicks+270;
     int t = g.frame;
     if (t < logoEnd) {
         float scale = std::min({1.f,(t+1)*7.f/60,(logoEnd-t)*7.f/60});
-        put(clips.at("Logo")[0],256,204,false,0xffffff,scale);
+        put(clips.at("Logo")[0],centerX,204,false,0xffffff,scale);
         return;
     }
     t -= logoEnd;
-    put(clips.at("TitlePanel")[0],256,160,false,0xffffff,std::min(1.f,(t+1)*7.f/60));
+    put(clips.at("TitlePanel")[0],centerX,160,false,0xffffff,std::min(1.f,(t+1)*7.f/60));
     t -= scaleTicks;
     if (t<0) return;
     constexpr int initialWidth[] = {24,30,46,32,42,44};
     int start = 42;
+    // Spread the six original character stops across the wider stage.
+    auto titleX = [](int x) {
+        constexpr float first = 55, last = 459, margin = 56;
+        return margin+(x-first)*(width-2*margin)/(last-first);
+    };
+    // Slightly faster than the 4:3 script's 100 px/s so all six entrances
+    // still finish at the original 1200-tick mark on the wider stage.
+    constexpr float walkSpeed = 137.f;
     for (Hero hero : {Mario,Mega,Link,Simon,Samus,Bill}) {
         if (t < start) break;
         auto stop = swf::title[hero];
         bool left = stop.left;
+        float stopX = titleX(stop.x);
         float from = left ? width+initialWidth[hero]*.75f : -initialWidth[hero]*.75f;
-        float distance = std::abs(stop.x-from);
-        int duration = int(distance*60/100)+1;
+        float distance = std::abs(stopX-from);
+        int duration = int(distance*60/walkSpeed)+1;
         bool walking = t-start < duration;
-        float x = walking ? from+(left ? -1 : 1)*(t-start)*100.f/60 : stop.x;
+        float x = walking ? from+(left ? -1 : 1)*(t-start)*walkSpeed/60 : stopX;
         stageHero(hero,hero==Bill || hero==Mega,x,float(stop.y),left,walking ? t/6-start/6 : -1,0);
         start += duration+42;
     }
     if (t/30%2==0) {
         for (int shadow : {1,0}) {
             unsigned color = shadow ? 0 : 0xffffff;
-            text("CLICK SCREEN OR PRESS",90+shadow,321+shadow,color);
-            text("ANY KEY TO BEGIN",130+shadow,352+shadow,color);
+            center("CLICK SCREEN OR PRESS",321+shadow,color);
+            center("ANY KEY TO BEGIN",352+shadow,color);
         }
     }
     if (g.unlocked) center("< WORLD "+level(g.stage)+" >",446);
@@ -168,29 +181,33 @@ void Scene::title(Game const& g) {
 
 void Scene::select(Game const& g) {
     auto& s = g.selection;
+    // The interleaved island/actor composition is kept at its original 512x480
+    // geometry and centred inside the widescreen stage; clouds and HUD span the
+    // full width.
+    constexpr float panel = (width-512)*.5f;
     box(0,0,width,height,sky);
-    for (int i=0;i<=2;++i) pic("Clouds",i%2,float(i*512-g.frame%1024),0);
+    for (int i=0;i<=3;++i) pic("Clouds",i%2,float(i*512-g.frame%1024),0);
     // Preserve depth order from DefineSprite 656, including foreground islands.
     auto draw = [&](Hero hero) {
         bool active = hero == g.hero;
         auto pos = swf::selection[hero];
-        stageHero(hero,active ? g.player.power : g.powers[hero],float(pos.x),float(pos.y),pos.left,
+        stageHero(hero,active ? g.player.power : g.powers[hero],float(pos.x)+panel,float(pos.y),pos.left,
             active ? g.frame/6-s.cursorTick/6 : -1,g.frame/6,
-            active && s.chosen() ? &s : nullptr,g.frame-s.chosenTick);
+            active && s.chosen() ? &s : nullptr,g.frame-s.chosenTick,panel);
     };
-    pic("Island",0,0,0); draw(Mega);
-    pic("Island",1,0,0); draw(Link);
-    pic("Island",2,0,0); draw(Bill);
-    pic("Island",3,0,0); draw(Mario);
-    pic("Island",4,0,0); draw(Samus); draw(Simon);
-    pic("Island",5,0,0);
+    pic("Island",0,panel,0); draw(Mega);
+    pic("Island",1,panel,0); draw(Link);
+    pic("Island",2,panel,0); draw(Bill);
+    pic("Island",3,panel,0); draw(Mario);
+    pic("Island",4,panel,0); draw(Samus); draw(Simon);
+    pic("Island",5,panel,0);
     constexpr int tx[] = {64,112,198,288,361,441}, ty[] = {149,360,214,90,312,159};
-    if (!s.chosen()) pic("Triangle",0,float(tx[g.hero]),float(ty[g.hero]-(g.hero==Mario && g.player.power ? 32 : 0)));
+    if (!s.chosen()) pic("Triangle",0,float(tx[g.hero])+panel,float(ty[g.hero]-(g.hero==Mario && g.player.power ? 32 : 0)));
     hud(g);
     auto pos = swf::names[g.hero];
     auto name = g.hero==Bill ? "BILL R." : names[g.hero];
-    text(name,pos.x+1,pos.y+5,0);
-    text(name,pos.x,pos.y+4);
+    text(name,int(pos.x+panel)+1,pos.y+5,0);
+    text(name,int(pos.x+panel),pos.y+4);
 }
 
 void Scene::character(Hero hero, Player const& p, float x, float y, int t, bool dead, bool swim, bool onPole, bool black, bool pipe) {
@@ -339,7 +356,7 @@ void Scene::character(Hero hero, Player const& p, float x, float y, int t, bool 
 void Scene::actor(Actor const& a, Game const& g) {
     using enum Kind;
     float x = a.x-std::round(g.camera), y = a.y;
-    if (x < -200 || x > 712 || a.removed) return;
+    if (x < -200 || x > width+200 || a.removed) return;
     int v = a.variant, step = a.age/6%2, spin = a.age/2%4;
     int flash = a.flash && !a.white ? (24-a.flash)/2%4 : 0;
     // Enemy.changeColor cycles every ANIM_FAST_TMR (33.33 ms), while
@@ -472,7 +489,9 @@ void Scene::world(Game const& g) {
         heroEnd = drawList.size();
     };
     if (g.pipe) drawPlayer(); // Level.sortChildren: behindGround
-    for (int row=0;row<15;++row) for (int col=int(cam)/32;col<std::min(a.columns,int(cam)/32+17);++col) {
+    int firstCol = std::max(0,int(std::floor(cam/32.f)));
+    int endCol = std::min(a.columns,int(std::ceil((cam+width)/32.f))+1);
+    for (int row=0;row<15;++row) for (int col=firstCol;col<endCol;++col) {
         auto& c = a.cells[row*a.columns+col];
         float x = col*32.f-cam+(c.shift ? 16 : 0), y = row*32.f;
         if (c.bump) {
@@ -529,37 +548,40 @@ void Scene::compose(Game const& g) {
     case Screen::Title: title(g); break;
     case Screen::Select: select(g); break;
     case Screen::Ready: {
+        constexpr int panel = (width-512)/2;
         box(0,0,width,height,0);
         hud(g);
         constexpr int portrait[] = {0,6,3,15,9,12};
-        pic("Portrait",portrait[g.hero]+g.player.power,209,230);
-        text("WORLD "+level(g.stage),175,160);
-        pic("Times",0,248,233);
-        text(number(g.lives,2),272,224);
+        pic("Portrait",portrait[g.hero]+g.player.power,209+panel,230);
+        text("WORLD "+level(g.stage),175+panel,160);
+        pic("Times",0,248+panel,233);
+        text(number(g.lives,2),272+panel,224);
         break;
     }
     case Screen::Over: case Screen::Ending:
         box(0,0,width,height,0);
         hud(g);
         if (g.screen==Screen::Ending) {
+            constexpr int panel = (width-512)/2;
             center("THANK YOU "+string(names[g.hero])+"!",148,gold);
             center("YOUR QUEST IS OVER.",184);
-            character(g.hero,still(g.player.power),218,308,t);
-            put(tiles.at("sceneryPrincessTop"),270,244);
-            put(tiles.at("sceneryPrincessBot"),270,276);
+            character(g.hero,still(g.player.power),218+panel,308,t);
+            put(tiles.at("sceneryPrincessTop"),270+panel,244);
+            put(tiles.at("sceneryPrincessBot"),270+panel,276);
         } else center("GAME OVER",220);
         center("PRESS ENTER",364);
         break;
     default:
         world(g);
         if (g.screen==Screen::Paused) {
-            box(76,115,360,250,peach); box(80,119,352,242,0);
+            int x = (width-360)/2;
+            box(x,115,360,250,peach); box(x+4,119,352,242,0);
             center("PAUSE",144,gold);
             center("RESUME",196); center("CHANGE CHARACTER",232); center("TITLE SCREEN",268);
-            pic("MushroomSelector",0,98,float(196+g.menu*36));
+            pic("MushroomSelector",0,float(x+22),float(196+g.menu*36));
             center(g.mute ? "M    SOUND OFF" : "M    SOUND ON",322,gold);
         } else if (g.screen==Screen::Clear && g.bridgeDown && g.frame>40) {
-            box(64,138,384,64,0);
+            box((width-384)/2,138,384,64,0);
             center("THANK YOU "+string(names[g.hero])+"!",162,gold);
         } else if (g.screen==Screen::Dead && !g.timer) center("TIME UP",190);
     }

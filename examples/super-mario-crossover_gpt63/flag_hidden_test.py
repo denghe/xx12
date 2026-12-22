@@ -14,9 +14,12 @@ from PIL import Image, ImageChops, ImageDraw
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parents[1] / "cmake-build-debug"
 HEROES = ("Mario", "Link", "Bill", "Simon", "MegaMan", "Samus")
-# Include high grabs above the HUD, keeping the player between the coin and WORLD.
-FIELD = (0, 64, 512, 480)
-HIGH = (240, 0, 287, 64)
+# Widescreen logical backbuffer; check the field below the HUD plus a clear
+# high-grab strip between the left score block and right-aligned WORLD/TIME.
+WIDTH = 854
+FIELD = (0, 64, WIDTH, 480)
+# Clear strip between the left score block and the right-aligned WORLD/TIME HUD.
+HIGH = (WIDTH//2-60, 0, WIDTH//2+60, 64)
 DROP = math.ceil((344 - 102.4) * 60 / 220)
 WALK = DROP + 18
 
@@ -142,7 +145,7 @@ class Reference:
         doors = []
         for pos, a in art:
             row, col = divmod(int(pos), cols)
-            if col*32 < self.pole-320:
+            if col*32 < self.pole-WIDTH:
                 continue
             label = a.split("&&")[0]
             if label in ("flagGreen","flagBlue"):
@@ -155,7 +158,7 @@ class Reference:
                 self.blit(self.map,*self.tiles[label],col*32,row*32)
         for pos, obj in objects:
             row, col = divmod(int(pos),cols)
-            if col*32 < self.pole-384:
+            if col*32 < self.pole-WIDTH-64:
                 continue
             x = col*32+(32 if "shiftRight" in obj else 16)
             if obj=="levelExit":
@@ -179,7 +182,7 @@ class Reference:
         dst.paste(pic, (x+dx, y+dy), pic)
 
     def background(self, camera, f):
-        view = self.map.crop((camera, 0, camera+512, 480))
+        view = self.map.crop((camera, 0, camera+WIDTH, 480))
         self.blit(view, *self.flag, self.pole-camera, round(min(344, 102.4+f*220/60)))
         for n,x,y in self.platforms:
             # Snap the screen-space left edge, including negative half-pixel ties.
@@ -287,8 +290,8 @@ def audit(ref, root, hero, power=0, matrix=False):
                     speed = 150/60
                 target_x += speed
             # Level.scrollScreen keeps the pole centred, with Mario's 6px release offset.
-            camera = math.floor(x + .5) - 256 - (6 if hero=="Mario" and f>=WALK else 0)
-            camera = min(camera,ref.map.width-512)
+            camera = math.floor(x + .5) - WIDTH//2 - (6 if hero=="Mario" and f>=WALK else 0)
+            camera = min(camera,ref.map.width-WIDTH)
             if f<DROP:
                 phase = "slide"
             elif target_x>=edge:
@@ -352,7 +355,7 @@ def audit(ref, root, hero, power=0, matrix=False):
                     ref.blit(image,"ScoreFont",int(ch),left,round(max(102.4,344-f*220/60)+5))
                 left += ref.frames["ScoreFont",int(ch)][0].width
             with Image.open(folder / f"{hero}_{f}.png") as shot:
-                if shot.size != (512,480):
+                if shot.size != (WIDTH,480):
                     raise ValueError(f"frame {f} unexpected capture size {shot.size}")
                 rgb = shot.convert("RGB")
                 actual = rgb.crop(FIELD)

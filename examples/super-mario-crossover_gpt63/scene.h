@@ -28,7 +28,7 @@ private:
     void box(int x, int y, int w, int h, unsigned color);
     void text(std::string const& s, int x, int y, unsigned color=0xffffff, float scale=1);
     void center(std::string const& s, int y, unsigned color=0xffffff, float scale=1);
-    void stageHero(Hero hero, int power, float x, float y, bool left, int walk, int wind, Selection const* choice = nullptr, int elapsed = 0);
+    void stageHero(Hero hero, int power, float x, float y, bool left, int walk, int wind, Selection const* choice = nullptr, int elapsed = 0, float ox = 0);
     void title(Game const& g);
     void select(Game const& g);
     void hud(Game const& g);
