@@ -20,17 +20,11 @@ except ImportError:  # Python < 3.14
 
 
 def zstd_compress(data: bytes, level: int = 15) -> bytes:
-    if hasattr(_zstd, "ZstdCompressor"):  # python-zstandard package
-        return _zstd.ZstdCompressor(level=level).compress(data)
+    # Both modules expose this one-shot API; their streaming classes differ.
     return _zstd.compress(data, level=level)
 
 
 def zstd_decompress(data: bytes) -> bytes:
-    if hasattr(_zstd, "ZstdDecompressor"):  # python-zstandard package
-        import io
-
-        with _zstd.ZstdDecompressor().stream_reader(io.BytesIO(data)) as reader:
-            return reader.read()
     return _zstd.decompress(data)
 
 

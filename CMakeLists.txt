@@ -16,6 +16,17 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(XX12_MSVC_PARALLEL_COMPILE "Enable parallel MSVC compilation in Visual Studio" ON)
+set(_xx12_parallel_compile_options "")
+if(XX12_MSVC_PARALLEL_COMPILE AND CMAKE_GENERATOR MATCHES "^Visual Studio")
+    # Visual Studio batches sources per project; /MP compiles that batch in parallel.
+    set(_xx12_parallel_compile_options
+        "$<$<COMPILE_LANG_AND_ID:C,MSVC>:/MP>"
+        "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/MP>"
+    )
+    add_compile_options(${_xx12_parallel_compile_options})
+endif()
+
 # Keep Windows Release executables self-contained.  A clean Win10 VM often
 # does not have the MSVC runtime installed, and the loader can terminate a GUI
 # executable before wWinMain (and therefore before its diagnostic dialog) runs.
@@ -60,6 +71,10 @@ set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+if(MSVC)
+    # Opus selects its CRT independently of the parent runtime setting.
+    set(OPUS_STATIC_RUNTIME ON CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(opus EXCLUDE_FROM_ALL)
 
 # opusfile (built directly against in-tree ogg/opus targets)
@@ -176,6 +191,9 @@ file(GLOB XX12_SOURCES CONFIGURE_DEPENDS
 
 add_library(xx12 STATIC ${XX12_SOURCES} ${XX12_SHADER_HEADERS})
 add_library(xx12::xx12 ALIAS xx12)
+
+# Also cover consumers outside this directory, such as standalone ai_startkit.
+target_compile_options(xx12 INTERFACE ${_xx12_parallel_compile_options})
 
 option(XX12_UNITY_BUILD "Enable unity build for xx12 library" ON)
 if(XX12_UNITY_BUILD)
