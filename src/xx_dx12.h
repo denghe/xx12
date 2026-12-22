@@ -396,7 +396,7 @@ namespace xx {
         void SetParm(TextureFilter minmagFilter = TextureFilter::Nearest, TextureWrap stWrap = TextureWrap::Clamp);
         // After finishing render-to-texture, rebuild lower levels from mip 0 on the GPU.
         // levels includes the base level and defaults to the full chain down to 1x1.
-        // Supports single-sample R8/RGBA8 UNORM. Other formats and active targets are skipped.
+        // Supports single-sample R8/RGBA8 UNORM and RGBA16 FLOAT. Other formats and active targets are skipped.
         void TryGenerateMipmap(UINT levels = UINT_MAX);
     };
 

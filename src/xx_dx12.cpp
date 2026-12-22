@@ -2008,7 +2008,8 @@ void Texture::SetParm(TextureFilter minmagFilter, TextureWrap stWrap) {
 void Texture::TryGenerateMipmap(UINT levels) {
     if (!dx || !texture || texture.resource == dx->target.resource) return;
     auto d = texture.GetDesc();
-    if (d.SampleDesc.Count != 1 || (d.Format != DXGI_FORMAT_R8_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM)) return;
+    if (d.SampleDesc.Count != 1 || (d.Format != DXGI_FORMAT_R8_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM
+        && d.Format != DXGI_FORMAT_R16G16B16A16_FLOAT)) return;
     levels = std::min(levels, UINT(std::bit_width(std::max(UINT(d.Width), d.Height))));
     if (levels <= 1) return;
 
