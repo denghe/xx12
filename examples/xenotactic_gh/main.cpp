@@ -29,6 +29,35 @@ static int32_t RunApp(int argc, char** argv) {
 		else if (arg == "--capture" && i + 1 < argc) {
 			gg.capturePath = argv[++i];
 		}
+		else if (arg == "--debug-hover" && i + 1 < argc) {
+			auto s = std::string(argv[++i]);
+			auto comma = s.find(',');
+			if (comma != std::string::npos) {
+				gg.debugHoverX = (float)std::atof(s.substr(0, comma).c_str());
+				gg.debugHoverY = (float)std::atof(s.substr(comma + 1).c_str());
+			}
+		}
+		else if (arg == "--debug-slot" && i + 1 < argc) {
+			gg.debugSlot = std::atoi(argv[++i]);
+		}
+		else if (arg == "--debug-start") {
+			gg.debugStartWave = true;
+		}
+		else if (arg == "--debug-place" && i + 1 < argc) {
+			auto s = std::string(argv[++i]);
+			auto comma = s.find(',');
+			if (comma != std::string::npos) {
+				gg.debugPlaceC = std::atoi(s.substr(0, comma).c_str());
+				gg.debugPlaceR = std::atoi(s.substr(comma + 1).c_str());
+			}
+		}
+		else if (arg == "--size" && i + 2 < argc) {
+			auto w = (float)std::atof(argv[++i]);
+			auto h = (float)std::atof(argv[++i]);
+			gg.windowSize = { w, h };
+			gg.minSize = { 320, 240 };
+			gg.sizeOverridden = true;
+		}
 	}
 	return gg.Run();
 }

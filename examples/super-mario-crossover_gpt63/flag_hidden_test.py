@@ -79,7 +79,8 @@ def run(exe, out, jobs=None, actions=False, extra_env=None):
             if manifest:
                 (root/("input.txt" if actions else "cases.txt")).write_text(manifest)
             cases[name] = launch(exe, root, index, actions, extra_env=extra_env)
-        deadline = time.monotonic() + (600 if jobs and not actions else 45)
+        timeout = float(os.environ.get("SMC_TEST_TIMEOUT", "600")) if jobs and not actions else 45
+        deadline = time.monotonic() + timeout
         while any(kernel.WaitForSingleObject(pi.process, 0) for _, pi in cases.values()):
             if time.monotonic() >= deadline:
                 raise TimeoutError("Flag capture did not finish")
@@ -150,6 +151,13 @@ class Reference:
             label = a.split("&&")[0]
             if label in ("flagGreen","flagBlue"):
                 self.flag = self.tiles[label]
+            elif label.startswith("itemBlock") and label.endswith("Invisible"):
+                continue  # Block::Hidden is not drawn until hit.
+            elif label == "groundCanon":
+                self.blit(self.map,"Canon",0,col*32,row*32)
+            elif label.startswith("spring"):
+                frame = 5 if label=="springGray" else 0
+                self.blit(self.map,"Spring",frame,col*32+(16 if "shiftRight" in a else 0)+16,row*32+32)
             else:
                 if row==8 and label.startswith("castle"):
                     self.battlements.append((label,col*32))

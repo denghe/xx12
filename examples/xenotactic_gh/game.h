@@ -24,11 +24,11 @@ struct TowerLevelStats {
 
 struct TowerDef {
 	TowerKind kind;
-	char const* name;
-	char const* shortDesc;
-	char const* upgDesc;
+	char const* name;       // panel title
+	char const* shortDesc;  // panel description (pre-wrapped with '\n')
 	bool hitsGround;
 	bool hitsAir;
+	char const* speedName;  // panel SPEED: text
 	std::array<TowerLevelStats, 5> lv;
 };
 
@@ -38,14 +38,14 @@ struct GridRect {
 
 struct MissionDef {
 	int32_t id;           // 1..6
-	char const* title;
-	char const* subtitle;
+	char const* title;    // "MISSION 1"
+	char const* difficulty;
+	int32_t alienLines;   // 1 or 2
 	int32_t mapIdx;       // 0..3 (map_1..map_4)
 	bool dualGate;        // left->right AND top->bottom
 	int32_t startGold;
 	int32_t maxHealth;
 	int32_t totalWaves;
-	bool endless;
 	float hpMult;
 	xx::RGBA8 tint;       // subtle map lighting tint
 	std::vector<GridRect> obstacles;
@@ -125,9 +125,17 @@ struct Game : xx::GameBaseEx {
 	bool headless{};
 	int32_t autoStartMission{ -1 };
 	int32_t autoStartScreen{ 0 }; // 0=title, 1=missions, 2=help
+	int32_t debugSlot{ -1 };      // screenshot helper: preselect a build slot
+	float debugHoverX{ -1.f };
+	float debugHoverY{ -1.f };
+	bool debugStartWave{};        // screenshot helper: auto start the first wave
+	int32_t debugPlaceC{ -1 };
+	int32_t debugPlaceR{ -1 };
 	std::string capturePath;
 	bool captureDone{};
+	bool sizeOverridden{};
 	int32_t currentMission{ 0 };
+	int32_t unlockedMissions{ 1 };   // how many missions are playable (first one always unlocked)
 	int32_t highScore{ 0 };
 	double runSeconds{};
 	float runStartTime{};
@@ -147,6 +155,8 @@ struct Game : xx::GameBaseEx {
 	void ToggleSound();
 	void SaveHighScore();
 	void LoadHighScore();
+	bool IsMissionUnlocked(int32_t idx) const { return idx >= 0 && idx < unlockedMissions; }
+	void UnlockNextMission();
 
 	static XY StageOrigin();
 	static XY StageToWorld(float sx, float sy);

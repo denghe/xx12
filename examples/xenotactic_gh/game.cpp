@@ -11,18 +11,17 @@ Game gg;
 void Game::Init() {
 	title = "Xeno Tactic";
 	designSize = { cStageW, cStageH };
-	windowSize = { 1008, 756 };
+	if (!sizeOverridden) windowSize = { 1008, 756 };
 	minSize = { 672, 504 };
 	InitTables();
 	LoadHighScore();
 }
 
 void Game::InitTables() {
-	// Tower definitions (classic Xeno Tactic / DTD balance with 5 levels each)
+	// Tower data read directly from the original game's info panel (level 0).
 	towerDefs[(size_t)TowerKind::Wall] = {
-		TowerKind::Wall, "WALL", "Blocks path to\nbuild your maze.", "No upgrades.",
-		false, false, {{
-			{ 5, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f },
+		TowerKind::Wall, "WALL", "WALL.", false, false, "-", {{
+			{ 2, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f },
 			{ 0, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f },
 			{ 0, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f },
 			{ 0, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f },
@@ -30,67 +29,61 @@ void Game::InitTables() {
 		}}
 	};
 	towerDefs[(size_t)TowerKind::Vulcan] = {
-		TowerKind::Vulcan, "VULCAN", "Fast rapid-fire.\nHits ground & air.", "Higher fire rate\n& shell damage.",
-		true, true, {{
-			{ 10,  78.f, 0.30f,  9.f,  0.f, 1.f, 0.f },
-			{ 14,  86.f, 0.27f, 15.f,  0.f, 1.f, 0.f },
-			{ 26,  94.f, 0.24f, 25.f,  0.f, 1.f, 0.f },
-			{ 48, 102.f, 0.21f, 42.f,  0.f, 1.f, 0.f },
-			{ 85, 112.f, 0.18f, 70.f,  0.f, 1.f, 0.f },
+		TowerKind::Vulcan, "VULCAN TURRET", "BASIC GUN TURRET.", true, true, "SLOW", {{
+			{ 5,  80.f, 0.90f, 10.f,  0.f, 1.f, 0.f },
+			{ 8,  86.f, 0.82f, 16.f,  0.f, 1.f, 0.f },
+			{ 14, 92.f, 0.75f, 26.f,  0.f, 1.f, 0.f },
+			{ 24, 98.f, 0.68f, 42.f,  0.f, 1.f, 0.f },
+			{ 40, 106.f, 0.60f, 68.f,  0.f, 1.f, 0.f },
 		}}
 	};
 	towerDefs[(size_t)TowerKind::Plasma] = {
-		TowerKind::Plasma, "PLASMA", "Heavy splash orb.\nGround targets.", "Bigger blast &\nmore energy dmg.",
-		true, false, {{
-			{ 30,  86.f, 1.05f,  28.f, 34.f, 1.f, 0.f },
-			{ 38,  94.f, 0.96f,  46.f, 38.f, 1.f, 0.f },
-			{ 62, 102.f, 0.88f,  76.f, 42.f, 1.f, 0.f },
-			{ 96, 112.f, 0.80f, 122.f, 48.f, 1.f, 0.f },
-			{150, 122.f, 0.72f, 195.f, 54.f, 1.f, 0.f },
+		TowerKind::Plasma, "PLASMA TURRET", "QUICK FIRING.", true, false, "FAST", {{
+			{ 15, 70.f, 0.35f,  5.f,  0.f, 1.f, 0.f },
+			{ 22, 75.f, 0.32f, 10.f,  0.f, 1.f, 0.f },
+			{ 36, 80.f, 0.29f, 18.f,  0.f, 1.f, 0.f },
+			{ 58, 85.f, 0.26f, 30.f,  0.f, 1.f, 0.f },
+			{ 92, 92.f, 0.23f, 48.f,  0.f, 1.f, 0.f },
 		}}
 	};
 	towerDefs[(size_t)TowerKind::Sam] = {
-		TowerKind::Sam, "SAM TURRET", "Homing missile.\nGround & air.", "Longer range &\nblast damage.",
-		true, true, {{
-			{ 40, 120.f, 1.25f,  36.f, 28.f, 1.f, 0.f },
-			{ 50, 134.f, 1.12f,  60.f, 32.f, 1.f, 0.f },
-			{ 80, 148.f, 1.00f,  98.f, 36.f, 1.f, 0.f },
-			{125, 162.f, 0.90f, 155.f, 40.f, 1.f, 0.f },
-			{190, 178.f, 0.80f, 240.f, 46.f, 1.f, 0.f },
+		TowerKind::Sam, "MISSILE TURRET", "SLOW FIRING, DAMAGES AN\nAREA ON THE GROUND.", true, true, "VERY SLOW", {{
+			{ 20,  90.f, 1.40f,  8.f, 30.f, 1.f, 0.f },
+			{ 30,  96.f, 1.30f, 16.f, 34.f, 1.f, 0.f },
+			{ 50, 102.f, 1.20f, 28.f, 38.f, 1.f, 0.f },
+			{ 80, 108.f, 1.10f, 46.f, 42.f, 1.f, 0.f },
+			{130, 116.f, 1.00f, 74.f, 48.f, 1.f, 0.f },
 		}}
 	};
 	towerDefs[(size_t)TowerKind::Dca] = {
-		TowerKind::Dca, "DCA", "Anti-Air cannon.\nAir targets only.", "Extreme ROF &\nair lethality.",
-		false, true, {{
-			{ 25, 135.f, 0.45f,  26.f, 22.f, 1.f, 0.f },
-			{ 32, 150.f, 0.39f,  46.f, 24.f, 1.f, 0.f },
-			{ 52, 165.f, 0.34f,  78.f, 26.f, 1.f, 0.f },
-			{ 82, 180.f, 0.29f, 130.f, 30.f, 1.f, 0.f },
-			{130, 198.f, 0.24f, 210.f, 34.f, 1.f, 0.f },
+		TowerKind::Dca, "DCA", "DCA TOWER THAT FIRES 4\nMISSILES AT A TIME.", false, true, "AVERAGE", {{
+			{ 50,  80.f, 0.60f, 20.f, 20.f, 1.f, 0.f },
+			{ 75,  86.f, 0.55f, 35.f, 22.f, 1.f, 0.f },
+			{120,  92.f, 0.50f, 55.f, 24.f, 1.f, 0.f },
+			{190,  98.f, 0.45f, 85.f, 26.f, 1.f, 0.f },
+			{300, 106.f, 0.40f, 130.f, 30.f, 1.f, 0.f },
 		}}
 	};
 	towerDefs[(size_t)TowerKind::Freeze] = {
-		TowerKind::Freeze, "FREEZE", "Cryo pulse slows\nground aliens.", "Stronger slow &\nwider chill aura.",
-		true, false, {{
-			{ 60,  76.f, 0.90f,  6.f, 76.f, 0.58f, 2.4f },
-			{ 65,  88.f, 0.82f, 12.f, 88.f, 0.50f, 2.8f },
-			{ 95, 100.f, 0.74f, 20.f,100.f, 0.43f, 3.2f },
-			{135, 112.f, 0.66f, 32.f,112.f, 0.37f, 3.6f },
-			{190, 126.f, 0.58f, 48.f,126.f, 0.32f, 4.0f },
+		TowerKind::Freeze, "FREEZE TURRET", "DAMAGE AND FREEZES\nENEMYS TO SLOW THEM\nDOWN.", true, false, "SLOW", {{
+			{ 50,  40.f, 0.90f, 10.f, 40.f, 0.50f, 2.0f },
+			{ 75,  46.f, 0.84f, 18.f, 46.f, 0.45f, 2.4f },
+			{120,  52.f, 0.78f, 30.f, 52.f, 0.40f, 2.8f },
+			{190,  58.f, 0.72f, 48.f, 58.f, 0.35f, 3.2f },
+			{300,  66.f, 0.66f, 76.f, 66.f, 0.30f, 3.6f },
 		}}
 	};
 	towerDefs[(size_t)TowerKind::Sonic] = {
-		TowerKind::Sonic, "SONIC", "Shockwave hits\nall ground foes.", "Massive AoE wave\ndamage & radius.",
-		true, false, {{
-			{ 90,  82.f, 1.45f,  42.f,  82.f, 1.f, 0.f },
-			{105,  94.f, 1.32f,  72.f,  94.f, 1.f, 0.f },
-			{145, 106.f, 1.20f, 118.f, 106.f, 1.f, 0.f },
-			{200, 118.f, 1.08f, 185.f, 118.f, 1.f, 0.f },
-			{280, 132.f, 0.96f, 285.f, 132.f, 1.f, 0.f },
+		TowerKind::Sonic, "SONIC TURRET", "DAMAGES THE GROUND\nAROUND IT, PLUS A CHANCE\nTO PARALYZE.", true, false, "SLOW", {{
+			{ 30,  40.f, 0.90f, 10.f, 40.f, 1.f, 0.f },
+			{ 45,  46.f, 0.84f, 20.f, 46.f, 1.f, 0.f },
+			{ 75,  52.f, 0.78f, 34.f, 52.f, 1.f, 0.f },
+			{120,  58.f, 0.72f, 56.f, 58.f, 1.f, 0.f },
+			{190,  66.f, 0.66f, 90.f, 66.f, 1.f, 0.f },
 		}}
 	};
 
-	// Mission obstacle layouts verified directly against map_1..map_4 subgrid overlays (27x23)
+	// Mission list mirrors the original mission-select screen (2 columns x 3 rows).
 	std::vector<GridRect> crossObs{
 		{ 12, 3, 14, 18 },
 		{ 3, 10, 23, 12 },
@@ -102,22 +95,21 @@ void Game::InitTables() {
 		{ 19, 15, 23, 19 },
 	};
 	std::vector<GridRect> corridorObs{
-		{ 0, 0, 1, 3 },    // top-left fans
-		{ 0, 4, 9, 4 },    // top horizontal wall left
-		{ 12, 4, 26, 4 },  // top horizontal wall right (gap 10..11)
-		{ 0, 17, 11, 17 }, // bottom horizontal wall left
-		{ 14, 17, 26, 17 },// bottom horizontal wall right (gap 12..13)
-		{ 0, 20, 4, 22 },  // bottom-left reactor 1
-		{ 8, 20, 12, 22 }, // bottom-left reactor 2
+		{ 0, 0, 1, 3 },
+		{ 0, 4, 9, 4 },
+		{ 12, 4, 26, 4 },
+		{ 0, 17, 11, 17 },
+		{ 14, 17, 26, 17 },
+		{ 0, 20, 4, 22 },
+		{ 8, 20, 12, 22 },
 	};
 
-	// Mission order matches baked mission_1..6.png thumbnails faithfully
-	missions[0] = { 1, "MISSION 1", "BREACH CORRIDOR", 3, false, 120, 20, 30, false, 0.90f, xx::RGBA8_White, corridorObs };
-	missions[1] = { 2, "MISSION 2", "ZONE 7 ARENA",    0, true,  140, 20, 35, false, 1.00f, xx::RGBA8_White, {} };
-	missions[2] = { 3, "MISSION 3", "CROSS BULKHEAD",  1, true,  160, 20, 35, false, 1.12f, xx::RGBA8_White, crossObs };
-	missions[3] = { 4, "MISSION 4", "REACTOR CHAMBER", 2, true,  170, 20, 35, false, 1.18f, xx::RGBA8_White, pillarObs };
-	missions[4] = { 5, "MISSION 5", "BIO-HAZARD LAB",  0, true,  190, 15, 40, false, 1.35f, { 115, 240, 130, 255 }, {} };
-	missions[5] = { 6, "MISSION 6", "RED ALERT CORE",  0, true,  260, 15, 999, true, 1.50f, { 245, 110, 110, 255 }, {} };
+	missions[0] = { 1, "MISSION 1", "BEGINNER", 1, 3, false, 19, 20,  20, 0.90f, xx::RGBA8_White, corridorObs };
+	missions[1] = { 2, "MISSION 2", "NORMAL",   2, 0, true,  19, 20,  20, 1.00f, xx::RGBA8_White, {} };
+	missions[2] = { 3, "MISSION 3", "NORMAL",   2, 1, true,  19, 20,  30, 1.10f, xx::RGBA8_White, crossObs };
+	missions[3] = { 4, "MISSION 4", "NORMAL",   2, 2, true,  19, 20,  40, 1.18f, xx::RGBA8_White, pillarObs };
+	missions[4] = { 5, "MISSION 5", "HARD",     2, 0, true,  19, 20,  50, 1.35f, { 115, 240, 130, 255 }, {} };
+	missions[5] = { 6, "MISSION 6", "EXPERT",   2, 0, true,  19, 20, 100, 1.50f, { 245, 110, 110, 255 }, {} };
 }
 
 void Game::GfxInit() {
@@ -218,10 +210,16 @@ void Game::GfxInit() {
 	assets.sndHitBase = TryLoadSoundSource((sfx / "hit_base.opus").string());
 
 	if (autoStartMission >= 0) {
+		unlockedMissions = std::max(unlockedMissions, autoStartMission + 1);
 		StartMission(autoStartMission);
 	} else {
 		SwitchScene<SceneTitle>();
 	}
+}
+
+void Game::UnlockNextMission() {
+	int32_t next = currentMission + 2; // 1-based id of the following mission
+	unlockedMissions = std::max(unlockedMissions, std::min(next, (int32_t)missions.size()));
 }
 
 void Game::Update() {

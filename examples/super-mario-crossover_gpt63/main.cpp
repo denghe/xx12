@@ -100,6 +100,9 @@ struct App final : xx::GameBase {
         flagTest = true;
         windowSize = designSize; // One backbuffer pixel per SWF design pixel.
         outputConfig.vsync = false;
+        // Pixel regressions compare against 8-bit sRGB references; keep capture
+        // SDR even when the normal game uses Auto HDR output.
+        outputConfig.mode = xx::DXOutputMode::SDR;
         game.mute = true;
         game.hero = smc::Hero(number);
         actionTest = GetEnvironmentVariableW(L"SMC_ACTION_TEST",value,DWORD(std::size(value)))==1 && value[0]=='1';

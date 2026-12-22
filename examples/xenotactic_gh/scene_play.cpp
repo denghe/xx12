@@ -6,14 +6,26 @@
 #include <algorithm>
 
 void ScenePlay::GetBuildSlotRect(int32_t idx, float& x, float& y, float& w, float& h) {
-	static constexpr float cSlotX[3] = { 489.f, 545.f, 600.f };
-	static constexpr float cSlotY[3] = { 34.f, 92.f, 153.f };
-	w = 51.f;
-	h = 51.f;
+	// Right sidebar build slots: each brick cell measured from hud_overlay.png (53x52 bricks
+	// at x 488/544/599 and y 33/91/152 in the overlay, drawn at cHudShiftY).
+	static constexpr float cSlotX[3] = { 488.f, 544.f, 599.f };
+	static constexpr float cSlotY[3] = { 33.f, 91.f, 152.f };
+	w = 53.f;
+	h = 52.f;
 	int col = idx % 3;
 	int row = idx / 3;
 	x = cSlotX[col];
-	y = cSlotY[row];
+	y = cSlotY[row] + cHudShiftY;
+}
+
+void ScenePlay::GetHudButtonRect(int32_t idx, float& x, float& y, float& w, float& h) {
+	// 0 = start/pause, 1 = send next wave, 2 = quit, 3 = mute (final screen coords)
+	switch (idx) {
+	case 0: x = 10.f; y = 478.f; w = 62.f; h = 26.f; break;
+	case 1: x = 88.f; y = 478.f; w = 136.f; h = 26.f; break;
+	case 2: x = 621.f; y = 14.f; w = 38.f; h = 26.f; break;
+	default: x = 617.f; y = 483.f; w = 51.f; h = 21.f; break;
+	}
 }
 
 bool ScenePlay::HitTestRect(XY p, float x, float y, float w, float h) {
@@ -27,6 +39,17 @@ void ScenePlay::Init() {
 	mission = gg.missions[gg.currentMission];
 	ResetGame();
 	gg.PlayBgm(gg.assets.bgmMain, 0.30f);
+
+	// Screenshot helpers (see main.cpp --debug-*).
+	if (gg.debugPlaceC >= 0 && gg.debugPlaceR >= 0) {
+		buildKind = (gg.debugSlot >= 0) ? TowerKind(gg.debugSlot) : TowerKind::Vulcan;
+		TryPlaceTower(gg.debugPlaceC, gg.debugPlaceR);
+		buildKind.reset();
+		SelectTower(nextTowerId - 1);
+	}
+	if (gg.debugStartWave) {
+		TriggerNextWave();
+	}
 }
 
 bool ScenePlay::KeyJustPressed(int key) {
@@ -75,94 +98,19 @@ void ScenePlay::ResetGame() {
 	}
 
 	RecomputeFlowFields();
-	lastGold = lastScore = lastWave = lastSec = -1;
+	lastGold = lastScore = lastWave = lastSec = lastHealth = -1;
 	lastPhase = phase;
 	hudDirty = true;
 	sidebarDirty = true;
 
-	RebuildUI();
 	SyncHudTexts();
 	SyncSidebarTexts();
-	ShowBanner(std::format("{} - BUILD & PRESS START", mission.title), 3.0f);
 }
 
 void ScenePlay::RebuildUI() {
+	// The HUD buttons are baked into hud_overlay.png; nothing to rebuild.
 	ui.Emplace()->InitRoot(gg.scale);
-	btnUpgrade.Reset();
-
-	auto addBtn = [&](float cx, float cy, float w, float h, float fontSize, std::string_view label, auto&& onClick) -> xx::Shared<xx::LabelButton>& {
-		XY offset{ cx - Game::cStageW * 0.5f, cy - Game::cStageH * 0.5f };
-		auto& btn = ui->Make<xx::LabelButton>();
-		btn->SetScreenAnchor(xx::ScreenAnchor::Center).Init(1, offset, 0.5f, fontSize, { w, h }, label);
-		btn->onClicked = std::forward<decltype(onClick)>(onClick);
-		return btn;
-	};
-
-	if (phase == Phase::Victory || phase == Phase::GameOver) {
-		addBtn(175.f, 298.f, 118.f, 28.f, 12.f, "RETRY", [this] {
-			gg.PlaySfx(gg.assets.sndClick, 0.8f);
-			gg.delayUpdates.Emplace([this] { ResetGame(); });
-		});
-		addBtn(307.f, 298.f, 118.f, 28.f, 12.f, "MENU", [] {
-			gg.PlaySfx(gg.assets.sndClick, 0.8f);
-			gg.SwitchScene<SceneTitle>();
-		});
-		ui->FillTransRecursive();
-		return;
-	}
-
-	// Bottom-left recessed panel buttons (pixel-verified against hud_overlay.png)
-	addBtn(42.5f, 482.5f, 48.f, 21.f, 9.5f, "MENU", [] {
-		gg.PlaySfx(gg.assets.sndClick, 0.7f);
-		gg.SwitchScene<SceneTitle>();
-	});
-
-	std::string startLbl = (phase == Phase::Prep) ? "START" : "SEND";
-	addBtn(126.f, 482.5f, 72.f, 21.f, 10.f, startLbl, [this] {
-		gg.PlaySfx(gg.assets.sndClick, 0.8f);
-		gg.delayUpdates.Emplace([this] { TriggerNextWave(phase == Phase::Playing); });
-	});
-
-	addBtn(190.f, 482.5f, 50.f, 21.f, 9.5f, fastMode ? "2X" : "1X", [this] {
-		fastMode = !fastMode;
-		gg.PlaySfx(gg.assets.sndClick, 0.65f);
-		gg.delayUpdates.Emplace([this] { RebuildUI(); });
-	});
-
-	// Top-right sound toggle inside recessed plate (x=532..615, y=10..26)
-	addBtn(573.5f, 18.f, 78.f, 17.f, 9.f, gg.soundOn ? "SND:ON" : "SND:OFF", [this] {
-		gg.ToggleSound();
-		gg.PlaySfx(gg.assets.sndClick, 0.6f);
-		gg.delayUpdates.Emplace([this] { RebuildUI(); });
-	});
-
-	// Right sidebar SELL / UPGRADE buttons (pixel-verified against hud_overlay.png)
-	if (auto* t = FindTowerById(selectedTowerId)) {
-		int32_t sellVal = (int32_t)std::round(t->invested * 0.70f);
-		addBtn(532.f, 328.5f, 80.f, 17.f, 9.f, std::format("SELL ${}", sellVal), [this] {
-			gg.delayUpdates.Emplace([this] { SellSelected(); });
-		});
-		bool canUpg = (t->kind != TowerKind::Wall) && (t->level < 4);
-		if (canUpg) {
-			auto& btn = addBtn(532.f, 455.5f, 80.f, 17.f, 9.f, "UPGRADE", [this] {
-				gg.delayUpdates.Emplace([this] { UpgradeSelected(); });
-			});
-			int32_t ucost = gg.GetTowerDef(t->kind).lv[t->level + 1].cost;
-			btn->enabled = (gold >= ucost);
-			btnUpgrade = btn;
-		}
-	}
-
 	ui->FillTransRecursive();
-}
-
-void ScenePlay::ShowBanner(std::string const& s, float dur) {
-	bannerStr = s;
-	bannerTimer = dur;
-	if (gg.uiDefaults.font) {
-		txtBanner.SetEx(gg.uiDefaults.font, bannerStr,
-			gg.StageToWorld(233.f, 255.f), 13.5f * gg.scale, { 150, 240, 255, 255 }, { 0.5f, 0.5f });
-	}
 }
 
 void ScenePlay::SpawnFloatText(XY pos, std::string const& s, xx::RGBA8 col) {
@@ -179,48 +127,58 @@ void ScenePlay::SyncHudTexts() {
 	auto font = gg.uiDefaults.font;
 	if (!font) return;
 	auto s = gg.scale;
-	int32_t sec = (phase == Phase::Playing) ? (int32_t)std::ceil(std::max(0.f, waveTimer)) : 0;
+	int32_t sec = (phase == Phase::Playing) ? (int32_t)std::ceil(std::max(0.f, waveTimer)) : 1;
 
+	if (health != lastHealth || hudDirty) {
+		lastHealth = health;
+		txtHealth.SetEx(font, std::format("{}", health),
+			gg.StageToWorld(70.f, 26.5f), 9.5f * s, { 255, 224, 90, 255 }, { 0.f, 0.5f });
+	}
 	if (gold != lastGold || hudDirty) {
 		lastGold = gold;
 		txtGold.SetEx(font, std::format("${}", gold),
-			gg.StageToWorld(314.f, 21.f), 12.f * s, { 255, 224, 90, 255 }, { 1.f, 0.5f });
-		// Refresh upgrade button enable state when gold changes
-		if (auto btn = btnUpgrade.Lock()) {
-			if (auto* t = FindTowerById(selectedTowerId); t && t->level < 4) {
-				btn->enabled = (gold >= gg.GetTowerDef(t->kind).lv[t->level + 1].cost);
-			}
-		}
+			gg.StageToWorld(240.f, 21.f + cHudShiftY), 9.f * s, { 255, 224, 90, 255 }, { 0.f, 0.5f });
 	}
 	if (score != lastScore || hudDirty) {
 		lastScore = score;
 		txtScore.SetEx(font, std::format("{}", score),
-			gg.StageToWorld(446.f, 21.f), 12.f * s, { 110, 232, 255, 255 }, { 1.f, 0.5f });
+			gg.StageToWorld(379.f, 21.f + cHudShiftY), 9.f * s, { 255, 224, 90, 255 }, { 0.f, 0.5f });
 	}
 	if (sec != lastSec || phase != lastPhase || hudDirty) {
 		lastSec = sec;
 		lastPhase = phase;
-		std::string tStr = (phase == Phase::Prep) ? "READY" : (spawnQueue.empty() ? std::format("{}s", sec) : "LIVE");
-		txtTime.SetEx(font, tStr,
-			gg.StageToWorld(126.f, 446.f), 10.5f * s, { 120, 235, 255, 255 }, { 1.f, 0.5f });
+		txtTime.SetEx(font, std::format("{}", sec),
+			gg.StageToWorld(59.f, 445.f + cHudShiftY), 9.f * s, { 255, 224, 90, 255 }, { 0.f, 0.5f });
 	}
 	if (wave != lastWave || hudDirty) {
 		lastWave = wave;
-		std::string lvStr = mission.endless ? std::format("LV {}", wave) : std::format("LV {}/{}", wave, mission.totalWaves);
-		txtLevel.SetEx(font, lvStr,
-			gg.StageToWorld(431.f, 449.f), 9.5f * s, { 120, 235, 255, 255 }, { 0.5f, 0.5f });
+		txtLevel.SetEx(font, std::format("{}", wave),
+			gg.StageToWorld(441.f, 449.f + cHudShiftY), 9.f * s, { 255, 224, 90, 255 }, { 0.f, 0.5f });
+	}
+	if (phase != lastPhase || hudDirty) {
+		// The plate captions are not baked into the HUD art; draw them like the original.
+		bool showPause = (phase == Phase::Playing);
+		txtStartLabel.SetEx(font, showPause ? "PAUSE" : "START",
+			gg.StageToWorld(45.f, 489.f), 10.f * s, { 120, 235, 250, 255 }, { 0.5f, 0.5f });
+		txtSendLabel.SetEx(font, "SEND NEXT WAVE",
+			gg.StageToWorld(162.f, 489.f), 10.f * s, { 120, 235, 250, 255 }, { 0.5f, 0.5f });
+		// QUIT (top right) and MUTE (bottom right) captions are dynamic too.
+		txtQuitLabel.SetEx(font, "QUIT", gg.StageToWorld(640.f, 28.f), 8.5f * s, { 0, 255, 255, 255 }, { 0.5f, 0.5f });
+		txtMuteLabel.SetEx(font, "MUTE", gg.StageToWorld(643.f, 494.f), 8.5f * s, { 0, 255, 255, 255 }, { 0.5f, 0.5f });
 	}
 	hudDirty = false;
 }
 
-static void SplitTwoLines(std::string_view src, std::string& l1, std::string& l2) {
-	auto nl = src.find('\n');
-	if (nl == std::string_view::npos) {
-		l1 = src;
-		l2.clear();
-	} else {
-		l1 = src.substr(0, nl);
-		l2 = src.substr(nl + 1);
+static void SplitLines(std::string_view src, std::array<std::string, 3>& out) {
+	out[0].clear(); out[1].clear(); out[2].clear();
+	int idx = 0;
+	size_t start = 0;
+	while (start <= src.size() && idx < 3) {
+		auto nl = src.find('\n', start);
+		auto piece = src.substr(start, (nl == std::string_view::npos) ? std::string_view::npos : nl - start);
+		out[idx++] = piece;
+		if (nl == std::string_view::npos) break;
+		start = nl + 1;
 	}
 }
 
@@ -247,17 +205,19 @@ void ScenePlay::SyncSidebarTexts() {
 		txtInfoTitle.Clear();
 		txtInfoDesc1.Clear();
 		txtInfoDesc2.Clear();
+		txtInfoDesc3.Clear();
 		txtInfoCost.Clear();
 		txtInfoRange.Clear();
 		txtInfoSpeed.Clear();
 		txtInfoDamage.Clear();
-		txtUpgTitle.Clear();
-		txtUpgDesc1.Clear();
-		txtUpgDesc2.Clear();
 		txtUpgCost.Clear();
 		txtUpgRange.Clear();
 		txtUpgSpeed.Clear();
 		txtUpgDamage.Clear();
+		txtUpgTitle.Clear();
+		txtSellLabel.Clear();
+		txtSellValue.Clear();
+		txtUpgradeLabel.Clear();
 		sidebarDirty = false;
 		return;
 	}
@@ -265,41 +225,50 @@ void ScenePlay::SyncSidebarTexts() {
 	auto const& def = gg.GetTowerDef(*showKind);
 	auto const& cur = def.lv[showLv];
 
-	std::string title = isPlaced && def.kind != TowerKind::Wall
-		? std::format("{} LV.{}", def.name, showLv + 1)
-		: std::string(def.name);
-	txtInfoTitle.SetEx(font, title, gg.StageToWorld(562.f, 225.f), 11.f * s, { 150, 240, 255, 255 }, { 0.5f, 0.5f });
+	std::string title = def.name;
+	txtInfoTitle.SetEx(font, title, gg.StageToWorld(501.f, 228.f + cHudShiftY), 10.5f * s, { 120, 225, 240, 255 }, { 0.f, 0.5f });
 
-	std::string d1, d2;
-	SplitTwoLines(def.shortDesc, d1, d2);
-	txtInfoDesc1.SetEx(font, d1, gg.StageToWorld(502.f, 245.f), 8.5f * s, { 205, 220, 232, 255 }, { 0.f, 0.5f });
-	txtInfoDesc2.SetEx(font, d2, gg.StageToWorld(502.f, 257.f), 8.5f * s, { 205, 220, 232, 255 }, { 0.f, 0.5f });
+	std::array<std::string, 3> lines;
+	SplitLines(def.shortDesc, lines);
+	txtInfoDesc1.SetEx(font, lines[0], gg.StageToWorld(501.f, 244.f + cHudShiftY), 8.5f * s, { 225, 232, 238, 255 }, { 0.f, 0.5f });
+	if (!lines[1].empty()) txtInfoDesc2.SetEx(font, lines[1], gg.StageToWorld(501.f, 256.f + cHudShiftY), 8.5f * s, { 225, 232, 238, 255 }, { 0.f, 0.5f });
+	else txtInfoDesc2.Clear();
+	if (!lines[2].empty()) txtInfoDesc3.SetEx(font, lines[2], gg.StageToWorld(501.f, 268.f + cHudShiftY), 8.5f * s, { 225, 232, 238, 255 }, { 0.f, 0.5f });
+	else txtInfoDesc3.Clear();
 
-	txtInfoCost.SetEx(font, std::format("{}", cur.cost), gg.StageToWorld(631.f, 276.f), 9.5f * s, { 255, 230, 100, 255 }, { 1.f, 0.5f });
-	txtInfoRange.SetEx(font, cur.range > 0.f ? std::format("{}", (int)cur.range) : "-", gg.StageToWorld(644.f, 288.f), 9.5f * s, { 150, 190, 255, 255 }, { 1.f, 0.5f });
-	txtInfoSpeed.SetEx(font, cur.fireDelay > 0.f ? std::format("{:.1f}/s", 1.f / cur.fireDelay) : "-", gg.StageToWorld(644.f, 300.f), 9.5f * s, { 235, 235, 235, 255 }, { 1.f, 0.5f });
-	txtInfoDamage.SetEx(font, cur.damage > 0.f ? std::format("{}", (int)cur.damage) : "-", gg.StageToWorld(644.f, 311.5f), 9.5f * s, { 255, 110, 110, 255 }, { 1.f, 0.5f });
+	// Values: the COST rows keep clear of the coin glyph baked at x 637..644, so their
+	// numbers are right-aligned to 631 instead of the panel edge.
+	txtInfoCost.SetEx(font, std::format("{}", cur.cost), gg.StageToWorld(631.f, 276.f + cHudShiftY), 9.5f * s, { 255, 230, 100, 255 }, { 1.f, 0.5f });
+	txtInfoRange.SetEx(font, std::format("{}", (int)cur.range), gg.StageToWorld(643.f, 288.f + cHudShiftY), 9.5f * s, { 130, 165, 255, 255 }, { 1.f, 0.5f });
+	txtInfoSpeed.SetEx(font, def.speedName, gg.StageToWorld(643.f, 300.f + cHudShiftY), 9.5f * s, { 235, 235, 235, 255 }, { 1.f, 0.5f });
+	txtInfoDamage.SetEx(font, std::format("{}", (int)cur.damage), gg.StageToWorld(643.f, 311.f + cHudShiftY), 9.5f * s, { 255, 110, 110, 255 }, { 1.f, 0.5f });
 
-	if (def.kind != TowerKind::Wall && showLv < 4) {
-		auto const& nxt = def.lv[showLv + 1];
-		txtUpgTitle.SetEx(font, std::format("NEXT LV.{}", showLv + 2), gg.StageToWorld(571.f, 349.f), 11.f * s, { 120, 255, 190, 255 }, { 0.5f, 0.5f });
-		std::string u1, u2;
-		SplitTwoLines(def.upgDesc, u1, u2);
-		txtUpgDesc1.SetEx(font, u1, gg.StageToWorld(502.f, 367.f), 8.5f * s, { 195, 225, 215, 255 }, { 0.f, 0.5f });
-		txtUpgDesc2.SetEx(font, u2, gg.StageToWorld(502.f, 379.f), 8.5f * s, { 195, 225, 215, 255 }, { 0.f, 0.5f });
-		xx::RGBA8 uc = (gold >= nxt.cost) ? xx::RGBA8{ 255, 230, 100, 255 } : xx::RGBA8{ 255, 95, 95, 255 };
-		txtUpgCost.SetEx(font, std::format("{}", nxt.cost), gg.StageToWorld(631.f, 398.f), 9.5f * s, uc, { 1.f, 0.5f });
-		txtUpgRange.SetEx(font, std::format("{}", (int)nxt.range), gg.StageToWorld(644.f, 418.f), 9.5f * s, { 150, 190, 255, 255 }, { 1.f, 0.5f });
-		txtUpgSpeed.SetEx(font, std::format("{:.1f}/s", 1.f / nxt.fireDelay), gg.StageToWorld(644.f, 430.f), 9.5f * s, { 235, 235, 235, 255 }, { 1.f, 0.5f });
-		txtUpgDamage.SetEx(font, std::format("{}", (int)nxt.damage), gg.StageToWorld(644.f, 441.f), 9.5f * s, { 255, 110, 110, 255 }, { 1.f, 0.5f });
+	if (isPlaced) {
+		auto* t = FindTowerById(selectedTowerId);
+		int32_t refund = t ? (int32_t)(t->invested * 0.75f) : 0;
+		txtSellLabel.SetEx(font, "SELL", gg.StageToWorld(497.f, 339.f), 9.5f * s, { 255, 255, 0, 255 }, { 0.f, 0.5f });
+		txtSellValue.SetEx(font, std::format("{} $", refund), gg.StageToWorld(573.f, 339.f), 9.5f * s, { 255, 255, 0, 255 }, { 1.f, 0.5f });
 	} else {
-		txtUpgTitle.SetEx(font, def.kind == TowerKind::Wall ? "WALL" : "MAX LEVEL", gg.StageToWorld(571.f, 349.f), 11.f * s, { 160, 180, 195, 255 }, { 0.5f, 0.5f });
-		txtUpgDesc1.Clear();
-		txtUpgDesc2.Clear();
+		txtSellLabel.Clear();
+		txtSellValue.Clear();
+	}
+
+	if (isPlaced && def.kind != TowerKind::Wall && showLv < 4) {
+		auto const& nxt = def.lv[showLv + 1];
+		xx::RGBA8 uc = (gold >= nxt.cost) ? xx::RGBA8{ 255, 230, 100, 255 } : xx::RGBA8{ 255, 95, 95, 255 };
+		txtUpgCost.SetEx(font, std::format("{}", nxt.cost), gg.StageToWorld(631.f, 398.f + cHudShiftY), 9.5f * s, uc, { 1.f, 0.5f });
+		txtUpgRange.SetEx(font, std::format("{}", (int)nxt.range), gg.StageToWorld(643.f, 418.f + cHudShiftY), 9.5f * s, { 130, 165, 255, 255 }, { 1.f, 0.5f });
+		txtUpgSpeed.SetEx(font, def.speedName, gg.StageToWorld(643.f, 430.f + cHudShiftY), 9.5f * s, { 235, 235, 235, 255 }, { 1.f, 0.5f });
+		txtUpgDamage.SetEx(font, std::format("{}", (int)nxt.damage), gg.StageToWorld(643.f, 442.f + cHudShiftY), 9.5f * s, { 255, 110, 110, 255 }, { 1.f, 0.5f });
+		txtUpgTitle.SetEx(font, std::format("{} {}", def.name, showLv + 2), gg.StageToWorld(501.f, 358.f), 10.5f * s, { 0, 255, 255, 255 }, { 0.f, 0.5f });
+		txtUpgradeLabel.SetEx(font, "UPGRADE", gg.StageToWorld(533.f, 466.f), 9.5f * s, { 0, 240, 0, 255 }, { 0.5f, 0.5f });
+	} else {
 		txtUpgCost.Clear();
 		txtUpgRange.Clear();
 		txtUpgSpeed.Clear();
 		txtUpgDamage.Clear();
+		txtUpgTitle.Clear();
+		txtUpgradeLabel.Clear();
 	}
 
 	sidebarDirty = false;
@@ -310,13 +279,16 @@ void ScenePlay::SyncOverlayTexts() {
 	if (!font) return;
 	auto s = gg.scale;
 	if (phase == Phase::Victory) {
-		txtOverlayTitle.SetEx(font, "MISSION COMPLETE", gg.StageToWorld(241.f, 200.f), 22.f * s, { 100, 255, 170, 255 }, { 0.5f, 0.5f });
-		txtOverlayStats.SetEx(font, std::format("SCORE: {}   KILLS: {}   BEST: {}", score, kills, gg.highScore),
+		txtOverlayTitle.SetEx(font, "MISSION COMPLETE", gg.StageToWorld(241.f, 200.f), 20.f * s, { 100, 255, 170, 255 }, { 0.5f, 0.5f });
+		txtOverlayStats.SetEx(font, std::format("SCORE: {}", score),
 			gg.StageToWorld(241.f, 240.f), 12.f * s, { 225, 245, 255, 255 }, { 0.5f, 0.5f });
 	} else if (phase == Phase::GameOver) {
-		txtOverlayTitle.SetEx(font, "BASE BREACHED", gg.StageToWorld(241.f, 200.f), 24.f * s, { 255, 95, 95, 255 }, { 0.5f, 0.5f });
-		txtOverlayStats.SetEx(font, std::format("WAVE: {}   SCORE: {}   BEST: {}", wave, score, gg.highScore),
+		txtOverlayTitle.SetEx(font, "LEVEL FAILED", gg.StageToWorld(241.f, 200.f), 20.f * s, { 255, 95, 95, 255 }, { 0.5f, 0.5f });
+		txtOverlayStats.SetEx(font, std::format("WAVE {}   SCORE: {}", wave, score),
 			gg.StageToWorld(241.f, 240.f), 12.f * s, { 225, 245, 255, 255 }, { 0.5f, 0.5f });
+	} else {
+		txtOverlayTitle.Clear();
+		txtOverlayStats.Clear();
 	}
 }
 
@@ -327,10 +299,6 @@ void ScenePlay::OnResize(bool modeChanged_) {
 	SyncHudTexts();
 	SyncSidebarTexts();
 	SyncOverlayTexts();
-	if (bannerTimer > 0.f && gg.uiDefaults.font) {
-		txtBanner.SetEx(gg.uiDefaults.font, bannerStr,
-			gg.StageToWorld(233.f, 255.f), 13.5f * gg.scale, { 150, 240, 255, 255 }, { 0.5f, 0.5f });
-	}
 }
 
 void ScenePlay::ComputeBfsTo(bool toBottom, std::array<std::array<int32_t, Game::cCols>, Game::cRows>& dist, int32_t blockC, int32_t blockR) const {
@@ -381,50 +349,6 @@ void ScenePlay::RecomputeFlowFields() {
 	ComputeBfsTo(false, distRight);
 	if (mission.dualGate) {
 		ComputeBfsTo(true, distBottom);
-	}
-	TracePreviewPath(false, previewPathLR);
-	if (mission.dualGate) {
-		TracePreviewPath(true, previewPathTB);
-	} else {
-		previewPathTB.clear();
-	}
-}
-
-void ScenePlay::TracePreviewPath(bool fromTop, std::vector<XY>& outPath) const {
-	outPath.clear();
-	auto const& field = fromTop ? distBottom : distRight;
-	int32_t c = fromTop ? 13 : 0;
-	int32_t r = fromTop ? 0 : 11;
-	if (field[r][c] >= cInfDist) {
-		// Find closest open cell in the spawn gate
-		if (fromTop) {
-			for (int32_t tc = Game::cGateTBCol0; tc <= Game::cGateTBCol1; ++tc) {
-				if (field[0][tc] < cInfDist) { c = tc; break; }
-			}
-		} else {
-			for (int32_t tr = Game::cGateLRRow0; tr <= Game::cGateLRRow1; ++tr) {
-				if (field[tr][0] < cInfDist) { r = tr; break; }
-			}
-		}
-		if (field[r][c] >= cInfDist) return;
-	}
-
-	static constexpr int32_t dx[4]{ 1, 0, -1, 0 };
-	static constexpr int32_t dy[4]{ 0, 1, 0, -1 };
-	for (int step = 0; step < 300; ++step) {
-		outPath.push_back({ Game::cGridX + (c + 0.5f) * Game::cSubCell, Game::cGridY + (r + 0.5f) * Game::cSubCell });
-		int32_t bestD = field[r][c];
-		if (bestD == 0) break;
-		int32_t bc = c, br = r;
-		for (int i = 0; i < 4; ++i) {
-			int32_t nc = c + dx[i], nr = r + dy[i];
-			if (IsInsideGrid(nc, nr) && field[nr][nc] < bestD) {
-				bestD = field[nr][nc];
-				bc = nc; br = nr;
-			}
-		}
-		if (bc == c && br == r) break;
-		c = bc; r = br;
 	}
 }
 
@@ -551,7 +475,7 @@ void ScenePlay::TryPlaceTower(int32_t c, int32_t r) {
 void ScenePlay::SellSelected() {
 	for (size_t i = 0; i < towers.size(); ++i) {
 		if (towers[i].id == selectedTowerId) {
-			int32_t refund = (int32_t)std::round(towers[i].invested * 0.70f);
+			int32_t refund = (int32_t)(towers[i].invested * 0.75f);
 			XY pos = towers[i].Center();
 			for (int32_t dr = 0; dr < 2; ++dr) {
 				for (int32_t dc = 0; dc < 2; ++dc) {
@@ -645,34 +569,55 @@ void ScenePlay::QueueWave(int32_t w) {
 	spawnTimer = 0.05f;
 }
 
-void ScenePlay::TriggerNextWave(bool earlyBonus) {
+void ScenePlay::TriggerNextWave() {
 	if (phase == Phase::Victory || phase == Phase::GameOver) return;
-	if (!mission.endless && wave >= mission.totalWaves) return;
-
-	if (earlyBonus && phase == Phase::Playing && waveTimer > 1.f) {
-		int32_t bonus = std::max(5, (int32_t)std::round(waveTimer * 1.4f));
-		gold += bonus;
-		score += bonus * 3;
-		SpawnFloatText({ 233.f, 110.f }, std::format("EARLY +${}", bonus), { 100, 255, 160, 255 });
-	}
+	if (wave >= mission.totalWaves) return;
 
 	phase = Phase::Playing;
 	wave++;
 	QueueWave(wave);
-	waveTimer = 24.f;
+	waveTimer = 39.f;
 	gg.PlaySfx(gg.assets.sndWave, 0.7f);
-
-	std::string label = (wave % 10 == 0)
-		? std::format("WAVE {} - BOSS ALERT!", wave)
-		: ((wave % 6 == 0) ? std::format("WAVE {} - AIR ASSAULT!", wave) : std::format("WAVE {}", wave));
-	ShowBanner(label, 2.2f);
 	hudDirty = true;
-	RebuildUI();
 }
 
 void ScenePlay::HandleMouse() {
-	if (phase == Phase::Victory || phase == Phase::GameOver) return;
 	auto mp = gg.WorldToStage(gg.mousePos);
+
+	bool mouseLeftDown = bool(gg.mouse[GLFW_MOUSE_BUTTON_LEFT]);
+	bool mouseLeftPressed = mouseLeftDown && !mouseLeftPrev;
+	mouseLeftPrev = mouseLeftDown;
+
+	bool mouseRightDown = bool(gg.mouse[GLFW_MOUSE_BUTTON_RIGHT]);
+	bool mouseRightPressed = mouseRightDown && !mouseRightPrev;
+	mouseRightPrev = mouseRightDown;
+
+	if (mouseRightPressed) {
+		buildKind.reset();
+		SelectTower(-1);
+		return;
+	}
+
+	if (phase == Phase::Victory || phase == Phase::GameOver) {
+		if (mouseLeftPressed) {
+			// Any click returns to the mission list.
+			gg.PlaySfx(gg.assets.sndClick, 0.75f);
+			gg.autoStartScreen = 1;
+			gg.SwitchScene<SceneTitle>();
+		}
+		return;
+	}
+
+	// HUD buttons (baked into the overlay).
+	float bx, by, bw, bh;
+	GetHudButtonRect(0, bx, by, bw, bh);
+	hoverStart = HitTestRect(mp, bx, by, bw, bh);
+	GetHudButtonRect(1, bx, by, bw, bh);
+	hoverSend = HitTestRect(mp, bx, by, bw, bh);
+	GetHudButtonRect(2, bx, by, bw, bh);
+	hoverQuit = HitTestRect(mp, bx, by, bw, bh);
+	GetHudButtonRect(3, bx, by, bw, bh);
+	hoverMute = HitTestRect(mp, bx, by, bw, bh);
 
 	// Hover right-sidebar build slots
 	int32_t newSlot = -1;
@@ -701,22 +646,39 @@ void ScenePlay::HandleMouse() {
 		hoverValid = false;
 	}
 
-	bool mouseLeftDown = bool(gg.mouse[GLFW_MOUSE_BUTTON_LEFT]);
-	bool mouseLeftPressed = mouseLeftDown && !mouseLeftPrev;
-	mouseLeftPrev = mouseLeftDown;
+	if (!mouseLeftPressed) return;
 
-	bool mouseRightDown = bool(gg.mouse[GLFW_MOUSE_BUTTON_RIGHT]);
-	bool mouseRightPressed = mouseRightDown && !mouseRightPrev;
-	mouseRightPrev = mouseRightDown;
-
-	// Right click cancels build mode / deselects
-	if (mouseRightPressed) {
-		buildKind.reset();
-		SelectTower(-1);
+	// HUD: start / pause.
+	if (hoverStart) {
+		if (phase == Phase::Prep) {
+			gg.PlaySfx(gg.assets.sndClick, 0.8f);
+			TriggerNextWave();
+		} else {
+			paused = !paused;
+			gg.PlaySfx(gg.assets.sndClick, 0.7f);
+		}
 		return;
 	}
-
-	if (!mouseLeftPressed) return;
+	// HUD: send next wave.
+	if (hoverSend) {
+		if (phase == Phase::Playing && wave < mission.totalWaves) {
+			gg.PlaySfx(gg.assets.sndClick, 0.8f);
+			TriggerNextWave();
+		}
+		return;
+	}
+	// HUD: quit back to the mission list.
+	if (hoverQuit) {
+		gg.PlaySfx(gg.assets.sndClick, 0.7f);
+		gg.SwitchScene<SceneTitle>();
+		return;
+	}
+	// HUD: mute.
+	if (hoverMute) {
+		gg.ToggleSound();
+		gg.PlaySfx(gg.assets.sndClick, 0.6f);
+		return;
+	}
 
 	// Click on build slot?
 	if (hoverSlot >= 0) {
@@ -732,12 +694,25 @@ void ScenePlay::HandleMouse() {
 		return;
 	}
 
-	// Click on baked close 'X' button (631..653, 207..229)
-	if (HitTestRect(mp, 628.f, 204.f, 28.f, 28.f)) {
+	// Close button of the info panel.
+	if (HitTestRect(mp, 640.f, 220.f + cHudShiftY, 16.f, 16.f)) {
 		gg.PlaySfx(gg.assets.sndClick, 0.65f);
 		buildKind.reset();
 		SelectTower(-1);
 		return;
+	}
+
+	// Sidebar panel: SELL / UPGRADE plate buttons for the selected tower.
+	if (auto* sel = FindTowerById(selectedTowerId)) {
+		if (HitTestRect(mp, 490.f, 328.f, 95.f, 20.f)) {
+			gg.PlaySfx(gg.assets.sndClick, 0.7f);
+			SellSelected();
+			return;
+		}
+		if (sel->kind != TowerKind::Wall && sel->level < 4 && HitTestRect(mp, 490.f, 457.f, 95.f, 20.f)) {
+			UpgradeSelected();
+			return;
+		}
 	}
 
 	// Click inside playfield grid
@@ -770,8 +745,6 @@ void ScenePlay::HandleKeys() {
 			SelectTower(-1);
 		} else {
 			paused = !paused;
-			if (paused) ShowBanner("PAUSED", 999.f);
-			else bannerTimer = 0.f;
 		}
 	}
 	for (int i = 0; i < 7; ++i) {
@@ -782,7 +755,7 @@ void ScenePlay::HandleKeys() {
 		}
 	}
 	if (KeyJustPressed(GLFW_KEY_SPACE)) {
-		TriggerNextWave(phase == Phase::Playing);
+		TriggerNextWave();
 	}
 	if (KeyJustPressed(GLFW_KEY_U)) {
 		UpgradeSelected();
@@ -792,16 +765,12 @@ void ScenePlay::HandleKeys() {
 	}
 	if (KeyJustPressed(GLFW_KEY_F)) {
 		fastMode = !fastMode;
-		RebuildUI();
 	}
 	if (KeyJustPressed(GLFW_KEY_P)) {
 		paused = !paused;
-		if (paused) ShowBanner("PAUSED", 999.f);
-		else bannerTimer = 0.f;
 	}
 	if (KeyJustPressed(GLFW_KEY_M)) {
 		gg.ToggleSound();
-		RebuildUI();
 	}
 }
 
@@ -851,20 +820,20 @@ void ScenePlay::StepSpawning(float dt) {
 		}
 	} else {
 		// Check wave victory if all spawned & cleared
-		if (!mission.endless && wave >= mission.totalWaves && enemies.empty()) {
+		if (wave >= mission.totalWaves && enemies.empty()) {
 			phase = Phase::Victory;
 			score += health * 150 + gold * 2;
 			if (score > gg.highScore) { gg.highScore = score; gg.SaveHighScore(); }
+			gg.UnlockNextMission();
 			hudDirty = true;
 			SyncHudTexts();
 			SyncOverlayTexts();
-			RebuildUI();
 			return;
 		}
 		// Auto countdown to next wave
 		waveTimer -= dt;
-		if (waveTimer <= 0.f && (mission.endless || wave < mission.totalWaves)) {
-			TriggerNextWave(false);
+		if (waveTimer <= 0.f && wave < mission.totalWaves) {
+			TriggerNextWave();
 		}
 	}
 }
@@ -1232,10 +1201,22 @@ void ScenePlay::StepSim(float dt) {
 void ScenePlay::Update() {
 	animClock += gg.delta;
 	if (screenShake > 0.f) screenShake = std::max(0.f, screenShake - gg.delta);
-	if (bannerTimer > 0.f && !paused) bannerTimer = std::max(0.f, bannerTimer - gg.delta);
 
 	HandleKeys();
 	HandleMouse();
+
+	// Screenshot helper: force a selected tower type and a hover cell.
+	if (gg.debugSlot >= 0) {
+		buildKind = (TowerKind)gg.debugSlot;
+		hoverSlot = gg.debugSlot;
+		if (gg.debugHoverX >= 0.f) {
+			hoverInGrid = true;
+			hoverC = std::clamp((int32_t)std::floor((gg.debugHoverX - Game::cGridX) / Game::cSubCell - 0.5f), 0, Game::cCols - 2);
+			hoverR = std::clamp((int32_t)std::floor((gg.debugHoverY - Game::cGridY) / Game::cSubCell - 0.5f), 0, Game::cRows - 2);
+			hoverValid = CanPlaceTowerAt(hoverC, hoverR, *buildKind);
+		}
+		sidebarDirty = true;
+	}
 
 	if (!paused && (phase == Phase::Prep || phase == Phase::Playing)) {
 		float simDt = std::min(gg.delta, 0.05f) * (fastMode ? 2.f : 1.f);
@@ -1282,15 +1263,6 @@ void ScenePlay::DrawTowerSprite(Tower const& t) {
 	default: break;
 	}
 
-	// Level pips under tower bottom edge
-	if (t.level > 0 && t.kind != TowerKind::Wall) {
-		for (int i = 0; i < t.level; ++i) {
-			float px = c.x - 11.f + i * 6.f;
-			float py = c.y + 13.f;
-			gg.DrawRectStage(px, py, 4.f, 3.f, { 110, 245, 255, 255 }, 0.f, 0.5f, { 10, 20, 30, 255 });
-		}
-	}
-
 	// Expanding Freeze / Sonic ring FX
 	if (t.pulseAlpha > 0.f) {
 		uint8_t a = uint8_t(std::clamp(t.pulseAlpha, 0.f, 1.f) * 210);
@@ -1303,21 +1275,10 @@ void ScenePlay::Draw() {
 	// Outer backdrop
 	gg.DrawRectStage(0.f, 0.f, Game::cStageW, Game::cStageH, { 0, 0, 0, 255 });
 
-	// 1. Arena Map background
-	gg.DrawFrameStage(gg.assets.maps[mission.mapIdx], 0.f, 0.f, { 0.f, 0.f }, { 1.f, 1.f }, mission.tint);
+	// 1. Arena map background (the original places it 10px below the stage top)
+	gg.DrawFrameStage(gg.assets.maps[mission.mapIdx], 0.f, 10.f, { 0.f, 0.f }, { 1.f, 1.f }, mission.tint);
 
-	// 2. Subtle flow-field path preview dots when preparing or building
-	if (phase == Phase::Prep || buildKind.has_value()) {
-		auto drawDots = [&](std::vector<XY> const& path, xx::RGBA8 col) {
-			for (size_t i = 0; i < path.size(); i += 2) {
-				gg.DrawRectStage(path[i].x - 2.f, path[i].y - 2.f, 4.f, 4.f, col, 1.f);
-			}
-		};
-		drawDots(previewPathLR, { 90, 235, 255, 145 });
-		if (mission.dualGate) drawDots(previewPathTB, { 255, 195, 85, 145 });
-	}
-
-	// 3. Blood decals (under towers/enemies)
+	// 2. Blood decals (under towers/enemies)
 	for (auto const& fx : effects) {
 		if (fx.kind != Effect::Kind::Blood) continue;
 		float u = std::clamp(fx.age / fx.duration, 0.f, 1.f);
@@ -1326,20 +1287,20 @@ void ScenePlay::Draw() {
 		gg.DrawFrameStage(gg.assets.bloodFx[fi], fx.pos.x, fx.pos.y, { 0.5f, 0.5f }, { fx.scale, fx.scale }, { 255, 255, 255, a });
 	}
 
-	// 4. Range ring for selected tower
+	// 3. Dashed range ring for the selected tower
 	if (auto* sel = FindTowerById(selectedTowerId)) {
 		XY c = sel->Center();
 		float rng = gg.GetTowerDef(sel->kind).lv[sel->level].range;
 		if (rng > 0.f) {
-			gg.DrawRingStage(c.x, c.y, rng, 0.96f, { 100, 235, 255, 200 }, 28.f, 0.08f, animClock * 0.4f);
+			gg.DrawRingStage(c.x, c.y, rng, 0.985f, { 255, 70, 70, 200 }, 24.f, 0.f);
 		}
-		gg.DrawRectStage(c.x - 16.f, c.y - 16.f, 32.f, 32.f, { 0, 0, 0, 0 }, 0.f, 1.5f, { 110, 245, 255, 240 });
+		gg.DrawRectStage(c.x - 16.f, c.y - 16.f, 32.f, 32.f, { 0, 0, 0, 0 }, 0.f, 1.f, { 110, 245, 255, 220 });
 	}
 
-	// 5. Towers
+	// 4. Towers
 	for (auto const& t : towers) DrawTowerSprite(t);
 
-	// 6. Ground Enemies
+	// 5. Ground enemies + green HP bars
 	for (auto const& e : enemies) {
 		if (e.isAir) continue;
 		auto& frames = gg.assets.enemies[e.type];
@@ -1348,19 +1309,18 @@ void ScenePlay::Draw() {
 		xx::RGBA8 add = (e.hitFlash > 0.f) ? xx::RGBA8{ 180, 120, 120, 255 } : xx::RGBA8{};
 		gg.DrawFrameStage(frames[fi], e.pos.x, e.pos.y, { 0.5f, 0.5f }, { e.visualScale, e.visualScale }, col, e.angle, add);
 
-		// Compact HP bar above damaged enemy
-		if (e.hp < e.maxHp) {
-			float bw = e.isBoss ? 28.f : 18.f;
+		// HP bar is always visible in the original, drawn above the alien.
+		{
+			float bw = e.isBoss ? 36.f : 28.f;
 			float ratio = std::clamp(e.hp / e.maxHp, 0.f, 1.f);
 			float bx = e.pos.x - bw * 0.5f;
-			float by = e.pos.y - (e.isBoss ? 20.f : 14.f);
-			gg.DrawRectStage(bx, by, bw, 3.f, { 20, 20, 20, 210 });
-			xx::RGBA8 hc = ratio > 0.5f ? xx::RGBA8{ 80, 240, 100, 255 } : (ratio > 0.25f ? xx::RGBA8{ 255, 210, 60, 255 } : xx::RGBA8{ 255, 70, 70, 255 });
-			gg.DrawRectStage(bx, by, bw * ratio, 3.f, hc);
+			float by = e.pos.y - (e.isBoss ? 24.f : 19.f);
+			gg.DrawRectStage(bx - 1.f, by - 1.f, bw + 2.f, 6.f, { 8, 12, 10, 235 });
+			gg.DrawRectStage(bx, by, bw * ratio, 4.f, { 70, 255, 60, 255 });
 		}
 	}
 
-	// 7. Air Enemies (drawn above towers with soft shadow)
+	// 6. Air enemies (above towers with soft shadow)
 	for (auto const& e : enemies) {
 		if (!e.isAir) continue;
 		auto& frames = gg.assets.enemies[e.type];
@@ -1368,15 +1328,15 @@ void ScenePlay::Draw() {
 		gg.DrawFrameStage(frames[fi], e.pos.x + 6.f, e.pos.y + 8.f, { 0.5f, 0.5f }, { e.visualScale * 0.9f, e.visualScale * 0.9f }, { 0, 0, 0, 110 }, e.angle);
 		xx::RGBA8 add = (e.hitFlash > 0.f) ? xx::RGBA8{ 180, 120, 120, 255 } : xx::RGBA8{};
 		gg.DrawFrameStage(frames[fi], e.pos.x, e.pos.y, { 0.5f, 0.5f }, { e.visualScale, e.visualScale }, xx::RGBA8_White, e.angle, add);
-		if (e.hp < e.maxHp) {
-			float bw = 20.f;
+		{
+			float bw = 28.f;
 			float ratio = std::clamp(e.hp / e.maxHp, 0.f, 1.f);
-			gg.DrawRectStage(e.pos.x - bw * 0.5f, e.pos.y - 16.f, bw, 3.f, { 20, 20, 20, 210 });
-			gg.DrawRectStage(e.pos.x - bw * 0.5f, e.pos.y - 16.f, bw * ratio, 3.f, { 90, 220, 255, 255 });
+			gg.DrawRectStage(e.pos.x - bw * 0.5f - 1.f, e.pos.y - 21.f, bw + 2.f, 6.f, { 8, 12, 10, 235 });
+			gg.DrawRectStage(e.pos.x - bw * 0.5f, e.pos.y - 20.f, bw * ratio, 4.f, { 70, 255, 60, 255 });
 		}
 	}
 
-	// 8. Projectiles
+	// 7. Projectiles
 	for (auto const& p : projectiles) {
 		if (p.kind == Projectile::Kind::Bullet) {
 			float tx = p.pos.x - std::cos(p.angle) * 7.f;
@@ -1390,7 +1350,7 @@ void ScenePlay::Draw() {
 		}
 	}
 
-	// 9. Explosions / Sonic / Ice / Smoke FX
+	// 8. Explosions / Sonic / Ice / Smoke FX
 	for (auto const& fx : effects) {
 		float u = std::clamp(fx.age / fx.duration, 0.f, 1.f);
 		if (fx.kind == Effect::Kind::Boom) {
@@ -1409,61 +1369,73 @@ void ScenePlay::Draw() {
 		}
 	}
 
-	// 10. Build ghost preview on grid
+	// 9. Build ghost preview: 32x32 green cell + red dashed range circle
 	if (buildKind.has_value() && hoverInGrid) {
 		float gx = Game::cGridX + hoverC * Game::cSubCell;
 		float gy = Game::cGridY + hoverR * Game::cSubCell;
 		float cx = gx + 16.f;
 		float cy = gy + 16.f;
-		xx::RGBA8 fillCol = hoverValid ? xx::RGBA8{ 50, 255, 110, 105 } : xx::RGBA8{ 255, 55, 55, 115 };
-		xx::RGBA8 edgeCol = hoverValid ? xx::RGBA8{ 90, 255, 140, 235 } : xx::RGBA8{ 255, 85, 85, 235 };
+		xx::RGBA8 fillCol = hoverValid ? xx::RGBA8{ 40, 255, 90, 110 } : xx::RGBA8{ 255, 55, 55, 115 };
 		float rng = gg.GetTowerDef(*buildKind).lv[0].range;
 		if (rng > 0.f) {
-			gg.DrawRingStage(cx, cy, rng, 0.96f, edgeCol, 28.f, 0.06f);
+			gg.DrawRingStage(cx, cy, rng, 0.985f, { 255, 70, 70, 210 }, 24.f, 0.f);
 		}
-		gg.DrawRectStage(gx, gy, 32.f, 32.f, fillCol, 2.f, 1.5f, edgeCol);
+		gg.DrawRectStage(gx, gy, 32.f, 32.f, fillCol, 0.f);
 	}
 
-	// 11. Floating gold/level texts
+	// 10. Floating gold / level texts
 	for (auto const& ft : floatTexts) {
 		ft.text.DrawCached();
 	}
 
-	// 12. HUD Frame Overlay (exact 672x504 frame on top of playfield)
-	gg.DrawFrameStage(gg.assets.hudOverlay, 0.f, 0.f);
-
-	// 13. Health bar (130x22 at x=69, y=8)
-	gg.DrawFrameStage(gg.assets.hpEmpty, 69.f, 8.f);
-	float hpRatio = (maxHealth > 0) ? std::clamp((float)health / (float)maxHealth, 0.f, 1.f) : 0.f;
-	int32_t hpW = (int32_t)std::round(130.f * hpRatio);
-	if (hpW > 0 && gg.assets.hpFull.tex) {
-		xx::Frame sub(gg.assets.hpFull.tex, 0, 0, hpW, 22, { 0.f, 0.f });
-		gg.DrawFrameStage(sub, 69.f, 8.f);
+	// 11. HUD frame overlay (drawn 10px lower, matching the original stage)
+	gg.DrawFrameStage(gg.assets.hudOverlay, 0.f, cHudShiftY);
+	// The START / SEND NEXT WAVE plate strip inside the extracted overlay is already at its
+	// final position, so redraw that strip unshifted to keep the captions visible.
+	{
+		xx::Frame strip(gg.assets.hudOverlay.tex, 0, 470, 480, 34, { 0.f, 0.f });
+		gg.DrawFrameStage(strip, 0.f, 470.f);
 	}
 
-	// 14. Build slot hover / active highlight outlines
-	for (int32_t i = 0; i < (int32_t)TowerKind::Count; ++i) {
+	// 11b. Plate captions (START / PAUSE / SEND NEXT WAVE / QUIT / MUTE)
+	txtStartLabel.DrawCached();
+	txtSendLabel.DrawCached();
+	txtQuitLabel.DrawCached();
+	txtMuteLabel.DrawCached();
+
+	// 12. Health bar: reuse the segment strip baked into the HUD overlay (20 segments)
+	{
+		float hpRatio = (maxHealth > 0) ? std::clamp((float)health / (float)maxHealth, 0.f, 1.f) : 0.f;
+		if (hpRatio < 1.f) {
+			xx::Frame emptyBar(gg.assets.hudOverlay.tex, 69, 13, 118, 16, { 0.f, 0.f });
+			gg.DrawFrameStage(emptyBar, 69.f, 13.f + cHudShiftY, { 0.f, 0.f }, { 1.f, 1.f }, { 58, 78, 72, 255 });
+		}
+		int32_t hpW = (int32_t)std::round(118.f * hpRatio);
+		if (hpW > 0) {
+			xx::Frame fullBar(gg.assets.hudOverlay.tex, 69, 13, hpW, 16, { 0.f, 0.f });
+			gg.DrawFrameStage(fullBar, 69.f, 13.f + cHudShiftY);
+		}
+	}
+
+	// 13. Build slot hover focus: cyan frame snapped to the slot rect (no fill so the baked
+	//     slot art stays readable).
+	if (hoverSlot >= 0 && hoverSlot < (int32_t)TowerKind::Count) {
 		float x, y, w, h;
-		GetBuildSlotRect(i, x, y, w, h);
-		bool active = buildKind.has_value() && ((int32_t)*buildKind == i);
-		bool hov = (i == hoverSlot);
-		if (active || hov) {
-			xx::RGBA8 bc = active ? xx::RGBA8{ 90, 255, 160, 255 } : xx::RGBA8{ 110, 225, 255, 220 };
-			gg.DrawRectStage(x, y, w, h, { 60, 210, 255, active ? uint8_t(45) : uint8_t(25) }, 2.f, 2.f, bc);
-		}
+		GetBuildSlotRect(hoverSlot, x, y, w, h);
+		gg.DrawRectStage(x, y, w, h, { 0, 0, 0, 0 }, 0.f, 1.5f, { 110, 235, 255, 235 });
 	}
 
-	// 15. Upgrade progress pips on right sidebar (x=581..651, y=452..460)
-	if (auto* t = FindTowerById(selectedTowerId); t && t->kind != TowerKind::Wall) {
-		for (int i = 0; i < 5; ++i) {
-			float px = 582.f + i * 14.f;
-			bool lit = (i <= t->level);
-			gg.DrawRectStage(px, 452.f, 12.f, 8.f, lit ? xx::RGBA8{ 90, 240, 255, 255 } : xx::RGBA8{ 20, 42, 56, 220 }, 1.f);
-		}
+	// 14. Hud buttons hover feedback (subtle brightness frame)
+	{
+		float x, y, w, h;
+		if (hoverStart) { GetHudButtonRect(0, x, y, w, h); gg.DrawRectStage(x, y, w, h, { 120, 220, 255, 26 }, 0.f, 1.f, { 90, 200, 240, 140 }); }
+		if (hoverSend) { GetHudButtonRect(1, x, y, w, h); gg.DrawRectStage(x, y, w, h, { 120, 220, 255, 26 }, 0.f, 1.f, { 90, 200, 240, 140 }); }
+		if (hoverQuit) { GetHudButtonRect(2, x, y, w, h); gg.DrawRectStage(x, y, w, h, { 120, 220, 255, 26 }, 0.f, 1.f, { 90, 200, 240, 140 }); }
+		if (hoverMute) { GetHudButtonRect(3, x, y, w, h); gg.DrawRectStage(x, y, w, h, { 120, 220, 255, 26 }, 0.f, 1.f, { 90, 200, 240, 140 }); }
 	}
 
-	// 16. Cached HUD & Sidebar text
-	gg.DrawRectStage(399.f, 438.f, 64.f, 21.f, { 10, 18, 24, 255 }, 2.f, 1.f, { 55, 120, 155, 220 });
+	// 15. Cached HUD & sidebar text
+	txtHealth.DrawCached();
 	txtGold.DrawCached();
 	txtScore.DrawCached();
 	txtTime.DrawCached();
@@ -1471,33 +1443,26 @@ void ScenePlay::Draw() {
 	txtInfoTitle.DrawCached();
 	txtInfoDesc1.DrawCached();
 	txtInfoDesc2.DrawCached();
+	txtInfoDesc3.DrawCached();
 	txtInfoCost.DrawCached();
 	txtInfoRange.DrawCached();
 	txtInfoSpeed.DrawCached();
 	txtInfoDamage.DrawCached();
-	txtUpgTitle.DrawCached();
-	txtUpgDesc1.DrawCached();
-	txtUpgDesc2.DrawCached();
 	txtUpgCost.DrawCached();
 	txtUpgRange.DrawCached();
 	txtUpgSpeed.DrawCached();
 	txtUpgDamage.DrawCached();
+	txtUpgTitle.DrawCached();
+	txtSellLabel.DrawCached();
+	txtSellValue.DrawCached();
+	txtUpgradeLabel.DrawCached();
 
-	// 17. Wave banner / Pause label
-	if (bannerTimer > 0.f) {
-		gg.DrawRectStage(63.f, 238.f, 340.f, 34.f, { 6, 18, 30, 200 }, 6.f, 1.5f, { 90, 220, 255, 210 });
-		txtBanner.DrawCached();
-	}
-
-	// 18. Victory / Game Over overlay
+	// 16. Victory / Game Over overlay
 	if (phase == Phase::Victory || phase == Phase::GameOver) {
-		gg.DrawRectStage(17.f, 73.f, 432.f, 368.f, { 0, 0, 0, 165 });
+		gg.DrawRectStage(17.f, 73.f, 432.f, 368.f, { 0, 0, 0, 170 });
 		xx::RGBA8 oc = (phase == Phase::Victory) ? xx::RGBA8{ 90, 255, 160, 240 } : xx::RGBA8{ 255, 90, 90, 240 };
-		gg.DrawRectStage(86.f, 168.f, 310.f, 166.f, { 10, 24, 38, 235 }, 8.f, 2.f, oc);
+		gg.DrawRectStage(86.f, 168.f, 310.f, 166.f, { 10, 24, 38, 235 }, 6.f, 1.5f, oc);
 		txtOverlayTitle.DrawCached();
 		txtOverlayStats.DrawCached();
 	}
-
-	// 19. Engine LabelButton UI
-	if (ui) gg.DrawNode(ui);
 }

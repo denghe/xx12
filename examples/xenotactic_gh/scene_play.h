@@ -4,6 +4,8 @@
 
 struct ScenePlay : xx::SceneBase {
 	static constexpr int32_t cInfDist{ 1000000 };
+	// The HUD/map art extracted from the SWF sits 10px above where the original renders it.
+	static constexpr float cHudShiftY{ 10.f };
 
 	struct Tower {
 		int32_t id{};
@@ -103,7 +105,7 @@ struct ScenePlay : xx::SceneBase {
 	bool paused{ false };
 	bool fastMode{ false };
 
-	int32_t gold{ 120 };
+	int32_t gold{ 19 };
 	int32_t health{ 20 };
 	int32_t maxHealth{ 20 };
 	int32_t score{ 0 };
@@ -123,8 +125,6 @@ struct ScenePlay : xx::SceneBase {
 	std::array<std::array<int32_t, Game::cCols>, Game::cRows> grid{};
 	std::array<std::array<int32_t, Game::cCols>, Game::cRows> distRight{};
 	std::array<std::array<int32_t, Game::cCols>, Game::cRows> distBottom{};
-	std::vector<XY> previewPathLR;
-	std::vector<XY> previewPathTB;
 
 	std::vector<Tower> towers;
 	std::vector<Enemy> enemies;
@@ -144,41 +144,44 @@ struct ScenePlay : xx::SceneBase {
 	bool sidebarDirty{ true };
 	bool hudDirty{ true };
 
+	// HUD button hover flags (buttons are baked into hud_overlay.png).
+	bool hoverStart{}, hoverSend{}, hoverQuit{}, hoverMute{};
+
 	// Cached BMTexts (updated in Update / setters, never in Draw)
+	xx::BMText txtHealth;
 	xx::BMText txtGold;
 	xx::BMText txtScore;
 	xx::BMText txtTime;
 	xx::BMText txtLevel;
-	xx::BMText txtBanner;
-	xx::BMText txtOverlayTitle;
-	xx::BMText txtOverlayStats;
+	xx::BMText txtStartLabel;
+	xx::BMText txtSendLabel;
+	xx::BMText txtQuitLabel;
+	xx::BMText txtMuteLabel;
 
 	xx::BMText txtInfoTitle;
 	xx::BMText txtInfoDesc1;
 	xx::BMText txtInfoDesc2;
+	xx::BMText txtInfoDesc3;
 	xx::BMText txtInfoCost;
 	xx::BMText txtInfoRange;
 	xx::BMText txtInfoSpeed;
 	xx::BMText txtInfoDamage;
 
-	xx::BMText txtUpgTitle;
-	xx::BMText txtUpgDesc1;
-	xx::BMText txtUpgDesc2;
 	xx::BMText txtUpgCost;
 	xx::BMText txtUpgRange;
 	xx::BMText txtUpgSpeed;
 	xx::BMText txtUpgDamage;
+	xx::BMText txtUpgTitle;
+	xx::BMText txtSellLabel;
+	xx::BMText txtSellValue;
+	xx::BMText txtUpgradeLabel;
 
-	// Optional wave banner
-	float bannerTimer{};
-	std::string bannerStr;
+	xx::BMText txtOverlayTitle;
+	xx::BMText txtOverlayStats;
 
 	// Track last displayed HUD integers to avoid rebuilding text every frame
-	int32_t lastGold{ -1 }, lastScore{ -1 }, lastWave{ -1 }, lastSec{ -1 };
+	int32_t lastGold{ -1 }, lastScore{ -1 }, lastWave{ -1 }, lastSec{ -1 }, lastHealth{ -1 };
 	Phase lastPhase{ Phase::Prep };
-
-	// Dynamic button weak ref (owned by ui)
-	xx::Weak<xx::LabelButton> btnUpgrade;
 
 	bool mouseLeftPrev{};
 	bool mouseRightPrev{};
@@ -195,7 +198,6 @@ struct ScenePlay : xx::SceneBase {
 	void SyncHudTexts();
 	void SyncSidebarTexts();
 	void SyncOverlayTexts();
-	void ShowBanner(std::string const& s, float dur = 2.0f);
 	void SpawnFloatText(XY pos, std::string const& s, xx::RGBA8 col);
 
 	// Grid & BFS pathfinding
@@ -203,7 +205,6 @@ struct ScenePlay : xx::SceneBase {
 	void RecomputeFlowFields();
 	void ComputeBfsTo(bool toBottom, std::array<std::array<int32_t, Game::cCols>, Game::cRows>& dist, int32_t blockC = -1, int32_t blockR = -1) const;
 	bool CanPlaceTowerAt(int32_t c, int32_t r, TowerKind kind) const;
-	void TracePreviewPath(bool fromTop, std::vector<XY>& outPath) const;
 
 	// Actions
 	Tower* FindTowerById(int32_t id);
@@ -213,7 +214,7 @@ struct ScenePlay : xx::SceneBase {
 	void SelectTower(int32_t id);
 	void SellSelected();
 	void UpgradeSelected();
-	void TriggerNextWave(bool earlyBonus);
+	void TriggerNextWave();
 	void QueueWave(int32_t w);
 	void HandleMouse();
 	void HandleKeys();
@@ -230,5 +231,6 @@ struct ScenePlay : xx::SceneBase {
 
 	static void GetBuildSlotRect(int32_t idx, float& x, float& y, float& w, float& h);
 	static bool HitTestRect(XY p, float x, float y, float w, float h);
+	static void GetHudButtonRect(int32_t idx, float& x, float& y, float& w, float& h);
 	void DrawTowerSprite(Tower const& t);
 };

@@ -126,6 +126,10 @@ Capture length depends on the doorway contact tick, time bonus and win music.
 Power and stage indices are zero-based. The CSV records every failed frame.
 The first pixel discrepancy in each case also saves a reference image and
 a difference image. Keep the original output for investigation.
+Debug pixel captures force 8-bit SDR output so they compare deterministically
+on both HDR and SDR displays, while the normal game keeps its Auto output mode.
+Set `SMC_TEST_TIMEOUT` (seconds, default 600) when the capture machine is slow;
+`--recheck <run-directory>` re-verifies existing PNGs without launching games.
 
 The action test runs six hidden processes for 225 frames each. It checks
 Bill's three firing positions, a coin brick jump, and mushroom and flower

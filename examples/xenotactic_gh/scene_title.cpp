@@ -3,19 +3,36 @@
 #include "game.h"
 #include <cmath>
 
+namespace {
+	constexpr xx::RGBA8 cCyan{ 120, 235, 250, 255 };
+	constexpr xx::RGBA8 cPale{ 205, 235, 245, 255 };
+	constexpr xx::RGBA8 cOrange{ 255, 190, 50, 255 };
+	constexpr xx::RGBA8 cYellow{ 255, 215, 40, 255 };
+	constexpr xx::RGBA8 cGray{ 120, 132, 140, 255 };
+	constexpr xx::RGBA8 cDimGray{ 92, 102, 110, 255 };
+}
+
 void SceneTitle::GetMissionCardRect(int32_t idx, float& x, float& y, float& w, float& h) {
-	// 3 cols x 2 rows centered on 672x504 menu background
 	w = 140.f;
 	h = 113.f;
-	float gapX = 34.f;
-	float gapY = 38.f;
-	float totalW = 3 * w + 2 * gapX;
-	float startX = (Game::cStageW - totalW) * 0.5f;
-	float startY = 108.f;
-	int col = idx % 3;
-	int row = idx / 3;
-	x = startX + col * (w + gapX);
-	y = startY + row * (h + gapY);
+	int col = idx % 2;
+	int row = idx / 2;
+	x = (col == 0) ? 5.f : 348.f;
+	y = 72.f + row * 140.f;
+}
+
+void SceneTitle::GetTitleButtonRect(int32_t idx, float& x, float& y, float& w, float& h) {
+	w = 136.f;
+	h = 20.f;
+	x = 336.f - w * 0.5f;
+	y = 295.f + idx * 26.f;
+}
+
+void SceneTitle::GetBackRect(float& x, float& y, float& w, float& h) {
+	x = 14.f;
+	y = 479.f;
+	w = 110.f;
+	h = 18.f;
 }
 
 void SceneTitle::Init() {
@@ -37,75 +54,56 @@ bool SceneTitle::KeyJustPressed(int key) {
 void SceneTitle::SetMode(Mode m) {
 	mode = m;
 	hoveredMission = -1;
-	RebuildUI();
+	hoveredButton = -1;
 	SyncTexts();
 }
 
-void SceneTitle::RebuildUI() {
-	ui.Emplace()->InitRoot(gg.scale);
-	auto addBtn = [&](float cx, float cy, float w, float h, float fontSize, std::string_view label, auto&& onClick) -> xx::LabelButton& {
-		XY offset{ cx - Game::cStageW * 0.5f, cy - Game::cStageH * 0.5f };
-		auto& btn = ui->Make<xx::LabelButton>()->SetScreenAnchor(xx::ScreenAnchor::Center).Init(1, offset, 0.5f, fontSize, { w, h }, label);
-		btn.onClicked = std::forward<decltype(onClick)>(onClick);
-		return btn;
-	};
-
-	if (mode == Mode::Title) {
-		addBtn(336.f, 250.f, 176.f, 32.f, 14.f, "START GAME", [] {
-			gg.PlaySfx(gg.assets.sndClick, 0.8f);
-			gg.StartMission(0);
-		});
-		addBtn(336.f, 294.f, 176.f, 32.f, 14.f, "MISSIONS", [this] {
-			gg.PlaySfx(gg.assets.sndClick, 0.8f);
-			gg.delayUpdates.Emplace([this] { SetMode(Mode::Missions); });
-		});
-		addBtn(336.f, 338.f, 176.f, 32.f, 14.f, "HELP", [this] {
-			gg.PlaySfx(gg.assets.sndClick, 0.8f);
-			gg.delayUpdates.Emplace([this] { SetMode(Mode::Help); });
-		});
-		addBtn(596.f, 474.f, 118.f, 26.f, 11.f, gg.soundOn ? "SOUND: ON" : "SOUND: OFF", [this] {
-			gg.ToggleSound();
-			gg.PlaySfx(gg.assets.sndClick, 0.6f);
-			gg.delayUpdates.Emplace([this] { RebuildUI(); });
-		});
-	} else if (mode == Mode::Missions) {
-		addBtn(98.f, 466.f, 148.f, 28.f, 12.f, "<< BACK", [this] {
-			gg.PlaySfx(gg.assets.sndClick, 0.7f);
-			gg.delayUpdates.Emplace([this] { SetMode(Mode::Title); });
-		});
-		addBtn(584.f, 466.f, 120.f, 28.f, 11.f, gg.soundOn ? "SOUND: ON" : "SOUND: OFF", [this] {
-			gg.ToggleSound();
-			gg.PlaySfx(gg.assets.sndClick, 0.6f);
-			gg.delayUpdates.Emplace([this] { RebuildUI(); });
-		});
-	} else if (mode == Mode::Help) {
-		addBtn(98.f, 472.f, 148.f, 26.f, 12.f, "<< BACK", [this] {
-			gg.PlaySfx(gg.assets.sndClick, 0.7f);
-			gg.delayUpdates.Emplace([this] { SetMode(Mode::Title); });
-		});
-	}
-	ui->FillTransRecursive();
-}
-
 void SceneTitle::SyncTexts() {
-	auto s = gg.scale;
 	auto font = gg.uiDefaults.font;
 	if (!font) return;
+	auto s = gg.scale;
+	auto toW = [&](float x, float y) { return gg.StageToWorld(x, y); };
 
 	if (mode == Mode::Title) {
-		txtHiScore.SetEx(font, std::format("HIGH SCORE: {}", gg.highScore),
-			gg.StageToWorld(336.f, 384.f), 13.f * s, { 130, 225, 255, 255 }, { 0.5f, 0.5f });
+		txtVersion.SetEx(font, "v 1.13", toW(477.f, 236.f), 9.f * s, { 255, 220, 90, 255 }, { 0.f, 0.5f });
+		static char const* labels[3]{ "START GAME", "HELP", "MORE GAMES" };
+		for (int i = 0; i < 3; ++i) {
+			float x, y, w, h;
+			GetTitleButtonRect(i, x, y, w, h);
+			btnTitle[i].SetEx(font, labels[i], toW(336.f, y + h * 0.5f), 11.f * s, cCyan, { 0.5f, 0.5f });
+		}
 	} else if (mode == Mode::Missions) {
-		txtHeader.SetEx(font, "SELECT MISSION",
-			gg.StageToWorld(336.f, 52.f), 26.f * s, { 145, 232, 255, 255 }, { 0.5f, 0.5f });
-		int32_t idx = (hoveredMission >= 0) ? hoveredMission : 0;
-		auto const& m = gg.missions[idx];
-		std::string modeTag = m.endless ? "ENDLESS" : std::format("{} WAVES", m.totalWaves);
-		std::string gateTag = m.dualGate ? "2 GATES" : "1 GATE";
-		txtMissionTitle.SetEx(font, std::format("{} - {}", m.title, m.subtitle),
-			gg.StageToWorld(336.f, 418.f), 15.f * s, { 255, 225, 110, 255 }, { 0.5f, 0.5f });
-		txtMissionInfo.SetEx(font, std::format("GOLD: ${}   HP: {}   {}   {}", m.startGold, m.maxHealth, gateTag, modeTag),
-			gg.StageToWorld(336.f, 439.f), 11.5f * s, { 175, 235, 255, 255 }, { 0.5f, 0.5f });
+		txtHeader.SetEx(font, "PLEASE SELECT YOUR MISSION.", toW(336.f, 22.f), 13.f * s, { 225, 250, 255, 255 }, { 0.5f, 0.5f });
+		for (int i = 0; i < cMissionCount; ++i) {
+			auto const& m = gg.missions[i];
+			bool locked = !gg.IsMissionUnlocked(i);
+			xx::RGBA8 c1 = locked ? cGray : cOrange;
+			xx::RGBA8 c2 = locked ? cDimGray : cPale;
+			float x, y, w, h;
+			GetMissionCardRect(i, x, y, w, h);
+			float tx = x + 137.f;
+			txtInfo1[i].SetEx(font, std::format("MISSION {} : {}.", m.id, m.difficulty), toW(tx, y + 28.f), 9.f * s, c1, { 0.f, 0.5f });
+			std::string line2 = (m.alienLines == 1)
+				? "1 LINE OF ALIENS, LOTS OF MONEY."
+				: std::format("{} LINES OF ALIENS.", m.alienLines);
+			txtInfo2[i].SetEx(font, line2, toW(tx, y + 42.f), 9.f * s, c2, { 0.f, 0.5f });
+			txtInfo3[i].SetEx(font, std::format("{} WAVES TO BEAT.", m.totalWaves), toW(tx, y + 60.f), 9.f * s, c2, { 0.f, 0.5f });
+			if (locked) {
+				txtLock[i][0].SetEx(font, "YOU MUST FINISH", toW(x + 74.f, y + 79.f), 8.5f * s, cYellow, { 0.5f, 0.5f });
+				txtLock[i][1].SetEx(font, std::format("MISSION {}", m.id - 1), toW(x + 74.f, y + 91.f), 8.5f * s, cYellow, { 0.5f, 0.5f });
+				txtLock[i][2].SetEx(font, "TO UNLOCK", toW(x + 74.f, y + 103.f), 8.5f * s, cYellow, { 0.5f, 0.5f });
+			} else {
+				for (auto& t : txtLock[i]) t.Clear();
+			}
+		}
+		float bx, by, bw, bh;
+		GetBackRect(bx, by, bw, bh);
+		txtBack.SetEx(font, "<< BACK TO MAIN", toW(bx, by + bh * 0.5f), 10.f * s, cCyan, { 0.f, 0.5f });
+	} else {
+		txtHeader.Clear();
+		float bx, by, bw, bh;
+		GetBackRect(bx, by, bw, bh);
+		txtBack.SetEx(font, "<< BACK TO MAIN", toW(bx, by + bh * 0.5f), 10.f * s, cCyan, { 0.f, 0.5f });
 	}
 }
 
@@ -121,75 +119,133 @@ void SceneTitle::Update() {
 	bool mouseLeftPressed = mouseLeftDown && !mouseLeftPrev;
 	mouseLeftPrev = mouseLeftDown;
 
-	if (mode == Mode::Missions) {
-		auto mp = gg.WorldToStage(gg.mousePos);
-		int32_t newHover = -1;
-		for (int32_t i = 0; i < cCardCount; ++i) {
+	auto mp = gg.WorldToStage(gg.mousePos);
+	int32_t newHoverMission = -1;
+	int32_t newHoverButton = -1;
+
+	if (mode == Mode::Title) {
+		for (int i = 0; i < 3; ++i) {
+			float x, y, w, h;
+			GetTitleButtonRect(i, x, y, w, h);
+			if (mp.x >= x && mp.x <= x + w && mp.y >= y && mp.y <= y + h) { newHoverButton = i; break; }
+		}
+	} else if (mode == Mode::Missions) {
+		for (int32_t i = 0; i < cMissionCount; ++i) {
 			float x, y, w, h;
 			GetMissionCardRect(i, x, y, w, h);
-			if (mp.x >= x && mp.x <= x + w && mp.y >= y && mp.y <= y + h) {
-				newHover = i;
-				break;
+			if (mp.x >= x && mp.x <= x + w && mp.y >= y && mp.y <= y + h) { newHoverMission = i; break; }
+		}
+		float bx, by, bw, bh;
+		GetBackRect(bx, by, bw, bh);
+		if (mp.x >= bx && mp.x <= bx + bw && mp.y >= by && mp.y <= by + bh) newHoverButton = 3;
+	} else {
+		float bx, by, bw, bh;
+		GetBackRect(bx, by, bw, bh);
+		if (mp.x >= bx && mp.x <= bx + bw && mp.y >= by && mp.y <= by + bh) newHoverButton = 3;
+	}
+
+	if (newHoverMission != hoveredMission || newHoverButton != hoveredButton) {
+		bool changedToHover = (newHoverMission >= 0 && newHoverMission != hoveredMission) ||
+			(newHoverButton >= 0 && newHoverButton != hoveredButton);
+		hoveredMission = newHoverMission;
+		hoveredButton = newHoverButton;
+		if (changedToHover) gg.PlaySfx(gg.assets.sndHover, 0.30f);
+	}
+
+	if (mouseLeftPressed) {
+		if (mode == Mode::Title && hoveredButton >= 0) {
+			gg.PlaySfx(gg.assets.sndClick, 0.80f);
+			if (hoveredButton == 0) {
+				SetMode(Mode::Missions);
+			} else if (hoveredButton == 1) {
+				SetMode(Mode::Help);
+			} else {
+				// MORE GAMES is an external link in the original; keep the click feedback only.
 			}
-		}
-		if (newHover != hoveredMission) {
-			hoveredMission = newHover;
-			if (hoveredMission >= 0) gg.PlaySfx(gg.assets.sndHover, 0.35f);
-			SyncTexts();
-		}
-		if (hoveredMission >= 0 && mouseLeftPressed) {
-			int32_t target = hoveredMission;
-			gg.PlaySfx(gg.assets.sndClick, 0.85f);
-			gg.StartMission(target);
+		} else if (hoveredButton == 3) {
+			gg.PlaySfx(gg.assets.sndClick, 0.70f);
+			SetMode(Mode::Title);
+		} else if (mode == Mode::Missions && hoveredMission >= 0) {
+			if (gg.IsMissionUnlocked(hoveredMission)) {
+				gg.PlaySfx(gg.assets.sndClick, 0.85f);
+				gg.StartMission(hoveredMission);
+			} else {
+				gg.PlaySfx(gg.assets.sndError, 0.60f);
+			}
 		}
 	}
 
 	if (KeyJustPressed(GLFW_KEY_ESCAPE)) {
 		if (mode != Mode::Title) {
-			gg.PlaySfx(gg.assets.sndClick, 0.6f);
+			gg.PlaySfx(gg.assets.sndClick, 0.60f);
 			SetMode(Mode::Title);
 		}
 	} else if ((KeyJustPressed(GLFW_KEY_ENTER) || KeyJustPressed(GLFW_KEY_SPACE)) && mode == Mode::Title) {
 		gg.PlaySfx(gg.assets.sndClick, 0.85f);
-		gg.StartMission(0);
+		SetMode(Mode::Missions);
 	}
 }
 
+void SceneTitle::DrawHoverFrame(float x, float y, float w, float h) {
+	gg.DrawRectStage(x, y, w, h, { 20, 70, 95, 120 }, 3.f, 1.2f, { 110, 240, 255, 230 });
+}
+
+void SceneTitle::DrawLockIcon(float x, float y, xx::RGBA8 col) {
+	// Simple padlock: shackle ring + body.
+	gg.DrawRectStage(x + 3.f, y + 8.f, 11.f, 9.f, col, 1.f, 0.f);
+	gg.DrawRingStage(x + 8.5f, y + 8.f, 4.6f, 0.72f, col, 0.f, 0.f);
+	gg.DrawRectStage(x + 3.f, y + 8.f, 11.f, 9.f, col, 1.f, 1.f, { 40, 40, 20, 255 });
+}
+
 void SceneTitle::Draw() {
-	// Background fill outside stage bounds
 	gg.DrawRectStage(0.f, 0.f, Game::cStageW, Game::cStageH, { 0, 0, 0, 255 });
 
 	if (mode == Mode::Title) {
 		gg.DrawFrameStage(gg.assets.bgTitle, 0.f, 0.f);
-		// Subtle pulsing cyan scanline glow near center buttons
-		float pulse = 0.5f + 0.5f * std::sin(animTime * 2.5f);
-		uint8_t ga = uint8_t(16 + pulse * 18);
-		gg.DrawRectStage(230.f, 226.f, 212.f, 138.f, { 12, 34, 52, 175 }, 8.f, 1.5f, { 64, 190, 240, uint8_t(110 + ga * 2) });
-		txtHiScore.DrawCached();
+		txtVersion.DrawCached();
+		for (int i = 0; i < 3; ++i) {
+			float x, y, w, h;
+			GetTitleButtonRect(i, x, y, w, h);
+			if (i == hoveredButton) DrawHoverFrame(x, y, w, h);
+			btnTitle[i].DrawCached();
+		}
 	} else if (mode == Mode::Missions) {
 		gg.DrawFrameStage(gg.assets.bgMenu, 0.f, 0.f);
 		txtHeader.DrawCached();
-		for (int32_t i = 0; i < cCardCount; ++i) {
+		for (int32_t i = 0; i < cMissionCount; ++i) {
 			float x, y, w, h;
 			GetMissionCardRect(i, x, y, w, h);
+			bool locked = !gg.IsMissionUnlocked(i);
 			bool hov = (i == hoveredMission);
-			float lift = hov ? -2.f : 0.f;
-			xx::RGBA8 borderCol = hov ? xx::RGBA8{ 110, 245, 255, 255 } : xx::RGBA8{ 52, 118, 152, 200 };
-			gg.DrawRectStage(x - 3.f, y - 3.f + lift, w + 6.f, h + 6.f, { 8, 22, 34, 210 }, 5.f, hov ? 2.5f : 1.5f, borderCol);
 			auto& card = gg.assets.missionCards[i];
 			if (card.tex) {
-				auto cs = card.Size();
-				XY sc{ w / cs.x, h / cs.y };
-				xx::RGBA8 col = hov ? xx::RGBA8{ 255, 255, 255, 255 } : xx::RGBA8{ 215, 228, 238, 255 };
-				gg.DrawFrameStage(card, x, y + lift, { 0.f, 0.f }, sc, col);
+				gg.DrawFrameStage(card, x, y, { 0.f, 0.f }, { 1.f, 1.f });
+			}
+			if (hov) {
+				xx::RGBA8 bc = locked ? xx::RGBA8{ 255, 90, 90, 220 } : xx::RGBA8{ 150, 245, 255, 240 };
+				gg.DrawRectStage(x - 1.f, y - 1.f, w + 2.f, h + 2.f, { 0, 0, 0, 0 }, 0.f, 1.2f, bc);
+			}
+			txtInfo1[i].DrawCached();
+			txtInfo2[i].DrawCached();
+			txtInfo3[i].DrawCached();
+			if (locked) {
+				DrawLockIcon(x + 120.f, y + 74.f, cYellow);
+				for (auto& t : txtLock[i]) t.DrawCached();
 			}
 		}
-		gg.DrawRectStage(140.f, 404.f, 392.f, 48.f, { 6, 18, 28, 200 }, 5.f, 1.f, { 64, 165, 210, 170 });
-		txtMissionTitle.DrawCached();
-		txtMissionInfo.DrawCached();
-	} else if (mode == Mode::Help) {
-		gg.DrawFrameStage(gg.assets.bgHelp, 0.f, 0.f);
-	}
+		// Row separators.
+		gg.DrawRectStage(118.f, 196.f, 512.f, 1.f, { 70, 190, 225, 220 });
+		gg.DrawRectStage(118.f, 336.f, 512.f, 1.f, { 70, 190, 225, 220 });
 
-	if (ui) gg.DrawNode(ui);
+		float bx, by, bw, bh;
+		GetBackRect(bx, by, bw, bh);
+		if (hoveredButton == 3) DrawHoverFrame(bx - 4.f, by - 2.f, bw + 8.f, bh + 4.f);
+		txtBack.DrawCached();
+	} else {
+		gg.DrawFrameStage(gg.assets.bgHelp, 0.f, 0.f);
+		float bx, by, bw, bh;
+		GetBackRect(bx, by, bw, bh);
+		if (hoveredButton == 3) DrawHoverFrame(bx - 4.f, by - 2.f, bw + 8.f, bh + 4.f);
+		txtBack.DrawCached();
+	}
 }
