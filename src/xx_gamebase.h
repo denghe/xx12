@@ -347,6 +347,7 @@ namespace xx {
         bool updatingUILayout{};
         friend struct Node;
         List<Weak<Node>> uiWindowParents;
+        void CollectUIMouseTargets();
         void CancelUIMouseHandler();
         friend struct ScrollView;
         bool IsUIScrollViewHoverAllowed(Node const* node_);

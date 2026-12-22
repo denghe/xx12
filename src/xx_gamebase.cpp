@@ -505,6 +505,12 @@ namespace xx {
 			}
 			return {};
 		}
+
+		bool IsMouseInUIGrid(GameBase const& game) {
+			auto p = game.mousePos;
+			auto size = game.uiGrid.worldSize;
+			return p.x >= 0 && p.x < size.x && p.y >= 0 && p.y < size.y;
+		}
 	}
 
 	bool GameBase::IsUIInputAllowed(Node const* node_) const {
@@ -540,9 +546,8 @@ namespace xx {
 
 	bool GameBase::QueryUIHover(Node const* node_, bool reuse) const {
 		if (!IsUIInputAllowed(node_) || !node_->PosInArea(mousePos)) return false;
-		auto point = mousePos;
-		if (point.x < 0 || point.y < 0 || point.x >= uiGrid.worldSize.x || point.y >= uiGrid.worldSize.y) return false;
-		auto cell = (point * uiGrid._1_cellSize).As<int32_t>();
+		if (!IsMouseInUIGrid(*this)) return false;
+		auto cell = (mousePos * uiGrid._1_cellSize).As<int32_t>();
 		if (reuse && uiHoverCacheValid && uiHoverCachePosition == mousePos
 			&& (!uiHoverCacheTop.h || uiHoverCacheTop)) {
 			auto top = uiHoverCacheTop.TryGetPointer();
@@ -587,6 +592,32 @@ namespace xx {
 		}
 	}
 
+	void GameBase::CollectUIMouseTargets() {
+		// Mouse capture can deliver positions outside the grid during a drag.
+		if (!IsMouseInUIGrid(*this)) {
+			uiGrid.results.Clear();
+			return;
+		}
+		uiGrid.ForeachPoint(mousePos);
+
+		// search results -> tmpZNodes
+		for (auto& i : uiGrid.results) {
+			auto o = (Node*)uiGrid.NodeAt(i).ud;
+			assert(o->typeId >= 10);
+			tmpZNodes.Emplace(o->z, o);
+		}
+
+		// Sort by z in descending order.
+		std::sort(tmpZNodes.buf, tmpZNodes.buf + tmpZNodes.len
+			, ZNode::GreaterThanComparer);
+
+		// Convert to weak references.
+		for (auto& zn : tmpZNodes) {
+			tmpWNodes.Emplace(WeakFromThis((MouseEventHandlerNode*)zn.n));
+		}
+		tmpZNodes.Clear();
+	}
+
 	void GameBase::HandleMouseMove(XY mp_) {
 		mousePos = mp_;
 		UpdateUILayout();
@@ -600,26 +631,7 @@ namespace xx {
 			return;
 		}
 
-		// search
-		uiGrid.ForeachPoint(mousePos);
-
-		// search results -> tmpZNodes
-		for (auto& i : uiGrid.results) {
-			auto o = (Node*)uiGrid.NodeAt(i).ud;
-			assert(o->typeId >= 10);
-			tmpZNodes.Emplace(o->z, o);
-		}
-
-		// Sort by z in descending order.
-		std::sort(tmpZNodes.buf, tmpZNodes.buf + tmpZNodes.len
-			, ZNode::GreaterThanComparer);
-
-		// Convert to weak references.
-		for (auto& zn : tmpZNodes) {
-			tmpWNodes.Emplace(WeakFromThis((MouseEventHandlerNode*)zn.n));
-		}
-
-		// try dispatch
+		CollectUIMouseTargets();
 		for (auto& w : tmpWNodes) {
 			if (!w || !IsUIInputAllowed(w.TryGetPointer())) continue;
 			if (!w->PosInScissor(mousePos)) continue;
@@ -627,7 +639,6 @@ namespace xx {
 		}
 
 		// cleanup
-		tmpZNodes.Clear();
 		tmpWNodes.Clear();
 	}
 
@@ -639,24 +650,7 @@ namespace xx {
 		if (keyboardHandler && !keyboardHandler->PosInArea(mousePos)) {
 			SetUIKeyboardHandler({});
 		}
-		// search
-		uiGrid.ForeachPoint(mousePos);
-
-		// search results -> tmpZNodes
-		for (auto& i : uiGrid.results) {
-			auto o = (Node*)uiGrid.NodeAt(i).ud;
-			assert(o->typeId >= 10);
-			tmpZNodes.Emplace(o->z, o);
-		}
-
-		// Sort by z in descending order.
-		std::sort(tmpZNodes.buf, tmpZNodes.buf + tmpZNodes.len
-			, ZNode::GreaterThanComparer);
-
-		// Convert to weak references.
-		for (auto& zn : tmpZNodes) {
-			tmpWNodes.Emplace(WeakFromThis((MouseEventHandlerNode*)zn.n));
-		}
+		CollectUIMouseTargets();
 
 		bool allowedPress = !ActiveUIModal(*this);
 		// try dispatch
@@ -683,7 +677,6 @@ namespace xx {
 		}
 
 		// cleanup
-		tmpZNodes.Clear();
 		tmpWNodes.Clear();
 
 		// update mouse state
