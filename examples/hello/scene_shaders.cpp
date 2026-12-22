@@ -26,7 +26,7 @@ void SetupShaderHud(xx::Shared<xx::Node>& ui, std::string_view title, std::strin
 
 	auto& esc = *ui->Make<xx::Label>();
 	esc.screenAnchor = xx::ScreenAnchor::BottomLeft;
-	esc.Init(10, { 24, -28 }, 0, 16, xx::RGBA8{ 170, 180, 200, 255 }).SetText("Esc: Back to Main Menu  |  F12: Screenshot");
+	esc.Init(10, { 24, -28 }, 0, 16, xx::RGBA8{ 170, 180, 200, 255 }).SetText("Esc Main Menu  |  F9 Screenshot  |  F10 VSync  |  F11 HDR");
 }
 
 xx::Shared<xx::Texture> MakeBadgeTexture(int size = 128, int pad = 16) {

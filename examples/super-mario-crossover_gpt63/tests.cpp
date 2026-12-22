@@ -1,5 +1,6 @@
 ﻿#include "xx_gamebase.h"
 #include "scene.h"
+#include "controls.h"
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -8,11 +9,86 @@ using namespace smc;
 void check(bool ok, char const* name) {
     if (!ok) throw std::runtime_error(name);
 }
+
+void checkControls(Game g) {
+    Controls controls;
+    Controls::Keyboard keys{};
+    xx::JoyState pad;
+    auto& b = pad.btns;
+    auto read = [&](bool focused=true) { return controls.read(g.screen,keys,false,&pad,focused); };
+    auto step = [&] { g.tick(read()); };
+    check(read()==Input{} && controls.gamepad,"show gamepad hints on connect");
+    b[GLFW_GAMEPAD_BUTTON_B].Press();
+    step();
+    check(!g.quit,"B on title");
+    pad.ClearValues();
+    b[GLFW_GAMEPAD_BUTTON_A].Press();
+    for (int i=0;i<4;++i) step();
+    check(g.screen==Screen::Select && !g.selection.chosen(),"held A should only confirm once");
+    pad.ClearValues();
+    b[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT].Press();
+    for (int i=0;i<5;++i) step();
+    check(g.hero==Link,"D-pad selection");
+    pad.ClearValues();
+    b[GLFW_GAMEPAD_BUTTON_A].Press();
+    step();
+    pad.ClearValues();
+    for (int i=0;i<105;++i) step();
+    check(g.screen==Screen::Ready,"A confirms character");
+    b[GLFW_GAMEPAD_BUTTON_START].Press();
+    step();
+    pad.ClearValues();
+    step();
+    check(g.screen==Screen::Playing && g.player.grounded,"Start skips ready");
+    pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X] = -.2f;
+    check(read()==Input{},"ignore stick drift");
+    pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X] = .7f;
+    pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y] = -.7f;
+    b[GLFW_GAMEPAD_BUTTON_Y].Press();
+    step();
+    check(g.shots.size()==1 && g.shots.front().kind==Weapon::Boomerang &&
+          g.shots.front().vx>0 && g.shots.front().vy<0,"aim skill diagonally with left stick");
+    pad.ClearValues();
+    for (int i=0;i<16;++i) step();
+    b[GLFW_GAMEPAD_BUTTON_X].Press();
+    b[GLFW_GAMEPAD_BUTTON_A].Press();
+    step();
+    check(!g.player.grounded && g.player.attack && !g.player.throwing,"simultaneous A jump and X attack");
+    pad.ClearValues();
+    b[GLFW_GAMEPAD_BUTTON_START].Press();
+    step();
+    step();
+    check(g.screen==Screen::Paused,"held Start pauses once");
+    pad.ClearValues();
+    b[GLFW_GAMEPAD_BUTTON_BACK].Press();
+    step();
+    step();
+    check(g.mute,"Back toggles sound once");
+    pad.ClearValues();
+    b[GLFW_GAMEPAD_BUTTON_A].Press();
+    g.tick(read(false));
+    step();
+    check(g.screen==Screen::Paused,"ignore background button through focus change");
+    pad.ClearValues();
+    step();
+    b[GLFW_GAMEPAD_BUTTON_A].Press();
+    step();
+    check(g.screen==Screen::Playing,"A resumes after release");
+    pad.ClearValues();
+    keys[GLFW_KEY_SPACE].Press();
+    check(read().jump && !controls.gamepad,"switch to keyboard hints");
+    b[GLFW_GAMEPAD_BUTTON_DPAD_LEFT].Press();
+    check(read()==Input{.left=true,.jump=true} && controls.gamepad,"mix keyboard and gamepad");
+    check(controls.read(g.screen,keys,false,nullptr,true)==Input{.jump=true} && !controls.gamepad,
+          "disconnect releases directions and restores keyboard hints");
+}
+
 int main(int argc,char** argv) try {
     Game g;
     Scene scene;
     std::ifstream levels(SMC_ASSETS "levels.txt"), frames(SMC_ASSETS "frames.txt");
     g.read(levels);
+    checkControls(g);
     scene.read(frames);
     auto capture = [&](char const* name) {
         scene.compose(g);

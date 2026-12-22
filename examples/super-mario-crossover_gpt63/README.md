@@ -11,7 +11,28 @@ Configure the repository with CMake and build the target.
 
 Run \`cmake-build-release/examples/super-mario-crossover_gpt63/super-mario-crossover_gpt63.exe\`.
 
-Controls use the original keyboard style. Arrow keys move, Z or Space jumps, X attacks, S uses a character special move, P pauses, M toggles sound, and Escape returns to the title screen.
+## Controls
+
+The bottom bar shows keyboard hints or gamepad hints using Xbox button names.
+Connecting a mapped gamepad switches to its hints. Using the keyboard or
+disconnecting the gamepad brings back the keyboard hints.
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Move, aim, navigate menus | Arrow keys | D-pad or left stick |
+| Jump | Z or Space | A |
+| Attack or run | X | X |
+| Special move, where available | S | Y |
+| Start or confirm | Enter, Z or Space | Start or A |
+| Pause | P or Enter | Start |
+| Return to title from selection or pause | Esc | B |
+| Toggle sound | M | Back / View |
+| Screenshot | F9 | |
+| Toggle VSync | F10 | |
+| Toggle HDR output | F11 | |
+
+F9 saves a timestamped screenshot beside the executable and copies an SDR image
+to the clipboard. F11 keeps SDR output when HDR is unavailable.
 
 ## Widescreen edition
 
@@ -84,8 +105,7 @@ atlas. The current audit reports 22 symbols and 1,000 frames with exact RGBA
 pixels and registration offsets after removing FFDec's debug collision
 overlays.
 
-The Debug build accepts SMC_TEST_DIR for an isolated progress file. F10
-captures the DX12 backbuffer into that directory. GUI smoke tests use
+The Debug build accepts SMC_TEST_DIR for an isolated progress file. GUI smoke tests use
 CreateDesktopW and STARTUPINFO.lpDesktop, so they do not interact with the
 active desktop.
 

@@ -701,9 +701,13 @@ void Game::Update() {
                     device->RemoveDevice();
             });
         }
-        if (keyboard[GLFW_KEY_F10].Once()) delayUpdates.Emplace([this] {
-            xx::CaptureBackbuffer(true,saveRoot/"backbuffer.png",true,false);
-        });
+        // Keep automated F9 captures in the isolated test profile and off the clipboard.
+        if (captureRequested) {
+            captureRequested = false;
+            delayUpdates.Emplace([this] {
+                xx::CaptureBackbuffer(true,saveRoot/"backbuffer.png",true,false);
+            });
+        }
     }
 }
 

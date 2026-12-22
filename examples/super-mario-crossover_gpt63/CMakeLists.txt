@@ -1,4 +1,4 @@
-﻿set(smc_sources game.cpp game.h scene.cpp scene.h swf_geometry.h)
+﻿set(smc_sources game.cpp game.h scene.cpp scene.h controls.cpp controls.h swf_geometry.h)
 file(GLOB smc_assets CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
 set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${smc_assets}")
 add_executable(super-mario-crossover_gpt63 WIN32 main.cpp ${smc_sources} resources.rc ${smc_assets})

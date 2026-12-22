@@ -470,7 +470,7 @@ def pickups(exe,root,timeout):
         d.wait("game 1 idle 2 4")
         capture = root / "backbuffer.png"
         capture.unlink(missing_ok=True)
-        d.key(0x79)  # F10
+        d.key(0x78)  # F9
         require(capture.exists() and capture.stat().st_size > 1024, "drop frame missing")
         require("drops=3 " in d.trace.read_text().splitlines()[-1], "missing shield, cash or item")
     print("PASS shield, cash and last item icon rendered together")

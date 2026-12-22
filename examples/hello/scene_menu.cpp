@@ -51,5 +51,5 @@ void SceneMenu::Init() {
 
 	auto& hint = *ui->Make<xx::Label>();
 	hint.screenAnchor = xx::ScreenAnchor::BottomCenter;
-	hint.Init(1, { 0, -40 }, 0.5f, 17).SetText("Esc: Exit from main menu  |  F12: Screenshot");
+	hint.Init(1, { 0, -40 }, 0.5f, 17).SetText("Esc Exit  |  F9 Screenshot  |  F10 VSync  |  F11 HDR");
 }

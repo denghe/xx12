@@ -29,7 +29,8 @@ enum class Kind {
 enum class Weapon { Fire, Sword, Boomerang, Bullet, WhipAxe, Plasma, Beam, Bomb, Hammer, Flame };
 
 struct Input {
-    bool left{}, right{}, up{}, down{}, jump{}, attack{}, special{}, enter{}, pause{}, back{};
+    bool left{}, right{}, up{}, down{}, jump{}, attack{}, special{}, enter{}, pause{}, back{}, mute{};
+    bool operator==(Input const&) const = default;
 };
 struct Cell {
     Block type{};

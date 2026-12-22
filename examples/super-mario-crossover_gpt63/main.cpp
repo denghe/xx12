@@ -1,5 +1,6 @@
 ﻿#include "xx_gamebase.h"
 #include "scene.h"
+#include "controls.h"
 #include "xx_capture.h"
 #include <fstream>
 #include <iomanip>
@@ -11,6 +12,8 @@ namespace {
 struct App final : xx::GameBase {
     smc::Game game;
     smc::Scene scene;
+    smc::Controls controls;
+    smc::ControlBar controlBar;
     xx::Shared<xx::Texture> atlas;
     std::array<xx::Shared<xx::SoundSource>,168> clips;
     struct QuadData { xx::UVRect rect; xx::XY pos, zoom; xx::RGBA8 color; };
@@ -235,12 +238,6 @@ struct App final : xx::GameBase {
         game.sounds.clear();
     }
     void Update() override {
-#ifdef _DEBUG
-        if (keyboard[GLFW_KEY_F10].Once() && !save.empty()) delayUpdates.Emplace([this] {
-            xx::CaptureBackbuffer(true,save.parent_path()/"backbuffer.png",true,false);
-        });
-#endif
-        if (keyboard[GLFW_KEY_M].Once()) game.mute = !game.mute;
         constexpr double step = 1./60;
         elapsed += std::min(delta,.15f);
 #ifdef _DEBUG
@@ -278,13 +275,9 @@ struct App final : xx::GameBase {
             }
         }
 #endif
-        auto key = [&](int code) { return bool(keyboard[code]); };
+        auto pad = joys.Exists([](auto const& j) { return !j.name.empty(); }) ? &joy : nullptr;
         while (elapsed>=step) {
-            bool begin = game.screen==smc::Screen::Title && (mouse[GLFW_MOUSE_BUTTON_LEFT] ||
-                key(GLFW_KEY_X) || key(GLFW_KEY_S) || key(GLFW_KEY_P));
-            game.tick({key(GLFW_KEY_LEFT),key(GLFW_KEY_RIGHT),key(GLFW_KEY_UP),key(GLFW_KEY_DOWN),
-                key(GLFW_KEY_Z) || key(GLFW_KEY_SPACE),key(GLFW_KEY_X),key(GLFW_KEY_S),
-                key(GLFW_KEY_ENTER) || begin,key(GLFW_KEY_P),key(GLFW_KEY_ESCAPE)});
+            game.tick(controls.read(game.screen,keyboard,mouse[GLFW_MOUSE_BUTTON_LEFT],pad,focused));
             elapsed -= step;
         }
         if (game.quit) running = false;
@@ -295,7 +288,7 @@ struct App final : xx::GameBase {
             saved = game.unlocked;
         }
         audio();
-        scene.compose(game);
+        scene.compose(game,controls.gamepad);
         quads.clear();
         auto origin = (windowSize-designSize*scale)*.5f;
         for (auto const& s : scene.drawList) {
@@ -304,12 +297,15 @@ struct App final : xx::GameBase {
                 {uint8_t(s.rgb>>16),uint8_t(s.rgb>>8),uint8_t(s.rgb),s.alpha}});
         }
 #ifdef _DEBUG
-        if (flagTest) recordFlagFrame();
+        // Keep the original full-height field for the SWF pixel comparisons.
+        if (flagTest) { recordFlagFrame(); return; }
 #endif
+        controlBar.update(game.screen,controls.gamepad,uiDefaults.font,windowSize,scale);
     }
     void Draw() override {
         auto& q = Quad();
         for (auto const& s : quads) q.Draw(atlas.pointer,s.rect,s.pos,0.f,s.zoom,0.f,1.f,s.color);
+        controlBar.draw(q);
     }
 };
 }
@@ -345,8 +341,6 @@ LONG WINAPI StartupUnhandledException(EXCEPTION_POINTERS* info) noexcept {
 }
 
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
-    MessageBoxW(nullptr, L"程序已进入 wWinMain。点击“确定”继续启动游戏。",
-        L"Super Mario Bros. Crossover - 启动测试", MB_OK | MB_ICONINFORMATION);
     SetUnhandledExceptionFilter(StartupUnhandledException);
     std::string stage = "process startup";
     try {

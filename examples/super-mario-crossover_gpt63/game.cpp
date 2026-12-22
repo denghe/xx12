@@ -1513,6 +1513,7 @@ void Selection::advance(Game& g) {
 
 void Game::tick(Input in) {
     ++frame;
+    if (in.mute && !previous.mute) mute = !mute;
     bool ok = (in.jump && !previous.jump) || (in.enter && !previous.enter);
     bool back = in.back && !previous.back;
     bool pause = (in.pause && !previous.pause) || (in.enter && !previous.enter);
@@ -1577,7 +1578,7 @@ void Game::tick(Input in) {
         if (timer<=0) { loseLife(); break; }
         for (int i=grid(camera); i<=grid(camera+width); ++i)
             for (int j=0;j<15;++j) if (auto c = at(i,j); c && c->bump) --c->bump;
-        if (room.music == "intro") { in = {}; in.right = true; }
+        if (room.music == "intro") in = {.right=true, .mute=in.mute};
         updatePlayer(in);
         triggers(in);
         if (screen == Screen::Playing) { updateShots(); updateActors(in); }

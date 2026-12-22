@@ -45,7 +45,7 @@ All third-party dependencies are vendored and statically integrated—no externa
 | **Input** | Keyboard / mouse + **XInput / DirectInput** gamepads (embedded zstd-compressed `gamecontrollerdb`) |
 | **Physics / Animation / Jobs** | **Box2D**, **Spine 3.8** (`spine-runtimes-cpp-38`), **enkiTS** task scheduler |
 | **Storage & Compression** | **LMDB**, **zstd** (compression & decompression) |
-| **Capture & Debugging** | **DX12 Backbuffer capture** (`xx_capture.{h,cpp}`: SDR `sRGB PNG`, HDR `BT.2020 + ST 2084 PQ` PNG / lossless `.jxr`, clipboard `CF_DIB`), default key **`F12`** (`GameBase::defaultCaptureKey`, set to `0` to disable); built-in console (**`Ctrl+Shift+Tab`**) |
+| **Capture & Debugging** | **F9** captures the DX12 backbuffer (SDR sRGB PNG, HDR lossless JXR or PQ PNG, clipboard `CF_DIB`). **Ctrl+Shift+Tab** opens the in-game console. |
 | **Build Speed** | CMake + Ninja + **Unity Build** + **PCH reuse** + automatic `sccache`/`ccache` detection |
 
 ### 4. Low-Level Flexibility
@@ -186,9 +186,13 @@ Run `build\examples\hello\hello.exe`:
 | `--bmtext-bench` | Stress test drawing every baked glyph × 100 via `ui` `xx::Label` batching |
 
 ### Default Shortcuts
-- **`F12`**: Capture the current DX12 backbuffer to the executable directory (`.jxr` in HDR, `.png` in SDR; avoids conflict with Win11's `PrtSc` Snipping Tool).
+- **`F9`** saves the DX12 backbuffer beside the executable (`.jxr` in HDR, `.png` in SDR) and copies an SDR image to the clipboard.
+- **`F10`** toggles VSync.
+- **`F11`** switches the game between HDR and SDR. The game uses SDR when HDR is unavailable. The Windows display setting stays unchanged.
 - **`Ctrl+Shift+Tab`**: Toggle the in-game console.
 - **`Esc`**: Return to the main menu / exit from the main menu.
+
+Set `GameBase::defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it.
 
 ---
 

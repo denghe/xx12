@@ -235,7 +235,37 @@ struct RenderChecks : GameBase {
         CHECK(CountQuads(*a) == normal);
     }
 
+    void CheckOutputShortcuts() {
+        auto press = [&](int key) {
+            HandleKey(key, GLFW_PRESS, 0);
+            CHECK(!keyboard[key]);
+            HandleKey(key, GLFW_REPEAT, 0);
+            HandleKey(key, GLFW_RELEASE, 0);
+        };
+        HandleKey(GLFW_KEY_F12, GLFW_PRESS, 0);
+        CHECK(keyboard[GLFW_KEY_F12] && !captureRequested);
+        HandleKey(GLFW_KEY_F12, GLFW_RELEASE, 0);
+        press(GLFW_KEY_F9);
+        CHECK(captureRequested);
+        captureRequested = false;
+
+        auto initial = DXGetOutputInfo();
+        press(GLFW_KEY_F10);
+        CHECK(DXGetOutputInfo().vsync != initial.vsync && !captureRequested);
+        press(GLFW_KEY_F10);
+        CHECK(DXGetOutputInfo().vsync == initial.vsync);
+        for (bool hdr : { !initial.hdrActive, initial.hdrActive }) {
+            press(GLFW_KEY_F11);
+            DXRefreshOutput();
+            auto info = DXGetOutputInfo();
+            CHECK(info.requested == (hdr ? DXOutputMode::HDR : DXOutputMode::SDR));
+            CHECK(info.hdrActive == (hdr && info.hdrAvailable));
+            CHECK(info.vsync == initial.vsync && !captureRequested);
+        }
+    }
+
     void GfxInit() override {
+        CheckOutputShortcuts();
         CheckMips();
         CheckTargets();
         CheckUI();

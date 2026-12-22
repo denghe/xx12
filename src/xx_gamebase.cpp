@@ -821,6 +821,25 @@ namespace xx {
 			}
 			return;
 		}
+		if (defaultVSyncKey && key_ == defaultVSyncKey) {
+			if (action_ == GLFW_PRESS && rendererReady) {
+				outputConfig.vsync = !DXGetOutputInfo().vsync;
+				DXSetVSync(outputConfig.vsync);
+				reportOutputChange = true;
+			}
+			return;
+		}
+		if (defaultHDRKey && key_ == defaultHDRKey) {
+			if (action_ == GLFW_PRESS && rendererReady) {
+				auto info = DXGetOutputInfo();
+				// Auto follows the current monitor. Explicit requests may still be pending or using SDR fallback.
+				bool hdr = info.requested == DXOutputMode::Auto ? info.hdrActive : info.requested == DXOutputMode::HDR;
+				outputConfig.mode = hdr ? DXOutputMode::SDR : DXOutputMode::HDR;
+				DXSetOutputMode(outputConfig.mode);
+				reportOutputChange = true;
+			}
+			return;
+		}
 		auto handler = GetUIKeyboardHandler();
 		bool handled = handler && handler->OnKey(key_, action_, mods_);
 		if (action_ == GLFW_RELEASE || handled) {
@@ -1234,6 +1253,12 @@ namespace xx {
         if (inLoop || minimized || !rendererReady) return;
         inLoop = true;
         DXRefreshOutput();
+        if (reportOutputChange) {
+            reportOutputChange = false;
+            auto info = DXGetOutputInfo();
+            CoutN("VSync=", info.vsync ? "on" : "off", " output=", DXOutputModeName(info.requested),
+                " active=", info.hdrActive ? "HDR" : "SDR", " status=", info.status);
+        }
         Clear(clearColor);
         BlendFunc();
 

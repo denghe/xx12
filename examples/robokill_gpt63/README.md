@@ -67,7 +67,7 @@ python examples/robokill_gpt63/tools/run_hidden_campaign.py cmake-build-release/
 
 十关结算用例仍保留，用于快速覆盖十个结算分支。它使用预置进度和强化角色，不替代上面的新档连续流程。
 
-调试时可使用 `--state game|saves|map|inventory|paused|help|credits|story`、`--slot 1..5`、`--episode 0..9`、`--room X,Y` 和 `--weapon 1..5`。直接进入游戏会写入所选槽位，请使用独立的测试目录。`--reset-save` 打开所选槽位的确认弹窗。`--trace-input` 开启状态记录，F10 将渲染后缓冲区保存到测试存档目录的 `backbuffer.png`。
+调试时可使用 `--state game|saves|map|inventory|paused|help|credits|story`、`--slot 1..5`、`--episode 0..9`、`--room X,Y` 和 `--weapon 1..5`。直接进入游戏会写入所选槽位，请使用独立的测试目录。`--reset-save` 打开所选槽位的确认弹窗。`--trace-input` 开启状态记录，此时 F9 将渲染后缓冲区保存到测试存档目录的 `backbuffer.png`。F10 开关垂直同步，F11 切换 HDR 输出。
 
 自动压力驱动使用隐藏桌面、独立存档和普通窗口消息。它会持续移动、瞄准、开火、清理障碍、收集掉落并经过正常出口和房间构建流程。`--autoplay-cheat` 只在测试进程中启用低护盾回满和清房后的自动出口辅助，`--crash-test-after N` 用于在第 N 个逻辑步主动触发异常以验证日志。
 

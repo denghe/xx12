@@ -129,7 +129,7 @@ void Scene::stageHero(Hero hero, int power, float x, float y, bool left, int wal
     }
 }
 
-void Scene::title(Game const& g) {
+void Scene::title(Game const& g, bool gamepad) {
     constexpr float centerX = width*.5f;
     box(0,0,width,height,sky);
     // Tile the original 512-wide title diorama to fill the widescreen sky.
@@ -172,11 +172,14 @@ void Scene::title(Game const& g) {
     if (t/30%2==0) {
         for (int shadow : {1,0}) {
             unsigned color = shadow ? 0 : 0xffffff;
-            center("CLICK SCREEN OR PRESS",321+shadow,color);
-            center("ANY KEY TO BEGIN",352+shadow,color);
+            center(gamepad ? "PRESS A OR START" : "PRESS ENTER OR CLICK",321+shadow,color);
+            center("TO BEGIN",352+shadow,color);
         }
     }
-    if (g.unlocked) center("< WORLD "+level(g.stage)+" >",446);
+    if (g.unlocked) {
+        box(width/2-112,420,224,24,0);
+        center("< WORLD "+level(g.stage)+" >",424);
+    }
 }
 
 void Scene::select(Game const& g) {
@@ -540,12 +543,12 @@ void Scene::world(Game const& g) {
     hud(g);
 }
 
-void Scene::compose(Game const& g) {
+void Scene::compose(Game const& g, bool gamepad) {
     drawList.clear();
     int t = g.ticks;
     auto still = [](int power=0) { Player p; p.grounded = true; p.power = power; return p; };
     switch (g.screen) {
-    case Screen::Title: title(g); break;
+    case Screen::Title: title(g,gamepad); break;
     case Screen::Select: select(g); break;
     case Screen::Ready: {
         constexpr int panel = (width-512)/2;
@@ -569,7 +572,7 @@ void Scene::compose(Game const& g) {
             put(tiles.at("sceneryPrincessTop"),270+panel,244);
             put(tiles.at("sceneryPrincessBot"),270+panel,276);
         } else center("GAME OVER",220);
-        center("PRESS ENTER",364);
+        center(gamepad ? "PRESS A OR START" : "PRESS ENTER",364);
         break;
     default:
         world(g);
@@ -579,7 +582,7 @@ void Scene::compose(Game const& g) {
             center("PAUSE",144,gold);
             center("RESUME",196); center("CHANGE CHARACTER",232); center("TITLE SCREEN",268);
             pic("MushroomSelector",0,float(x+22),float(196+g.menu*36));
-            center(g.mute ? "M    SOUND OFF" : "M    SOUND ON",322,gold);
+            center(string(gamepad ? "BACK" : "M")+"    SOUND "+(g.mute ? "OFF" : "ON"),322,gold);
         } else if (g.screen==Screen::Clear && g.bridgeDown && g.frame>40) {
             box((width-384)/2,138,384,64,0);
             center("THANK YOU "+string(names[g.hero])+"!",162,gold);

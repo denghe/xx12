@@ -21,7 +21,7 @@ struct Scene {
     std::unordered_map<std::string,std::unordered_map<std::string,int>> labels;
 
     void read(std::istream& in);
-    void compose(Game const& game);
+    void compose(Game const& game, bool gamepad=false);
 private:
     void put(Frame const& f, float x, float y, bool flip=false, unsigned color=0xffffff, float zoom=1);
     void pic(std::string const& name, int frame, float x, float y, bool flip=false, unsigned color=0xffffff);
@@ -29,7 +29,7 @@ private:
     void text(std::string const& s, int x, int y, unsigned color=0xffffff, float scale=1);
     void center(std::string const& s, int y, unsigned color=0xffffff, float scale=1);
     void stageHero(Hero hero, int power, float x, float y, bool left, int walk, int wind, Selection const* choice = nullptr, int elapsed = 0, float ox = 0);
-    void title(Game const& g);
+    void title(Game const& g, bool gamepad);
     void select(Game const& g);
     void hud(Game const& g);
     void character(Hero hero, Player const& p, float x, float y, int t, bool dead=false, bool swim=false, bool onPole=false, bool black=false, bool pipe=false);
