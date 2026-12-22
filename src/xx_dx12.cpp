@@ -31,6 +31,23 @@ namespace xx {
     };
 
 namespace {
+    std::string lastDx12InitError;
+
+    void SetDx12InitError(std::string message) {
+        lastDx12InitError = std::move(message);
+    }
+
+    std::string AdapterName(DXGI_ADAPTER_DESC1 const& desc) {
+        int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, desc.Description, -1,
+            nullptr, 0, nullptr, nullptr);
+        if (length <= 1) return std::format("vendor 0x{:04X}, device 0x{:04X}", desc.VendorId, desc.DeviceId);
+        std::string result(static_cast<size_t>(length), '\0');
+        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, desc.Description, -1,
+            result.data(), length, nullptr, nullptr);
+        result.resize(static_cast<size_t>(length - 1));
+        return result;
+    }
+
     using Microsoft::WRL::ComPtr;
     constexpr UINT frameCount = 3;
     constexpr UINT textureCount = 16;
@@ -1492,8 +1509,16 @@ char const* DX12OutputModeName(DX12OutputMode mode) {
     }
 }
 
+std::string DX12GetInitError() {
+    return lastDx12InitError;
+}
+
 bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config) {
-    if (!hwnd || width <= 0 || height <= 0) return false;
+    lastDx12InitError.clear();
+    if (!hwnd || width <= 0 || height <= 0) {
+        SetDx12InitError(std::format("Invalid window handle or size ({}x{})", width, height));
+        return false;
+    }
     DX12Shutdown();
     dx = new DX12State;
     dx->onDeviceDiagnostic = config.onDeviceDiagnostic;
@@ -1527,6 +1552,8 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         }
         CheckDX(CreateDXGIFactory2(0, IID_PPV_ARGS(&dx->factory)), "CreateDXGIFactory2");
         UINT hardwareOrdinal{};
+        UINT hardwareCount{};
+        std::string attempts;
         UINT initRetries = std::clamp<UINT>(config.initRetries, 1u, 8u);
         for (UINT i = 0;; ++i) {
             auto hr = dx->factory->EnumAdapters1(i, &dx->adapter);
@@ -1537,12 +1564,16 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
             if (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
             if (config.adapterVendorId && adapter.VendorId != config.adapterVendorId) continue;
             if (config.adapterIndex >= 0 && hardwareOrdinal++ != UINT(config.adapterIndex)) continue;
+            ++hardwareCount;
             if (adapter.VendorId == 0x1002 && config.isolateAmdShaderCache) dx->amdCache.Init();
             HRESULT deviceHr = E_FAIL;
             for (UINT attempt = 1; attempt <= initRetries; ++attempt) {
                 dx->device.Reset();
                 deviceHr = D3D12CreateDevice(dx->adapter.Get(), D3D_FEATURE_LEVEL_11_0,
                     IID_PPV_ARGS(&dx->device));
+                if (!attempts.empty()) attempts += "\n";
+                attempts += std::format("{} (adapter {}, attempt {}): HRESULT 0x{:08X}",
+                    AdapterName(adapter), i, attempt, static_cast<UINT>(deviceHr));
                 if (config.onDeviceAttempt) config.onDeviceAttempt(i, adapter, attempt, deviceHr);
                 if (SUCCEEDED(deviceHr)) break;
                 if (attempt != initRetries) Sleep(50u * attempt);
@@ -1550,6 +1581,11 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
             if (SUCCEEDED(deviceHr)) break;
         }
         if (!dx->device) {
+            if (hardwareCount == 0)
+                SetDx12InitError("No usable hardware adapter was found (software adapters are ignored; "
+                    "a D3D12-capable GPU or VM graphics device is required).");
+            else
+                SetDx12InitError("D3D12 device creation failed on every adapter:\n" + attempts);
             DX12Shutdown();
             return false;
         }
@@ -1563,6 +1599,7 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         if (FAILED(dx->device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm)))
             || sm.HighestShaderModel < D3D_SHADER_MODEL_6_0) {
             XX_LOG_ERROR("DX12 device does not support Shader Model 6.0");
+            SetDx12InitError("The selected D3D12 device does not support Shader Model 6.0.");
             DX12Shutdown();
             return false;
         }
@@ -1590,6 +1627,7 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         }
 
         if (!RecreateSwapChain()) {
+            SetDx12InitError(std::format("Swap-chain creation failed: {}", dx->outputStatus));
             DX12Shutdown();
             return false;
         }
@@ -1607,7 +1645,18 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
         });
         DX12SetBlend({ BlendFactor::One, BlendFactor::OneMinusSrcAlpha, BlendOp::Add });
     }
+    catch (std::exception const& e) {
+        SetDx12InitError(std::format("{}", e.what()));
+        if (FAILED(DX12Shutdown())) return false;
+        throw;
+    }
+    catch (std::string const& e) {
+        SetDx12InitError(e);
+        if (FAILED(DX12Shutdown())) return false;
+        throw;
+    }
     catch (...) {
+        SetDx12InitError("Unknown exception during D3D12 initialization.");
         if (FAILED(DX12Shutdown())) return false;
         throw;
     }

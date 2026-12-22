@@ -1,10 +1,37 @@
 """Refresh deps/xx_gamepad_mappings.h using Python 3.14+ and GLFW's sources."""
 
-from compression import zstd
 from pathlib import Path
 import re
 import tempfile
 from urllib.request import urlopen
+
+# Python 3.14+ ships zstd in the stdlib; older interpreters need the
+# `zstandard` wheel (`pip install zstandard`).
+try:
+    from compression import zstd as _zstd
+except ImportError:  # Python < 3.14
+    try:
+        import zstandard as _zstd
+    except ImportError:
+        raise SystemExit(
+            "update_mappings.py needs zstd support: run with Python 3.14+, "
+            "or `pip install zstandard` for the interpreter in use."
+        )
+
+
+def zstd_compress(data: bytes, level: int = 15) -> bytes:
+    if hasattr(_zstd, "ZstdCompressor"):  # python-zstandard package
+        return _zstd.ZstdCompressor(level=level).compress(data)
+    return _zstd.compress(data, level=level)
+
+
+def zstd_decompress(data: bytes) -> bytes:
+    if hasattr(_zstd, "ZstdDecompressor"):  # python-zstandard package
+        import io
+
+        with _zstd.ZstdDecompressor().stream_reader(io.BytesIO(data)) as reader:
+            return reader.read()
+    return _zstd.decompress(data)
 
 
 RAW = "https://raw.githubusercontent.com/"
@@ -65,8 +92,8 @@ def format_header(compressed, raw_size, count, seeds):
 
 def main():
     payload, count, seeds = windows_mappings(download(DATABASE), download(TEMPLATE))
-    compressed = zstd.compress(payload, level=15)
-    if zstd.decompress(compressed) != payload:
+    compressed = zstd_compress(payload, level=15)
+    if zstd_decompress(compressed) != payload:
         raise ValueError("Zstd round-trip verification failed")
 
     header_text = format_header(compressed, len(payload), count, seeds)

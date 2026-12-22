@@ -309,11 +309,69 @@ struct App final : xx::GameBase {
         for (auto const& s : quads) q.Draw(atlas.pointer,s.rect,s.pos,0.f,s.zoom,0.f,1.f,s.color);
     }
 };
-App app;
+}
+
+namespace {
+std::wstring StartupWide(std::string_view text) {
+    if (text.empty()) return {};
+    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (count <= 0) {
+        count = MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        if (count <= 0) return L"(unprintable error)";
+        std::wstring result(static_cast<size_t>(count), L'\0');
+        MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), result.data(), count);
+        return result;
+    }
+    std::wstring result(static_cast<size_t>(count), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), result.data(), count);
+    return result;
+}
+
+void ShowStartupError(std::string const& stage, std::string const& reason) {
+    auto message = StartupWide("游戏启动失败\n\n阶段: " + stage + "\n原因: " + reason);
+    MessageBoxW(nullptr, message.c_str(), L"Super Mario Bros. Crossover - 启动失败", MB_OK | MB_ICONERROR);
+}
+
+LONG WINAPI StartupUnhandledException(EXCEPTION_POINTERS* info) noexcept {
+    auto code = info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0u;
+    wchar_t message[256]{};
+    swprintf_s(message, L"游戏启动失败\n\n未处理的系统异常。\n异常代码: 0x%08X", code);
+    MessageBoxW(nullptr, message, L"Super Mario Bros. Crossover - 启动失败", MB_OK | MB_ICONERROR);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 }
 
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
-    xx::LogInit();
-    auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
-    return app.Run();
+    MessageBoxW(nullptr, L"程序已进入 wWinMain。点击“确定”继续启动游戏。",
+        L"Super Mario Bros. Crossover - 启动测试", MB_OK | MB_ICONINFORMATION);
+    SetUnhandledExceptionFilter(StartupUnhandledException);
+    std::string stage = "process startup";
+    try {
+        xx::LogInit();
+        auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
+        stage = "engine startup";
+        App app;
+        auto result = app.Run();
+        if (result != 0) {
+            stage = app.startupStage.empty() ? std::string("engine startup") : app.startupStage;
+            auto reason = app.startupError.empty()
+                ? std::format("engine returned error code {}", result) : app.startupError;
+            xx::LogError("Startup failed: " + stage + ": " + reason);
+            ShowStartupError(stage, reason);
+        }
+        return result;
+    } catch (std::exception const& e) {
+        auto reason = std::string(e.what());
+        xx::LogError("Startup exception: " + stage + ": " + reason);
+        ShowStartupError(stage, reason);
+        return 1;
+    } catch (std::string const& e) {
+        xx::LogError("Startup exception: " + stage + ": " + e);
+        ShowStartupError(stage, e);
+        return 1;
+    } catch (...) {
+        xx::LogError("Unknown startup exception: " + stage);
+        ShowStartupError(stage, "unknown exception");
+        return 1;
+    }
 }

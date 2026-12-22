@@ -16,6 +16,14 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Keep Windows Release executables self-contained.  A clean Win10 VM often
+# does not have the MSVC runtime installed, and the loader can terminate a GUI
+# executable before wWinMain (and therefore before its diagnostic dialog) runs.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING
+        "MSVC runtime library" FORCE)
+endif()
+
 option(XX12_BUILD_EXAMPLES "Build example projects" ON)
 option(XX12_BUILD_TOOLS "Build utility tools" ON)
 

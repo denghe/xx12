@@ -1,8 +1,35 @@
 """Pack compiled DXIL .cso shaders into a single zstd-compressed C++ header."""
 
-from compression import zstd
 from pathlib import Path
 import sys
+
+# Python 3.14+ ships zstd in the stdlib; older interpreters need the
+# `zstandard` wheel (`pip install zstandard`).
+try:
+    from compression import zstd as _zstd
+except ImportError:  # Python < 3.14
+    try:
+        import zstandard as _zstd
+    except ImportError:
+        raise SystemExit(
+            "pack_shaders.py needs zstd support: run with Python 3.14+, "
+            "or `pip install zstandard` for the interpreter CMake picked."
+        )
+
+
+def zstd_compress(data: bytes, level: int = 15) -> bytes:
+    if hasattr(_zstd, "ZstdCompressor"):  # python-zstandard package
+        return _zstd.ZstdCompressor(level=level).compress(data)
+    return _zstd.compress(data, level=level)
+
+
+def zstd_decompress(data: bytes) -> bytes:
+    if hasattr(_zstd, "ZstdDecompressor"):  # python-zstandard package
+        import io
+
+        with _zstd.ZstdDecompressor().stream_reader(io.BytesIO(data)) as reader:
+            return reader.read()
+    return _zstd.decompress(data)
 
 
 def format_pack_header(compressed: bytes, raw_size: int) -> str:
@@ -48,8 +75,8 @@ def main():
         name, stage = stem.rsplit(".", 1)
         entries.append((name, stage, offset, len(data)))
 
-    compressed = zstd.compress(bytes(blob), level=15)
-    if zstd.decompress(compressed) != bytes(blob):
+    compressed = zstd_compress(bytes(blob), level=15)
+    if zstd_decompress(compressed) != bytes(blob):
         raise ValueError("Zstd round-trip verification failed for shader pack")
 
     (out_dir / "pack.h").write_text(format_pack_header(compressed, len(blob)), encoding="utf-8", newline="\n")

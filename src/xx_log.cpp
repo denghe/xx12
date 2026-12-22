@@ -22,46 +22,87 @@ namespace xx::detail {
 namespace {
 quill::Logger* gLogger{};
 
+class LazyFileSink final : public quill::FileSink {
+public:
+    LazyFileSink(std::filesystem::path const& path, quill::FileSinkConfig const& config)
+        : quill::FileSink(path, config, {}, false) {}
+
+    void write_log(quill::LogRecord const& record) override {
+        if (!is_open() && !open_file(get_filename(), config().open_mode())) return;
+        quill::FileSink::write_log(record);
+    }
+
+    void write_binary(quill::BinaryRecord const& record) override {
+        if (!is_open() && !open_file(get_filename(), config().open_mode())) return;
+        quill::FileSink::write_binary(record);
+    }
+};
+
 std::filesystem::path ErrorPath(std::filesystem::path const& requested) {
     if (!requested.empty()) return requested;
 #if defined(_WIN32)
     wchar_t buffer[32768]{};
     auto length = GetModuleFileNameW(nullptr, buffer, static_cast<DWORD>(std::size(buffer)));
-    if (length && length < std::size(buffer))
-        return std::filesystem::path(buffer, buffer + length).parent_path() / L"xx_error.log";
+    if (length && length < std::size(buffer)) {
+        auto module = std::filesystem::path(buffer, buffer + length);
+        return module.parent_path() / (module.filename().wstring() + L".log");
+    }
 #endif
     return std::filesystem::current_path() / "xx_error.log";
 }
 
 void EnsureBackend() noexcept {
-    if (!quill::Backend::is_running()) quill::Backend::start();
+    try {
+        if (!quill::Backend::is_running()) quill::Backend::start();
+    } catch (...) {
+        // Logging must never prevent the application from showing startup
+        // diagnostics.
+    }
 }
 
 void* OpenLogger(std::string_view name, std::filesystem::path const& path) noexcept {
-    EnsureBackend();
-    if (!path.parent_path().empty()) {
-        std::error_code ec;
-        std::filesystem::create_directories(path.parent_path(), ec);
+    try {
+        EnsureBackend();
+        if (!quill::Backend::is_running()) return nullptr;
+        if (!path.parent_path().empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        // A previous version opened the sink eagerly and could leave an empty
+        // file behind. Remove that stale artifact before using the lazy sink.
+        {
+            std::error_code ec;
+            if (std::filesystem::exists(path, ec) && !ec
+                && std::filesystem::file_size(path, ec) == 0 && !ec)
+                std::filesystem::remove(path, ec);
+        }
+        auto sink = quill::Frontend::create_or_get_sink<LazyFileSink>(
+            path, [] {
+                quill::FileSinkConfig config;
+                config.set_open_mode('a');
+                return config;
+            }());
+        quill::PatternFormatterOptions format;
+        format.format_pattern = "%(message)";
+        return quill::Frontend::create_or_get_logger(std::string(name), std::move(sink), format);
+    } catch (...) {
+        return nullptr;
     }
-    auto sink = quill::Frontend::create_or_get_sink<quill::FileSink>(
-        path, [] {
-            quill::FileSinkConfig config;
-            config.set_open_mode('a');
-            return config;
-        }());
-    quill::PatternFormatterOptions format;
-    format.format_pattern = "%(message)";
-    return quill::Frontend::create_or_get_logger(std::string(name), std::move(sink), format);
 }
 }
 
 void QuillLogInit(std::filesystem::path const& path) noexcept {
     if (gLogger) return;
-    gLogger = static_cast<quill::Logger*>(OpenLogger("xx-error", ErrorPath(path)));
+    try {
+        gLogger = static_cast<quill::Logger*>(OpenLogger("xx-error", ErrorPath(path)));
+    } catch (...) {
+        gLogger = nullptr;
+    }
 }
 
 void QuillLogWrite(void* handle, LogSeverity severity, std::string_view message, bool flush) noexcept {
     auto* logger = static_cast<quill::Logger*>(handle);
+    if (!logger) return;
     if (!message.empty() && message.back() == '\n') message.remove_suffix(1);
     auto text = std::string(message);
     switch (severity) {
@@ -85,12 +126,12 @@ void* QuillLogOpenChannel(std::string_view name, std::filesystem::path const& pa
 }
 
 void QuillLogCloseChannel(void* handle) noexcept {
-    static_cast<quill::Logger*>(handle)->flush_log();
+    if (handle) static_cast<quill::Logger*>(handle)->flush_log();
 }
 
 void QuillLogShutdown() noexcept {
-    gLogger->flush_log();
-    quill::Backend::stop();
+    if (gLogger) gLogger->flush_log();
+    if (quill::Backend::is_running()) quill::Backend::stop();
     gLogger = nullptr;
 }
 }

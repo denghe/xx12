@@ -65,6 +65,9 @@ namespace xx {
     };
 
     bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config = {});
+    // Detailed reason from the most recent failed DX12Init call.  The text is
+    // intended for a startup diagnostic (and is empty after a successful init).
+    std::string DX12GetInitError();
     void DX12Resize(int width, int height);
     // Apply queued output changes before drawing, including monitor/HDR changes.
     void DX12RefreshOutput();
@@ -340,6 +343,7 @@ namespace xx {
     inline bool DXInit(void* hwnd, int width, int height, DXOutputConfig const& config = {}) {
         return DX12Init(hwnd, width, height, config);
     }
+    inline std::string DXGetInitError() { return DX12GetInitError(); }
     inline void DXResize(int width, int height) { DX12Resize(width, height); }
     inline void DXRefreshOutput() { DX12RefreshOutput(); }
     inline bool DXSetOutputMode(DXOutputMode mode) { return DX12SetOutputMode(mode); }

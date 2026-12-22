@@ -82,6 +82,10 @@ namespace xx {
         JoyState joy;										// Combined state of all joysticks for convenient access in single-player games.
 
         bool running{};										// Set to false to quit the application.
+        // Filled when startup stops before the game loop. Applications can
+        // show this text in a native error dialog for GUI builds.
+        std::string startupError;
+        std::string startupStage;
         bool imeDisabled{};									// Set to true by DisableIME().
 
         bool focused{};										// Read-only to callers.

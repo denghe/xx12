@@ -11,6 +11,24 @@
 #endif
 
 namespace xx {
+
+#ifdef _WIN32
+    namespace {
+        std::string Win32ErrorText(unsigned long error) {
+            if (!error) return "unknown Win32 error";
+            wchar_t buffer[512]{};
+            auto count = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                nullptr, error, 0, buffer, static_cast<DWORD>(std::size(buffer)), nullptr);
+            if (!count) return std::format("Win32 error {}", error);
+            while (count && (buffer[count - 1] == L'\r' || buffer[count - 1] == L'\n' || buffer[count - 1] == L' ')) --count;
+            int bytes = WideCharToMultiByte(CP_UTF8, 0, buffer, static_cast<int>(count), nullptr, 0, nullptr, nullptr);
+            if (bytes <= 0) return std::format("Win32 error {}", error);
+            std::string result(static_cast<size_t>(bytes), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, buffer, static_cast<int>(count), result.data(), bytes, nullptr, nullptr);
+            return result;
+        }
+    }
+#endif
 	
     /**************************************************************************************************/
     // xx_game.h
@@ -1018,6 +1036,8 @@ namespace xx {
 
 	int32_t GameBase::Run() {
 		running = true;
+		startupError.clear();
+		startupStage = "audio";
 		sound.Init();
 
 #ifdef WIN32
@@ -1039,6 +1059,7 @@ namespace xx {
 
 		uiGrid.Init(64, 128);	// 8k
 
+		startupStage = "game data";
 		Init();	// Call the user-provided function.
 
 		SystemWindowCallbacks callbacks;
@@ -1079,6 +1100,7 @@ namespace xx {
 		};
 		callbacks.deviceChange = [] { GamepadDeviceChanged(); };
 
+		startupStage = "window creation";
 		wnd = new SystemWindow();
 		SystemWindowDesc desc;
 		desc.width = (int)windowSize.x;
@@ -1089,6 +1111,13 @@ namespace xx {
 		desc.visible = !hiddenWindow;
 		desc.disableIME = imeDisabled;
 		if (!wnd->Create(desc, std::move(callbacks))) {
+			startupError = std::format("SystemWindow::Create failed (Win32 error {}: {})", wnd->LastError(),
+#ifdef _WIN32
+                Win32ErrorText(wnd->LastError())
+#else
+                "unknown platform error"
+#endif
+            );
 			delete wnd;
 			wnd = {};
 			return __LINE__;
@@ -1100,7 +1129,10 @@ namespace xx {
 		if (autoFullScreen) SetFullScreenMode();
 
 		auto client = wnd->ClientSize();
-		if (client.width <= 0 || client.height <= 0) return __LINE__;
+		if (client.width <= 0 || client.height <= 0) {
+			startupError = std::format("Window client area is invalid ({}x{})", client.width, client.height);
+			return __LINE__;
+		}
 		windowSize = { (float)client.width, (float)client.height };
 		ResizeCalc();
 		outputConfig.clearColor = clearColor;
@@ -1111,8 +1143,10 @@ namespace xx {
 				ShutdownCapture();
 				deviceStatus = DXShutdown();
 			});
+			startupStage = "Direct3D 12 initialization";
 			if (!DXInit(wnd->NativeHandle(), int(windowSize.x), int(windowSize.y), outputConfig)) {
-				printf("%s initialization failed\n", DXName);
+				startupError = DXGetInitError();
+				if (startupError.empty()) startupError = std::format("{} initialization failed", DXName);
 				return __LINE__;
 			}
 			rendererReady = true;
@@ -1127,6 +1161,7 @@ namespace xx {
 				if (GamepadPresent(jid)) HandleJoystickConnected(jid);
 			}
 
+			startupStage = "game graphics and resources";
 			// Initialize embedded resources.
 			embed.png_numbers = xx::LoadTexture(embeds::png::numbers);
 			RGBA8 white = RGBA8_White;
@@ -1163,6 +1198,10 @@ namespace xx {
 		} catch (...) {
 			// Only a confirmed device removal turns a rendering error into a process exit code.
 			if (SUCCEEDED(deviceStatus)) throw;
+		}
+		if (FAILED(deviceStatus) && startupError.empty()) {
+			startupStage = "Direct3D 12 runtime";
+			startupError = std::format("D3D12 device was removed (HRESULT 0x{:08X})", UINT(deviceStatus));
 		}
 		return deviceStatus;
 	}
