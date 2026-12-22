@@ -4,6 +4,7 @@
 #include "xx_gamebase.h"
 #include "xx_capture.h"
 #include "xx_console.h"
+#include "xx_bmtext.h"
 #include <typeinfo>
 
 #ifdef _WIN32
@@ -11,6 +12,20 @@
 #endif
 
 namespace xx {
+
+    struct GameBase::FPSOverlay {
+        BMText text;
+        Shader_QuadData background;
+        double sampleStart{};
+        int32_t frames{}, value{ -1 };
+
+        void SetValue(int32_t value_) {
+            value = value_;
+            text.SetText(value < 0 ? "FPS: --" : std::format("FPS: {}", value));
+            text.SyncDraw();
+            background.Fill({ 0, 0, 1, 1 }, { 8, 8 }, text.size + XY{ 16, 8 }, 0, { 0, 0, 0, 192 });
+        }
+    };
 
 #ifdef _WIN32
     namespace {
@@ -298,6 +313,7 @@ namespace xx {
 	}
 
 	GameBase::~GameBase() {
+		fpsOverlay.reset();
 		console.Reset();       // release console nodes before the engine members go away
         ShutdownCapture();
         DXShutdown();
@@ -790,6 +806,63 @@ namespace xx {
 		else console->Show();
 	}
 
+    void GameBase::UpdateFPSOverlay() {
+        if (!showFPS) {
+            if (fpsOverlay) fpsOverlay->sampleStart = 0;
+            return;
+        }
+        if (!fpsOverlay) {
+            constexpr auto chars = U" FPS:0123456789-"sv;
+            auto font = uiDefaults.font;
+            if (!font || !std::all_of(chars.begin(), chars.end(), [&](char32_t c) { return font->Get(c); })) {
+#ifdef _WIN32
+                font.Emplace()->FillSystemFont(24, chars, L"Consolas");
+#else
+                return;
+#endif
+            }
+            fpsOverlay = std::make_unique<FPSOverlay>();
+            fpsOverlay->text.bmf = std::move(font);
+            fpsOverlay->text.fontSize = 20;
+            fpsOverlay->text.pos = { 16, 12 };
+            fpsOverlay->text.anchor = 0;
+            fpsOverlay->SetValue(-1);
+        }
+        auto& overlay = *fpsOverlay;
+        auto now = PlatformTime();
+        if (!overlay.sampleStart) {
+            overlay.sampleStart = now;
+            overlay.frames = 0;
+        } else {
+            ++overlay.frames;
+            auto elapsed = now - overlay.sampleStart;
+            if (elapsed >= .25) {
+                auto fps = static_cast<int32_t>(std::lround(overlay.frames / elapsed));
+                if (fps != overlay.value) overlay.SetValue(fps);
+                overlay.frames = 0;
+                overlay.sampleStart = now;
+            }
+        }
+    }
+
+    void GameBase::DrawFPSOverlay() {
+        if (!showFPS || !fpsOverlay) return;
+        // Overlay rendering starts from a known 2D state, including after custom 3D renderers.
+        ShaderEnd();
+        DXBindBackBuffer();
+        Viewport();
+        DX12SetDepth(false, false);
+        DXSetScissorEnabled(false);
+        auto previousBlend = blend;
+        blend = { BlendFactor::One, BlendFactor::OneMinusSrcAlpha, BlendOp::Add };
+        DXSetBlend(blend);
+        *Quad().Alloc(whiteTex.tex.pointer, 1, QuadMode::Normal, QuadAnchorMode::TopLeft) = fpsOverlay->background;
+        fpsOverlay->text.DrawCached();
+        ShaderEnd();
+        blend = previousBlend;
+        DXSetBlend(blend);
+    }
+
 	void GameBase::HandleKey(int32_t key_, int32_t action_, int32_t mods_) {
 		if (key_ < 0 || key_ > GLFW_KEY_LAST) return;
 		UpdateUILayout();
@@ -807,6 +880,10 @@ namespace xx {
 				}
 				return;
 			}
+		}
+		if (defaultFPSKey && key_ == defaultFPSKey) {
+			if (action_ == GLFW_PRESS) showFPS = !showFPS;
+			return;
 		}
 		if (defaultCaptureKey && key_ == defaultCaptureKey) {
 			if (action_ == GLFW_PRESS) {
@@ -1262,8 +1339,10 @@ namespace xx {
         Update();
         if (console) console->Update();
         UpdateUILayout();
+        UpdateFPSOverlay();
         Draw();
         if (console) console->Draw();       // in-game console, above the scene
+        DrawFPSOverlay();
         SetMousePointerVisible(!uiCursor.tex);
         if (uiCursor.tex) {
             Quad().DrawFrame(uiCursor, mousePos, scale);

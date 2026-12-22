@@ -727,7 +727,14 @@ namespace xx {
             ScreenToClient(impl->hwnd, &point);
             RECT rect{};
             GetClientRect(impl->hwnd, &rect);
-            if (PtInRect(&rect, point)) SetCursor(visible ? LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)) : nullptr);
+            if (PtInRect(&rect, point)) {
+                // Use the same cursor selection as mouse input so native hooks can
+                // supply a shape without an arrow being shown during every Present.
+                if (visible)
+                    SendMessageW(impl->hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(impl->hwnd), MAKELPARAM(HTCLIENT, 0));
+                else
+                    SetCursor(nullptr);
+            }
         }
     }
 

@@ -591,7 +591,18 @@ void Simulation::observe() {
 }
 
 bool Simulation::tick(double dt) {
-    dt = clamp(dt, .0004, .051);
+    pendingTime += max(0., dt);
+    bool changed = false;
+    // Avoid losing a tick when frame deltas sum to a tick boundary with rounding error.
+    while (pendingTime + 1e-12 >= updateInterval) {
+        pendingTime -= updateInterval;
+        changed |= update();
+    }
+    return changed;
+}
+
+bool Simulation::update() {
+    constexpr double dt = updateInterval;
     time += dt;
     observe();
     if (dirtyFor <= 0 && shakeTime <= 0 && !busy() && servo <= 0 && viewChange <= 0 && settling >= 1) return false;

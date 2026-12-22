@@ -8,6 +8,76 @@ void require(bool ok, char const* what) {
     if (!ok) throw std::runtime_error(what);
 }
 
+void fixedUpdates(cake::Set const& set) {
+    using namespace cake;
+    Simulation expected(set.spoon), actual(set.spoon);
+    expected.resize(1280, 800);
+    actual.resize(1280, 800);
+    while (!expected.load() || !actual.load())
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+    auto compare = [&] {
+        require(actual.time == expected.time, "logic update count depends on render rate");
+        require((actual.tray - expected.tray).length() == 0 && actual.compression == expected.compression &&
+                    actual.shear == expected.shear && actual.warp == expected.warp &&
+                    actual.ripple == expected.ripple && actual.settle == expected.settle,
+                "cake physics depends on render rate");
+        for (size_t i = 0; i < actual.pos.size(); ++i)
+            require((actual.pos[i] - expected.pos[i]).length() == 0, "cake sway depends on render rate");
+        require(actual.camera.az == expected.camera.az && actual.camera.el == expected.camera.el &&
+                    actual.camera.zoom == expected.camera.zoom,
+                "camera depends on render rate");
+        require(actual.phase == expected.phase && actual.pressure == expected.pressure &&
+                    (actual.spoon.p - expected.spoon.p).length() == 0 && actual.spoon.rot == expected.spoon.rot &&
+                    actual.spoon.roll == expected.spoon.roll && actual.spoon.slant == expected.spoon.slant,
+                "spoon animation depends on render rate");
+    };
+    auto advance = [&](int fps) {
+        for (int i = 0; i < fps; ++i)
+            actual.tick(1. / fps);
+        for (int i = 0; i < 120; ++i)
+            expected.tick(1. / 120);
+        compare();
+    };
+
+    require(!actual.tick(0) && !actual.tick(-1) && !actual.tick(1. / 240) && actual.time == 0,
+            "partial frame advanced logic");
+    require(actual.tick(1. / 240) && actual.time == 1. / 120, "partial frame time was lost");
+    expected.tick(1. / 120);
+    compare();
+
+    for (int fps : {15, 30, 60, 120, 144, 240, 1000, 10000}) {
+        for (auto s : {&expected, &actual}) {
+            s->reset();
+            s->down(420, 510, false);
+            s->move(640, 570);
+        }
+        advance(fps);
+        for (auto s : {&expected, &actual}) {
+            s->release(640, 570);
+            s->space();
+            s->arrows(2, 1);
+            s->magnify(1.5);
+        }
+        advance(fps);
+        for (auto s : {&expected, &actual}) {
+            s->setMode(Mode::Scoop);
+            s->move(704, 344);
+        }
+        advance(fps);
+    }
+
+    // A long render frame must retain changes even when its last logic update is idle.
+    expected.reset();
+    actual.reset();
+    require(actual.tick(5), "catch-up updates lost render invalidation");
+    for (int i = 0; i < 600; ++i)
+        expected.tick(1. / 120);
+    compare();
+    require(!actual.tick(1. / 120), "settled simulation did not become idle");
+    std::puts("120 Hz logic checks passed (15-10000 render FPS and frame stalls)");
+}
+
 void interactions(cake::Set const& set) {
     using namespace cake;
     Simulation s(set.spoon);
@@ -131,6 +201,7 @@ int main() try {
     cut = model.carve({-.174, 1.6, -.195}, {.8, 0, .6}).value();
     check(cut.remaining, 102298, 204592, .33631790041);
     check(cut.piece, 8462, 16920, .31532255597);
+    fixedUpdates(set);
     interactions(set);
     return 0;
 } catch (std::exception const& e) {

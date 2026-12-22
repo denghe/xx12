@@ -165,11 +165,13 @@ namespace xx {
         int32_t consoleToggleMods{ GLFW_MOD_CONTROL | GLFW_MOD_SHIFT };
         bool consoleToggleDown{};                              // the shortcut key is currently held
         // Set any shortcut to 0 to disable it. Windows reserves F12 for the debugger.
+        int32_t defaultFPSKey{ GLFW_KEY_F8 };
         int32_t defaultCaptureKey{ GLFW_KEY_F9 };
         int32_t defaultVSyncKey{ GLFW_KEY_F10 };
         int32_t defaultHDRKey{ GLFW_KEY_F11 };
         bool captureRequested{};                               // set on key press, consumed before DXPresent()
         bool reportOutputChange{};                             // report the actual mode after DXRefreshOutput()
+        bool showFPS{};                                        // Top-left render FPS overlay, toggled by F8.
 
         void ShowConsole();
         void HideConsole();
@@ -344,6 +346,10 @@ namespace xx {
         // ...
 
     private:
+        struct FPSOverlay;
+        std::unique_ptr<FPSOverlay> fpsOverlay;
+        void UpdateFPSOverlay();
+        void DrawFPSOverlay();
         bool updatingUILayout{};
         friend struct Node;
         List<Weak<Node>> uiWindowParents;

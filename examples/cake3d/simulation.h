@@ -31,11 +31,14 @@ struct Action {
 };
 
 struct Simulation {
+    static constexpr double updateInterval = 1. / 120;
+
     explicit Simulation(Mesh const& spoonMesh);
     ~Simulation();
     Simulation(Simulation const&) = delete;
     Simulation& operator=(Simulation const&) = delete;
     bool load();
+    // Accumulate render-frame time and run complete 120 Hz logic updates.
     bool tick(double dt);
     void resize(double w, double h);
     void setMode(Mode m);
@@ -89,6 +92,7 @@ struct Simulation {
     Vec dest, pv;
     double cVel{}, sVel{}, wVel{}, shakeTime{}, accumulator{}, settling{}, phaseTime{}, servo{}, dirtyFor{},
         viewChange{};
+    double pendingTime{};
     bool held{};
     std::optional<Vec> hover;
     std::optional<Pose> aim;
@@ -97,6 +101,7 @@ struct Simulation {
     void help(std::wstring_view text = {});
     void knock(double x);
     void impulse(Vec axis, double strength);
+    bool update();
     void physics(double dt);
     void applySway();
     Vec direction(double side) const;

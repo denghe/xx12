@@ -186,13 +186,14 @@ Run `build\examples\hello\hello.exe`:
 | `--bmtext-bench` | Stress test drawing every baked glyph × 100 via `ui` `xx::Label` batching |
 
 ### Default Shortcuts
+- **`F8`** shows or hides render FPS in the top-left corner (refreshed every 0.25 seconds).
 - **`F9`** saves the DX12 backbuffer beside the executable (`.jxr` in HDR, `.png` in SDR) and copies an SDR image to the clipboard.
 - **`F10`** toggles VSync.
 - **`F11`** switches the game between HDR and SDR. The game uses SDR when HDR is unavailable. The Windows display setting stays unchanged.
 - **`Ctrl+Shift+Tab`**: Toggle the in-game console.
 - **`Esc`**: Return to the main menu / exit from the main menu.
 
-Set `GameBase::defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it.
+Set `GameBase::defaultFPSKey`, `defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it.
 
 ---
 

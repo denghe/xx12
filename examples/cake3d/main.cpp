@@ -267,11 +267,6 @@ struct Game final : xx::GameBase {
                                                                              : IDC_HAND;
         SetCursor(hud->hidden() ? nullptr : LoadCursorW(nullptr, shape));
     }
-    void Delay() override {
-        // GameBase restores the system arrow after drawing its own UI.
-        if (ready && tracking && focused && !console->visible) setCursor();
-    }
-
     void Update() override {
         if (toggleScreen) {
             toggleScreen = false;
