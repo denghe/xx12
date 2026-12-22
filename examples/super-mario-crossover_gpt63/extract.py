@@ -121,13 +121,18 @@ def timeline(s):
             label = b.rstrip(b"\0").decode()
         elif tag == 28:
             layers.pop(word(b), None)
-        elif tag == 26:
-            flags, depth = b[0], word(b, 1)
+        elif tag in (26, 70):
+            # PlaceObject3 in these timelines adds filter lists after the name.
+            assert tag == 26 or b[1] == 1
+            offset = 2 if tag == 70 else 1
+            flags, depth = b[0], word(b, offset)
             ref, mat = layers.get(depth, (0, (1,1,0,0)))
             if flags & 2:
-                ref = word(b, 3)
+                ref = word(b, offset+2)
             if flags & 4:
-                mat = Bits(b, 5 if flags & 2 else 3).matrix()
+                bits = Bits(b, offset + (4 if flags & 2 else 2))
+                mat = bits.matrix()
+                assert not any(bits.skew)
             layers[depth] = ref, mat
         elif tag == 1:
             frames.append((label, [layers[k] for k in sorted(layers)]))
@@ -145,14 +150,16 @@ for tag, s in game:
     bits.coords(4)
     p = bits.offset()
     layers = []
-    while p != -1:
-        for _ in range(s[p]):
-            p += 1
+    # Follow StateNewStyles. Some sections have a single bitmap
+    # fill without a preceding 0xffff entry (e.g. the second platform tile).
+    while True:
+        count = s[p]
+        p += 1
+        for _ in range(count):
             if s[p] == 0:
-                p += 3
+                p += 4
                 continue
-            if s[p] not in range(64,68):
-                break
+            assert s[p] in range(64,68), (word(s),p)
             ref = word(s, p+1)
             bits = Bits(s, p+3)
             a, d, x, y = bits.matrix()
@@ -163,19 +170,52 @@ for tag, s in game:
                     ref = -ref
                     images[ref] = im.transpose(Image.Transpose.TRANSPOSE)
                 layers.append((ref, (a/20,d/20,x,y)))
-            p = bits.offset()-1
-        # DefineShape2 uses new fill styles for each additional bitmap.
-        p = s.find(bytes.fromhex("0243ffff"), p+1)
+            p = bits.offset()
+        bits = Bits(s, p+1+5*s[p])
+        fill, line = bits.read(4), bits.read(4)
+        while True:
+            if bits.read():
+                straight = bits.read()
+                n = bits.read(4)+2
+                if not straight:
+                    bits.read(4*n)
+                elif bits.read():
+                    bits.read(2*n)
+                else:
+                    bits.read(n+1)
+                continue
+            flags = bits.read(5)
+            if flags & 1:
+                bits.coords(2)
+            for mask, n in ((2,fill),(4,fill),(8,line)):
+                if flags & mask:
+                    bits.read(n)
+            if not flags or flags & 16:
+                break
+        if not flags:
+            break
+        p = bits.offset()
     if layers:
         shapes[word(s)] = layers
 
 
 def parts(i, frame=0, mat=(1,1,0,0), overrides=None):
-    if i in (658,660,1317):  # collision rectangles
+    if i in (658,660,1317) or frame == -1:  # collision rectangles
         return
     a, d, x, y = mat
     if i in images:
         img = images[i]
+        # Bill's three slide bitmaps use 175% scaling. The projector
+        # snaps the two shape edges independently and samples from the left.
+        if i in (1153,1172,1183) and a==d==1.75:
+            ox,oy = round(x),round(y)
+            w,h = round(x+img.width*a)-ox,round(y+img.height*d)-oy
+            scaled = Image.new("RGBA",(w,h))
+            for row in range(h):
+                for col in range(w):
+                    scaled.putpixel((col,row),img.getpixel((int(col/a),int(row/d))))
+            yield scaled,ox,oy
+            return
         w, h = round(img.width*abs(a)), round(img.height*abs(d))
         if w and h:
             img = img.resize((w,h), Image.Resampling.NEAREST)
@@ -208,15 +248,15 @@ def flatten(*args, **kwargs):
     return im, x, y
 
 
-def glyphs():
+def glyphs(font=46):
     # The embedded Emulogic font uses straight edges on a 2560-unit grid.
-    data = next(s for tag, s in outer if tag == 75 and word(s) == 46)
+    data = next(s for tag, s in outer if tag == 75 and word(s) == font)
     p = 7 + data[4]
     count = word(data, p-2)
     offsets = struct.unpack_from(f"<{count+1}I", data, p)
     for i in range(count):
         code = word(data, p + offsets[-1] + 2*i)
-        if not 33 <= code <= 90:
+        if not (48 <= code <= 57 if font==47 else 33 <= code <= 90):
             continue
         b = Bits(data, p + offsets[i])
         fill, line = b.read(4), b.read(4)
@@ -248,46 +288,187 @@ def glyphs():
                         b.read(n)
         img = Image.new("RGBA", (16, 16))
         for row in range(8):
-            cy = (row - 6)*2560
+            cy = (row - (7 if font==47 else 6))*2560
             cuts = [x + (cy-y)*dx/dy for x,y,dx,dy in edges if 0 <= (cy-y)/dy < 1]
             for col in range(8):
                 if sum(c < (col + .5)*2560 for c in cuts) % 2:
                     img.paste("white", (col*2, row*2, col*2+2, row*2+2))
+        if font==47:
+            # DefineFont3 advance values use 1/20 em units.
+            advance = word(data,p+offsets[-1]+2*count+6+2*i)//1280
+            img = img.crop((0,0,advance,16))
         yield code, img
+
+
+def geometry():
+    # The two invisible symbols are 8x8 rectangles with a top-left pivot.
+    for ref in (657,659):
+        shape = next(s for t,s in game if t in (2,22,32,83) and word(s)==ref)
+        assert Bits(shape,2).coords(4) == (0,160,0,160)
+
+    def rect(i, action, power=1, kind=658):
+        label = f"{action}_{power}" if action and power else action
+        frame = next(v for l,v in clips[i] if l==label)
+        sx,sy,x,y = dict(frame)[kind]
+        return '{' + ','.join(f"{n:.3f}f" for n in (x,y,x+8*sx,y+8*sy)) + '}'
+
+    with Path("swf_geometry.h").open("w") as out:
+        print("// Generated by extract.py from the inner SWF. Coordinates relative to the sprite pivot.", file=out)
+        print("#pragma once", "namespace smc::swf {", "struct Rect { float left,top,right,bottom; };", sep="\n", file=out)
+        print("inline constexpr Rect levelExit =",rect(1616,"")+";",file=out)
+        for name,ref,label in [("pipeVertical",1615,"vertical"),("pipeHorizontal",1615,"horizontal"),
+                               ("shell",1456,"shell_1"),("squidSmall",1351,"smushed"),
+                               ("spineBall",1484,"ballStart"),("waveBeam",1239,"wave")]:
+            print("inline constexpr Rect",name,"=",rect(ref,label,0)+";",file=out)
+        # Ordered like Kind through FlyingFish and Weapon through Bomb.
+        for name, ids in [("enemies",[914,1456,1315,1456,1456,1469,1373,1351,1402,1344,1484,1356,1409,1373]),
+                          ("shots",[1524,1542,1535,1290,1283,1270,1239,1226])]:
+            values = [rect(i,"walkStart" if i==1484 else clips[i][0][0],0,660 if i==1226 else 658) for i in ids]
+            print("inline constexpr Rect", name+"[] = {\n    "+",\n    ".join(values)+"\n};",file=out)
+        labels = ["normal","weakChargeStart","strongChargeStart","fireStart","weakChargeFireStart","strongChargeFireStart"]
+        print("inline constexpr Rect plasma[] = {"+", ".join(rect(1270,l,0) for l in labels)+"};",file=out)
+        for name, items in [
+            ("standing", [(735,"stand"),(690,"stand"),(1194,"main"),(726,"stand"),(691,"stand"),(1195,"stand")]),
+            ("air", [(735,"jump"),(690,"jump"),(1194,"jumpStart"),(726,"jump"),(691,"jump"),(1195,"jump")]),
+            ("low", [(735,"crouch",2),(690,"stand"),(1194,"crouch"),(726,"crouch"),(691,"slide"),(1195,"ballStart")]),
+            ("bigMario", [(735,"stand",2),(735,"jump",2)])]:
+            print("inline constexpr Rect",name+"[] = {"+", ".join(rect(*args) for args in items)+"};",file=out)
+        for name,i,action in [("sword",690,"attackStart"),("thrustDown",690,"dwnThrustEnd"),
+                              ("thrustUp",690,"upThrustEnd"),("whip",726,"attackEnd"),("lowWhip",726,"crouchAttackEnd")]:
+            print("inline constexpr Rect",name+"[] = {"+", ".join(rect(i,action,p,660) for p in (1,2,3))+"};",file=out)
+        print("struct Placement { int x,y; bool left; };", file=out)
+        for name,root,ids in [("title",1662,[330,201,238,605,142,503]),("selection",656,[330,201,238,605,142,503]),
+                              ("names",656,[613,612,611,616,614,615])]:
+            placements = dict(clips[root][0][1])
+            print("inline constexpr Placement",name+"[] = {",file=out)
+            for ref in ids:
+                sx,sy,x,y = placements[ref]
+                assert abs(sx)==sy==1 and x==int(x) and y==int(y)
+                print("    {%d,%d,%s}," % (x,y,str(sx<0).lower()),file=out)
+            print("};",file=out)
+        print("}",file=out)
+
+
+def flash_frames(frames):
+    # REPL_COLOR columns from the playable AS classes. Each row corresponds
+    # to one pState. Simon's first key is 0x00000002, not opaque black.
+    inputs = {
+        "Mario": ("d82800 7b6601 fc9838", "d82800 7b6601 fc9838", "fcd8a8 d82800 fc9838"),
+        "Link": ("8ad901 974e00 ffa044", "b8b8f8 974e00 ffa044", "dc4316 974e00 ffa044"),
+        "Bill": ("19398b f83800 ffcec6", "0058f8 f83800 ffcec6", "ff0000 f83800 ffcec6"),
+        "Simon": ("- 522100 e79c21", "- 881400 ff9229", "- 000000 de3b3c"),
+        "MegaMan": ("000000 0070ec 00e8d8", "000000 0070ec 00e8d8", "000000 e82800 ddab30"),
+        "Samus": ("d82800 009400 fc9838", "d82800 009400 fcc4d8", "e40058 00b800 fcc4fc"),
+    }
+    common = ("00a800 fc9838 ffffff", "d82800 fc9838 ffffff", "000000 c84c0c fcbcb0")
+    outputs = {
+        "Simon": ("ffe7e7 b70000 f0f000", "ffffff 005d02 00ccff", "cdc3ff 004557 cb3dff"),
+        "MegaMan": ("b70000 ff9600 fffea1", "005d02 ff0000 ffffff", "006680 cb3dff cdc3ff")
+    }
+    starts = {"Mario":(31,62), "Link":(34,60), "Bill":(15,25), "BillLegs":(6,12),
+              "BillTorso":(), "Simon":(29,56), "MegaMan":(23,23), "MegaManHead":(8,13),
+              "MegaManHairOutline":(), "Samus":(35,70)}
+    for name, n, _, (im, dx, dy) in frames:
+        if name not in starts:
+            continue
+        hero = next(h for h in inputs if name.startswith(h))
+        power = sum(n>=start for start in starts[name])
+        keys = inputs[hero][power].split()
+        for phase, colors in enumerate(outputs.get(hero,common),1):
+            # Character.flash bumps any colliding output before updClone's
+            # sequential BitmapData.threshold replacements.
+            replace = {tuple(bytes.fromhex(src+"ff")):tuple((int(dst,16)+(dst in keys)).to_bytes(3,"big"))+(255,)
+                       for src,dst in zip(keys,colors.split()) if src!="-"}
+            copy = im.copy()
+            pixels = im.get_flattened_data() if hasattr(im,"get_flattened_data") else im.getdata()
+            copy.putdata([replace.get(pixel,pixel) for pixel in pixels])
+            yield name+"Flash"+str(phase), n, "", (copy,dx,dy)
+
+
+def enemy_effects(frames):
+    # Enemy.changeColor matrix columns for the red, green and blue mask
+    # pixels in each _flash cel. Enemy.flashWhite preserves source alpha.
+    palettes = [((255,150,0),(255,254,161),(183,0,0)),
+                ((255,0,0),(255,255,255),(0,134,3)),
+                ((0,116,197),(180,197,255),(0,0,0))]
+    for name,j,label,(im,x,y) in frames:
+        if name not in {"Goomba","Koopa","Piranha","Cheep","Bloopa","Spiney","HammerBro","Lakitu","Bowser"}:
+            continue
+        if label.endswith("_flash"):
+            for i,colors in enumerate(palettes,1):
+                table = dict(zip([(255,0,0),(0,255,0),(0,0,255)],colors))
+                mapped = im.copy()
+                mapped.putdata([(*table[(r,g,b)],a) if a else (0,0,0,0)
+                                for r,g,b,a in (im.get_flattened_data() if hasattr(im,"get_flattened_data") else im.getdata())])
+                yield name+"Hit"+str(i),j,label,(mapped,x,y)
+        else:
+            white = Image.new("RGBA",im.size,(255,255,180,255))
+            white.putalpha(im.getchannel("A"))
+            yield name+"White",j,label,(white,x,y)
 
 
 def graphics():
     frames = []
-    for i, name in symbols(game).items():
-        if i not in clips or i in (658,660,1317,656,1658,1662,1721,1731,1732):
+    symbols_to_draw = symbols(game)
+    symbols_to_draw.update({330:"SelMario", 201:"SelLink", 238:"SelBill", 605:"SelSimon",
+                            142:"SelMega", 503:"SelSamus", 28:"Candle", 609:"Triangle",
+                            1582:"BarFlame", 649:"HudCoin", 1646:"Portrait", 1649:"Times", 1731:"Logo"})
+    for i, name in symbols_to_draw.items():
+        if i not in clips or i in (658,660,1317,656,1658,1662,1721,1732):
             continue
         for j, (label, _) in enumerate(clips[i]):
             override = {}
-            if i == 691 and j >= 23:
-                override[73] = 13
+            if i in (142,691):
+                # AS removes the head during teleport (parked at x=49).
+                override[73] = -1
+                for ref, mat in clips[i][j][1]:
+                    if ref == 73:
+                        frames.append((name+"Anchor", j, "", (Image.new("RGBA",(1,1)), *map(round,mat[2:]))))
             if i == 1194:
                 power = int(j >= 15) + int(j >= 25)
                 override = {1141: 6*power, 1131: power}
             if value := flatten(i, j, overrides=override):
                 frames.append((name, j, label, value))
-    for power in range(3):
-        for j in range(8):
-            override = {1141: power*6+(j%3+2 if j < 6 else 0), 1152: 5+j if j < 6 else j-5}
-            frames.append(("BillRun", power*8+j, "", flatten(1194, [0,15,25][power], overrides=override)))
-        if power == 1:
-            for j in range(23):
-                frames.append(("Helmet", j, "", flatten(691, j, overrides={73:8})))
+    geometry()
+    for j in (0,2,4):
+        im,dx,dy = flatten( next(i for i,name in symbols(game).items() if name=="SamusShot"), j)
+        frames.append(("BeamUp",j,"",(im.transpose(Image.Transpose.ROTATE_90),dy,-dx-im.width)))
+    frames.append(("Lives",0,"",flatten(655)))
+    frames.append(("HudTimes",0,"",flatten(651)))
+    # MessageBox.setUpBackground + MessageBoxTitleContainer.setUpText.
+    title = flatten(1724)[0]
+    w, h = title.width + 2*13 - 2, title.height + 2*10
+    panel = Image.new("RGBA",(w+4,h+4))
+    for ref,rect in [(1663,(2,2,w+2,h+2)),(1708,(2,0,w+2,2)),(1708,(0,2,2,h+2)),
+                     (617,(w+2,2,w+4,h+2)),(617,(2,h+2,w+2,h+4))]:
+        data = next(s for t,s in game if t==2 and word(s)==ref)
+        bits = Bits(data,2)
+        bits.coords(4)
+        p = bits.offset()
+        assert data[p:p+2] == bytes([1,0])
+        panel.paste(tuple(data[p+2:p+5])+(255,),rect)
+    corner = flatten(1707)[0]
+    for x in (6,w-corner.width):
+        for y in (6,h-corner.height):
+            panel.alpha_composite(corner,(x,y))
+    panel.alpha_composite(title,(13,10))
+    frames.append(("TitlePanel",0,"",(panel,-panel.width//2,-panel.height//2)))
     for i in (34,143,202,239,331,606):
         frames.append(("Island", [34,143,202,239,331,606].index(i), "", flatten(i)))
     frames.extend([("Title",0,"",flatten(1660)), ("Clouds",0,"",flatten(13)),
                    ("Clouds",1,"",flatten(14)), ("Pixel",0,"",(Image.new("RGBA",(1,1),"white"),0,0))])
     for code, img in glyphs():
         frames.append(("Font",code,"",(img,0,0)))
-    atlas = Image.new("RGBA",(2048,2048))
+    for code, img in glyphs(47):
+        frames.append(("ScoreFont",code-48,"",(img,0,0)))
+    atlas = Image.new("RGBA",(2048,4096))
     x = y = height = 0
     packed = {}
     with (assets/"frames.txt").open("w") as f:
-        for name, j, label, (im,dx,dy) in sorted(frames, key=lambda v: -v[-1][0].height):
+        ordered = sorted(frames, key=lambda v: -v[-1][0].height)
+        ordered.extend(flash_frames(ordered.copy()))
+        ordered.extend(enemy_effects(frames))
+        for name, j, label, (im,dx,dy) in ordered:
             key = im.size, im.tobytes()
             if key not in packed:
                 if x+im.width > atlas.width:
