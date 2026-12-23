@@ -32,7 +32,8 @@ if(WIN32)
 endif()
 target_link_libraries(hitmans_game PUBLIC xx12::xx12)
 target_compile_features(hitmans_game PUBLIC cxx_std_23)
-add_executable(hitmans_gpt63 WIN32 main.cpp)
+add_executable(hitmans_gpt63 WIN32 main.cpp resources.rc)
+set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/game.ico")
 target_link_libraries(hitmans_gpt63 PRIVATE hitmans_game)
 add_custom_command(TARGET hitmans_gpt63 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets"
