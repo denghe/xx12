@@ -22,14 +22,14 @@ int Game::bestScore() const {
 }
 
 Button Game::buttonAt(float x, float y) const {
-    if (x < 0 || x >= 320 || y < 0 || y >= 240) return Button::None;
+    if (x < 0 || x >= 480 || y < 0 || y >= 270) return Button::None;
     if (scene == Scene::Logo || (scene == Scene::End && frame == 60)) return Button::Skip;
-    if (scene == Scene::Menu && frame == 10 && x >= 116.2f && x < 196.2f) {
-        if (y >= 111 && y < 127) return Button::Single;
-        if (y >= 127.75f && y < 143.75f) return Button::Double;
-        if (y >= 144.5f && y < 160.5f) return Button::Help;
+    if (scene == Scene::Menu && frame == 10 && x >= 150 && x < 330) {
+        if (y >= 126 && y < 156) return Button::Single;
+        if (y >= 163 && y < 193) return Button::Double;
+        if (y >= 200 && y < 230) return Button::Help;
     }
-    if (scene == Scene::Instructions && x >= 220 && x < 290 && y >= 194.95f && y < 214.95f)
+    if (scene == Scene::Instructions && x >= 190 && x < 290 && y >= 242 && y < 264)
         return Button::Back;
     return Button::None;
 }
@@ -42,6 +42,23 @@ void Game::enter(Scene next) {
     if (next == Scene::Over) newRecord = false;
 }
 
+void Game::update120(Input input) {
+    if (input.release != Button::None) queuedRelease = input.release;
+    timeline = phase == 0;
+    phase = (phase+1) % stepsPerFrame;
+    stepSize = 1.f / stepsPerFrame;
+    if (timeline) {
+        input.release = queuedRelease;
+        queuedRelease = Button::None;
+        step(input);
+    } else {
+        sounds.clear();
+        // The transition into Play only sets up the scene. Start simulating
+        // on its first full timeline frame, like the original game.
+        if (scene == Scene::Play && frame > 1) play(input);
+    }
+}
+
 // CGLOBAL.update and the child MovieClips. The counter is 1-based, as in
 // _currentframe. Entering a root frame doesn't call its update until next tick.
 void Game::step(Input const& input) {
@@ -50,6 +67,12 @@ void Game::step(Input const& input) {
     sounds.clear();
     switch (scene) {
     case Scene::Logo:
+        if (waitForStart) {
+            if (input.release == Button::Skip) {
+                enter(Scene::Menu);
+            }
+            break;
+        }
         if (input.release == Button::Skip && frame < 20) frame = 20;
         if (frame >= 50) enter(Scene::Menu);
         break;
@@ -108,6 +131,8 @@ void Game::loadLevel() {
     loadedAt = tick;
     gameTime = appeared = spawnDelay = endTimer = overTimer = kingTime = stopTime = 0;
     pauseFrame = lossFrame = 0;
+    warnIndex = -1;
+    warnTime = 0;
     baseLost = false;
     item.time = 0;
     int layout = (level-1) % 35;
@@ -137,11 +162,11 @@ void Game::loadLevel() {
 }
 
 void Game::play(Input const& input) {
-    if (overTimer && !lossFrame) {
+    if (timeline && overTimer && !lossFrame) {
         lossFrame = 1;
         return;
     }
-    if (lossFrame) ++lossFrame;
+    if (timeline && lossFrame) ++lossFrame;
     bool pressed = input.pause && !lastPause;
     if (!lossFrame) lastPause = input.pause;
     if (!pauseFrame && pressed && !overTimer) {
@@ -149,12 +174,12 @@ void Game::play(Input const& input) {
         return;
     }
     if (!pauseFrame) updateAll(input);
-    if (lossFrame >= 60) { enter(Scene::Over); return; }
-    if (endTimer >= 500) { enter(Scene::Count); return; }
+    if (timeline && lossFrame >= 60) { enter(Scene::Over); return; }
+    if (timeline && endTimer >= 500) { enter(Scene::Count); return; }
     // showAll is an AS simulation step: explosions and the wall recovery
     // continue even while paused. It must not depend on Draw being called.
     showAll();
-    if (pauseFrame) {
+    if (pauseFrame && (timeline || pressed)) {
         if (pauseFrame == 4) pauseFrame = 0;
         else if (pressed) pauseFrame = 4;
         else pauseFrame = std::min(3,pauseFrame+1);

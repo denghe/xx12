@@ -11,6 +11,20 @@
 #include <vector>
 
 namespace hit {
+inline constexpr int updateHz = 120;
+inline constexpr int movieHz = 30;
+inline constexpr int movieSteps = updateHz / movieHz;
+
+struct UpdateClock {
+    double remainder{};
+    int advance(double elapsed) {
+        remainder += std::min(std::max(elapsed, 0.0), 1.0) * updateHz;
+        int steps = int(remainder + 1e-9);
+        remainder -= steps;
+        return steps;
+    }
+};
+
 struct Clip;
 struct V;
 using Args = std::initializer_list<V>;
@@ -97,6 +111,7 @@ struct Clip : Placement {
     double sx=1,sy=1,rotation{};
     int volume=100,pan=0;
     void matrix(Matrix const& mat);
+    bool atLabel(std::string const& label) const;
     void seek(int number, bool play);
     void remove();
     void buttonState(int state);
@@ -115,9 +130,23 @@ extern bool lowQuality;
 extern Clip* hover;
 void init(std::filesystem::path const& assets);
 void tick();
+// One fixed 120 Hz simulation update. The SWF callbacks/timeline advance at
+// their original 30 Hz cadence inside this function.
+bool tick120();
 void pointer(double x,double y,bool down);
 void seed(unsigned value);
 void loadArt(std::filesystem::path const& path);
 void render();
-extern uint32_t pixels[480][640];
+void render(float alpha);
+void snapshot();
+inline constexpr int renderScale = 6;
+inline constexpr int renderWidth = 640 * renderScale;
+inline constexpr int renderHeight = 480 * renderScale;
+extern uint32_t pixels[renderHeight][renderWidth];
+struct RenderState {
+    Matrix matrix;
+    Color color;
+    int frame{}, generation{}, ratio{};
+};
+extern std::unordered_map<Clip*,RenderState> previousStates;
 }

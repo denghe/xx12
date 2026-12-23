@@ -2,6 +2,7 @@
 // and death functions rather than writing checkpoint or enemy-count variables.
 function waveRecord() {
     if(mc._currentframe<1 || mc.getBytesTotal()<=10) return;
+    pump();
     clock++;
     if(clock==10) mc.gotoAndStop("level1");
     if(clock<351) return;
@@ -21,7 +22,7 @@ function waveRecord() {
     if(cp<11 && step%190==100) {
         var count=0;
         for(var i=1;i<=g.total_kids;i++) if(g["kid"+i]!=undefined) count++;
-        report("f"+cp,[mc._currentframe,g.checkpoint,g.kills_goal,g._x,count].join(","),true);
+        capture("f"+cp,[mc._currentframe,g.checkpoint,g.kills_goal,g._x,count].join(","));
         for(var i=1;i<=g.total_kids;i++) {
             var k=g["kid"+i];
             if(k!=undefined) {
@@ -31,8 +32,8 @@ function waveRecord() {
         }
     }
     if(step==2220) {
-        report("f11",mc._currentframe,true);
+        capture("f11",mc._currentframe);
     }
-    if(step==2230) report("done",clock,false);
+    if(step==2230) sendReport("done",clock);
 }
 onEnterFrame=waveRecord;

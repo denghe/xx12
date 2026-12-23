@@ -123,11 +123,13 @@ with (out/'art.bin').open('wb') as art:
             data=resvg_py.svg_to_bytes(svg_string=ET.tostring(s,encoding='unicode'),zoom=21)
             save(id,ratio,-x,-y,w,h,21,data)
     # SWF declares device fonts without outlines. Use installed bold Arial for the digit fields.
+    # Samples at 12x logical resolution so the 4K renderer has source pixels to spare.
     for id,size,color in [(1616,51,'red'),(1751,20,'yellow')]:
-        font=ImageFont.truetype('arialbd.ttf',size*2)
+        k=12
+        font=ImageFont.truetype('arialbd.ttf',size*k)
         for d in range(10):
-            w=round(font.getlength(str(d)));im=Image.new('RGBA',(w,size*3));ImageDraw.Draw(im).text((0,0),str(d),fill=color,font=font)
-            buf=BytesIO();im.save(buf,format='PNG');save(5000+id,d,0,0,w/2,size*1.5,2,buf.getvalue())
+            w=round(font.getlength(str(d)));im=Image.new('RGBA',(w,size*3*k//2));ImageDraw.Draw(im).text((0,0),str(d),fill=color,font=font)
+            buf=BytesIO();im.save(buf,format='PNG');save(5000+id,d,0,0,w/k,size*1.5,k,buf.getvalue())
 for src in sorted((work/'sounds').glob('*')):
     id=int(src.stem.split('_')[0]);
     if id>0: encode(src,id)

@@ -635,6 +635,8 @@ static V as_f_Juggle1Setup(V self, Args args) {
 
 static V as_f_CallJuggle1(V self, Args args) {
     V v_u_kid = arg(args, 0);
+    // Both boss intros must finish to release input and run wave callbacks.
+    if (v_u_kid.obj && v_u_kid.obj->atLabel("intro")) return {};
     as_f_Juggle1Setup(game, {v_u_kid});
     call(v_u_kid, "gotoandstop", {V("juggle1")});
     return {};

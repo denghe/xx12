@@ -7,7 +7,10 @@ namespace {
 using namespace xx;
 struct Game final : GameBase, hit::Audio {
     Texture stage;
-    double elapsed{};
+    UINT mipLevels{};
+    hit::UpdateClock clock;
+    double lastUpdate{};
+    uint64_t fixedUpdates{};
     float limit{};
     std::ofstream trace;
     std::unordered_map<int,Shared<SoundSource>> sounds;
@@ -68,8 +71,13 @@ struct Game final : GameBase, hit::Audio {
     ~Game() override { hit::audio=nullptr; stopAll(); if (master) master->DestroyVoice(); }
     void Init() override {
         title="Dad 'n Me";
-        designSize=windowSize={640,480};
-        clearColor={0,0,0,255}; outputConfig.vsync=true;
+        designSize={640,480};
+        int screenW=GetSystemMetrics(SM_CXSCREEN),screenH=GetSystemMetrics(SM_CYSCREEN);
+        int windowScale=std::clamp(std::min(screenW/640,(screenH-96)/480),1,4);
+        windowSize=designSize*float(windowScale);
+        clearColor={0,0,0,255};
+        outputConfig.vsync=true;
+        outputConfig.maxFrameRate=0.f; // No engine-side cap; VSync is the only presentation limiter.
     }
     void GfxInit() override {
         if (SUCCEEDED(XAudio2Create(&engine)) && SUCCEEDED(engine->CreateMasteringVoice(&master))) master->GetVoiceDetails(&output);
@@ -81,9 +89,12 @@ struct Game final : GameBase, hit::Audio {
         // Decode both layers before either music voice starts.
         if (master) for (int id:{41,42}) sounds[id]=TryLoadSoundSource("assets/audio/"+std::to_string(id)+".opus");
         hit::init(dir/"assets");
+        hit::snapshot();
         hit::render();
-        stage=xx::LoadTexture(hit::pixels,640,480,TextureFormat::RGBA8);
+        mipLevels=std::bit_width(UINT(std::max(hit::renderWidth,hit::renderHeight)));
+        stage=xx::LoadTexture(hit::pixels,hit::renderWidth,hit::renderHeight,TextureFormat::RGBA8,mipLevels);
         stage.SetParm(TextureFilter::Linear);
+        lastUpdate=PlatformTime();
     }
     void Update() override {
         if (keyboard[GLFW_KEY_ESCAPE] || (limit>0 && time>=limit)) { running=false; return; }
@@ -92,21 +103,30 @@ struct Game final : GameBase, hit::Audio {
         hit::keys[37]=keyboard[GLFW_KEY_LEFT]; hit::keys[38]=keyboard[GLFW_KEY_UP];
         hit::keys[39]=keyboard[GLFW_KEY_RIGHT]; hit::keys[40]=keyboard[GLFW_KEY_DOWN];
         for (int k:{65,83,81}) hit::keys[k]=keyboard[k];
-        elapsed+=std::min(delta,.25f)*30;
-        if (elapsed>=1) {
-            do {
-                hit::tick(); elapsed-=1;
+        auto now=PlatformTime();
+        int steps=clock.advance(now-lastUpdate);
+        lastUpdate=now;
+        for (int i=0;i<steps;++i) {
+            ++fixedUpdates;
+            // Four 120 Hz presentation updates share one original 30 Hz
+            // script tick. The interpolated render below fills the motion
+            // between those script states without changing game speed.
+            if (hit::tick120()) {
                 if (trace.is_open()) {
                     auto d=get(hit::game,"dude1");
                     trace<<time<<' '<<hit::root.obj->frame<<' '<<get(d,"x").str()<<' '<<get(d,"y").str()
                          <<' '<<get(d,"_currentframe").str()<<' '<<get(hit::game,"combo_count").str()<<' '<<active.size()<<'\n';
                 }
-            } while (elapsed>=1);
-            stop(nullptr); hit::render(); stage.texture.Upload(hit::pixels,640*4);
+                stop(nullptr);
+            }
         }
+        float alpha = float(fixedUpdates % hit::movieSteps) / hit::movieSteps;
+        hit::render(std::clamp(alpha, 0.f, 1.f));
+        stage.texture.Upload(hit::pixels,hit::renderWidth*4);
+        stage.TryGenerateMipmap(mipLevels);
     }
     void Draw() override {
-        Quad().Draw(&stage,stage.Rect(),windowSize*.5f,.5f,scale);
+        Quad().Draw(&stage,stage.Rect(),windowSize*.5f,.5f,scale/float(hit::renderScale));
     }
 };
 }

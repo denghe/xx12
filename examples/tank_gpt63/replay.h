@@ -10,12 +10,15 @@ inline constexpr int replayShots[]{1,10,25,45,55,66,71,76,95,119,122,123,130,144
 inline void replayStep(Game& game) {
     int tick = game.tick+1;
     Input input{};
-    if (tick == 1) game.replayRandom = [](int f) {
-        if (f==1459) return .98;
-        if (f==1502) return .97;
-        if (f==1515 || f==1760) return .1;
-        return .5;
-    };
+    if (tick == 1) {
+        game.spawnWarning = false; // keep the original no-warning spawn timing for reference playback
+        game.replayRandom = [](int f) {
+            if (f==1459) return .98;
+            if (f==1502) return .97;
+            if (f==1515 || f==1760) return .1;
+            return .5;
+        };
+    }
     if (tick == 70) input.release = Button::Double;
     if (tick == 370) input.release = Button::Help;
     if (tick == 390) input.release = Button::Back;

@@ -18,10 +18,16 @@ namespace xx {
         Shader_QuadData background;
         double sampleStart{};
         int32_t frames{}, value{ -1 };
+        bool hdr{}, vsync{};
 
         void SetValue(int32_t value_) {
+            auto info = DXGetOutputInfo();
+            if (value_ >= 0 && value == value_ && hdr == info.hdrActive && vsync == info.vsync) return;
             value = value_;
-            text.SetText(value < 0 ? "FPS: --" : std::format("FPS: {}", value));
+            hdr = info.hdrActive;
+            vsync = info.vsync;
+            text.SetText(std::format("FPS: {}  HDR: {}  VSYNC: {}",
+                value < 0 ? "--" : std::to_string(value), hdr ? "ON" : "OFF", vsync ? "ON" : "OFF"));
             text.SyncDraw();
             background.Fill({ 0, 0, 1, 1 }, { 8, 8 }, text.size + XY{ 16, 8 }, 0, { 0, 0, 0, 192 });
         }
@@ -812,7 +818,7 @@ namespace xx {
             return;
         }
         if (!fpsOverlay) {
-            constexpr auto chars = U" FPS:0123456789-"sv;
+            constexpr auto chars = U" FPSHDRVYNCO:0123456789-"sv;
             auto font = uiDefaults.font;
             if (!font || !std::all_of(chars.begin(), chars.end(), [&](char32_t c) { return font->Get(c); })) {
 #ifdef _WIN32
@@ -826,11 +832,11 @@ namespace xx {
             fpsOverlay->text.fontSize = 20;
             fpsOverlay->text.pos = { 16, 12 };
             fpsOverlay->text.anchor = 0;
-            fpsOverlay->SetValue(-1);
         }
         auto& overlay = *fpsOverlay;
         auto now = PlatformTime();
         if (!overlay.sampleStart) {
+            overlay.SetValue(-1);
             overlay.sampleStart = now;
             overlay.frames = 0;
         } else {
@@ -838,7 +844,7 @@ namespace xx {
             auto elapsed = now - overlay.sampleStart;
             if (elapsed >= .25) {
                 auto fps = static_cast<int32_t>(std::lround(overlay.frames / elapsed));
-                if (fps != overlay.value) overlay.SetValue(fps);
+                overlay.SetValue(fps);
                 overlay.frames = 0;
                 overlay.sampleStart = now;
             }

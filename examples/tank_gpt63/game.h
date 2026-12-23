@@ -4,6 +4,19 @@
 #include <vector>
 
 namespace tank {
+inline constexpr int updateHz = 120;
+inline constexpr int stepsPerFrame = updateHz / 30;
+inline constexpr int spawnWarnTicks = 60; // 2 seconds at the 30 Hz timeline
+
+struct UpdateClock {
+    double remainder{};
+    int advance(double elapsed) {
+        remainder += elapsed * updateHz;
+        int count = int(remainder + 1e-9);
+        remainder -= count;
+        return count;
+    }
+};
 enum class Scene { Logo = 3, Menu, Start, Play, Count, End, Over, Instructions };
 enum Direction { Up, Down, Left, Right };
 enum Tile { Empty, Stone, Gold, Sea, Ice, Grass };
@@ -15,9 +28,10 @@ inline constexpr char const* soundNames[]{"SwStart","SwShot","SwPmove","SwPdie",
 enum class Button { None, Skip, Single, Double, Help, Back };
 
 struct Input {
-    struct Controls { bool up{}, down{}, left{}, right{}, fire{}; } p[2];
+    struct Controls { bool up{}, down{}, left{}, right{}, fire{}, store{}; } p[2];
     bool borrow{}, store{}, pause{};
     Button release{};
+    bool manualStart{};
 };
 
 struct Rect {
@@ -75,10 +89,18 @@ struct Tally {
 };
 
 struct Game {
+    // The Flash timeline and status counters run at 30 Hz. Live combat
+    // integrates four smaller steps; reference playback uses the original step.
+    int phase{};
+    bool timeline{true};
+    float stepSize{1.f};
+    Button queuedRelease{};
     Scene scene{Scene::Logo};
     int tick{}, frame{}, players{1}, level{1}, highScore{20000};
     int gameTime{}, appeared{}, spawnDelay{}, endTimer{}, overTimer{}, kingTime{}, stopTime{};
     int pauseFrame{}, lossFrame{}, loadedAt{};
+    int warnIndex{-1}, warnTime{}; // pending enemy spawn warning at its column
+    bool spawnWarning{true};       // reference playback keeps the original timing
     bool lastPause{}, baseLost{}, newRecord{};
     double (*replayRandom)(int tick){};
     Button pending{};
@@ -90,18 +112,22 @@ struct Game {
     Tally tally;
     std::vector<Sound> sounds;
     std::mt19937 rng;
+    bool waitForStart{};
 
     Game() { resetPlayers(); }
     void resetPlayers();
     int random(int n);
     int bestScore() const;
     Button buttonAt(float x, float y) const;
-    void step(Input const& input);
+    void update120(Input input);
+    void step(Input const& input); // one original timeline frame
     void enter(Scene next);
     void loadLevel();
     void count();
     void play(Input const& input);
     void updateAll(Input const& input);
+    void updateTimers();
+    void updateCombat(Input const& input);
     void showAll();
     int tile(int x, int y) const;
     void fortify(Tile type, bool repair);

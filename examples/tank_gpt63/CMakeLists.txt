@@ -14,4 +14,5 @@ add_custom_command(TARGET tank_gpt63 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets"
             "$<TARGET_FILE_DIR:tank_gpt63>/assets")
 add_executable(tank_tests EXCLUDE_FROM_ALL tests.cpp)
+target_include_directories(tank_tests PRIVATE ../../src)
 target_link_libraries(tank_tests PRIVATE tank_logic)

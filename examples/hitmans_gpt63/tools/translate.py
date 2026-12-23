@@ -107,6 +107,9 @@ if __name__ == '__main__':
             for v in re.findall(r'\bvar (\w+)',src[slice(*n.range)].lower()):
                 if v not in local: print('    V v_'+v+';',file=out)
                 local.add(v)
+            if name == 'as_f_CallJuggle1':
+                print('    // Both boss intros must finish to release input and run wave callbacks.',file=out)
+                print('    if (v_u_kid.obj && v_u_kid.obj->atLabel("intro")) return {};',file=out)
             stmt(n.body)
             print('    return {};\n}',file=out)
         local=set()

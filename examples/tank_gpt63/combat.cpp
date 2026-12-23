@@ -69,7 +69,8 @@ int Game::tile(int x, int y) const {
 
 void Game::move(Tank& t, Direction dir, float speed) {
     if (speed < 0) speed = t.index >= 0 ? 1.f : t.kind == Fast ? 1.5f : .75f;
-    t.tread ^= 1;
+    speed *= stepSize;
+    if (timeline) t.tread ^= 1;
     int vx = dx[dir], vy = dy[dir], sign = vx+vy;
     float pos = vx ? t.x() : t.y();
     float leading = pos + (sign < 0 ? 1-std::ceil(speed) : 14+std::ceil(speed));
@@ -209,8 +210,8 @@ void Game::updateBullet(Bullet& b) {
             impact = true;
         }
         if (!impact) {
-            b.ox += b.speed*vx;
-            b.oy += b.speed*vy;
+            b.ox += b.speed*vx*stepSize;
+            b.oy += b.speed*vy*stepSize;
             b.hit = b.bounds(4);
         }
     }
@@ -226,6 +227,15 @@ void Game::updateBullet(Bullet& b) {
 }
 
 void Game::updateAll(Input const& input) {
+    if (timeline) updateTimers();
+    for (int i=0; i<players; ++i) {
+        auto& t = player[i];
+        if (t.life > 0 && !t.enabled) t.spawn(i);
+    }
+    updateCombat(input);
+}
+
+void Game::updateTimers() {
     ++gameTime;
     if (overTimer) ++overTimer;
     else if (endTimer) ++endTimer;
@@ -236,10 +246,23 @@ void Game::updateAll(Input const& input) {
     for (auto& e : enemies) alive += e.alive;
     if (appeared < 20) {
         decrease(spawnDelay);
-        if (!spawnDelay && alive < std::min(10,4+(level-1)/10)) {
-            enemies[appeared].spawn(-1,appeared);
-            ++appeared;
-            spawnDelay = level > 30 ? 0 : (6-(level-1)/5)*50;
+        if (warnIndex >= 0) {
+            if (--warnTime <= 0) {
+                enemies[warnIndex].spawn(-1,warnIndex);
+                ++appeared;
+                warnIndex = -1;
+                warnTime = 0;
+                spawnDelay = level > 30 ? 0 : (6-(level-1)/5)*50;
+            }
+        } else if (!spawnDelay && alive < std::min(10,4+(level-1)/10)) {
+            if (spawnWarning) {
+                warnIndex = appeared;
+                warnTime = spawnWarnTicks;
+            } else {
+                enemies[appeared].spawn(-1,appeared);
+                ++appeared;
+                spawnDelay = level > 30 ? 0 : (6-(level-1)/5)*50;
+            }
         }
     } else if (!alive && !endTimer) endTimer = 1;
 
@@ -247,17 +270,17 @@ void Game::updateAll(Input const& input) {
     for (int i=0; i<players; ++i) {
         auto& t = player[i];
         if (t.alive) { decrease(t.stun); decrease(t.shield); decrease(t.ice); }
-        if (t.life > 0) {
-            if (!t.enabled) t.spawn(i);
-            lost = false;
-        }
+        if (t.life > 0) lost = false;
     }
     if (lost && !overTimer) overTimer = 1;
+}
+
+void Game::updateCombat(Input const& input) {
     for (int i=0; i<players; ++i) {
         auto& t = player[i];
         if (!t.alive) continue;
         if (item.time && item.hit.intersects(t.hit)) {
-            if (input.store) ++store[item.type];
+            if (input.store || input.p[i].store) ++store[item.type];
             else apply(t,item.type);
             item.time = 0;
             t.addScore(500);
@@ -290,14 +313,18 @@ void Game::updateAll(Input const& input) {
     for (auto& e : enemies) if (e.alive) {
         if (e.hit.y < 0) move(e,Down,.5f);
         else if (!stopTime) {
-            int n = random(1000);
-            if (n < 200) e.fire();
-            move(e,n < 960 ? e.dir : Direction((n-960)/10));
+            auto dir = e.dir;
+            if (timeline) {
+                int n = random(1000);
+                if (n < 200) e.fire();
+                if (n >= 960) dir = Direction((n-960)/10);
+            }
+            move(e,dir);
         }
     }
     auto advance = [&](Tank& t) {
         for (auto& b : t.bullets) if (b.alive) updateBullet(b);
-        decrease(t.cooldown);
+        if (timeline) decrease(t.cooldown);
     };
     for (auto& e : enemies) advance(e);
     for (int i=0; i<players; ++i) advance(player[i]);
@@ -309,7 +336,7 @@ void Game::showAll() {
             if (b.alive) b.frame = 1+b.dir;
             else if (b.boom) {
                 if (b.frame <= 4) { b.frame += 4; b.animationStart = tick; }
-                if (!--b.boom) b.enabled = false;
+                if (timeline && !--b.boom) b.enabled = false;
             }
         }
         if (!t.enabled) return;
@@ -318,12 +345,12 @@ void Game::showAll() {
             t.frame = 3+t.dir*2+t.tread+(t.index < 0 ? 0 : t.power*8);
         } else if (t.boom) {
             if (t.frame >= 3) { t.frame = 2; t.animationStart = tick; }
-            if (!--t.boom) t.enabled = false;
+            if (timeline && !--t.boom) t.enabled = false;
         }
     };
     for (auto& e : enemies) animate(e);
     for (int i=0; i<players; ++i) animate(player[i]);
-    if (kingTime > 0 && kingTime < 400 && kingTime%30 == 0)
+    if (timeline && kingTime > 0 && kingTime < 400 && kingTime%30 == 0)
         fortify(kingTime%60 == 0 ? Gold : Stone,true);
 }
 }

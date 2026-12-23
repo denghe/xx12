@@ -184,6 +184,8 @@ void set(V const& receiver,std::string key,V value) {
 // the current script first. Keep detached instances valid until the queue drains.
 struct Event { Clip* c; int id, generation; };
 static std::deque<Event> pending;
+static int updatePhase{};
+std::unordered_map<Clip*,RenderState> previousStates;
 static void drain() {
     while (!pending.empty()) {
         auto [c,id,gen]=pending.front(); pending.pop_front();
@@ -225,6 +227,12 @@ void Clip::buttonState(int state) {
     for (auto p:symbols[id].button) if (p.states[state]) {
         p.depth=int(children.size())+baseDepth; create(this,p);
     }
+}
+bool Clip::atLabel(std::string const& label) const {
+    if (removed || id<0) return false;
+    auto const& labels=symbols[id].labels;
+    auto it=labels.find(label);
+    return it!=labels.end() && frame==it->second;
 }
 void Clip::seek(int number,bool play) {
     auto const& s=symbols[id];
@@ -375,6 +383,24 @@ void tick() {
         if (o->soundId && audio) audio->stop(o.get());
         return true;
     });
+}
+bool tick120() {
+    // Keep the public simulation clock at 120 Hz while preserving the source
+    // movie's 30 Hz callback and timeline cadence.
+    updatePhase = (updatePhase + 1) % movieSteps;
+    if (updatePhase == 0) {
+        snapshot();
+        tick();
+        return true;
+    }
+    return false;
+}
+void snapshot() {
+    previousStates.clear();
+    for (auto const& object : objects) {
+        if (!object->removed) previousStates.emplace(object.get(), RenderState{
+            object->m, object->color, object->frame, object->generation, object->ratio});
+    }
 }
 void init(std::filesystem::path const& assets) {
     loadScene(assets/"scene.txt"); loadArt(assets/"art.bin");

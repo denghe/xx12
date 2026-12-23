@@ -1,5 +1,6 @@
 #include "replay.h"
 #include "levels.h"
+#include "pads.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -43,6 +44,66 @@ static void replay(char const* output) {
     }
 }
 
+static void fixedUpdates() {
+    for (int fps : {30,60,75,120,144,240,1000}) {
+        Game g;
+        g.loadLevel();
+        g.enter(Scene::Play);
+        for (auto& row : g.map) for (auto& cell : row) cell.type = Empty;
+        auto& p = g.player[0];
+        p.sy = 20;
+        p.hit = p.bounds();
+        Input input{};
+        input.p[0].up = true;
+        UpdateClock clock;
+        int updates = 0;
+        // Switch refresh rates at runtime, including frames with no update.
+        for (int hz : {fps, 60, 240}) for (int f=0; f<hz; ++f) {
+            int steps = clock.advance(1.0/hz);
+            for (int i=0; i<steps; ++i) {
+                input.p[0].fire = updates == 1;
+                g.update120(input);
+                ++updates;
+                CHECK(p.y() == 160.f - updates*.25f);
+                if (updates == 2) CHECK(p.bullets[0].alive && p.bullets[0].y()==160.5f);
+                if (updates == 3) CHECK(p.bullets[0].y()==159.5f);
+            }
+        }
+        CHECK(updates==360 && g.gameTime==90 && p.shield==310);
+        CHECK(g.appeared==1 && g.tick==90);
+        g.update120({});
+        input.pause = true;
+        g.update120(input);
+        CHECK(g.pauseFrame && p.y()==70);
+        for (int i=0;i<120;++i) g.update120(input);
+        CHECK(g.gameTime==91 && p.y()==70);
+    }
+}
+
+static void spawnWarning() {
+    Game g;
+    g.loadLevel();
+    g.enter(Scene::Play);
+    Input input{};
+    // First timeline tick starts a 2 s warning instead of spawning immediately.
+    g.update120(input);
+    CHECK(g.gameTime==1 && g.appeared==0 && g.warnIndex==0 && g.warnTime==spawnWarnTicks && !g.enemies[0].enabled);
+    for (int i=1; i<spawnWarnTicks*stepsPerFrame; ++i) g.update120(input);
+    CHECK(g.gameTime==60 && g.appeared==0 && g.warnIndex==0 && g.warnTime==1 && !g.enemies[0].enabled);
+    for (int i=0; i<stepsPerFrame; ++i) g.update120(input);
+    CHECK(g.gameTime==61 && g.appeared==1 && g.warnIndex==-1 && g.enemies[0].enabled && g.enemies[0].sy==-1);
+    // The next queued enemy warns again once the spawn delay has elapsed.
+    g.spawnDelay = 0;
+    for (int i=0; i<stepsPerFrame; ++i) g.update120(input);
+    CHECK(g.gameTime==62 && g.warnIndex==1 && g.warnTime==spawnWarnTicks && g.appeared==1);
+    // Pausing freezes the warning countdown.
+    input.pause = true;
+    g.update120(input);
+    CHECK(g.pauseFrame && g.warnIndex==1 && g.warnTime==spawnWarnTicks);
+    for (int i=0; i<stepsPerFrame*5; ++i) g.update120(input);
+    CHECK(g.warnIndex==1 && g.warnTime==spawnWarnTicks);
+}
+
 static void campaign() {
     Game g;
     g.players = 2;
@@ -64,7 +125,7 @@ static void campaign() {
         for (int i=0; i<900 && g.scene==Scene::Play; ++i) {
             Input input{};
             input.p[0].up = input.p[1].fire = input.p[0].fire = true;
-            g.step(input);
+            for (int j=0; j<stepsPerFrame; ++j) g.update120(input);
             CHECK(g.appeared<=20);
         }
     }
@@ -115,8 +176,8 @@ static void controls() {
     g.enter(Scene::Menu);
     CHECK(g.buttonAt(156,119)==Button::None);
     for (int i=0;i<9;++i) g.step({});
-    CHECK(g.buttonAt(156,119)==Button::Single && g.buttonAt(156,136)==Button::Double);
-    CHECK(g.buttonAt(156,152)==Button::Help && g.buttonAt(156,161)==Button::None);
+    CHECK(g.buttonAt(200,130)==Button::Single && g.buttonAt(200,170)==Button::Double);
+    CHECK(g.buttonAt(200,210)==Button::Help && g.buttonAt(200,240)==Button::None);
     g.players=2;
     g.loadLevel();
     g.enter(Scene::Play);
@@ -149,6 +210,60 @@ static void controls() {
     CHECK(!carrier.alive && q.kills[Huge]==1 && q.score==400);
 }
 
+static void controllers() {
+    struct Pad {
+        int jid;
+        bool btns[GLFW_GAMEPAD_BUTTON_LAST+1]{};
+        float axes[GLFW_GAMEPAD_AXIS_LAST+1]{};
+    };
+    std::vector<Pad> joys{{3},{7}};
+    Pads pads;
+    Game g;
+    Input input;
+    g.enter(Scene::Menu);
+    g.frame = 10;
+    joys[1].btns[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = true;
+    pads.read(joys,g,input);
+    CHECK(pads.navigating && pads.selection == Button::Double);
+    joys[1].btns[GLFW_GAMEPAD_BUTTON_A] = true;
+    input.release = pads.read(joys,g,input);
+    CHECK(input.release == Button::Double);
+    g.step(input);
+    CHECK(pads.read(joys,g,input) == Button::None);
+    g.step({});
+    CHECK(g.players==2 && g.scene==Scene::Start);
+    g.enter(Scene::Play);
+    joys[0].axes[GLFW_GAMEPAD_AXIS_LEFT_X] = -.9f;
+    joys[0].axes[GLFW_GAMEPAD_AXIS_LEFT_Y] = .6f;
+    joys[0].btns[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = true;
+    input = {};
+    pads.read(joys,g,input);
+    CHECK(input.p[0].left && !input.p[0].down && !input.p[0].fire && input.p[0].store);
+    CHECK(!input.p[1].left && input.p[1].down && input.p[1].fire && !input.p[1].store);
+    joys.erase(joys.begin());
+    input = {};
+    input.p[0].up = true;
+    pads.read(joys,g,input);
+    CHECK(input.p[0].up && !input.p[0].fire && input.p[1].fire);
+    joys.push_back({9});
+    joys[1].axes[GLFW_GAMEPAD_AXIS_LEFT_X] = .2f;
+    joys[1].btns[GLFW_GAMEPAD_BUTTON_START] = true;
+    input = {};
+    pads.read(joys,g,input);
+    CHECK(pads.slots[0].id==9 && input.pause && !input.p[0].right && input.p[1].fire);
+}
+
+static void logoWaitsForInput() {
+    Game g;
+    g.waitForStart = true;
+    for (int i=0; i<90; ++i) g.step({});
+    CHECK(g.scene == Scene::Logo && g.frame == 90);
+    Input input{};
+    input.release = Button::Skip;
+    g.step(input);
+    CHECK(g.scene == Scene::Menu && g.frame == 1);
+}
+
 static void tally() {
     Game g;
     g.players=2;
@@ -167,6 +282,6 @@ static void tally() {
 
 int main(int argc, char** argv) {
     replay(argc>1 ? argv[1] : nullptr);
-    campaign(); combat(); controls(); tally();
-    std::puts("OK: 1800-tick replay, 70 stages, combat, pickups, tally and ending");
+    fixedUpdates(); spawnWarning(); campaign(); combat(); controls(); logoWaitsForInput(); controllers(); tally();
+    std::puts("OK: 120 Hz at variable FPS, 1800-tick replay, spawn warning, 70 stages, combat, pickups, tally and ending");
 }
