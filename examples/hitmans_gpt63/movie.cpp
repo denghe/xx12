@@ -346,6 +346,34 @@ static Clip* hitTest(Clip* c,Matrix m,double x,double y) {
         if (auto h=hitTest(it->second,m,x,y)) return h;
     return nullptr;
 }
+static void collectButtons(Clip* c,Matrix const& parent,std::vector<ButtonTarget>& out) {
+    Matrix m=parent*c->m;
+    bool found=false;
+    ButtonTarget target;
+    target.clip=c;
+    target.pressAction=symbols[c->id].press;
+    for (auto const& p:symbols[c->id].button) if (p.states[3]) {
+        auto b=transformed(symbols[p.id].bounds,m*p.m);
+        if (!found) {
+            target.bounds=b;
+            target.centerX=(b.x+b.r)*0.5;
+            target.centerY=(b.y+b.b)*0.5;
+            found=true;
+        } else {
+            target.bounds.x=std::min(target.bounds.x,b.x);
+            target.bounds.y=std::min(target.bounds.y,b.y);
+            target.bounds.r=std::max(target.bounds.r,b.r);
+            target.bounds.b=std::max(target.bounds.b,b.b);
+        }
+    }
+    if (found) out.push_back(target);
+    for (auto it=c->children.rbegin();it!=c->children.rend();++it)
+        collectButtons(it->second,m,out);
+}
+void buttons(std::vector<ButtonTarget>& out) {
+    out.clear();
+    if (root.obj) collectButtons(root.obj,{},out);
+}
 void pointer(double x,double y,bool down) {
     auto h=hitTest(root.obj,{},x,y);
     if (h!=hover) {

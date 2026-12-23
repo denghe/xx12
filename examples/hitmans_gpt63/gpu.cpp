@@ -114,22 +114,43 @@ bool gpuInit() {
         if (levels<1) levels=1;
         auto& gt=s.textures[i];
         gt.texture.Init(UINT(w),UINT(h),DXGI_FORMAT_R8G8B8A8_UNORM,false,1,{},UINT(levels));
-        gt.texture.Upload(img.px,UINT(img.stride*4),0);
+        // FFDec shape exports can contain a few columns/rows of transparent
+        // padding outside the painted content. Extending content into that
+        // padding (up to a few texels) closes seams between overlapping tiles
+        // without shifting or rescaling the artwork.
+        int minX=w,maxX=-1,minY=h,maxY=-1;
+        for (int y=0;y<h;++y) {
+            auto const* row=img.px+size_t(y)*img.stride;
+            for (int x=0;x<w;++x) if (row[x]>>24) {
+                minX=std::min(minX,x); maxX=std::max(maxX,x);
+                minY=std::min(minY,y); maxY=std::max(maxY,y);
+            }
+        }
+        levelA.assign(size_t(w)*h,0);
+        if (maxX<minX || maxY<minY) {
+            for (int y=0;y<h;++y)
+                std::copy_n(img.px+size_t(y)*img.stride,w,levelA.data()+size_t(y)*w);
+        } else {
+            constexpr int bleed=4;
+            for (int y=0;y<h;++y) {
+                int sy=std::clamp(y,minY,maxY);
+                auto const* row=img.px+size_t(sy)*img.stride;
+                auto* dst=levelA.data()+size_t(y)*w;
+                for (int x=0;x<w;++x) {
+                    int sx=std::clamp(x,minX,maxX);
+                    if (std::abs(sx-x)<=bleed && std::abs(sy-y)<=bleed) dst[x]=row[sx];
+                }
+            }
+        }
+        gt.texture.Upload(levelA.data(),UINT(w*4),0);
         int sw=w,sh=h;
         for (int lv=1;lv<levels;++lv) {
             int dw=std::max(1,w>>lv),dh=std::max(1,h>>lv);
             levelB.assign(size_t(dw)*dh,0);
             for (int y=0;y<dh;++y) {
                 int y0=std::min(y*2,sh-1),y1=std::min(y*2+1,sh-1);
-                uint32_t const* r0;
-                uint32_t const* r1;
-                if (lv==1) {
-                    r0=img.px+size_t(y0)*img.stride;
-                    r1=img.px+size_t(y1)*img.stride;
-                } else {
-                    r0=levelA.data()+size_t(y0)*sw;
-                    r1=levelA.data()+size_t(y1)*sw;
-                }
+                uint32_t const* r0=levelA.data()+size_t(y0)*sw;
+                uint32_t const* r1=levelA.data()+size_t(y1)*sw;
                 auto* d=levelB.data()+size_t(y)*dw;
                 for (int x=0;x<dw;++x) {
                     int x0=std::min(x*2,sw-1),x1=std::min(x*2+1,sw-1);

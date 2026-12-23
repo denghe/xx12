@@ -134,6 +134,13 @@ void tick();
 // their original 30 Hz cadence inside this function.
 bool tick120();
 void pointer(double x,double y,bool down);
+struct ButtonTarget {
+    Clip* clip{};
+    Box bounds;
+    double centerX{}, centerY{};
+    int pressAction{};
+};
+void buttons(std::vector<ButtonTarget>& out);
 void seed(unsigned value);
 void loadArt(std::filesystem::path const& path);
 void render();

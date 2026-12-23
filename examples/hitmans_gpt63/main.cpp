@@ -36,6 +36,13 @@ struct Game final : GameBase, hit::Audio {
     XY dlgLayoutSize{};
     float dlgLayoutScale{};
     BMText dlgTitle, dlgSub, dlgHint, dlgBtn[2];
+    std::vector<hit::ButtonTarget> swfButtons;
+    std::vector<hit::Clip*> swfButtonClips;
+    int swfButtonFocus{};
+    bool padUiMode{};
+    bool padPrevA{}, padPrevLeft{}, padPrevRight{}, padPrevUp{}, padPrevDown{};
+    XY lastMousePos{};
+    bool lastMouseDown{};
     hit::UpdateClock clock;
     double lastUpdate{};
     uint64_t fixedUpdates{};
@@ -220,7 +227,7 @@ struct Game final : GameBase, hit::Audio {
         dlgHint.DrawCached();
     }
     void Update() override {
-        bool escDown=bool(keyboard[GLFW_KEY_ESCAPE]);
+        bool escDown=bool(keyboard[GLFW_KEY_ESCAPE]) || bool(joy.btns[GLFW_GAMEPAD_BUTTON_START]);
         bool escPressed=escDown && !escPrev;
         escPrev=escDown;
         if (limit>0 && time>=limit) { running=false; return; }
@@ -234,10 +241,96 @@ struct Game final : GameBase, hit::Audio {
             if (escPressed) { openQuitDialog(); return; }
         } else if (escDown) { running=false; return; }
         auto pos=mousePos/scale-size_2+designSize*.5f;
-        hit::pointer(pos.x,pos.y,mouse[GLFW_MOUSE_BUTTON_LEFT]);
-        hit::keys[37]=keyboard[GLFW_KEY_LEFT]; hit::keys[38]=keyboard[GLFW_KEY_UP];
-        hit::keys[39]=keyboard[GLFW_KEY_RIGHT]; hit::keys[40]=keyboard[GLFW_KEY_DOWN];
-        for (int k:{65,83,81}) hit::keys[k]=keyboard[k];
+        bool padA=bool(joy.btns[GLFW_GAMEPAD_BUTTON_A]);
+        float navAxesX=joy.axes[GLFW_GAMEPAD_AXIS_LEFT_X],navAxesY=joy.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+        bool padNavLeft=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] || navAxesX<-0.5f;
+        bool padNavRight=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] || navAxesX>0.5f;
+        bool padNavUp=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_UP] || navAxesY<-0.5f;
+        bool padNavDown=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || navAxesY>0.5f;
+        bool padNavLeftEdge=padNavLeft && !padPrevLeft;
+        bool padNavRightEdge=padNavRight && !padPrevRight;
+        bool padNavUpEdge=padNavUp && !padPrevUp;
+        bool padNavDownEdge=padNavDown && !padPrevDown;
+        bool padAEdge=padA && !padPrevA;
+        padPrevA=padA; padPrevLeft=padNavLeft; padPrevRight=padNavRight;
+        padPrevUp=padNavUp; padPrevDown=padNavDown;
+        bool usePadPointer=false;
+        if (!inBattle) {
+            hit::buttons(swfButtons);
+            // Promo/store buttons in the original only open external URLs in a
+            // browser; they are inert in this port, so skip them for pad focus.
+            std::erase_if(swfButtons,[](hit::ButtonTarget const& b) {
+                switch (b.pressAction) {
+                case 1: case 4: case 5: case 19: case 25: case 26: case 27: return true;
+                default: return false;
+                }
+            });
+            std::sort(swfButtons.begin(),swfButtons.end(),[](hit::ButtonTarget const& a,hit::ButtonTarget const& b) {
+                double ay=(a.bounds.y+a.bounds.b)*0.5,by=(b.bounds.y+b.bounds.b)*0.5;
+                if (std::abs(ay-by)>1.0) return ay<by;
+                return (a.bounds.x+a.bounds.r)<(b.bounds.x+b.bounds.r);
+            });
+            bool changed=swfButtons.size()!=swfButtonClips.size();
+            if (!changed) for (size_t i=0;i<swfButtons.size();++i)
+                if (swfButtons[i].clip!=swfButtonClips[i]) { changed=true; break; }
+            if (changed) {
+                swfButtonClips.clear();
+                for (auto const& b:swfButtons) swfButtonClips.push_back(b.clip);
+                swfButtonFocus=0;
+            }
+            bool mouseActivity=std::abs(mousePos.x-lastMousePos.x)>1.f || std::abs(mousePos.y-lastMousePos.y)>1.f
+                || bool(mouse[GLFW_MOUSE_BUTTON_LEFT])!=lastMouseDown;
+            lastMousePos=mousePos;
+            lastMouseDown=bool(mouse[GLFW_MOUSE_BUTTON_LEFT]);
+            if (mouseActivity) padUiMode=false;
+            bool padNavigate=padNavLeftEdge || padNavRightEdge || padNavUpEdge || padNavDownEdge;
+            if (!swfButtons.empty() && (padNavigate || padAEdge)) padUiMode=true;
+            if (!swfButtons.empty() && padUiMode) {
+                int n=int(swfButtons.size());
+                if (swfButtonFocus<0 || swfButtonFocus>=n) swfButtonFocus=0;
+                int dx=0,dy=0;
+                if (padNavLeftEdge) dx=-1;
+                else if (padNavRightEdge) dx=1;
+                else if (padNavUpEdge) dy=-1;
+                else if (padNavDownEdge) dy=1;
+                if (dx || dy) {
+                    auto const& cur=swfButtons[swfButtonFocus];
+                    double cx=(cur.bounds.x+cur.bounds.r)*0.5,cy=(cur.bounds.y+cur.bounds.b)*0.5;
+                    int best=-1;
+                    double bestScore=1e30;
+                    for (int i=0;i<n;++i) {
+                        if (i==swfButtonFocus) continue;
+                        auto const& cand=swfButtons[i];
+                        double ex=(cand.bounds.x+cand.bounds.r)*0.5-cx;
+                        double ey=(cand.bounds.y+cand.bounds.b)*0.5-cy;
+                        double along=ex*dx+ey*dy;
+                        if (along<=0.5) continue;
+                        double perp=std::abs(ex*dy-ey*dx);
+                        double score=perp*4.0+along;
+                        if (score<bestScore) { bestScore=score; best=i; }
+                    }
+                    if (best<0) best=(dx>0 || dy>0)?(swfButtonFocus+1)%n:(swfButtonFocus+n-1)%n;
+                    swfButtonFocus=best;
+                }
+                auto const& target=swfButtons[swfButtonFocus];
+                hit::pointer(target.centerX,target.centerY,padA);
+                usePadPointer=true;
+            }
+        }
+        if (!usePadPointer) hit::pointer(pos.x,pos.y,mouse[GLFW_MOUSE_BUTTON_LEFT]);
+        float lx=joy.axes[GLFW_GAMEPAD_AXIS_LEFT_X],ly=joy.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+        constexpr float padDeadzone=0.35f;
+        bool padLeft=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] || lx<-padDeadzone;
+        bool padRight=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] || lx>padDeadzone;
+        bool padUp=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_UP] || ly<-padDeadzone;
+        bool padDown=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || ly>padDeadzone;
+        hit::keys[37]=keyboard[GLFW_KEY_LEFT] || padLeft;
+        hit::keys[38]=keyboard[GLFW_KEY_UP] || padUp;
+        hit::keys[39]=keyboard[GLFW_KEY_RIGHT] || padRight;
+        hit::keys[40]=keyboard[GLFW_KEY_DOWN] || padDown;
+        hit::keys[65]=keyboard[65] || bool(joy.btns[GLFW_GAMEPAD_BUTTON_A]);
+        hit::keys[83]=keyboard[83] || bool(joy.btns[GLFW_GAMEPAD_BUTTON_X]);
+        hit::keys[81]=keyboard[81];
         auto now=PlatformTime();
         int steps=clock.advance(now-lastUpdate);
         lastUpdate=now;
