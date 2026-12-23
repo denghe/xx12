@@ -1,5 +1,7 @@
 // Branch coverage, not input-only playback. Use the original spawn, scrolling
 // and death functions rather than writing checkpoint or enemy-count variables.
+var endingReported = false;
+var endingTick = 0;
 function waveRecord() {
     if(mc._currentframe<1 || mc.getBytesTotal()<=10) return;
     pump();
@@ -31,9 +33,11 @@ function waveRecord() {
             }
         }
     }
-    if(step==2220) {
+    if(!endingReported && cp>=11 && mc._currentframe==5 && mc.end!=undefined && mc.end._currentframe==119) {
         capture("f11",mc._currentframe);
+        endingReported = true;
+        endingTick = clock;
     }
-    if(step==2230) sendReport("done",clock);
+    if(endingReported && clock>=endingTick+10) sendReport("done",clock);
 }
 onEnterFrame=waveRecord;

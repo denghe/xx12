@@ -6,6 +6,11 @@ from io import BytesIO
 from xml.etree import ElementTree as ET
 import re, struct, subprocess, collections, resvg_py
 
+# Low-density HUD name/portrait shapes re-exported at zoom 95 in work/hi95.
+hud_hires=set(map(int,(
+    '52,442,443,444,445,446,447,448,449,450,451,452,453,454,455,456,457,458,459,460,461,462,463,464,465,466,467,468,469,470,471,472,473,474,475,476,477,478,479,480,481,482,483,484,485,486,487,488,489,490,491,492,493,494,495,496,497,498,500,502,504,506,507,508,509,510,511,512,513,514,515,517,518,519,520,521,522,523,524,525,526,527,528,623,690,691,1358,1360,1361,1364,1365,1366,1368,1370,1372,1374,1376,1378,1380,1382,1753,1755,1756,1757,1758,1759,1760,1761,1762,1763,1765,1766,1767,1768,1769,1770,1771,1772,1773,1774,1775,1776,1777,1778,1780,1781,1782,1783,1784,1785,1786,1787,1788,1789,1790,1791,1792,1793,1794,1795,1796,1797,1798,1799,1800,1801,1802,1803,1804,1805,1806,1807,1808,1809,1810,1811,1812,1814,1836,1838'
+).split(',')))
+
 out=here/'assets'
 (out/'audio').mkdir(parents=True,exist_ok=True)
 tags=ET.parse(work/'hit.xml').getroot().find('tags')
@@ -106,15 +111,18 @@ def tween(svg,t):
             node.set(name,v);node.remove(a)
 
 with (out/'art.bin').open('wb') as art:
-    pngs={int(p.stem.split('_')[0]):p for p in (work/'hi/shapes').glob('*.png')}
+    pngs={int(p.stem.split('_')[0]):p for p in (work/'hi/shapes').glob('*.png') if p.stem.split('_')[0].isdigit()}
+    hi95={int(p.stem.split('_')[0]):p for p in (work/'hi95/shapes').glob('*.png') if p.stem.split('_')[0].isdigit()}
     for t in tags:
         k=t.get('type')
         if k.startswith('DefineShape') or k=='DefineTextTag':
             id=int(t.get('shapeId') or t.get('characterID'))
             x,y,r,b=(int(t[0].get(i))/20 for i in ('Xmin','Ymin','Xmax','Ymax'))
+            scale=21
             if k=='DefineTextTag': data=resvg_py.svg_to_bytes(svg_path=str(work/f'svg/texts/{id}.svg'),zoom=21)
+            elif id in hud_hires and id in hi95: data=hi95[id].read_bytes(); scale=95
             else: data=pngs[id].read_bytes()
-            save(id,0,x,y,r-x,b-y,21,data)
+            save(id,0,x,y,r-x,b-y,scale,data)
     for id,ratios in morph.items():
         for ratio in sorted(ratios):
             s=ET.parse(work/f'svg/morphshapes/{id}.svg').getroot()

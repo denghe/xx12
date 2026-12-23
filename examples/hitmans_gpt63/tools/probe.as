@@ -1,7 +1,7 @@
 // This runs in a separate SWF8 container. The SWF6 game loads unchanged.
-// Each captured frame is drawn once into four 1920x1440 tiles (6 source pixels
-// per stage pixel, 3840x2880 total). Flash BitmapData tops out below 4K and a
-// single script call may not run longer than 15 seconds, so the tiles keep the
+// Each captured frame is drawn once into four 1920x1080 tiles (4.5 source pixels
+// per stage pixel, 3840x2160 total, 16:9). Flash BitmapData tops out below 4K and
+// a single script call may not run longer than 15 seconds, so the tiles keep the
 // frozen pixels while later frames encode and POST one tile at a time.
 var clock = 0;
 var mc = createEmptyMovieClip("movie",1);
@@ -17,26 +17,76 @@ function sendReport(name,info) {
     v.sendAndLoad("PROBE_URLreport",new LoadVars(),"POST");
 }
 function snapshotTiles() {
+    // Widescreen layout: the original 640-wide stage stays centered, edge HUD
+    // groups move to the 16:9 viewport edges and screen fades widen to cover it.
+    var margin = 106.6666667;
+    var names = ["hud","combo_counter","go_arrow","hud1","hud2","hud3","hud4","hud5","hud6"];
+    var savedX = [];
+    for(var i=0;i<names.length;i++) {
+        var clip = mc[names[i]];
+        if(clip!=undefined) {
+            var dx = margin;
+            if(names[i]=="hud" || names[i]=="combo_counter") dx = -margin;
+            savedX.push([clip,clip._x]);
+            clip._x = clip._x + dx;
+        }
+    }
+    var savedScale = [];
+    var fader = mc.ending_fader;
+    if(fader!=undefined) {
+        savedScale.push([fader,fader._xscale]);
+        fader._xscale = fader._xscale * 1.2;
+    }
+    var bg5 = mc.bg5;
+    var bg1 = null;
+    if(bg5!=undefined) {
+        if(typeof mc.getInstanceAtDepth=="function") {
+            bg1 = mc.getInstanceAtDepth(1);
+            var fade = mc.getInstanceAtDepth(1097);
+            if(fade!=undefined) {
+                savedScale.push([fade,fade._xscale]);
+                fade._xscale = fade._xscale * 1.2;
+            }
+        }
+    }
     var tiles = [];
     for(var ti=0;ti<4;ti++) {
         var tx = (ti%2)*1920;
-        var ty = Math.floor(ti/2)*1440;
-        var im = new flash.display.BitmapData(1920,1440,false,0xcccccc);
+        var ty = Math.floor(ti/2)*1080;
+        var im = new flash.display.BitmapData(1920,1080,false,0xcccccc);
+        // The cloud backdrop only reaches right of the original stage; mirror
+        // both backdrop copies behind the left margin before drawing the movie.
+        if(bg5!=undefined) {
+            var m3 = new flash.geom.Matrix();
+            m3.a = -4.5; m3.b = 0; m3.c = 0; m3.d = 4.5;
+            m3.tx = (-900+0.5)*4.5 + 480 - tx;
+            m3.ty = 149*4.5 - ty;
+            im.draw(bg5,m3);
+            if(bg1!=undefined) {
+                var m1 = new flash.geom.Matrix();
+                m1.a = -4.5; m1.b = 0; m1.c = 0; m1.d = -4.5;
+                m1.tx = (-900+0.5)*4.5 + 480 - tx;
+                m1.ty = 446*4.5 - ty;
+                im.draw(bg1,m1);
+            }
+        }
         var mat = new flash.geom.Matrix();
-        mat.a = 6;
-        mat.d = 6;
-        mat.tx = -tx;
+        mat.a = 4.5;
+        mat.d = 4.5;
+        mat.tx = 480 - tx;
         mat.ty = -ty;
         im.draw(mc,mat);
         tiles.push(im);
     }
+    for(var i=0;i<savedX.length;i++) savedX[i][0]._x = savedX[i][1];
+    for(var i=0;i<savedScale.length;i++) savedScale[i][0]._xscale = savedScale[i][1];
     return tiles;
 }
 function encodeRows(im) {
     var chunks = [];
     var cr = [];
     var clen = 0;
-    for(var y=0;y<1440;y++) {
+    for(var y=0;y<1080;y++) {
         var row = [];
         var last = im.getPixel(0,y);
         var count = 0;

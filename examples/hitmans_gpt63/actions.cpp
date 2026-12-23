@@ -2569,6 +2569,7 @@ static V as_f_KidInit(V self, Args args) {
     V v__loc1_;
     v__loc1_ = v_zone;
     set(v__loc1_, "lifebar", V(true));
+    set(v__loc1_, "root", V(true));
     set(v__loc1_, "health_max", V(60));
     set(v__loc1_, "health", get(v__loc1_, "health_max"));
     set(v__loc1_, "alive", V(true));

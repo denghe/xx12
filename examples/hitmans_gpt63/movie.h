@@ -139,9 +139,14 @@ void loadArt(std::filesystem::path const& path);
 void render();
 void render(float alpha);
 void snapshot();
-inline constexpr int renderScale = 6;
-inline constexpr int renderWidth = 640 * renderScale;
-inline constexpr int renderHeight = 480 * renderScale;
+// The SWF stage is 640x480. Wide output keeps 480 logical rows and extends the
+// viewport horizontally to 16:9, centered on the original stage.
+inline constexpr int logicalWidth = 640;
+inline constexpr int logicalHeight = 480;
+inline constexpr int renderWidth = 3840;
+inline constexpr int renderHeight = 2160;
+inline constexpr double renderPixelsPerUnit = double(renderHeight) / logicalHeight;
+inline constexpr double viewportMarginX = (double(renderWidth) / renderPixelsPerUnit - logicalWidth) * 0.5;
 extern uint32_t pixels[renderHeight][renderWidth];
 struct RenderState {
     Matrix matrix;

@@ -1,13 +1,41 @@
 #include "movie.h"
+#include "gpu.h"
 #include "xx_gamebase.h"
+#include "xx_bmtext.h"
 #include <cwchar>
 #include <fstream>
 
+// Every character drawn by the vector UI dialog. Rasterized once at 192 px so
+// it stays sharp at any window scale.
+static constexpr char kUiGlyphs[] = R"GLYPHS( !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~
+·←↑→↓。一人仅任住作借停克关具典军况出击分动十单南卡双只各同向命回地坦基好始字存完小左开式得态意戏或战手择指按损控摇操敌方时明暂杆柄标格模步毁游火点状生用盘确移空经继续菜认说车返退选通道键鼠是否会保当前进度不？取消（），：)GLYPHS";
+
 namespace {
 using namespace xx;
+namespace ui {
+constexpr RGBA8 gold{ 255, 204, 78, 255 };
+constexpr RGBA8 btnText{ 255, 249, 233, 255 };
+constexpr RGBA8 muted{ 178, 172, 160, 255 };
+constexpr RGBA8 panel{ 22, 20, 30, 245 };
+constexpr RGBA8 line{ 118, 104, 78, 255 };
+constexpr RGBA8 btnFill{ 44, 42, 58, 255 };
+constexpr RGBA8 btnHover{ 62, 58, 80, 255 };
+constexpr RGBA8 btnEdge{ 92, 86, 104, 255 };
+}
 struct Game final : GameBase, hit::Audio {
-    Texture stage;
-    UINT mipLevels{};
+    hit::GpuFrame gpuFrame;
+    Shared<BMFont> uiFont;
+    // In-battle quit confirmation: Esc pauses and asks; default is Cancel.
+    bool quitDialog{};
+    int quitChoice{};
+    bool escPrev{};
+    bool dlgLeft{}, dlgRight{}, dlgConfirm{};
+    bool dlgPadLeft{}, dlgPadRight{}, dlgPadConfirm{}, dlgPadCancel{};
+    bool dlgMouseDown{};
+    XY dlgLastMouse{};
+    XY dlgLayoutSize{};
+    float dlgLayoutScale{};
+    BMText dlgTitle, dlgSub, dlgHint, dlgBtn[2];
     hit::UpdateClock clock;
     double lastUpdate{};
     uint64_t fixedUpdates{};
@@ -73,9 +101,10 @@ struct Game final : GameBase, hit::Audio {
         title="Dad 'n Me";
         designSize={640,480};
         int screenW=GetSystemMetrics(SM_CXSCREEN),screenH=GetSystemMetrics(SM_CYSCREEN);
-        int windowScale=std::clamp(std::min(screenW/640,(screenH-96)/480),1,4);
-        windowSize=designSize*float(windowScale);
+        int windowScale=std::clamp(std::min(screenW/640,(screenH-96)/360),1,4);
+        windowSize={640.f*windowScale,360.f*windowScale};
         clearColor={0,0,0,255};
+        autoLoadSysFont=false;
         outputConfig.vsync=true;
         outputConfig.maxFrameRate=0.f; // No engine-side cap; VSync is the only presentation limiter.
     }
@@ -90,14 +119,120 @@ struct Game final : GameBase, hit::Audio {
         if (master) for (int id:{41,42}) sounds[id]=TryLoadSoundSource("assets/audio/"+std::to_string(id)+".opus");
         hit::init(dir/"assets");
         hit::snapshot();
-        hit::render();
-        mipLevels=std::bit_width(UINT(std::max(hit::renderWidth,hit::renderHeight)));
-        stage=xx::LoadTexture(hit::pixels,hit::renderWidth,hit::renderHeight,TextureFormat::RGBA8,mipLevels);
-        stage.SetParm(TextureFilter::Linear);
+        if (!hit::gpuInit()) { startupError="GPU renderer initialization failed"; running=false; return; }
+        hit::releaseCpuArtData();
+        uiFont=MakeShared<BMFont>();
+        std::u32string glyphs;
+        StringU8ToU32(glyphs,kUiGlyphs);
+        uiFont->FillSystemFont(192,std::u32string_view{glyphs},L"Microsoft YaHei");
+        uiDefaults.font=uiFont;
         lastUpdate=PlatformTime();
     }
+
+    void buildDialogTexts() {
+        if (!uiFont) return;
+        float u=scale;
+        float cx=windowSize.x*.5f, cy=windowSize.y*.5f;
+        dlgTitle.SetEx(uiFont,"退出游戏？",{cx,cy-66.f*u},18.f*u,ui::gold,{0.5f,0.f});
+        dlgSub.SetEx(uiFont,"当前关卡进度不会保存",{cx,cy-34.f*u},11.f*u,ui::muted,{0.5f,0.f});
+        dlgBtn[0].SetEx(uiFont,"取消",{cx-78.f*u,cy+24.f*u},14.f*u,ui::btnText,{0.5f,0.5f});
+        dlgBtn[1].SetEx(uiFont,"退出",{cx+78.f*u,cy+24.f*u},14.f*u,ui::btnText,{0.5f,0.5f});
+        dlgHint.SetEx(uiFont,"A / D 或 ← / → 选择    Enter 确认    Esc 取消",{cx,cy+58.f*u},9.5f*u,ui::muted,{0.5f,0.f});
+        dlgLayoutSize=windowSize;
+        dlgLayoutScale=scale;
+    }
+    void OnResize(bool modeChanged_) override {
+        hit::gpuEnsureTargets(int(windowSize.x),int(windowSize.y),gpuFrame.maskCount);
+        if (quitDialog) buildDialogTexts();
+    }
+    void openQuitDialog() {
+        quitDialog=true;
+        quitChoice=0; // default: Cancel
+        dlgMouseDown=bool(mouse[GLFW_MOUSE_BUTTON_LEFT]);
+        dlgLastMouse=mousePos;
+        auto key=[&](int k){ return bool(keyboard[k]); };
+        dlgLeft=key('A') || key(GLFW_KEY_LEFT);
+        dlgRight=key('D') || key(GLFW_KEY_RIGHT);
+        dlgConfirm=key(GLFW_KEY_ENTER) || key(GLFW_KEY_KP_ENTER) || key(GLFW_KEY_SPACE);
+        dlgPadLeft=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] || joy.axes[GLFW_GAMEPAD_AXIS_LEFT_X]<-0.5f;
+        dlgPadRight=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] || joy.axes[GLFW_GAMEPAD_AXIS_LEFT_X]>0.5f;
+        dlgPadConfirm=joy.btns[GLFW_GAMEPAD_BUTTON_A];
+        dlgPadCancel=joy.btns[GLFW_GAMEPAD_BUTTON_B];
+        buildDialogTexts();
+        lastUpdate=PlatformTime();
+    }
+    void closeQuitDialog() {
+        quitDialog=false;
+        lastUpdate=PlatformTime();
+    }
+    void updateQuitDialog(bool escPressed) {
+        if (windowSize.x!=dlgLayoutSize.x || windowSize.y!=dlgLayoutSize.y || scale!=dlgLayoutScale) buildDialogTexts();
+        float u=scale;
+        float cx=windowSize.x*.5f, cy=windowSize.y*.5f;
+        auto inButton=[&](int i,XY p) {
+            float dx=(p.x-cx)/u, dy=(p.y-cy)/u;
+            float x0=i==0?-142.f:14.f;
+            return dx>=x0 && dx<x0+128.f && dy>=4.f && dy<44.f;
+        };
+        auto key=[&](int k){ return bool(keyboard[k]); };
+        bool kbLeft=key('A') || key(GLFW_KEY_LEFT);
+        bool kbRight=key('D') || key(GLFW_KEY_RIGHT);
+        bool kbConfirm=key(GLFW_KEY_ENTER) || key(GLFW_KEY_KP_ENTER) || key(GLFW_KEY_SPACE);
+        bool leftEdge=kbLeft && !dlgLeft, rightEdge=kbRight && !dlgRight, confirmEdge=kbConfirm && !dlgConfirm;
+        dlgLeft=kbLeft; dlgRight=kbRight; dlgConfirm=kbConfirm;
+        bool padLeft=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] || joy.axes[GLFW_GAMEPAD_AXIS_LEFT_X]<-0.5f;
+        bool padRight=joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] || joy.axes[GLFW_GAMEPAD_AXIS_LEFT_X]>0.5f;
+        bool padConfirm=joy.btns[GLFW_GAMEPAD_BUTTON_A];
+        bool padCancel=joy.btns[GLFW_GAMEPAD_BUTTON_B];
+        bool padLeftEdge=padLeft && !dlgPadLeft, padRightEdge=padRight && !dlgPadRight;
+        bool padConfirmEdge=padConfirm && !dlgPadConfirm, padCancelEdge=padCancel && !dlgPadCancel;
+        dlgPadLeft=padLeft; dlgPadRight=padRight; dlgPadConfirm=padConfirm; dlgPadCancel=padCancel;
+        int hovered=-1;
+        if (inButton(0,mousePos)) hovered=0;
+        if (inButton(1,mousePos)) hovered=1;
+        if (mousePos!=dlgLastMouse && hovered>=0) quitChoice=hovered;
+        dlgLastMouse=mousePos;
+        bool mdown=bool(mouse[GLFW_MOUSE_BUTTON_LEFT]);
+        bool clicked=!mdown && dlgMouseDown && hovered>=0;
+        dlgMouseDown=mdown;
+        if (escPressed || padCancelEdge) { closeQuitDialog(); return; }
+        if (leftEdge || padLeftEdge) quitChoice=0;
+        if (rightEdge || padRightEdge) quitChoice=1;
+        int activate=clicked ? hovered : ((confirmEdge || padConfirmEdge) ? quitChoice : -1);
+        if (activate==1) { running=false; return; }
+        if (activate==0) closeQuitDialog();
+    }
+    void drawQuitDialog() {
+        float u=scale;
+        float cx=windowSize.x*.5f, cy=windowSize.y*.5f;
+        Quad().DrawRoundRect({0.f,0.f},{windowSize.x,windowSize.y},0.f,{0,0,0,150},0.f,{},{0.f,0.f});
+        Quad().DrawRoundRect({cx-190.f*u,cy-90.f*u},{380.f*u,180.f*u},10.f*u,ui::panel,2.f*u,ui::line,{0.f,0.f});
+        for (int i=0;i<2;++i) {
+            bool on=quitChoice==i;
+            float bx=i==0?-142.f:14.f;
+            Quad().DrawRoundRect({cx+bx*u,cy+4.f*u},{128.f*u,40.f*u},6.f*u,
+                on?ui::btnHover:ui::btnFill,(on?2.5f:1.f)*u,on?ui::gold:ui::btnEdge,{0.f,0.f});
+        }
+        dlgTitle.DrawCached();
+        dlgSub.DrawCached();
+        dlgBtn[0].DrawCached();
+        dlgBtn[1].DrawCached();
+        dlgHint.DrawCached();
+    }
     void Update() override {
-        if (keyboard[GLFW_KEY_ESCAPE] || (limit>0 && time>=limit)) { running=false; return; }
+        bool escDown=bool(keyboard[GLFW_KEY_ESCAPE]);
+        bool escPressed=escDown && !escPrev;
+        escPrev=escDown;
+        if (limit>0 && time>=limit) { running=false; return; }
+        if (quitDialog) {
+            updateQuitDialog(escPressed);
+            lastUpdate=PlatformTime();
+            return;
+        }
+        bool inBattle=hit::root.obj && !hit::root.obj->removed && hit::root.obj->frame==3;
+        if (inBattle) {
+            if (escPressed) { openQuitDialog(); return; }
+        } else if (escDown) { running=false; return; }
         auto pos=mousePos/scale-size_2+designSize*.5f;
         hit::pointer(pos.x,pos.y,mouse[GLFW_MOUSE_BUTTON_LEFT]);
         hit::keys[37]=keyboard[GLFW_KEY_LEFT]; hit::keys[38]=keyboard[GLFW_KEY_UP];
@@ -121,12 +256,12 @@ struct Game final : GameBase, hit::Audio {
             }
         }
         float alpha = float(fixedUpdates % hit::movieSteps) / hit::movieSteps;
-        hit::render(std::clamp(alpha, 0.f, 1.f));
-        stage.texture.Upload(hit::pixels,hit::renderWidth*4);
-        stage.TryGenerateMipmap(mipLevels);
+        hit::collectGpuFrame(std::clamp(alpha, 0.f, 1.f), gpuFrame);
+        hit::gpuEnsureTargets(int(windowSize.x),int(windowSize.y),gpuFrame.maskCount);
     }
     void Draw() override {
-        Quad().Draw(&stage,stage.Rect(),windowSize*.5f,.5f,scale/float(hit::renderScale));
+        hit::gpuSubmit(gpuFrame,windowSize.x,windowSize.y,scale);
+        if (quitDialog) drawQuitDialog();
     }
 };
 }

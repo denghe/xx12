@@ -367,7 +367,7 @@ namespace xx {
 
 	void GameBase::SetWindowMode(XY size_) {
         if (!wnd) return;
-        if (size_.x == 0 || size_.y == 0) size_ = designSize;
+        // A zero size asks SystemWindow to restore the last windowed client size.
         if (wnd->SetMode(SystemWindowMode::Windowed, (int)size_.x, (int)size_.y)) {
             isFullScreen = false;
             isBorderless = false;

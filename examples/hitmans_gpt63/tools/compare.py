@@ -1,4 +1,4 @@
-"""Compare all captured 3840x2880 states and RGB samples; report random AI differences too."""
+"""Compare all captured 3840x2160 states and RGB samples; report random AI differences too."""
 import sys
 from pathlib import Path
 import numpy as np
@@ -22,15 +22,15 @@ def different(a,b):
 original,native=map(Path,sys.argv[1:3])
 ref,game=states(original),states(native,'waves.txt' if waves else 'state.txt')
 assert ref.keys()==game.keys() and len(ref)==(12 if waves else 28)
-size=(3840,2880)
-half=(1920,1440)
+size=(3840,2160)
+half=(1920,1080)
 errors=[]
 print('frame  RGB MAE   pixels>25  state mismatches (Flash -> C++)')
 for key in sorted(ref,key=lambda k:int(k[1:])):
     a=Image.open(original/(key+'.png')).convert('RGB')
     name='wave'+key[1:] if waves else key
     b=Image.open(native/(name+'.png'))
-    assert a.size==size and b.size==size, f'Expected 3840x2880 frames, got {a.size} and {b.size}'
+    assert a.size==size and b.size==size, f'Expected 3840x2160 frames, got {a.size} and {b.size}'
     b=b.convert('RGB')
     pair=Image.new('RGB',(size[0],half[1]))
     pair.paste(a.resize(half,Image.Resampling.LANCZOS),(0,0))

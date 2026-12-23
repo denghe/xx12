@@ -1,4 +1,4 @@
-"""Run Adobe's standalone projector on a hidden desktop; sample 3840x2880 via tiled BitmapData."""
+"""Run Adobe's standalone projector on a hidden desktop; sample 3840x2160 via tiled BitmapData."""
 from pathlib import Path
 import argparse, re, struct, subprocess, sys, threading, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,9 +9,12 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(HERE.parent/'super-mario-crossover_gpt63'))
 from flag_hidden_test import launch, kernel, user
 
-WIDTH,HEIGHT = 3840,2880
-TILE_W,TILE_H = 1920,1440
+# 16:9 viewport: the 640x480 stage sits centered at 4.5 pixels per stage pixel.
+WIDTH,HEIGHT = 3840,2160
+TILE_W,TILE_H = 1920,1080
 TILES = 4
+MARGIN_X = (WIDTH - 640 * HEIGHT // 480) // 2
+STAGE_W = 640 * HEIGHT // 480
 
 def decode_tile(text):
     rows=text.split(';')
@@ -58,6 +61,17 @@ class Capture:
         canvas=Image.new('RGBA',(WIDTH,HEIGHT))
         for ti,image in enumerate(tiles):
             canvas.paste(image,((ti%2)*TILE_W,(ti//2)*TILE_H))
+        try:
+            root_frame=int(info.split(',')[0])
+        except ValueError:
+            root_frame=-1
+        if root_frame!=3:
+            # Menus, ads, credits and endings are 640 wide. Match the native
+            # layout: keep them centered and extend the edge columns sideways.
+            left=canvas.crop((MARGIN_X,0,MARGIN_X+1,HEIGHT)).resize((MARGIN_X,HEIGHT),Image.Resampling.NEAREST)
+            right=canvas.crop((MARGIN_X+STAGE_W-1,0,MARGIN_X+STAGE_W,HEIGHT)).resize((WIDTH-MARGIN_X-STAGE_W,HEIGHT),Image.Resampling.NEAREST)
+            canvas.paste(left,(0,0))
+            canvas.paste(right,(MARGIN_X+STAGE_W,0))
         canvas.save(self.out/(frame+'.png'))
         with self.lock:
             self.log.write(frame+' '+info+'\n'); self.log.flush()
