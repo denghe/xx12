@@ -128,6 +128,7 @@ extern Audio* audio;
 extern std::array<Symbol,2200> symbols;
 extern bool keys[256];
 extern bool lowQuality;
+extern bool gamepadAttackBoost;
 extern Clip* hover;
 void init(std::filesystem::path const& assets, bool buildCpuMips = true);
 void tick();

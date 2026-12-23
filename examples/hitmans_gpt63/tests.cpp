@@ -180,6 +180,39 @@ static void barrelRecovery() {
     keys[65]=true; advance(1); keys[65]=false;
     require(bool(get(d,"punching")),"Cannot attack after barrel knockdown");
 }
+// The road cars run through bg2.car1/car2, ups1 and the CarDrive-driven ups2.
+static void carHazard() {
+    auto advance=[](int n) { while (n-->0) tick(); };
+    seed(1);
+    call(root,"gotoandstop",{"level1"});
+    pointer(-1,-1,false);
+    advance(350);
+    auto d=get(game,"dude1");
+    require(bool(d),"No player for car scene");
+    auto bg=get(game,"bg2"),c1=get(bg,"car1");
+    call(game,"f_carscene1",{});
+    // Direct calls outside tick queue frame actions; stop the clip so the first
+    // tick drains those actions before advancing the timeline.
+    call(c1,"stop",{});
+    auto zone=get(game,"ups2");
+    bool hit=false, activated=false;
+    for (int i=0;i<300 && !hit;++i) {
+        if (get(zone,"_currentframe").num()==2) {
+            if (!activated) {
+                activated=true;
+                require(get(game,"current_vehicle").num()==1,"Unexpected starting vehicle");
+            }
+            auto oldHealth=get(d,"health").num();
+            call(game,"f_setxy",{d,get(zone,"x"),get(zone,"y")-50});
+            tick();
+            if (get(d,"health").num()<oldHealth || get(d,"speed_toss_y").num()<0) hit=true;
+        } else {
+            tick();
+        }
+    }
+    require(activated,"Car never entered the scene");
+    require(hit,"Car did not knock the player");
+}
 int main(int argc,char** argv) try {
     std::filesystem::path assets=argc>1?argv[1]:"assets";
     {
@@ -199,5 +232,6 @@ int main(int argc,char** argv) try {
     replay();
     waves();
     barrelRecovery();
+    carHazard();
     return 0;
 } catch(std::exception const& e) { std::cerr<<e.what()<<'\n'; return 1; }

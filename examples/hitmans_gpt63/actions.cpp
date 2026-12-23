@@ -182,6 +182,15 @@ static V as_f_GameInit(V, Args);
 static V as_main(V, Args);
 static V as_startEngine(V, Args);
 
+static V attackPower(V attacker, char const* key) {
+    V power = get(attacker, key);
+    if (gamepadAttackBoost) {
+        auto dude = get(game, "dude1");
+        if (dude.obj && dude.obj == attacker.obj) return power * V(20);
+    }
+    return power;
+}
+
 static V as_f_SetXY(V self, Args args) {
     V v_zone = arg(args, 0);
     V v_new_x = arg(args, 1);
@@ -961,7 +970,7 @@ static V as_f_KidHeadbutted(V self, Args args) {
     V v_zone = arg(args, 0);
     V v__loc1_;
     v__loc1_ = v_zone;
-    as_f_Damage(game, {get(v__loc1_, "grab_pointer"), get(v__loc1_, "punch_pow_low")});
+    as_f_Damage(game, {get(v__loc1_, "grab_pointer"), attackPower(v__loc1_, "punch_pow_low")});
     if ((get(v__loc1_, "grab_counter") > V(3))) {
         set(self, "u_temp", get(v__loc1_, "grab_pointer"));
         as_f_FlipInverse(game, {get(self, "u_temp"), v__loc1_});
@@ -1176,7 +1185,7 @@ static V as_f_Grab(V self, Args args) {
                                 as_f_FlipInverse(game, {v__loc1_, v__loc2_});
                                 set(v__loc1_, "speed_toss_y", (-V(12)));
                                 set(v__loc1_, "speed_toss_x", V(8));
-                                as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                 as_f_CallJuggle1(game, {v__loc1_});
                                 set(get(v__loc1_, "body"), "_y", ((get(v__loc2_, "y") - V(50)) - get(v__loc1_, "y")));
                             } else {
@@ -1291,30 +1300,30 @@ static V as_f_PunchHit(V self, Args args) {
                             set(v__loc1_, "speed_toss_y", V(20));
                             set(v__loc1_, "speed_toss_x", (call(self, "random", {V(6)}) + V(7)));
                             as_f_CallJuggle1(game, {v__loc1_});
-                            as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                            as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                         } else {
                             if ((get(v__loc2_, "punch_group") == V(1))) {
                                 if ((get(v__loc2_, "punch_num") == V(1))) {
                                     call(v__loc1_, "gotoandstop", {V("hit1")});
                                     call(get(v__loc1_, "body"), "gotoandplay", {V(1)});
-                                    as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                    as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                 } else {
                                     if ((get(v__loc2_, "punch_num") == V(2))) {
                                         call(v__loc1_, "gotoandstop", {V("hit2")});
                                         call(get(v__loc1_, "body"), "gotoandplay", {V(1)});
-                                        as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                        as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                     } else {
                                         if ((get(v__loc2_, "punch_num") == V(3))) {
                                             call(v__loc1_, "gotoandstop", {V("hit3")});
                                             call(get(v__loc1_, "body"), "gotoandplay", {V(1)});
-                                            as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                            as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                         } else {
                                             if ((get(v__loc2_, "punch_num") == V(4))) {
                                                 set(v__loc1_, "speed_toss_y", (-V(9)));
                                                 set(v__loc1_, "speed_toss_x", V(4));
                                                 as_f_CallJuggle1(game, {v__loc1_});
                                                 set(get(v__loc1_, "body"), "_y", (v__loc3_ - get(v__loc1_, "y")));
-                                                as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_medium")});
+                                                as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_medium")});
                                             }
                                         }
                                     }
@@ -1324,39 +1333,39 @@ static V as_f_PunchHit(V self, Args args) {
                                     if ((get(v__loc2_, "punch_num") == V(1))) {
                                         call(v__loc1_, "gotoandstop", {V("hit1")});
                                         call(get(v__loc1_, "body"), "gotoandplay", {V(1)});
-                                        as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_medium")});
+                                        as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_medium")});
                                     } else {
                                         if ((get(v__loc2_, "punch_num") == V(2))) {
                                             call(v__loc1_, "gotoandstop", {V("hit2")});
                                             call(get(v__loc1_, "body"), "gotoandplay", {V(1)});
-                                            as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_medium")});
+                                            as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_medium")});
                                         } else {
                                             if ((get(v__loc2_, "punch_num") == V(3))) {
                                                 set(v__loc1_, "speed_toss_y", V(70));
                                                 set(v__loc1_, "speed_toss_x", V(1));
                                                 as_f_CallJuggle1(game, {v__loc1_});
-                                                as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_high")});
+                                                as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_high")});
                                             } else {
                                                 if ((get(v__loc2_, "punch_num") == V(20))) {
                                                     set(v__loc1_, "speed_toss_y", (-V(16)));
                                                     set(v__loc1_, "speed_toss_x", V(0));
                                                     as_f_CallJuggle1(game, {v__loc1_});
                                                     set(get(v__loc1_, "body"), "_y", (v__loc3_ - get(v__loc1_, "y")));
-                                                    as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_medium")});
+                                                    as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_medium")});
                                                 } else {
                                                     if ((get(v__loc2_, "punch_num") == V(21))) {
                                                         set(v__loc1_, "speed_toss_y", (-V(14)));
                                                         set(v__loc1_, "speed_toss_x", V(0));
                                                         as_f_CallJuggle1(game, {v__loc1_});
                                                         set(get(v__loc1_, "body"), "_y", (v__loc3_ - get(v__loc1_, "y")));
-                                                        as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_high")});
+                                                        as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_high")});
                                                     } else {
                                                         if ((get(v__loc2_, "punch_num") == V(22))) {
                                                             set(v__loc1_, "speed_toss_y", (-V(26)));
                                                             set(v__loc1_, "speed_toss_x", (-V(8)));
                                                             as_f_CallJuggle1(game, {v__loc1_});
                                                             set(get(v__loc1_, "body"), "_y", (v__loc3_ - get(v__loc1_, "y")));
-                                                            as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_high")});
+                                                            as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_high")});
                                                         }
                                                     }
                                                 }
@@ -1366,26 +1375,26 @@ static V as_f_PunchHit(V self, Args args) {
                                 } else {
                                     if ((get(v__loc2_, "punch_group") == V(3))) {
                                         as_f_UppercutHit(game, {v__loc1_, v__loc3_});
-                                        as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                        as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                     } else {
                                         if ((get(v__loc2_, "punch_group") == V(4))) {
                                             if ((get(v__loc2_, "punch_num") == V(1))) {
                                                 set(v__loc1_, "speed_toss_y", (-V(8)));
                                                 set(v__loc1_, "speed_toss_x", (call(self, "random", {V(6)}) + V(10)));
                                                 as_f_CallJuggle1(game, {v__loc1_});
-                                                as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                                as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                             } else {
                                                 if ((get(v__loc2_, "punch_num") == V(2))) {
                                                     set(v__loc1_, "speed_toss_y", (-V(26)));
                                                     set(v__loc1_, "speed_toss_x", V(10));
                                                     as_f_CallJuggle1(game, {v__loc1_});
-                                                    as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                                    as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                                 } else {
                                                     if ((get(v__loc2_, "punch_num") == V(3))) {
                                                         set(v__loc1_, "speed_toss_y", (-V(16)));
                                                         set(v__loc1_, "speed_toss_x", V(10));
                                                         as_f_CallJuggle1(game, {v__loc1_});
-                                                        as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                                        as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                                     }
                                                 }
                                             }
@@ -1393,13 +1402,13 @@ static V as_f_PunchHit(V self, Args args) {
                                             if ((get(v__loc2_, "punch_group") == V(5))) {
                                                 call(v__loc1_, "gotoandstop", {V("hit1")});
                                                 call(get(v__loc1_, "body"), "gotoandplay", {V(1)});
-                                                as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                                as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                             } else {
                                                 set(v__loc2_, "punch_group", V(1));
                                                 set(v__loc2_, "punch_num", V(1));
                                                 call(v__loc1_, "gotoandstop", {V("hit1")});
                                                 call(get(v__loc1_, "body"), "gotoandplay", {V(1)});
-                                                as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                                as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                             }
                                         }
                                     }
@@ -1414,7 +1423,7 @@ static V as_f_PunchHit(V self, Args args) {
                                     set(v__loc1_, "onfire", V(3));
                                 }
                                 if (((get(v__loc2_, "punch_group") < V(4)) || ((get(v__loc2_, "punch_group") == V(4)) && (get(v__loc2_, "punch_num") == V(3))))) {
-                                    as_f_Damage(game, {v__loc1_, get(v__loc2_, "punch_pow_low")});
+                                    as_f_Damage(game, {v__loc1_, attackPower(v__loc2_, "punch_pow_low")});
                                 }
                                 if ((get(v__loc1_, "y") > v_hit_y)) {
                                     v_hit_x = get(v__loc1_, "x");
@@ -1432,7 +1441,7 @@ static V as_f_PunchHit(V self, Args args) {
                                 } else {
                                     if ((get(v__loc2_, "punch_group") == V(4))) {
                                         if ((get(v__loc2_, "punch_num") == V(2))) {
-                                            as_f_Damage(game, {v__loc1_, call(self, "int", {(get(v__loc2_, "punch_pow_low") / V(2))})});
+                                            as_f_Damage(game, {v__loc1_, call(self, "int", {(attackPower(v__loc2_, "punch_pow_low") / V(2))})});
                                             set(v__loc1_, "speed_toss_y", (-(call(self, "random", {V(10)}) + V(20))));
                                             set(v__loc1_, "speed_toss_x", (call(self, "random", {V(6)}) + V(7)));
                                             as_f_CallJuggle1(game, {v__loc1_});
@@ -6186,30 +6195,48 @@ void action(int id, V self) {
         break;
     }
     case 94: { // DefineSprite_1415/frame_2/DoAction.as
+        set(game, "car_distance", V(10));
+        call(get(game, "s_engine"), "start", {V(0), V(5000)});
+        as_f_EngineVolume(game, {});
         break;
     }
     case 95: { // DefineSprite_1415/frame_2/DoAction_2.as
+        call(get(get(get(self, "body"), "body"), "body"), "gotoandstop", {get(game, "current_vehicle")});
+        call(self, "play", {});
         break;
     }
     case 96: { // DefineSprite_1415/frame_21/DoAction.as
+        call(get(get(self, "_parent"), "car2"), "gotoandplay", {V(2)});
         call(self, "stop", {});
         break;
     }
     case 97: { // DefineSprite_1415/frame_3/PlaceObject2_249_3/CLIPACTIONRECORD onClipEvent(enterFrame).as
+        set(game, "car_distance", get(game, "car_distance") + V(0.5));
+        as_f_EngineVolume(game, {});
         break;
     }
     case 98: { // DefineSprite_1425/frame_1/DoAction.as
+        if (!get(self, "init")) {
+            set(self, "default_y", get(self, "_y"));
+            set(self, "init", V(true));
+        }
         call(self, "stop", {});
         break;
     }
     case 99: { // DefineSprite_1425/frame_2/DoAction.as
+        call(get(get(get(self, "body"), "body"), "body"), "gotoandstop", {get(game, "current_vehicle")});
         call(self, "play", {});
         break;
     }
     case 100: { // DefineSprite_1425/frame_2/PlaceObject2_249_3/CLIPACTIONRECORD onClipEvent(enterFrame).as
+        set(game, "car_distance", get(game, "car_distance") + V(0.5));
+        as_f_EngineVolume(game, {});
         break;
     }
     case 101: { // DefineSprite_1425/frame_51/DoAction.as
+        auto ups1 = get(game, "ups1");
+        call(ups1, "gotoandplay", {V(2)});
+        call(get(get(get(ups1, "body"), "body"), "body"), "gotoandstop", {get(game, "current_vehicle")});
         call(self, "stop", {});
         break;
     }
@@ -6218,13 +6245,23 @@ void action(int id, V self) {
         break;
     }
     case 103: { // DefineSprite_1457/frame_2/DoAction.as
+        call(get(get(get(self, "body"), "body"), "body"), "gotoandstop", {get(game, "current_vehicle")});
         call(self, "play", {});
         break;
     }
     case 104: { // DefineSprite_1457/frame_2/PlaceObject2_249_3/CLIPACTIONRECORD onClipEvent(enterFrame).as
+        set(game, "car_distance", get(game, "car_distance") + V(3));
+        as_f_EngineVolume(game, {});
         break;
     }
     case 105: { // DefineSprite_1457/frame_21/DoAction.as
+        auto ups2 = get(game, "ups2");
+        set(ups2, "_y", get(ups2, "default_y"));
+        set(ups2, "_xscale", V(100));
+        set(ups2, "_yscale", V(100));
+        set(ups2, "speed_y", V(10));
+        call(ups2, "gotoandstop", {V(2)});
+        call(get(get(get(ups2, "body"), "body"), "body"), "gotoandstop", {get(game, "current_vehicle")});
         call(self, "stop", {});
         break;
     }
@@ -6642,10 +6679,15 @@ void action(int id, V self) {
         break;
     }
     case 193: { // DefineSprite_1732/frame_1/DoAction.as
+        if (!get(self, "init")) {
+            set(self, "default_y", get(self, "_y"));
+            set(self, "init", V(true));
+        }
         call(self, "stop", {});
         break;
     }
     case 194: { // DefineSprite_1732/frame_2/PlaceObject2_62_3/CLIPACTIONRECORD onClipEvent(enterFrame).as
+        as_f_CarDrive(game, {get(self, "_parent")});
         break;
     }
     case 195: { // DefineSprite_1745/frame_1/DoAction.as

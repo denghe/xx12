@@ -231,6 +231,8 @@ struct Game final : GameBase, hit::Audio {
         bool escDown=bool(keyboard[GLFW_KEY_ESCAPE]) || bool(joy.btns[GLFW_GAMEPAD_BUTTON_START]);
         bool escPressed=escDown && !escPrev;
         escPrev=escDown;
+        hit::gamepadAttackBoost=joy.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER]>0.5f
+            && joy.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER]>0.5f;
         if (limit>0 && time>=limit) { running=false; return; }
         if (quitDialog) {
             updateQuitDialog(escPressed);

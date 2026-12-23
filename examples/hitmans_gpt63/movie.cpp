@@ -9,7 +9,7 @@
 
 namespace hit {
 V root, game;
-bool keys[256]{}, lowQuality{};
+bool keys[256]{}, lowQuality{}, gamepadAttackBoost{};
 Clip* hover{};
 Audio* audio{};
 std::array<Symbol,2200> symbols;
