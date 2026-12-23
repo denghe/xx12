@@ -170,6 +170,7 @@ namespace xx {
         int32_t defaultVSyncKey{ GLFW_KEY_F10 };
         int32_t defaultHDRKey{ GLFW_KEY_F11 };
         bool captureRequested{};                               // set on key press, consumed before DXPresent()
+        bool captureCopyToClipboard{ true };                   // F9 screenshot also publishes to the clipboard when true
         bool reportOutputChange{};                             // report the actual mode after DXRefreshOutput()
         bool showFPS{};                                        // Top-left render FPS overlay, toggled by F8.
 

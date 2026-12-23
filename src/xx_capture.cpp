@@ -548,6 +548,7 @@ Screenshot CaptureBackbuffer(bool saveFile, std::filesystem::path const& outPath
 struct CaptureJob {
     DX12ReadbackHandle handle;
     std::filesystem::path outPath;
+    bool copyToClipboard{ true };
 };
 
 struct CaptureWorker {
@@ -555,6 +556,7 @@ struct CaptureWorker {
     std::condition_variable cv;
     std::deque<CaptureJob> queue;
     std::array<std::filesystem::path, 4> slotPaths{};
+    std::array<bool, 4> slotCopyToClipboard{ true, true, true, true };
     std::thread thread;
     bool stopping{};
     bool started{};
@@ -585,14 +587,18 @@ struct CaptureWorker {
                 auto fileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
                 // 2. Publish SDR CF_DIB + PNG to the clipboard on the same background thread so Ctrl+V works.
-                auto t1 = std::chrono::steady_clock::now();
-                Screenshot clip;
-                clip.dib = EncodeDib(job.handle.data, job.handle.width, job.handle.height,
-                    job.handle.rowPitch, job.handle.hdr, job.handle.paperWhiteNits);
-                clip.sdrPng = EncodePng(clip.dib.data() + sizeof(BITMAPINFOHEADER), job.handle.width, job.handle.height,
-                    (job.handle.width * 3u + 3u) & ~3u, false);
-                bool copied = CopyScreenshotToClipboard(nullptr, clip);
-                auto clipMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+                bool copied = false;
+                double clipMs = 0;
+                if (job.copyToClipboard) {
+                    auto t1 = std::chrono::steady_clock::now();
+                    Screenshot clip;
+                    clip.dib = EncodeDib(job.handle.data, job.handle.width, job.handle.height,
+                        job.handle.rowPitch, job.handle.hdr, job.handle.paperWhiteNits);
+                    clip.sdrPng = EncodePng(clip.dib.data() + sizeof(BITMAPINFOHEADER), job.handle.width, job.handle.height,
+                        (job.handle.width * 3u + 3u) & ~3u, false);
+                    copied = CopyScreenshotToClipboard(nullptr, clip);
+                    clipMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+                }
 
                 if (!shot.savedFile.empty()) {
                     std::fprintf(stdout, "Screenshot saved: %s (file=%.1f ms, clip=%.1f ms, copied=%d, %ux%u, %s)\n",
@@ -627,7 +633,7 @@ CaptureWorker& GetCaptureWorker() {
     return worker;
 }
 
-bool RequestAsyncCapture(std::filesystem::path outPath) {
+bool RequestAsyncCapture(std::filesystem::path outPath, bool copyToClipboard) {
     int32_t slot = DX12RequestOutputReadback();
     if (slot < 0) return false;
     auto& w = GetCaptureWorker();
@@ -635,6 +641,7 @@ bool RequestAsyncCapture(std::filesystem::path outPath) {
     if (static_cast<size_t>(slot) < w.slotPaths.size()) {
         std::lock_guard<std::mutex> lock(w.mutex);
         w.slotPaths[slot] = std::move(outPath);
+        w.slotCopyToClipboard[slot] = copyToClipboard;
     }
     return true;
 }
@@ -650,6 +657,8 @@ void PollAsyncCapture() {
             if (handle.slot < w.slotPaths.size()) {
                 job.outPath = std::move(w.slotPaths[handle.slot]);
                 w.slotPaths[handle.slot].clear();
+                job.copyToClipboard = w.slotCopyToClipboard[handle.slot];
+                w.slotCopyToClipboard[handle.slot] = true;
             }
             w.queue.push_back(std::move(job));
         }
@@ -686,7 +695,7 @@ bool CopyScreenshotToClipboard(void* hwnd, Screenshot const& shot) {
 namespace xx {
 Screenshot EncodeScreenshot(void const*, uint32_t, uint32_t, uint32_t, bool, float, bool, std::filesystem::path const&, bool) { return {}; }
 Screenshot CaptureBackbuffer(bool, std::filesystem::path const&, bool, bool) { return {}; }
-bool RequestAsyncCapture(std::filesystem::path) { return false; }
+bool RequestAsyncCapture(std::filesystem::path, bool) { return false; }
 void PollAsyncCapture() {}
 void ShutdownCapture() {}
 bool CopyScreenshotToClipboard(void*, Screenshot const&) { return false; }

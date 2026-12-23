@@ -1370,7 +1370,7 @@ namespace xx {
 
         if (captureRequested) {
             captureRequested = false;
-            RequestAsyncCapture();
+            RequestAsyncCapture({}, captureCopyToClipboard);
         }
 
         DXPresent();

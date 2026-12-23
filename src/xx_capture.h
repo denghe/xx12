@@ -24,8 +24,9 @@ namespace xx {
         bool encodeClipboard = true);
 
     // Queue a zero-wait async GPU DMA screenshot for the next DX12Present().
+    // Set copyToClipboard = false to save only the file without touching the clipboard.
     // Returns false and drops the request if all pooled readback slots are busy.
-    bool RequestAsyncCapture(std::filesystem::path outPath = {});
+    bool RequestAsyncCapture(std::filesystem::path outPath = {}, bool copyToClipboard = true);
 
     // Non-blocking poll that hands GPU-completed readback slots to the single persistent worker thread.
     void PollAsyncCapture();

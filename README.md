@@ -193,7 +193,7 @@ Run `build\examples\hello\hello.exe`:
 - **`Ctrl+Shift+Tab`**: Toggle the in-game console.
 - **`Esc`**: Return to the main menu / exit from the main menu.
 
-Set `GameBase::defaultFPSKey`, `defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it.
+Set `GameBase::defaultFPSKey`, `defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it. `GameBase::captureCopyToClipboard` (default `true`) controls whether the `F9` screenshot is also copied to the clipboard; set it to `false` to save files only.
 
 ---
 

@@ -514,7 +514,7 @@ Preset 的输出目录分别是 `cmake-build-debug` 和 `cmake-build-release`。
 - **`Ctrl+Shift+Tab`**：显示 / 隐藏内建控制台。
 - **`Esc`**：返回主菜单 / 在主菜单退出。
 
-可通过 `GameBase::defaultFPSKey`、`defaultCaptureKey`、`defaultVSyncKey` 和 `defaultHDRKey` 修改对应快捷键，设为 `0` 可单独禁用。
+可通过 `GameBase::defaultFPSKey`、`defaultCaptureKey`、`defaultVSyncKey` 和 `defaultHDRKey` 修改对应快捷键，设为 `0` 可单独禁用。`GameBase::captureCopyToClipboard`（默认 `true`）控制 `F9` 截图是否同时复制到剪贴板；设为 `false` 时只保存文件，不修改剪贴板。
 
 ---
 
