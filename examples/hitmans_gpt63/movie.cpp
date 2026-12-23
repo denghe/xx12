@@ -430,8 +430,8 @@ void snapshot() {
             object->m, object->color, object->frame, object->generation, object->ratio});
     }
 }
-void init(std::filesystem::path const& assets) {
-    loadScene(assets/"scene.txt"); loadArt(assets/"art.bin");
+void init(std::filesystem::path const& assets, bool buildCpuMips) {
+    loadScene(assets/"scene.txt"); loadArt(assets/"art.bin", buildCpuMips);
     root=create(nullptr,{}); drain();
 }
 }

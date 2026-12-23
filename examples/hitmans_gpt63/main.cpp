@@ -112,6 +112,7 @@ struct Game final : GameBase, hit::Audio {
         windowSize={640.f*windowScale,360.f*windowScale};
         clearColor={0,0,0,255};
         autoLoadSysFont=false;
+        outputConfig.mode=xx::DXOutputMode::Auto;
         outputConfig.vsync=true;
         outputConfig.maxFrameRate=0.f; // No engine-side cap; VSync is the only presentation limiter.
     }
@@ -124,7 +125,7 @@ struct Game final : GameBase, hit::Audio {
         SearchPathAdd({reinterpret_cast<char const*>(utf8.data()),utf8.size()},true);
         // Decode both layers before either music voice starts.
         if (master) for (int id:{41,42}) sounds[id]=TryLoadSoundSource("assets/audio/"+std::to_string(id)+".opus");
-        hit::init(dir/"assets");
+        hit::init(dir/"assets", false);
         hit::snapshot();
         if (!hit::gpuInit()) { startupError="GPU renderer initialization failed"; running=false; return; }
         hit::releaseCpuArtData();

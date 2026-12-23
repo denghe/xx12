@@ -2,6 +2,8 @@
 #include "gpu.h"
 #include "xx_stbimage.h"
 #include <TaskScheduler.h>
+#include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <immintrin.h>
 
@@ -628,27 +630,52 @@ void collectGpuFrame(float alpha,GpuFrame& out) {
     out.edgeFill=!root.obj || root.obj->frame!=3;
     if (root.obj) visitGpu(out,root.obj,{},Color{},-1,-1,std::clamp(alpha,0.f,1.f));
 }
+void parallelFor(int count, std::function<void(int)> const& fn) {
+    if (count<=0) return;
+    enki::TaskSet task(uint32_t(count),[&](enki::TaskSetPartition range,uint32_t) {
+        for (uint32_t i=range.start;i<range.end;++i) fn(int(i));
+    });
+    task.m_MinRange=1;
+    auto& sched=scheduler();
+    sched.AddTaskSetToPipe(&task);
+    sched.WaitforTask(&task);
+}
 int gpuPictureCount() { return int(gpuPictures.size()); }
 bool gpuPictureBase(int index,GpuBaseImage& out) {
     if (index<0 || index>=int(gpuPictures.size())) return false;
     auto* p=gpuPictures[index];
     if (!p || p->mips.empty()) return false;
-    auto const& base=p->mips[0];
+    auto& base=p->mips[0];
     out.w=base.w; out.h=base.h; out.stride=base.stride; out.px=base.px.data();
     return out.px!=nullptr;
 }
 void releaseCpuArtData() {
     for (auto* p:gpuPictures) for (auto& m:p->mips) std::vector<uint32_t>().swap(m.px);
 }
-void loadArt(std::filesystem::path const& path) {
-    std::ifstream in(path,std::ios::binary);
-    if (!in) throw std::runtime_error("Missing art");
-    struct Header { int id,ratio; float x,y,w,h,scale; uint32_t bytes; } h;
-    static_assert(sizeof(h)==32);
-    std::vector<uint8_t> buf;
-    while (in.read(reinterpret_cast<char*>(&h),sizeof h)) {
-        buf.resize(h.bytes);
-        if (!in.read(reinterpret_cast<char*>(buf.data()),h.bytes)) throw std::runtime_error("Truncated art");
+void loadArt(std::filesystem::path const& path, bool buildCpuMips) {
+    struct Header { int id,ratio; float x,y,w,h,scale; uint32_t bytes; };
+    static_assert(sizeof(Header)==32);
+    struct Record {
+        Header h;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Record> records;
+    {
+        std::ifstream in(path,std::ios::binary);
+        if (!in) throw std::runtime_error("Missing art");
+        Record rec;
+        while (in.read(reinterpret_cast<char*>(&rec.h),sizeof rec.h)) {
+            rec.bytes.resize(rec.h.bytes);
+            if (!in.read(reinterpret_cast<char*>(rec.bytes.data()),rec.h.bytes))
+                throw std::runtime_error("Truncated art");
+            records.push_back(std::move(rec));
+            rec.h = {};
+        }
+    }
+    std::unordered_map<uint64_t,int> lastRecord;
+    lastRecord.reserve(records.size());
+    for (int i=0;i<int(records.size());++i) {
+        auto const& h=records[i].h;
         auto& p=art[h.id][h.ratio];
         if (p.gpuIndex<0) {
             p.gpuIndex=int(gpuPictures.size());
@@ -656,31 +683,64 @@ void loadArt(std::filesystem::path const& path) {
         }
         p.x=h.x;p.y=h.y;p.w=h.w;p.h=h.h;p.scale=h.scale;
         if (h.id<int(symbols.size())) symbols[h.id].bounds={p.x,p.y,p.x+p.w,p.y+p.h};
-        xx::STBImage im;
-        im.Fill(buf.data(),buf.size());
-        if (!im.buf || im.comp!=4) throw std::runtime_error("Bad image "+std::to_string(h.id));
-        p.mips.resize(1);
-        auto& base=p.mips[0];
-        base.w=im.w; base.h=im.h; base.stride=im.w+1;
-        base.px.resize(size_t(base.stride)*(im.h+1));
-        for (int y=0;y<im.h;++y) {
-            auto* dst=base.px.data()+size_t(y)*base.stride;
-            auto const* src=im.buf+size_t(y)*im.w*4;
-            for (int x=0;x<im.w;++x) {
-                auto* px=reinterpret_cast<uint8_t*>(dst+x);
-                auto const* s=src+size_t(x)*4;
-                auto a=s[3];
-                px[0]=(s[0]*a+127)/255;
-                px[1]=(s[1]*a+127)/255;
-                px[2]=(s[2]*a+127)/255;
-                px[3]=a;
-            }
-            dst[im.w]=dst[im.w-1];
-        }
-        std::copy_n(base.px.data()+size_t(im.h-1)*base.stride,base.stride,
-                    base.px.data()+size_t(im.h)*base.stride);
-        buildMips(p);
+        lastRecord[(uint64_t(uint32_t(h.id))<<32)|uint32_t(h.ratio)]=i;
     }
+    struct Job {
+        Picture* pic;
+        int id, record;
+    };
+    std::vector<Job> jobs;
+    jobs.reserve(lastRecord.size());
+    for (auto const& [key,i]:lastRecord) {
+        auto const& h=records[i].h;
+        jobs.push_back({&art[h.id][h.ratio],h.id,i});
+    }
+    // Decode larger images first so worker threads stay balanced.
+    std::sort(jobs.begin(),jobs.end(),[&](Job const& a,Job const& b) {
+        return records[a.record].bytes.size()>records[b.record].bytes.size();
+    });
+    std::atomic<int> failed{-1};
+    parallelFor(int(jobs.size()),[&](int jobIndex) {
+        auto const& job=jobs[jobIndex];
+        auto& p=*job.pic;
+        auto const& rec=records[job.record];
+        try {
+            xx::STBImage im;
+            im.Fill(rec.bytes.data(),rec.bytes.size());
+            if (!im.buf || im.comp!=4) {
+                int expected=-1;
+                failed.compare_exchange_strong(expected,job.id);
+                return;
+            }
+            p.mips.clear();
+            p.mips.resize(1);
+            auto& base=p.mips[0];
+            base.w=im.w; base.h=im.h; base.stride=im.w+1;
+            base.px.resize(size_t(base.stride)*(im.h+1));
+            for (int y=0;y<im.h;++y) {
+                auto* dst=base.px.data()+size_t(y)*base.stride;
+                auto const* src=im.buf+size_t(y)*im.w*4;
+                for (int x=0;x<im.w;++x) {
+                    auto* px=reinterpret_cast<uint8_t*>(dst+x);
+                    auto const* s=src+size_t(x)*4;
+                    auto a=s[3];
+                    px[0]=(s[0]*a+127)/255;
+                    px[1]=(s[1]*a+127)/255;
+                    px[2]=(s[2]*a+127)/255;
+                    px[3]=a;
+                }
+                dst[im.w]=dst[im.w-1];
+            }
+            std::copy_n(base.px.data()+size_t(im.h-1)*base.stride,base.stride,
+                        base.px.data()+size_t(im.h)*base.stride);
+            if (buildCpuMips) buildMips(p);
+        } catch (...) {
+            int expected=-1;
+            failed.compare_exchange_strong(expected,-2);
+        }
+    });
+    if (failed.load()==-2) throw std::runtime_error("Art decode failed");
+    if (int id=failed.load(); id>=0) throw std::runtime_error("Bad image "+std::to_string(id));
 }
 void render(float alpha) {
     auto fillRows=[](int ya,int yb) {

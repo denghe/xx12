@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <string>
@@ -128,7 +129,7 @@ extern std::array<Symbol,2200> symbols;
 extern bool keys[256];
 extern bool lowQuality;
 extern Clip* hover;
-void init(std::filesystem::path const& assets);
+void init(std::filesystem::path const& assets, bool buildCpuMips = true);
 void tick();
 // One fixed 120 Hz simulation update. The SWF callbacks/timeline advance at
 // their original 30 Hz cadence inside this function.
@@ -142,7 +143,8 @@ struct ButtonTarget {
 };
 void buttons(std::vector<ButtonTarget>& out);
 void seed(unsigned value);
-void loadArt(std::filesystem::path const& path);
+void loadArt(std::filesystem::path const& path, bool buildCpuMips = true);
+void parallelFor(int count, std::function<void(int)> const& fn);
 void render();
 void render(float alpha);
 void snapshot();

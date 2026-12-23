@@ -27,7 +27,7 @@ void collectGpuFrame(float alpha, GpuFrame& out);
 int gpuPictureCount();
 struct GpuBaseImage {
     int w{}, h{}, stride{};
-    uint32_t const* px{};
+    uint32_t* px{};
 };
 bool gpuPictureBase(int index, GpuBaseImage& out);
 void releaseCpuArtData();

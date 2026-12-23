@@ -37,7 +37,7 @@ struct alignas(16) Instance {
 static_assert(sizeof(Instance) == 64);
 
 struct GpuTexture {
-    DX12Texture texture;
+    Texture texture;
     uint64_t page{};
     uint32_t srv{}, samp{};
 };
@@ -104,8 +104,46 @@ bool gpuInit() {
     s.compositePipe.UpdateVertices(corners,4);
 
     int count=gpuPictureCount();
+    struct Prep {
+        uint32_t* px;
+        int w,h,stride;
+    };
+    std::vector<Prep> preps;
+    preps.reserve(count);
+    for (int i=0;i<count;++i) {
+        GpuBaseImage img;
+        if (!gpuPictureBase(i,img) || img.w<=0 || img.h<=0) continue;
+        preps.push_back({img.px,img.w,img.h,img.stride});
+    }
+    // FFDec shape exports can contain a few columns/rows of transparent
+    // padding outside the painted content. Extending content into that
+    // padding (up to a few texels) closes seams between overlapping tiles
+    // without shifting or rescaling the artwork. Mutate the base pixels in
+    // place; CPU art data is released right after GPU initialization.
+    parallelFor(int(preps.size()),[&](int index) {
+        auto const& q=preps[index];
+        int minX=q.w,maxX=-1,minY=q.h,maxY=-1;
+        for (int y=0;y<q.h;++y) {
+            auto const* row=q.px+size_t(y)*q.stride;
+            for (int x=0;x<q.w;++x) if (row[x]>>24) {
+                minX=std::min(minX,x); maxX=std::max(maxX,x);
+                minY=std::min(minY,y); maxY=std::max(maxY,y);
+            }
+        }
+        if (maxX<minX || maxY<minY) return;
+        constexpr int bleed=4;
+        for (int y=0;y<q.h;++y) {
+            int sy=std::clamp(y,minY,maxY);
+            auto* row=q.px+size_t(sy)*q.stride;
+            auto* dst=q.px+size_t(y)*q.stride;
+            for (int x=0;x<q.w;++x) {
+                int sx=std::clamp(x,minX,maxX);
+                if (std::abs(sx-x)<=bleed && std::abs(sy-y)<=bleed) dst[x]=row[sx];
+            }
+        }
+    });
+
     s.textures.resize(count);
-    std::vector<uint32_t> levelA,levelB;
     for (int i=0;i<count;++i) {
         GpuBaseImage img;
         if (!gpuPictureBase(i,img) || img.w<=0 || img.h<=0) continue;
@@ -113,59 +151,9 @@ bool gpuInit() {
         int levels=int(std::bit_width(unsigned(std::max(w,h))));
         if (levels<1) levels=1;
         auto& gt=s.textures[i];
-        gt.texture.Init(UINT(w),UINT(h),DXGI_FORMAT_R8G8B8A8_UNORM,false,1,{},UINT(levels));
-        // FFDec shape exports can contain a few columns/rows of transparent
-        // padding outside the painted content. Extending content into that
-        // padding (up to a few texels) closes seams between overlapping tiles
-        // without shifting or rescaling the artwork.
-        int minX=w,maxX=-1,minY=h,maxY=-1;
-        for (int y=0;y<h;++y) {
-            auto const* row=img.px+size_t(y)*img.stride;
-            for (int x=0;x<w;++x) if (row[x]>>24) {
-                minX=std::min(minX,x); maxX=std::max(maxX,x);
-                minY=std::min(minY,y); maxY=std::max(maxY,y);
-            }
-        }
-        levelA.assign(size_t(w)*h,0);
-        if (maxX<minX || maxY<minY) {
-            for (int y=0;y<h;++y)
-                std::copy_n(img.px+size_t(y)*img.stride,w,levelA.data()+size_t(y)*w);
-        } else {
-            constexpr int bleed=4;
-            for (int y=0;y<h;++y) {
-                int sy=std::clamp(y,minY,maxY);
-                auto const* row=img.px+size_t(sy)*img.stride;
-                auto* dst=levelA.data()+size_t(y)*w;
-                for (int x=0;x<w;++x) {
-                    int sx=std::clamp(x,minX,maxX);
-                    if (std::abs(sx-x)<=bleed && std::abs(sy-y)<=bleed) dst[x]=row[sx];
-                }
-            }
-        }
-        gt.texture.Upload(levelA.data(),UINT(w*4),0);
-        int sw=w,sh=h;
-        for (int lv=1;lv<levels;++lv) {
-            int dw=std::max(1,w>>lv),dh=std::max(1,h>>lv);
-            levelB.assign(size_t(dw)*dh,0);
-            for (int y=0;y<dh;++y) {
-                int y0=std::min(y*2,sh-1),y1=std::min(y*2+1,sh-1);
-                uint32_t const* r0=levelA.data()+size_t(y0)*sw;
-                uint32_t const* r1=levelA.data()+size_t(y1)*sw;
-                auto* d=levelB.data()+size_t(y)*dw;
-                for (int x=0;x<dw;++x) {
-                    int x0=std::min(x*2,sw-1),x1=std::min(x*2+1,sw-1);
-                    uint32_t a=r0[x0],b=r0[x1],c=r1[x0],e=r1[x1],out=0;
-                    for (int shift=0;shift<32;shift+=8) {
-                        uint32_t sum=((a>>shift)&255)+((b>>shift)&255)+((c>>shift)&255)+((e>>shift)&255);
-                        out|=((sum+2)>>2)<<shift;
-                    }
-                    d[x]=out;
-                }
-            }
-            gt.texture.Upload(levelB.data(),UINT(dw*4),UINT(lv));
-            levelA.swap(levelB);
-            sw=dw; sh=dh;
-        }
+        gt.texture.texture.Init(UINT(w),UINT(h),DXGI_FORMAT_R8G8B8A8_UNORM,true,1,{},UINT(levels));
+        gt.texture.texture.Upload(img.px,UINT(img.stride*4),0);
+        if (levels>1) gt.texture.TryGenerateMipmap(UINT(levels));
     }
     s.ready=true;
     return true;
@@ -262,7 +250,7 @@ void gpuSubmit(GpuFrame const& frame,float windowW,float windowH,float scale) {
             if (d.texture<0 || d.texture>=int(s.textures.size())) continue;
             auto& gt=s.textures[d.texture];
             if (gt.page!=pageId || gt.page==0) {
-                auto idx=DX12RegisterBindlessTexture(gt.texture,s.linearSampler);
+                auto idx=DX12RegisterBindlessTexture(gt.texture.texture,s.linearSampler);
                 gt.srv=idx.srv;
                 gt.samp=idx.sampler;
                 gt.page=pageId;
