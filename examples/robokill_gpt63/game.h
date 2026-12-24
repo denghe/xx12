@@ -49,6 +49,7 @@ struct RoboAssets {
     // HUDDisplay screens: original panel art, buttons, map connectors and portraits.
     xx::Frame shieldEmpty, xpEmpty, hudCash, hudLevel;
     xx::Frame healthBacking, healthOverlay, shieldLow;
+    xx::Frame keyIcon, arrow, keyRequired;
     xx::Frame statsPanel, itemDescription, itemDescriptionSmall, inventoryTitle, itemSale, invSlot;
     xx::Frame menuTemplate, menuTemplateOver;
     xx::Frame invButtonGlow, mapButtonGlow;
@@ -58,7 +59,7 @@ struct RoboAssets {
 };
 
 // GameHelp is the in-game tutorial popup (original InventoryScreen.Help).
-enum class RoboScreen { Title, Story, Help, Credits, SaveSlots, EnterName, Missions, Game, Map, Inventory, Paused, GameOver, Shop, Complete, LevelUp, GameHelp };
+enum class RoboScreen { Title, Story, Help, Credits, SaveSlots, EnterName, Missions, Game, Map, Inventory, Paused, GameOver, Shop, Complete, LevelUp, GameHelp, End };
 enum class RoboLaunchStage { None, Loading, Scene, Transition };
 
 struct RoboEnemy {
@@ -82,6 +83,26 @@ struct RoboEnemy {
     std::array<XY,2> mounts{};
     bool flying{};
     int id{};
+    // GameObjectBase shouldTeleport: -1 = no teleport; 0 pending; 1..49 fading in; >=50 done.
+    int teleporting{-1};
+    // GameObjectBase falling: progress 0..100 after walking over a pit.
+    int fallProgress{};
+    bool fallSilent{};
+    XY fallStart{};
+};
+
+// RewardText / PickupText floating messages from the original SWF.
+struct RoboRewardText {
+    std::string text;
+    xx::RGBA8 color{0,253,253,255};
+    XY pos{400,300};
+    int age{}, delay{}, extraLife{};
+};
+struct RoboPickupText {
+    std::string text;
+    xx::RGBA8 color{0,253,253,255};
+    XY pos{};
+    int age{};
 };
 
 struct RoboBullet {
@@ -131,6 +152,8 @@ struct Block {
     int frame, hp{6};
     int flash{};
     xx::SoundHandle ambient{};
+    // FloorProp visual transform from decalSet (applied by GameObject.syncObj in the original).
+    float rotation{}, scaleX{1.f}, scaleY{1.f}, alpha{1.f};
 };
 
 // Original decalSet hazards: LaserTile (kind 1) and FlameThrowerTile (kind 2).
@@ -385,6 +408,8 @@ struct Game : xx::GameBaseEx {
     bool musicOn{ true };
     int level{ 1 };
     int score{}, credits{ 0 }, keys{};
+    int totalKills{}; // Profile "totalkills": lifetime kills shown in stats and the End scene.
+    int endCash{}, endKills{}; // Slot totals snapshotted when the End scene opens.
     float shield{1.f}, experience{};
     int xp{}, queuedXP{}, levelPause{};
     int levelUpTicks{}, levelUpShieldCount{}, levelUpDamageCount{};
@@ -411,6 +436,29 @@ struct Game : xx::GameBaseEx {
     std::array<XY,4> muzzle{};
     int dragSlot{-1}, hoverSlot{-1}, stockTicks{}, gameTicks{}, noticeTicks{};
     std::string notice;
+    // Original RewardText / PickupText objects (TextLayer and Floor layers).
+    std::vector<RoboRewardText> rewardTexts;
+    std::vector<RoboPickupText> pickupTexts;
+    void AddRewardText(std::string text, xx::RGBA8 color={0,253,253,255}, XY pos={400,300}, int delay=0, int extraLife=0);
+    void AddPickupText(std::string text, xx::RGBA8 color={0,253,253,255}, XY pos={400,300});
+    // GameLevel ambushRoom / hasHadTrap and the GameLevel.pickupValid per-level limits.
+    bool ambushActive{};
+    int ambushProgress{};
+    bool hasHadTrap{}, hadWeaponPickup{}, hadItemPickup{};
+    void StepAmbush();
+    bool CanCreateTrap() const;
+    // GameObjectBase.falling / MainScene death sequence and RespawnPoint bookkeeping.
+    int playerFalling{};
+    XY playerFallStart{};
+    bool dying{};
+    int deathTicks{};
+    int spawnRoomX{-1000}, spawnRoomY{-1000};
+    bool respawnSeek{};
+    bool PlayerOverPit() const;
+    void StartPlayerDeath();
+    void FinishDeath();
+    void ReclaimRoom(int x, int y);
+    bool IsStartRoom(int x, int y) const;
     // Original PlayerBase help flags and the per-episode visited rooms that drive
     // the pulsing HUD button glow and the Map teleport targets.
     bool inventoryHelp{}, mapHelp{}, shopHelp{}, teleportHelp{};
@@ -568,7 +616,7 @@ struct Game : xx::GameBaseEx {
     void BuildRoutes();
     XY FreePosition(XY p, float radius, bool flying = false) const;
     Block* BlockAt(XY p, float radius);
-    void SpawnEnemy(RoboEnemy::Kind kind, XY pos, int originalType = 0, int toughness = 0);
+    void SpawnEnemy(RoboEnemy::Kind kind, XY pos, int originalType = 0, int toughness = 0, bool shouldTeleport = false);
     void UpdateMounts();
     void FirePlayer();
     void UpdateGame(float dt);
@@ -590,8 +638,8 @@ struct Game : xx::GameBaseEx {
     void CommitSaveNameEdit();
     void CancelSaveNameEdit();
     std::string ReadSaveName(int slot) const;
-    bool IsSolidAt(XY p, float radius, bool flying = false) const;
-    void MoveActor(XY& p, XY delta, float radius, bool flying = false);
+    bool IsSolidAt(XY p, float radius, bool flying = false, bool pitsSolid = true) const;
+    void MoveActor(XY& p, XY delta, float radius, bool flying = false, bool pitsSolid = true);
     xx::Frame LoadFrame(std::string_view name);
     xx::Shared<xx::SoundSource> LoadSound(std::string_view name, bool looping = false);
     xx::Shared<xx::BMFont> LoadBMFont(std::string_view name);
@@ -614,6 +662,7 @@ struct Game : xx::GameBaseEx {
     void StartMission(int mission);
     bool AnyProfileExists() const;
     int ReadCurrentMission(int slot) const;
+    void ReadSaveTotals(int slot, int& cash, int& kills) const;
     void CreateProfileWithName(int slot, std::string const& name);
     void LoadPrefs();
     void SavePrefs() const;

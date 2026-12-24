@@ -364,7 +364,16 @@ def run(exe, root, timeout):
         d.wait_tp(0)
         d.key("A",.8)
         state = d.wait("game 5 idle 2 4")
-        require(336<=int(state[5])<=345, "walked through pit or did not move")
+        require(int(state[5])<336, "pit still blocks walking (original falls into it)")
+        # GameObjectBase.falling / MainScene.finishDeath: the pit kills the robot and
+        # the 250 tick death sequence respawns it at the level start (no Game Over).
+        deadline = min(d.deadline, time.monotonic()+8)
+        while time.monotonic() < deadline:
+            state = d.trace.read_text().splitlines()[-1].split()
+            if state[:7] == ["game","5","idle","2","4","400","300"]:
+                break
+            time.sleep(.05)
+        require(state[:7] == ["game","5","idle","2","4","400","300"], "pit death did not respawn at start")
         d.key("P")
         d.wait("paused 5")
         time.sleep(0.4)
@@ -413,12 +422,20 @@ def run(exe, root, timeout):
         require(int(state[6])<180, "destroyed crate still blocks")
         frames = [line.split() for line in d.trace.read_text().splitlines() if line.startswith('game ')]
         require(any(int(f[9]) and int(f[10]) for f in frames), "no bullets and effects")
+    # PlayerBase.kill / MainScene.finishDeath: there is no Game Over screen in the
+    # original; after the 250 tick death sequence the robot respawns at the level start.
     slots[4].write_text("name=RETRY\nepisode=0\nroomX=3\nroomY=-2\nshield=0.01\n")
     with launch(exe,root,timeout,"--state","game","--slot","5") as d:
         d.wait("game 5 idle 3 -2")
-        d.wait("failed 5")
-        d.key(VK_RETURN)
-        d.wait("game 5 idle 3 -2")
+        deadline = min(d.deadline, time.monotonic()+10)
+        state = []
+        while time.monotonic() < deadline:
+            state = d.trace.read_text().splitlines()[-1].split()
+            require(state[0] != "failed", "death opened a Game Over screen")
+            if state[:7] == ["game","5","idle","2","4","400","300"]:
+                break
+            time.sleep(.05)
+        require(state[:7] == ["game","5","idle","2","4","400","300"], "death did not respawn at level start")
         d.key("P")
         d.wait("paused 5")
         # PauseMenu MAIN MENU button (measured centre 400.5,303.5); there is no S shortcut in the original.

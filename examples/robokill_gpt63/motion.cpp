@@ -24,7 +24,7 @@ void Game::UpdatePlayerMotion(XY move) {
     legRotation=Turn(legRotation,legTarget,2);
     playerVelocity.x=(playerVelocity.x+move.x*.2f)*.85f;
     playerVelocity.y=(playerVelocity.y+move.y*.2f)*.85f;
-    MoveActor(player,{playerVelocity.x*2,playerVelocity.y*2},14);
+    MoveActor(player,{playerVelocity.x*2,playerVelocity.y*2},14,false,false);
     legPosition={player.x-(player.x-400)/80,player.y-(player.y-300)/60};
     // PlayerBase.handleFiring() returns before updating baseRotation while beforeTeleporting().
     if (teleportDelta >= 0) {

@@ -121,7 +121,7 @@ void DrawStatsText(Game& g, float dy) {
     else if (damageText.ends_with('0')) damageText.pop_back();
     GridRow(g,gl,4,1,damageText+"x");
     GridRow(g,gl,5,0,"TOTAL KILLS:");
-    GridRow(g,gl,5,1,std::format("{}",g.score));
+    GridRow(g,gl,5,1,std::format("{}",g.totalKills));
 }
 
 void DrawItemInfo(Game& g, bool shop, float dy) {
@@ -459,6 +459,19 @@ void Game::DrawHudBars() {
         auto levelString=std::format("{:02}",level);
         hudLabel.SetEx(assets.fontChrome,levelString,StageToWorld({785.f,1.3f}),9.f*scale,kHudGold,{0.f,0.f});
         hudLabel.DrawCached();
+    }
+    // PlayerBase.hudKeys: IconCollection(key_1_embed, "TextLayer", 800-4, 20, 5, 8, rightAlign).
+    if (assets.keyIcon.tex && keys>0) {
+        float w=float(assets.keyIcon.uvRect.w), gap=2.f;
+        int shown=std::min(5,keys);
+        float total=shown*w+(shown-1)*gap;
+        float firstX=796.f-total+w*.5f;
+        for (int i=0;i<shown;++i)
+            DrawFrameStage(assets.keyIcon,{firstX+i*(w+gap),20.f},{.5f,.5f});
+        if (keys>5 && assets.fontChrome) {
+            hudLabel.SetEx(assets.fontChrome,std::format("x {}",keys),StageToWorld({firstX-w*.5f,20.f}),10.f*scale,kCyan,{0.f,.5f});
+            hudLabel.DrawCached();
+        }
     }
 }
 

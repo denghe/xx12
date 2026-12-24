@@ -26,7 +26,7 @@ cmake --build cmake-build-release --target robokill_gpt63
 
 - 标题页按 Enter 或点击 START：没有任何档案时按原版 `MainMenu` 直接进入 `ENTER YOUR NAME:` 创建 0 号档案；已有档案时进入原版风格选档页，五个档案按钮（显示档案名，空槽显示 `(EMPTY SLOT)`）加 BACK，沿用标题页背景、原版按钮贴图和左右交替的滑入/滑出动画。
 - 点击空槽进入 `ENTER YOUR NAME:` 页面，输入最多 12 个大写字母、数字或空格，Backspace 退格，Enter 或点击 CONTINUE 确认并写入档案名；点击已有档案进入 `SELECT A MISSION` 选关页。选关页按原版分为 EPISODE 1（MISSION 1～4）、EPISODE 2（MISSION 5～7）、EPISODE 3（MISSION 8～10）以及通关后的 ENDING，未解锁的关卡按钮减淡且不可点击；BACK 返回来源页面（选档页或标题页）。
-- 选关页点击已解锁的 MISSION 会从该关起点开始，保留档案中的角色等级、经验、现金和装备。完成关卡后解锁下一关，全部完成后解锁 ENDING；`currentmission` 随版本 3 存档保存。
+- 选关页点击已解锁的 MISSION 会从该关起点开始，保留档案中的角色等级、经验、现金和装备。完成关卡后解锁下一关，全部完成后解锁 ENDING；`currentmission` 随版本 3 存档保存。点击 `ENDING` 进入结算场景查看当前档案的现金与累计击杀数，确认后返回标题页。
 - 使用 WASD 或方向键移动，鼠标瞄准，按住左键让已装备的枪械按各自射速开火。数字键 1～5 或 Q/E 可把拥有且等级足够的武器换到第一枪位。清敌后朝门口移动，金色钥匙可开锁。
 - 进入关卡起始房间时按原版显示 Foreman 通讯窗（面板淡入、Foreman 说话/眨眼动画、逐字打字与任务语音，超时自动淡出，可点击 SKIP 立即淡出）。第一关通讯窗结束后左侧滑入 ControlHelp 操作提示面板，换房两次后移除；通讯窗显示期间玩家保持待传送状态，关闭后才触发传送入场光效。按原版 `PlayerBase.beforeTeleporting()` / `MainScene.hasCommWindow()`：传送前（含通讯窗期间及关闭后的 80 tick）玩家固定在落点，不能移动、转向或开火，且不能打开背包、地图和暂停菜单。
 - 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。第一次进关时，尚未打开过背包则 INV 按钮间歇发出白色光晕，打开过背包后改为 MAP 按钮发光，两者都打开过之后不再发光（对应 `MainScene._update` 的 `inventoryHelp` / `mapHelp`）。暂停后按 S 保存并返回选档页。
@@ -66,7 +66,7 @@ cmake --build cmake-build-release --target robokill_gpt63
 
 ## 数据和物理
 
-`room_data.h` 收录 10 张地图的 465 个房间及 104 套地板布局（含 6 套带激光/火焰陷阱的布局）。坐标按原版 15×11 网格、每格 52 像素导入。地面单位受坑洞和障碍物阻挡，飞行单位可越过坑洞。普通子弹遇到实体障碍会停止，激光在目标位置判定命中。木箱可击碎，油罐可连锁引爆。
+`room_data.h` 收录 10 张地图的 465 个房间及 104 套地板布局（含 6 套带激光/火焰陷阱的布局）。坐标按原版 15×11 网格、每格 52 像素导入。装饰物（`FloorProp`）除位置和帧号外还保存 `decalSet` 里的 `baseRotation`、`baseScaleX`、`baseScaleY`、`baseAlpha`：生成器在变换非默认时才写出这四个字段，房间进入时存入 `Block`，绘制和受击高亮都会应用缩放、旋转和透明度（碰撞体积仍按未缩放的帧尺寸）。地面单位受坑洞和障碍物阻挡，飞行单位可越过坑洞。普通子弹遇到实体障碍会停止，激光在目标位置判定命中。木箱可击碎，油罐可连锁引爆。
 
 战斗按原版 `GameSceneStack.update` 每 10 毫秒执行一步，每帧最多补算 5 步。`attacks.cpp` 对照敌人及子弹类实现开火窗口、伤害倍率、生命值和各关难度。`motion.cpp` 对照 `PathfindToPoint`、`moveTowardsPlayer`、`moveRandomly` 和惯性参数实现矩形寻路。`inventory.cpp` 处理交易、掉落和装备。`missions.cpp` 处理地图、目标及结算。掉落概率和升级经验已按 `PickupBase.maybeCreatePickup`、`EnemyBase.experience` 和 `PlayerBase.experienceForLevel` 校准。
 
@@ -83,6 +83,20 @@ python examples/robokill_gpt63/tools/generate_rooms.py "$env:TEMP/robokill_scrip
 ```
 
 `prepare_assets.py` 记录图像复制和音效转码步骤。重复使用的位图会由 FFDec 以数字 ID 导出。
+
+## 对照原版补漏
+
+按原版 AS 逐项复查后补齐的功能：
+
+- 事件文字：`RewardText`、`PickupText`、`notice` 统一走 `TextLayer`（36 号字缩放淡入淡出），已接入 `INCOMING!`、`SHUTTLES RESCUED`、`RARE WEAPON FOUND`、`BACKPACK FULL` 等事件。
+- HUD：钥匙超过 5 把时显示 `x N`；护盾低于一半且房间有敌人时叠加加法混合的 `shield_low` 闪烁，护盾低于 20% 时再显示红色 `SHIELDS CRITICAL!`；有门禁的房间会在门上方画箭头（缺钥匙时用 `keyRequired`）；第 7 章起始房显示原版飞船；地板按章节染色。
+- 伏击房（布局 flag bit 6 且未清房）：进房先播 `trap`，敌人传送入场并隐身，伏击阶段（50 步）结束后播 `teleport` 与传送粒子再淡入行动。
+- 掉坑与死亡：掉坑按 `GameObjectBase` 节奏缩小淡出；护盾归零进入死亡流程，扣 100 现金并回到最近激活的 `RespawnPoint` 房间（没有则回起始房），同时回收已清房间。
+- 规则与持久化：进房时把离玩家 200 像素内的敌人挪到 400 像素外（挪不开则移除）；已清房间不再生成守敌；`collected` 过滤已领拾取物；陷阱/拾取限制、门、目标、已清房间、掉落、已领奖励与 `spawn`、`totalkills` 全部随存档保存。
+- 武器与道具：`Shotgun` 4 发弹丸改为原版的固定 -9/-3/+3/+9 度加 ±1 度抖动；升级道具名称改回原版 `RIOT SHIELD`、`SHIELD CHARGER`、`CASH SENSOR`、`REVENGE DETONATOR`、`RARE WEAPON SENSOR`、`EMERGENCY REPAIR`；背包 `TOTAL KILLS` 改为跨关卡累计。
+- ENDING 场景：选关页点击 `ENDING` 打开原版 `End` 场景（`mission_complete` 图、`Total Cash Gained Before Destruction:` / `Total Number Of Robots Destroyed:` 两行 28 号 SFC 橙字及 `OK` 按钮），数值从当前档案读取，OK / Enter / Esc 返回标题。
+
+- 装饰物变换：生成器已从 `decalSet` 导入 `FloorProp` 的 `baseRotation`、`baseScaleX/Y`、`baseAlpha`（45 处带变换的装饰物，落到 465 个房间后共 228 个带变换的装饰物对象，旋转含 90、180、-90、±180、-360、-450 度），多个房间的缩小、旋转或半透明装饰物按原版显示。对照原版引擎后确认 `decalSet` 中另有若干只写在编辑器数据里的字段在原版运行时没有视觉效果：`GameLevel.getFloor` 烘焙 `FloorTile` 时只读位置和帧号，不调用 `syncObj`、不套 `ColorTransform`，所以 `FloorTile` 的缩放/亮度/透明度不生效；`IdiotLightBase._update` 每 tick 把 `Pulse`/`Flicker` 的 `baseAlpha` 覆写为 0→1 淡入，因此其 `baseAlpha` 不生效；`FloorProp._update` 每 tick 把 tint 重置为身份矩阵，`baseBrightness` 也不生效（`baseBrightness` 只在烘焙 `FloorDecal`/`FreeFloorDecal` 时使用，移植版已正常应用）。这些死数据保持不应用，以与原版画面一致。免费版联网注册提示（`PremiumContent` / `NagScreen`）不实现。
 
 ## 隐藏桌面回归测试
 

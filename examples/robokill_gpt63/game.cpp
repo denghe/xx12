@@ -356,6 +356,22 @@ void Game::RefreshDynamicText() {
         DrawText(labels[9],episode==9?"REPLAY   /   ENTER":"NEXT MISSION   /   ENTER",{288,390},13,kGold,{.5f,.5f});
         DrawText(labels[12],"PROFILES   /   ESC",{530,390},13,kGold,{.5f,.5f});
     }
+    if (screen == RoboScreen::End) {
+        // End.as texts: font SFC size 28, color 0xFFAA00, left column x=132 and value column x=517.
+        auto withCommas=[](long long value) {
+            std::string s=std::to_string(value);
+            for (int i=int(s.size())-3; i>0; i-=3) s.insert(size_t(i),",");
+            return s;
+        };
+        auto setEnd=[&](RoboText& t,std::string const& value,XY p) {
+            t.SetEx(assets.fontChrome,value,StageToWorld(p),28.f*scale,kGold,{0.f,0.f});
+        };
+        setEnd(labels[8],"Total Cash Gained Before Destruction:",{132,252});
+        setEnd(labels[9],"Total Number Of Robots Destroyed:",{132,281});
+        setEnd(labels[10],"$"+withCommas(endCash),{517,252});
+        setEnd(labels[11],withCommas(endKills),{517,281});
+        DrawText(labels[12],"OK   /   ENTER",{647,328},13,kGold,{.5f,.5f});
+    }
     if (screen == RoboScreen::GameOver) labels[11].SetEx(uiDefaults.font, std::format("MISSION FAILED\n\nSCORE {:05d}\nENTER RETRY    ESC PROFILES", score), StageToWorld({ 400, 300 }), 20.f * scale, { 255, 210, 120, 255 }, { .5f, .5f });
     if (screen == RoboScreen::SaveSlots && slotsDirty) RefreshSlots();
 }
@@ -380,6 +396,13 @@ void Game::ResetGame() {
     doorOpen.fill(0.f);
     roomHasRespawn = roomHasShip = false;
     teleportDelta = 50;
+    ambushActive=false; ambushProgress=0;
+    hasHadTrap=hadWeaponPickup=hadItemPickup=false;
+    playerFalling=0; dying=false; deathTicks=0; respawnSeek=false;
+    spawnRoomX=spawnRoomY=-1000;
+    playerFallStart={};
+    rewardTexts.clear(); pickupTexts.clear();
+    enraged=false; traps.clear();
     for (int i=0;i<4;++i) weaponShotCount[i]=Roll(0,10);
     player = { 400.f, 300.f };
     aim = player;
@@ -388,6 +411,7 @@ void Game::ResetGame() {
     credits = 0;
     keys = 0;
     score = 0;
+    totalKills = 0;
     level = 1;
     dragSlot=hoverSlot=-1;
     completed=false;
@@ -617,6 +641,14 @@ void Game::UpdateScreenInput() {
     bool click = mouse[GLFW_MOUSE_BUTTON_LEFT] && !mousePrev;
     mousePrev = bool(mouse[GLFW_MOUSE_BUTTON_LEFT]);
 
+    if (screen == RoboScreen::End) {
+        // End.as: OK (stage 647,328) or Enter returns to MainMenu.
+        auto stage = WorldToStage(mousePos);
+        bool onOK = stage.x >= 587.f && stage.x <= 707.f && stage.y >= 307.f && stage.y <= 349.f;
+        if (keyboard[GLFW_KEY_ENTER].Once() || keyboard[GLFW_KEY_ESCAPE].Once() || (click && onOK))
+            GoMenuPage(RoboScreen::Title);
+        return;
+    }
     if (screen == RoboScreen::Title) {
         auto stage = WorldToStage(mousePos);
         auto hitTitle = [&](int i) {
@@ -734,10 +766,149 @@ void Game::UpdateGame(float dt) {
     StepGame({{dx,dy},WorldToStage(mousePos),!awaitRelease && mouse[GLFW_MOUSE_BUTTON_LEFT]});
 }
 
+void Game::AddRewardText(std::string text, xx::RGBA8 color, XY pos, int delay, int extraLife) {
+    rewardTexts.push_back({std::move(text),color,pos,0,delay,extraLife});
+}
+
+void Game::AddPickupText(std::string text, xx::RGBA8 color, XY pos) {
+    pickupTexts.push_back({std::move(text),color,pos,0});
+}
+
+void Game::StepAmbush() {
+    if (!ambushActive) return;
+    ++ambushProgress;
+    if (ambushProgress==100) {
+        // GameLevel._update: ambushProgress == 100 -> "AMBUSH!" + Sounds.trap.
+        AddRewardText("AMBUSH!",{255,72,62,255});
+        PlaySfx(sndTrap);
+    }
+    bool expedite=false;
+    for (auto& e : enemies)
+        if (std::hypot(e.pos.x-player.x,e.pos.y-player.y)<200) { expedite=true; break; }
+    if (expedite) {
+        // GameLevel.expediateAmbush: every enemy finishes teleporting at once.
+        for (auto& e : enemies) if (e.teleporting>=0 && e.teleporting<50) e.teleporting=50;
+        if (ambushProgress<100) {
+            AddRewardText("AMBUSH!",{255,72,62,255});
+            PlaySfx(sndTrap);
+        }
+        ambushActive=false;
+    } else if (ambushProgress>150) {
+        ambushActive=false;
+    }
+}
+
+bool Game::IsStartRoom(int x, int y) const {
+    auto room=FindRoom(x,y);
+    return room && room->Has(0);
+}
+
+bool Game::CanCreateTrap() const {
+    // PlayerBase.canCreateTrap: never in the start room or a recorded spawn point.
+    if (IsStartRoom(roomX,roomY)) return false;
+    if (spawnRoomX==roomX && spawnRoomY==roomY) return false;
+    return true;
+}
+
+bool Game::PlayerOverPit() const {
+    // PlayerBase.canFall: the doorway thresholds never fall through the room edge.
+    if (std::abs(player.x-400.f)<24.f && (player.y<=20.f || player.y>=580.f)) return false;
+    if (std::abs(player.y-300.f)<24.f && (player.x<=20.f || player.x>=780.f)) return false;
+    auto exists=[&](XY p) {
+        int cx=int(std::floor((p.x-10.f)/52.f)), cy=int(std::floor((p.y-14.f)/52.f));
+        if (cx<0 || cx>=15 || cy<0 || cy>=11) return false;
+        return floorGrid[cy*15+cx]!='.';
+    };
+    // GameObjectBase.noExistGreedy(0.75): four corners at 0.375 * 45px sprite.
+    constexpr float half=16.9f;
+    return !exists({player.x-half,player.y-half}) && !exists({player.x+half,player.y-half}) &&
+           !exists({player.x-half,player.y+half}) && !exists({player.x+half,player.y+half});
+}
+
+void Game::StartPlayerDeath() {
+    if (dying) return;
+    queuedXP=0;
+    dying=true; deathTicks=0;
+    // PlayerBase.kill: scar + shrapnel are skipped when the robot fell into a pit.
+    if (playerFalling<=0) {
+        MarkExplosion(player);
+        DoShrapnel(20,.5f,0.f,.5f,player);
+    }
+    PlaySfx(sndExplosion);
+    StopCommVoice();
+    if (commWindow.active) { commWindow.killed=true; commWindow.killTicks=0; }
+}
+
+void Game::ReclaimRoom(int x, int y) {
+    // regenerateGrid: Explored=null, Regenerate=true, spawn point removed. In this port
+    // a reclaimed room is rebuilt from its baked definition on the next entry.
+    visited.erase({x,y});
+    cleared.erase({x,y});
+    std::erase_if(collected,[&](auto const& t){ return std::get<0>(t)==x && std::get<1>(t)==y; });
+    std::erase_if(broken,[&](auto const& t){ return std::get<0>(t)==x && std::get<1>(t)==y; });
+    std::erase_if(roomLoot,[&](auto const& t){ return std::get<0>(t)==x && std::get<1>(t)==y; });
+    std::erase_if(drops,[&](auto const& d){ return d.x==x && d.y==y; });
+    floorMarks.erase(x*1000+y);
+    if (spawnRoomX==x && spawnRoomY==y) spawnRoomX=spawnRoomY=-1000;
+}
+
+void Game::FinishDeath() {
+    // MainScene.finishDeath: current room plus up to two frontier rooms are reclaimed.
+    ReclaimRoom(roomX,roomY);
+    int reclaimed=0;
+    static constexpr int ddx[]{0,1,0,-1}, ddy[]{-1,0,1,0};
+    for (int n=0;n<2;++n) {
+        std::vector<std::pair<int,int>> candidates;
+        for (auto p : roomCoords) {
+            int x=int(p.x), y=int(p.y);
+            if (IsStartRoom(x,y) || objectives.contains({x,y}) || !visited.contains({x,y})) continue;
+            bool frontier=false;
+            for (int d=0;d<4;++d) {
+                auto nb=FindRoom(x+ddx[d],y+ddy[d]);
+                if (nb && !visited.contains({nb->x,nb->y})) frontier=true;
+            }
+            if (frontier) candidates.emplace_back(x,y);
+        }
+        if (candidates.empty()) break;
+        auto [x,y]=candidates[size_t(Roll(0,int(candidates.size())-1))];
+        ReclaimRoom(x,y);
+        ++reclaimed;
+    }
+    std::vector<std::string> messages;
+    int toll=0;
+    if (reclaimed>0) {
+        messages.push_back(reclaimed==1?"ROBOTS HAVE RECLAIMED 1 ROOM":std::format("ROBOTS HAVE RECLAIMED {} ROOMS",reclaimed));
+        toll=std::min(credits,(level+1)*50);
+        if (toll>0) messages.push_back(std::format("DEATH TAKES A TOLL OF -${}",toll));
+    }
+    credits=std::max(0,credits-toll);
+    // resetPlayer(): shields refill, inventory/level/xp/cash/kills/keys/help carry over.
+    shield=1.f; playerFlash=0; playerVelocity={}; stride=0;
+    legTarget=legRotation=bodyRotation=0; recoil={};
+    playerFalling=0; playerFallStart={};
+    player={400,300};
+    int tx=0, ty=0;
+    bool target=false;
+    if (spawnRoomX>-999 && FindRoom(spawnRoomX,spawnRoomY)) { tx=spawnRoomX; ty=spawnRoomY; target=true; }
+    if (!target) for (auto p : roomCoords) {
+        if (IsStartRoom(int(p.x),int(p.y))) { tx=int(p.x); ty=int(p.y); break; }
+    }
+    dying=false; deathTicks=0; respawnSeek=true;
+    EnterRoom(tx,ty);
+    teleportDelta=-80; // Player constructor: shouldTeleport, teleportOffset 80.
+    for (int i=0;i<int(messages.size());++i)
+        AddRewardText(messages[size_t(i)],{0,253,253,255},{400.f,300.f+40.f*i},i*100,100);
+    SaveGame();
+}
+
 void Game::StepGame(Controls input) {
     aim=input.target;
     ++gameTicks;
     ++roomTicks;
+    for (auto& r : rewardTexts) ++r.age;
+    std::erase_if(rewardTexts,[](auto const& r){ return r.age>100+r.delay+r.extraLife+50; });
+    for (auto& p : pickupTexts) ++p.age;
+    std::erase_if(pickupTexts,[](auto const& p){ return p.age>=110; });
     if (crashTestAfter >= 0 && gameTicks >= crashTestAfter) {
         RoboCrashCheckpoint(std::format("crash test requested tick={} room={},{} player={:.1f},{:.1f}",
             gameTicks,roomX,roomY,player.x,player.y));
@@ -760,16 +931,24 @@ void Game::StepGame(Controls input) {
     }
     if (stockTicks>0) --stockTicks;
     if (noticeTicks>0) --noticeTicks;
+    // Dead robot waiting for the 250 tick death sequence to finish (PlayerBase._removed).
+    if (dying) {
+        if (++deathTicks>=250) { FinishDeath(); return; }
+        StepCombat(.01f);
+        return;
+    }
     float dx=input.move.x, dy=input.move.y;
     StepCommWindow();
-    UpdatePlayerMotion(input.move);
+    bool falling=playerFalling>0;
+    if (falling || teleportDelta<0) UpdatePlayerMotion({});
+    else UpdatePlayerMotion(input.move);
     UpdateMounts();
-    if (input.fire) FirePlayer();
+    if (input.fire && !falling && teleportDelta>=0) FirePlayer();
     // GameObjectBase._update runs at the end of PlayerBase._update, after movement and
     // firing have been handled.  While a comm window is open the original increments
     // teleportOffset alongside teleporting, so the delta (teleporting - teleportOffset)
     // stays pinned and beforeTeleporting() keeps the player parked and unable to fire.
-    if (teleportDelta < 50 && !commWindow.active) {
+    if (teleportDelta < 50 && !commWindow.active && !falling) {
         ++teleportDelta;
         if (teleportDelta == 1) {
             EmitParticles("Teleport", player, 0.f, int(RoboFxLayer::AbovePlayer));
@@ -778,7 +957,27 @@ void Game::StepGame(Controls input) {
             PlaySfx(sndTeleport);
         }
     }
+    // GameObjectBase._update falling: progress 0..100, shrink 0.005/tick, fade 0.01/tick,
+    // slide linearly from the fall start toward (400,300) by progress/500; kill at >100.
+    if (playerFalling>0) {
+        ++playerFalling;
+        float k=playerFalling/500.f;
+        player={playerFallStart.x+(400.f-playerFallStart.x)*k,playerFallStart.y+(300.f-playerFallStart.y)*k};
+        legPosition={player.x-(player.x-400)/80,player.y-(player.y-300)/60};
+        if (playerFalling>100) { StartPlayerDeath(); StepCombat(.01f); return; }
+    } else if (teleportDelta>=0 && PlayerOverPit()) {
+        playerFalling=1;
+        playerFallStart=player;
+        queuedXP=0; // PlayerBase._update: queuedLevelUp = false while falling.
+        EmitParticles("fall",player,0.f,int(RoboFxLayer::AbovePlayer));
+        PlaySfx(sndTrap);
+        AddRewardText("WARNING: TAKE CARE AROUND EDGES",{255,72,62,255},{400,300},0,200);
+    }
     StepCombat(.01f);
+    if (playerFalling>0 || dying) {
+        if (playerFalling>100 && !dying) StartPlayerDeath();
+        return;
+    }
     if (shield<.1f && Bonus(19)) {
         for (auto& e : enemies) if (std::hypot(player.x-e.pos.x,player.y-e.pos.y)<200) e.hp-=Bonus(19);
         for (int i=4;i<bagStart;++i) if (gear[i].id==19) gear[i]={};
@@ -801,10 +1000,8 @@ void Game::StepGame(Controls input) {
     UpdateExperience();
     shield = std::clamp(shield, 0.f, 1.f);
     if (shield <= 0.f) {
-        queuedXP=0;
-        PlaySfx(sndExplosion); // PlayerBase.kill
-        screen = RoboScreen::GameOver;
-        SaveGame();
+        // PlayerBase.kill -> MainScene deathSequence (no Game Over screen in the original).
+        StartPlayerDeath();
         return;
     }
     UpdateMission();
@@ -876,6 +1073,11 @@ void Game::Update() {
         }
         if (launchStage == RoboLaunchStage::None) menuAccum = 0;
         UpdateMenuHover();
+    } else if (screen == RoboScreen::End) {
+        // End scene keeps the MainMenu background animation running.
+        menuAccum += std::min(double(delta), 0.25);
+        int steps = 0;
+        while (menuAccum >= .01 && steps < 60) { StepMenuTick(); menuAccum -= .01; ++steps; }
     } else if (screen == RoboScreen::Title || screen == RoboScreen::Help || screen == RoboScreen::Credits || screen == RoboScreen::SaveSlots || screen == RoboScreen::EnterName || screen == RoboScreen::Missions) {
         menuAccum += std::min(double(delta), 0.25);
         int steps = 0;
@@ -986,6 +1188,15 @@ void Game::Draw() {
         }
         return;
     }
+    if (screen == RoboScreen::End) {
+        if (!probeNoImages) {
+            DrawFrameStage(assets.menu,{0,0},{0,0});
+            DrawFrameStage(assets.complete,{400,265},{.5f,.5f});
+            DrawRectStage({647,328},{120,42},{10,48,76,255},5,1,kBlue);
+        }
+        if (!probeNoText) for (int i : {8,9,10,11,12}) labels[i].DrawCached();
+        return;
+    }
     if (screen == RoboScreen::Title || screen == RoboScreen::Help || screen == RoboScreen::Credits || screen == RoboScreen::Story || screen == RoboScreen::SaveSlots || screen == RoboScreen::EnterName || screen == RoboScreen::Missions) {
         if (screen == RoboScreen::Story) {
             auto& story = assets.story1;
@@ -1034,10 +1245,26 @@ void Game::Draw() {
         xx::RGBA8 c = p.kind == RoboPickup::Kind::Key ? xx::RGBA8{ 255, 200, 50, 255 } : p.kind == RoboPickup::Kind::Cash ? xx::RGBA8{ 80, 230, 150, 255 } : xx::RGBA8{ 60, 160, 255, 255 };
         DrawRectStage(p.pos, { 16, 16 }, c, 5.f, 1.f, { 220, 245, 255, 220 });
     }
+    // PickupText: "Floor" layer, Pixelation-34 size 7, fade in 10 / hold 100 / fade out 10.
+    if (assets.fontChrome && !pickupTexts.empty()) {
+        for (auto const& p : pickupTexts) {
+            float a=p.age<10?p.age/10.f:p.age<100?1.f:std::clamp(1.f-(p.age-100)/10.f,0.f,1.f);
+            auto c=p.color; c.a=uint8_t(std::lround(c.a*a));
+            hudLabel.SetEx(assets.fontChrome,p.text,StageToWorld(p.pos),10.f*scale,c,{.5f,.5f});
+            hudLabel.DrawCached();
+        }
+    }
     float playerAlpha=teleportDelta<50?std::clamp(teleportDelta/50.f,0.f,1.f):1.f;
+    float playerScale=1.f;
+    if (playerFalling>0) {
+        // GameObjectBase falling: baseScale -= 0.005/tick, baseAlpha -= 0.01/tick.
+        playerAlpha*=std::clamp(1.f-.01f*playerFalling,0.f,1.f);
+        playerScale=std::clamp(1.f-.005f*playerFalling,0.f,1.f);
+    }
     auto playerTint=[&]() {
         auto baseTint=playerFlash?xx::RGBA8{255,116,110,255}:xx::RGBA8_White;
-        auto fade=[](uint8_t c,float a){ return uint8_t(std::lround(c*a)); };
+        float fallK=playerFalling>0?std::clamp(1.f-playerFalling/100.f,0.f,1.f):1.f;
+        auto fade=[&](uint8_t c,float a){ return uint8_t(std::lround(c*a*fallK)); };
         return xx::RGBA8{fade(baseTint.r,playerAlpha),fade(baseTint.g,playerAlpha),
             fade(baseTint.b,playerAlpha),fade(baseTint.a,playerAlpha)};
     };
@@ -1045,7 +1272,15 @@ void Game::Draw() {
     if (playerAlpha>.001f) {
         auto tint=playerTint();
         if (Bonus(16)) DrawFrameStage(assets.riot,player,{.5f,.5f},{1,1},tint,bodyRotation);
-        DrawFrameStage(assets.playerLegs[stride/3],legPosition,{.5f,.5f},{1,1},tint,legRotation);
+        // PlayerBase.updateLowHealth: shield_low additive, blinking 1/0.2 alpha every 60 ticks.
+        if (!enemies.empty() && shield<.5f && assets.shieldLow.tex) {
+            float la=playerAlpha*(((gameTicks%60)>30)?.2f:1.f);
+            auto previous=blend;
+            BlendFunc({xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Add});
+            DrawFrameStage(assets.shieldLow,player,{.5f,.5f},{1,1},{255,255,255,uint8_t(std::lround(255*la))});
+            BlendFunc(previous);
+        }
+        DrawFrameStage(assets.playerLegs[stride/3],legPosition,{.5f,.5f},{playerScale,playerScale},tint,legRotation);
     }
     DrawParticleLayer(int(RoboFxLayer::BelowPlayer));
     // Player layer: enemies, projectiles and the player weapons (PlayerBase.applyOffsetsToWeapons
@@ -1062,7 +1297,14 @@ void Game::Draw() {
     // inner part of every attached weapon (Player_constructor.LayerName = "PlayerHead").
     if (playerAlpha>.001f) {
         auto tint=playerTint();
-        DrawFrameStage(assets.playerHead[std::min(5,(level-1)/5)],player,{.5f,.5f},{1,1},tint,bodyRotation);
+        DrawFrameStage(assets.playerHead[std::min(5,(level-1)/5)],player,{.5f,.5f},{playerScale,playerScale},tint,bodyRotation);
+    }
+    // PlayerBase.updateLowHealth: "SHIELDS CRITICAL!" blinks above the robot when
+    // shields < 0.2 and enemies remain (hidden while ticks % 60 < 30).
+    if (playerAlpha>.001f && !enemies.empty() && shield<.2f && (gameTicks%60)>=30 && assets.fontChrome) {
+        auto c=xx::RGBA8{255,72,62,uint8_t(std::lround(255*playerAlpha))};
+        hudLabel.SetEx(assets.fontChrome,"SHIELDS CRITICAL!",StageToWorld({player.x,player.y-32.f}),10.f*scale,c,{.5f,.5f});
+        hudLabel.DrawCached();
     }
     DrawCombatOverlay();
     // Text layers: BeforeTextLayer (HUDDisplay backdrop) -> TextLayer (HUD, help, buttons)
@@ -1072,6 +1314,29 @@ void Game::Draw() {
     DrawEnemyHealthBar();
     DrawControlHelp();
     DrawHudButtons();
+    // RewardText (TextLayer, SF Chrome Fenders 36): scale-in 25 ticks (delay applied),
+    // fade out after 100 + delay + extraLife ticks over 50 ticks, then removed.
+    if (assets.fontChrome) {
+        for (auto const& r : rewardTexts) {
+            if (r.age<r.delay) continue;
+            float t=std::min(1.f,(r.age-r.delay)/25.f);
+            float alpha=1.f;
+            int fadeStart=r.delay+100+r.extraLife;
+            if (r.age>fadeStart) alpha=std::clamp(1.f-(r.age-fadeStart)/50.f,0.f,1.f);
+            if (alpha<=0.f || t<=0.f) continue;
+            auto c=r.color; c.a=uint8_t(std::lround(c.a*alpha));
+            // Vertical scale-in approximated by growing the font height from 0 to 36.
+            hudLabel.SetEx(assets.fontChrome,r.text,StageToWorld(r.pos),36.f*t*scale,c,{.5f,.5f});
+            hudLabel.DrawCached();
+        }
+        // Notice strings (pickup/shop feedback) shown as a centered cyan RewardText.
+        if (!notice.empty() && noticeTicks>0) {
+            float alpha=std::clamp(noticeTicks/40.f,0.f,1.f);
+            xx::RGBA8 noticeColor{0,253,253,uint8_t(std::lround(255*alpha))};
+            hudLabel.SetEx(assets.fontChrome,notice,StageToWorld({400,300}),(noticeTicks<40?36.f*(noticeTicks/40.f):36.f)*scale,noticeColor,{.5f,.5f});
+            hudLabel.DrawCached();
+        }
+    }
     if (screen == RoboScreen::Map || screen == RoboScreen::Inventory || screen == RoboScreen::Shop ||
         screen == RoboScreen::Paused || screen == RoboScreen::GameHelp)
         DrawHudScreen();

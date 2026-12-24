@@ -57,6 +57,21 @@ int Game::ReadCurrentMission(int slot) const {
     return std::clamp(unlocked, 0, 10);
 }
 
+void Game::ReadSaveTotals(int slot, int& cash, int& kills) const {
+    // End.as reads Profile "cash" and "totalkills" from the selected slot file.
+    cash = kills = 0;
+    std::ifstream in(SaveSlotPath(slot));
+    for (std::string line; std::getline(in, line);) {
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        auto key = line.substr(0, eq);
+        int value = 0;
+        if (!(std::istringstream(line.substr(eq + 1)) >> value)) continue;
+        if (key == "credits") cash = value;
+        else if (key == "totalkills") kills = std::max(0, value);
+    }
+}
+
 void Game::CreateProfileWithName(int slot, std::string const& name) {
     SelectSaveSlot(slot);
     std::error_code ec;
@@ -196,7 +211,7 @@ std::string Game::SerializeProgress() const {
     std::ostringstream f;
     f << "version=3\nname=" << saveName << "\nepisode=" << episode << "\ncurrentmission=" << currentMission << "\nroomX=" << roomX << "\nroomY=" << roomY
       << "\nlevel=" << level << "\nexperience=" << experience << "\ncredits=" << credits
-      << "\nscore=" << score << "\nkeys=" << keys << "\nshield=" << shield << "\ncompleted=" << completed
+      << "\nscore=" << score << "\ntotalkills=" << totalKills << "\nkeys=" << keys << "\nshield=" << shield << "\ncompleted=" << completed
       << "\nstockTicks=" << stockTicks << "\n";
     for (int i=0;i<slotCount;++i) if (auto it=gear[i]; it.id) {
         f << "item=" << i << " " << it.id << " " << it.attribute << " " << it.mods
@@ -209,6 +224,8 @@ std::string Game::SerializeProgress() const {
           << it.id << " " << it.attribute << " " << it.mods << " " << it.rapid << " " << it.boost << "\n";
     }
     f<<"xp="<<xp<<"\npendingXP="<<queuedXP<<"\n";
+    if (spawnRoomX>-999) f<<"spawn="<<spawnRoomX<<" "<<spawnRoomY<<"\n";
+    f<<"hasHadTrap="<<(hasHadTrap?1:0)<<"\nweaponPickup="<<(hadWeaponPickup?1:0)<<"\nitemPickup="<<(hadItemPickup?1:0)<<"\n";
     for (auto [x,y,i] : roomLoot) f<<"loot="<<x<<" "<<y<<" "<<i<<"\n";
     for (auto [x,y,i] : broken) f<<"broken="<<x<<" "<<y<<" "<<i<<"\n";
     for (auto [x,y] : cleared) f << "clear=" << x << " " << y << "\n";
@@ -240,6 +257,7 @@ void Game::LoadSave() {
         std::istringstream in(value);
         if (key=="shield") { float v; if (in>>v) shield=std::clamp(v,0.f,1.f); continue; }
         if (key=="experience") { float v; if (in>>v) experience=std::clamp(v,0.f,100.f); continue; }
+        if (key=="spawn") { int x=0,y=0; if (in>>x>>y && x>=-999) { spawnRoomX=x; spawnRoomY=y; } continue; }
         int v;
         if (!(in>>v)) continue;
         if (key=="open") { int y; if (in>>y) unlocked.emplace(v,y); }
@@ -249,12 +267,16 @@ void Game::LoadSave() {
         else if (key=="level") level=std::clamp(v,1,999);
         else if (key=="credits") credits=v;
         else if (key=="score") score=v;
+        else if (key=="totalkills") totalKills=std::max(0,v);
         else if (key=="keys") keys=std::max(0,v);
         else if (key=="version" && v>=2) { gear={}; legacy=false; }
         else if (key=="completed") completed=v!=0;
         else if (key=="currentmission") unlockedMission=std::clamp(v,0,10);
         else if (key=="xp") points=std::max(0,v);
         else if (key=="pendingXP") queuedXP=std::clamp(v,0,500000000);
+        else if (key=="hasHadTrap") hasHadTrap=v!=0;
+        else if (key=="weaponPickup") hadWeaponPickup=v!=0;
+        else if (key=="itemPickup") hadItemPickup=v!=0;
         else if (key=="loot" || key=="broken") {
             int y,i;
             if (in>>y>>i) (key=="loot"?roomLoot:broken).emplace(v,y,i);
@@ -335,6 +357,7 @@ std::string Game::SaveSlotSummary(int slot) const {
         if (key=="level") value>>lv;
         if (key=="credits") value>>cash;
         if (key=="score") value>>kills;
+        if (key=="totalkills") value>>kills;
     }
     return std::format("{:02}    {}    /    LV {}\nEP {}   ROOM {},{}    CASH {}   KILLS {}",slot+1,ReadSaveName(slot),lv,ep+1,x,y,cash,kills);
 }
@@ -358,7 +381,7 @@ void Game::RefreshSlots() {
 }
 
 void Game::TraceState() {
-    constexpr const char* names[]{"title","story","help","credits","slots","name","missions","game","map","inventory","paused","failed","shop","complete","levelup"};
+    constexpr const char* names[]{"title","story","help","credits","slots","name","missions","game","map","inventory","paused","failed","shop","complete","levelup","help","end"};
     auto state = std::format("{} {} {}",names[int(screen)],saveSlot+1,
         editingSaveName ? "edit "+saveNameDraft+"|" : deleteConfirm ? "confirm" : "idle");
     if (screen==RoboScreen::Game)

@@ -413,11 +413,16 @@ void Game::LoadCombatAssets() {
     assets.pulse04=LoadFrame("pulse_04.png");
     assets.ship=LoadFrame("ship.png");
     assets.doorMask=LoadFrame("doormask.png");
+    // HUD keys icon (Embeds.key1_png = _assets/240.png), over-arrows and key door hint.
+    assets.keyIcon=LoadFrame("240.png");
+    assets.arrow=LoadFrame("arrow.png");
+    assets.keyRequired=LoadFrame("keyrequired.png");
 }
 
-void Game::SpawnEnemy(Kind kind, XY pos, int type, int toughness) {
+void Game::SpawnEnemy(Kind kind, XY pos, int type, int toughness, bool shouldTeleport) {
     RoboEnemy e;
     e.kind=kind; e.originalType=type; e.id=++nextEnemyId;
+    e.teleporting=shouldTeleport?0:-1;
     e.radius=kind==Kind::Hulk ? 20.f : kind==Kind::Spider ? 12.f : 15.f;
     e.flying=type==14 || type==29 || type==35 || type==37 || type==36;
     e.pos=e.spritePos=FreePosition(pos,e.radius,e.flying);
@@ -441,6 +446,27 @@ void Game::SpawnEnemy(Kind kind, XY pos, int type, int toughness) {
 
 void Game::UpdateEnemy(RoboEnemy& e, float dt) {
     int t=e.originalType;
+    // GameObjectBase.falling: enemies walk off an edge (or get knocked into a pit),
+    // shrink/fade and slide toward the room center before being removed.
+    if (e.fallProgress>0) {
+        ++e.fallProgress;
+        float k=e.fallProgress/500.f;
+        e.pos={e.fallStart.x+(400.f-e.fallStart.x)*k,e.fallStart.y+(300.f-e.fallStart.y)*k};
+        e.legPos={e.pos.x-(e.pos.x-400)/100,e.pos.y-(e.pos.y-300)/80};
+        if (e.fallProgress>100) { e.hp=-1; e.contact=true; e.fallSilent=true; }
+        return;
+    }
+    // GameObjectBase.shouldTeleport: enemies hidden by ambushRoom wait until the
+    // ambush ends, then fade in over 50 ticks (Sounds.teleport at delta == 1).
+    if (e.teleporting>=0 && e.teleporting<50) {
+        if (ambushActive) return;
+        if (++e.teleporting==1) {
+            PlaySfx(sndTeleport);
+            EmitParticles("Teleport",e.pos,0.f,int(RoboFxLayer::AbovePlayer));
+            EmitParticles("TeleportSmall",e.pos,0.f,int(RoboFxLayer::Floor));
+        }
+        if (e.teleporting<50) return;
+    }
     float dist=Distance(e.pos,player);
     float aimAngle=std::atan2(player.y-e.pos.y,player.x-e.pos.x);
     if (e.frozen>0) { --e.frozen; return; }
@@ -482,6 +508,20 @@ void Game::UpdateEnemy(RoboEnemy& e, float dt) {
     if (t==33) e.glow=std::clamp((200-e.cycle)/160.f,0.f,1.f);
     if (t==34) e.glow=std::min(1.f,e.cycle/100.f);
     e.frame=t==0 ? e.ticks/4 : int(e.legPhase);
+    // GameObjectBase._update: canFall() && noExistGreedy(0.75).
+    if (!e.flying) {
+        auto noFloor=[&](XY p) {
+            int cx=int((p.x-10)/52), cy=int((p.y-14)/52);
+            if (cx<0 || cx>=15 || cy<0 || cy>=11) return true;
+            return floorGrid[cy*15+cx]=='.';
+        };
+        float h=e.radius*.9f;
+        if (noFloor({e.pos.x-h,e.pos.y-h}) && noFloor({e.pos.x+h,e.pos.y-h}) &&
+            noFloor({e.pos.x-h,e.pos.y+h}) && noFloor({e.pos.x+h,e.pos.y+h})) {
+            e.fallProgress=1;
+            e.fallStart=e.pos;
+        }
+    }
 }
 
 void Game::HitEnemy(RoboEnemy& e,RoboBullet const& shot) {
@@ -494,7 +534,7 @@ void Game::HitEnemy(RoboEnemy& e,RoboBullet const& shot) {
         e.wasFrozen=true;
     }
     if ((shot.mods&Item::Knockback) && e.speed>0 && e.originalType!=32)
-        MoveActor(e.pos,{std::sin(shot.angle)*10,-std::cos(shot.angle)*10},e.radius,e.flying);
+        MoveActor(e.pos,{std::sin(shot.angle)*10,-std::cos(shot.angle)*10},e.radius,e.flying,e.flying);
 }
 
 void Game::DamageBlock(Block& block, int amount) {
@@ -578,6 +618,7 @@ void Game::StepCombat(float dt) {
         RoboCrashCheckpoint(std::format("combat begin tick={} room={},{} enemies={} bullets={} blocks={} effects={} player={:.1f},{:.1f}",
             gameTicks,roomX,roomY,enemies.size(),bullets.size(),blocks.size(),effects.size(),player.x,player.y));
     BuildRoutes();
+    StepAmbush();
     for (auto& fx : effects) fx.life-=dt;
     std::erase_if(effects,[](auto& fx){return fx.life<=0;});
     for (auto& block : blocks) if (block.flash>0) --block.flash;
@@ -755,7 +796,7 @@ void Game::StepCombat(float dt) {
     }
     std::erase_if(bullets,[](auto& b){return b.life<=0;});
     std::erase_if(blocks,[](auto& b){return b.hp<0;});
-    for (auto& e : enemies) if (e.hp<0) {
+    for (auto& e : enemies) if (e.hp<0 && !e.fallSilent) {
         MarkExplosion(e.pos);
         DoShrapnel(2,.0f,1.f,.79f,e.pos);
         EmitParticles(Roll(0,1)?"Destroy2":"Destroy",e.pos,0.f,int(RoboFxLayer::Floor));
@@ -763,6 +804,7 @@ void Game::StepCombat(float dt) {
         if (e.originalType==30 && !e.contact) for (int i=0;i<3;++i)
             pending.emplace_back(13,Offset(e.pos,i*2*pi/3,26),e.toughness+1);
         ++score;
+        ++totalKills;
         int t=e.originalType;
         if (!e.speed) routeOrigin=-1;
         if (!e.contact && !e.flying) DropLoot(e.pos,t==13?0:t==25 || t==32 || t==34?2:1);
@@ -776,9 +818,10 @@ void Game::StepCombat(float dt) {
         constexpr int types[]{13,13,11,0,15,29,35,36,32,36};
         int type=types[episode];
         for (int n=0;n<(episode==1 || episode==6?4:1);++n)
-            SpawnEnemy(type==13 || type==35?Kind::Spider:Kind::Droid,pos,type,episode==9?2:1);
+            SpawnEnemy(type==13 || type==35?Kind::Spider:Kind::Droid,pos,type,episode==9?2:1,true);
         PlaySfx(sndTrap);
         enraged=true;
+        hasHadTrap=true;
         roomCleared=false;
         RefreshDoors();
     }
@@ -803,9 +846,18 @@ void Game::DrawCombat() {
         return index >= 0 && index < int(frames.size()) ? &frames[index] : nullptr;
     };
     if (auto* frame=frameAt(assets.pits,pitIndex)) DrawFrameStage(*frame,{0,0},{0,0});
-    for (auto& tile : tiles) DrawFrameStage(tile.base,tile.pos);
+    // GameLevel.getFloor: floor_base is multiplied by the per-episode ColorTransform
+    // ({1.1,1,1} e1, {1,1.05,1.3} e2, {1.2,1.1,1} e3, {1,1.1,1.5} e4, {.9,.95,.9} e5,
+    // {1.1,1,1} e6, {1,1.05,1.4} e7, {1,1.2,1.6} e10; the other decks stay untinted).
+    static constexpr float epTint[10][3]{
+        {1.1f,1.f,1.f},{1.f,1.05f,1.3f},{1.2f,1.1f,1.f},{1.f,1.1f,1.5f},{.9f,.95f,.9f},
+        {1.1f,1.f,1.f},{1.f,1.05f,1.4f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.2f,1.6f}};
+    auto tintChannel=[](int c,float k) { return uint8_t(std::clamp(int(std::lround(c*k)),0,255)); };
+    float tr=epTint[std::clamp(episode,0,9)][0], tg=epTint[std::clamp(episode,0,9)][1], tb=epTint[std::clamp(episode,0,9)][2];
+    for (auto& tile : tiles)
+        DrawFrameStage(tile.base,tile.pos,{.5f,.5f},{1,1},{tintChannel(255,tr),tintChannel(255,tg),tintChannel(255,tb),255});
     for (auto& tile : tiles) if (auto* frame=frameAt(assets.tiles,tile.frame))
-        DrawFrameStage(*frame,tile.pos,{.5f,.5f},{1,1},{160,173,185,255});
+        DrawFrameStage(*frame,tile.pos,{.5f,.5f},{1,1},{tintChannel(160,tr),tintChannel(173,tg),tintChannel(185,tb),255});
     DrawRoomDecals(false);
     DrawFrameStage(assets.walls,{0,0},{0,0});
     DrawRoomDecals(true);
@@ -858,11 +910,15 @@ void Game::DrawCombat() {
     for (auto& b : blocks) {
         if (b.frame<0) continue;
         if (auto* frame=frameAt(assets.props,b.frame)) {
-            DrawFrameStage(*frame,b.pos);
+            float propAlpha=std::clamp(b.alpha,0.f,1.f);
+            DrawFrameStage(*frame,b.pos,{.5f,.5f},{b.scaleX,b.scaleY},
+                {255,255,255,uint8_t(std::lround(propAlpha*255.f))},b.rotation*kDeg);
             if (b.flash>0) {
                 auto previous=blend;
                 BlendFunc({xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Add});
-                DrawFrameStage(*frame,b.pos,{.5f,.5f},{1,1},{255,235,220,230});
+                DrawFrameStage(*frame,b.pos,{.5f,.5f},{b.scaleX,b.scaleY},
+                    {uint8_t(std::lround(255*propAlpha)),uint8_t(std::lround(235*propAlpha)),
+                     uint8_t(std::lround(220*propAlpha)),255},b.rotation*kDeg);
                 BlendFunc(previous);
             }
         }
@@ -907,24 +963,33 @@ void Game::DrawCombatActors() {
     };
     for (auto& e : enemies) {
         int t=e.originalType;
+        // ambushRoom hides every enemy until the ambush ends.
+        if (ambushActive && e.teleporting>=0) continue;
         auto* frames=t>=0 && t<int(assets.bodies.size()) ? &assets.bodies[t] : nullptr;
         auto color=e.frozen ? xx::RGBA8{90,215,255,255} : e.flashTimer>0 ? xx::RGBA8{255,128,105,255}:xx::RGBA8_White;
+        float fallScale=1.f;
+        if (e.teleporting>=0 && e.teleporting<50)
+            color.a=uint8_t(std::lround(color.a*std::clamp(e.teleporting/50.f,0.f,1.f)));
+        if (e.fallProgress>0) {
+            color.a=uint8_t(std::lround(color.a*std::clamp(1.f-.01f*e.fallProgress,0.f,1.f)));
+            fallScale=std::clamp(1.f-.005f*e.fallProgress,0.f,1.f);
+        }
         if ((t==4 || t==27 || t==25 || t==0 || (t==34 && e.state!=State::Idle) || t==1 || t==38) && !assets.legs.empty())
-            DrawFrameStage(assets.legs[std::clamp(int(e.legPhase)%int(assets.legs.size()),0,int(assets.legs.size())-1)],e.legPos,{.5f,.5f},{1,1},color,e.legAngle);
+            DrawFrameStage(assets.legs[std::clamp(int(e.legPhase)%int(assets.legs.size()),0,int(assets.legs.size())-1)],e.legPos,{.5f,.5f},{fallScale,fallScale},color,e.legAngle);
         if ((t==15 || t==30) && !assets.bodies[12].empty())
-            DrawFrameStage(assets.bodies[12][std::clamp(e.frame%int(assets.bodies[12].size()),0,int(assets.bodies[12].size())-1)],e.legPos,{.5f,.5f},{1,1},color,e.legAngle);
+            DrawFrameStage(assets.bodies[12][std::clamp(e.frame%int(assets.bodies[12].size()),0,int(assets.bodies[12].size())-1)],e.legPos,{.5f,.5f},{fallScale,fallScale},color,e.legAngle);
         if (t==32 && !assets.legs.empty()) for (auto pos : e.mounts)
-            DrawFrameStage(assets.legs[std::clamp(int(e.legPhase)%int(assets.legs.size()),0,int(assets.legs.size())-1)],pos,{.5f,.5f},{1,1},color,e.legAngle);
-        if (t==11 || t==26) DrawFrameStage(assets.turretBase,e.pos);
+            DrawFrameStage(assets.legs[std::clamp(int(e.legPhase)%int(assets.legs.size()),0,int(assets.legs.size())-1)],pos,{.5f,.5f},{fallScale,fallScale},color,e.legAngle);
+        if (t==11 || t==26) DrawFrameStage(assets.turretBase,e.pos,{.5f,.5f},{fallScale,fallScale},color);
         xx::Frame* body=nullptr;
         if (frames && !frames->empty()) {
             if ((t==1 || t==38) && e.state==State::Idle && !assets.bodies[1].empty())
                 body=&assets.bodies[1][std::clamp(std::min(e.cycle,e.period-e.cycle),0,int(assets.bodies[1].size())-1)];
             else body=&(*frames)[std::clamp(e.frame%int(frames->size()),0,int(frames->size())-1)];
         }
-        if (body) DrawFrameStage(*body,e.spritePos,{.5f,.5f},{e.spriteScale,e.spriteScale},color,e.angle);
+        if (body) DrawFrameStage(*body,e.spritePos,{.5f,.5f},{e.spriteScale*fallScale,e.spriteScale*fallScale},color,e.angle);
         if (t==32 && !assets.bodies[11].empty()) for (auto pos : e.mounts)
-            DrawFrameStage(assets.bodies[11][0],pos,{.5f,.5f},{.65f,.65f},color,e.heading+pi*.5f);
+            DrawFrameStage(assets.bodies[11][0],pos,{.5f,.5f},{.65f*fallScale,.65f*fallScale},color,e.heading+pi*.5f);
     }
     for (auto& b : bullets) {
         if (b.beamDuration) continue;
@@ -994,7 +1059,8 @@ void Game::DrawCombatOverlay() {
         if (b.enemy) DrawFrameStage(assets.beam,b.pos,{.5f,.5f},b.beamScale,xx::RGBA8_White,b.angle);
         else if (auto* frame=frameAt(assets.projectiles,b.item)) DrawFrameStage(*frame,b.pos,{.5f,.5f},b.beamScale,xx::RGBA8_White,b.angle);
     }
-    for (auto& e : enemies) if (e.glow>0.f) {
+    for (auto& e : enemies) if (e.glow>0.f && !(ambushActive && e.teleporting>=0) &&
+        !(e.teleporting>=0 && e.teleporting<50)) {
         uint8_t v=uint8_t(std::lround(std::clamp(e.glow,0.f,1.f)*255.f));
         DrawFrameStage(e.originalType==33?assets.glow:assets.light,e.spritePos,{.5f,.5f},{1,1},
             {v,v,v,255},e.angle);
@@ -1021,5 +1087,26 @@ void Game::DrawCombatOverlay() {
         }
     }
     BlendFunc(previousBlend);
+    // GameLevel.createOverArrows: once the room is empty, an arrow (or the key
+    // requirement icon for a locked exit) points at every usable door.
+    auto current=FindRoom(roomX,roomY);
+    bool levelEnd=current && current->Has(3);
+    if (enemies.empty() && !ambushActive && !levelEnd) {
+        for (int d=0; d<4; ++d) if (HasAdjacentRoom(d)) {
+            float a=(d*90.f-90.f)*kDeg;
+            XY p{400.f+std::cos(a)*350.f,300.f+std::sin(a)*250.f};
+            constexpr int ddx[4]{0,1,0,-1}, ddy[4]{-1,0,1,0};
+            auto target=FindRoom(roomX+ddx[d],roomY+ddy[d]);
+            if (target && target->Has(1)) {
+                // Locked key door: keyrequired.png. Once unlocked, Door.unlock removes its
+                // over-arrow for the rest of the level, so nothing is drawn here.
+                if (!unlocked.contains({target->x,target->y}) && assets.keyRequired.tex)
+                    DrawFrameStage(assets.keyRequired,p,{.5f,.5f});
+            } else if (assets.arrow.tex) {
+                // The original leaves arrow.png unrotated at every usable door.
+                DrawFrameStage(assets.arrow,p,{.5f,.5f});
+            }
+        }
+    }
     DrawParticleLayer(int(RoboFxLayer::AfterAbovePlayer));
 }

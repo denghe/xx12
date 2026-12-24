@@ -18,11 +18,14 @@ Block* Game::BlockAt(XY p, float radius) {
     return nullptr;
 }
 
-bool Game::IsSolidAt(XY p, float r, bool flying) const {
+bool Game::IsSolidAt(XY p, float r, bool flying, bool pitsSolid) const {
     if (p.x < 10+r || p.x > 790-r || p.y < 14+r || p.y > 586-r) return true;
     for (auto& b : blocks)
         if (b.hp >= 0 && Touches(p,r,b.pos,b.half)) return true;
     if (flying) return false;
+    // GameObjectBase.collidesWithWalls: actors that can fall are not blocked by
+    // missing floor cells, they walk onto the pit and start falling.
+    if (!pitsSolid) return false;
     for (int y = int((p.y-r-14)/52); y <= std::min(10,int((p.y+r-14)/52)); ++y) {
         for (int x = int((p.x-r-10)/52); x <= std::min(14,int((p.x+r-10)/52)); ++x) {
             if (floorGrid[y*15+x] == '.' && Touches(p,r,{36.f+x*52,40.f+y*52},{26,26})) return true;
@@ -45,14 +48,14 @@ XY Game::FreePosition(XY p, float r, bool flying) const {
     return result;
 }
 
-void Game::MoveActor(XY& p, XY delta, float r, bool flying) {
+void Game::MoveActor(XY& p, XY delta, float r, bool flying, bool pitsSolid) {
     // Sweep each axis in small steps so a dash slides along a blocked edge.
     int steps = std::max(1,int(std::ceil(std::max(std::abs(delta.x),std::abs(delta.y))/3.f)));
     for (int i = 0; i < steps; ++i) {
         XY next{p.x + delta.x/steps, p.y};
-        if (!IsSolidAt(next,r,flying)) p = next;
+        if (!IsSolidAt(next,r,flying,pitsSolid)) p = next;
         next = {p.x,p.y + delta.y/steps};
-        if (!IsSolidAt(next,r,flying)) p = next;
+        if (!IsSolidAt(next,r,flying,pitsSolid)) p = next;
     }
 }
 
@@ -123,6 +126,7 @@ void Game::EnterRoom(int x, int y, int from) {
     if (commWindow.active) { StopCommVoice(); commWindow = {}; }
     traps.clear();
     enraged=false;
+    ambushActive=false; ambushProgress=0;
     playerVelocity={};
     recoil={};
     enemies.clear(); bullets.clear(); pickups.clear(); effects.clear(); particles.clear();
@@ -162,7 +166,9 @@ void Game::EnterRoom(int x, int y, int from) {
             continue;
         }
         auto size = assets.props[o.prop].Size();
-        blocks.push_back({{float(o.x),float(o.y)},{size.x*.5f,size.y*.5f},o.prop});
+        Block b{{float(o.x),float(o.y)},{size.x*.5f,size.y*.5f},o.prop};
+        b.rotation=o.rotation; b.scaleX=o.scaleX; b.scaleY=o.scaleY; b.alpha=o.alpha;
+        blocks.push_back(std::move(b));
     }
     // decalSet LaserTile / FlameThrowerTile: solid 52x52 floor hazards, updated from room entry.
     if (room->layout>=0 && room->layout<int(std::size(layoutTraps))) {
@@ -199,6 +205,8 @@ void Game::EnterRoom(int x, int y, int from) {
     shopReady=false;
     finalWave=0;
     bool safe=cleared.contains({x,y});
+    bool seekRespawn=respawnSeek;
+    bool ambush=room->Has(6) && !safe;
     using Kind = RoboEnemy::Kind;
     for (auto& o : room->objects) {
         XY pos{float(o.x),float(o.y)};
@@ -213,13 +221,21 @@ void Game::EnterRoom(int x, int y, int from) {
         }
         if (safe) continue;
         switch (o.type) {
-        case 24: SpawnEnemy(Kind::Droid,pos,24); break;
-        case 0: case 32: case 34: case 36: case 38: SpawnEnemy(Kind::Hulk,pos,o.type); break;
-        case 1: case 12: case 13: case 30: case 35: SpawnEnemy(Kind::Spider,pos,o.type); break;
-        case 2: case 4: SpawnEnemy(Kind::Alien,pos,o.type); break;
+        case 24: SpawnEnemy(Kind::Droid,pos,24,0,ambush); break;
+        case 0: case 32: case 34: case 36: case 38: SpawnEnemy(Kind::Hulk,pos,o.type,0,ambush); break;
+        case 1: case 12: case 13: case 30: case 35: SpawnEnemy(Kind::Spider,pos,o.type,0,ambush); break;
+        case 2: case 4: SpawnEnemy(Kind::Alien,pos,o.type,0,ambush); break;
         case 11: case 14: case 15: case 25: case 26: case 27: case 29: case 33: case 37:
-            SpawnEnemy(Kind::Droid,pos,o.type); break;
+            SpawnEnemy(Kind::Droid,pos,o.type,0,ambush); break;
         }
+    }
+    // GameLevel.ambushRoom: flag 6 rooms hide every enemy until the ambush ends.
+    if (ambush && !enemies.empty()) { ambushActive=true; hasHadTrap=true; }
+    else for (auto& e : enemies) e.teleporting=-1;
+    // MainScene.newLevel: player.seekSpawnPoint places the respawned robot on the RespawnPoint.
+    if (seekRespawn) {
+        if (roomHasRespawn) { player=respawnPos; legPosition=player; }
+        respawnSeek=false;
     }
     ApplyDifficulty();
     if (enemyDensity != 1.f && !enemies.empty()) {
@@ -240,10 +256,29 @@ void Game::EnterRoom(int x, int y, int from) {
         RoboCrashCheckpoint(std::format("enemy density applied factor={:.2f} base={} final={}",
             enemyDensity,baseCount,enemies.size()));
     }
+    // MainScene.moveEnemiesAwayFromPlayer: enemies closer than 200px when entering a
+    // hostile room are moved to a random spot more than 400px from the player.
+    if (!safe && !seekRespawn) {
+        for (auto& e : enemies) {
+            if (!e.speed || std::hypot(e.pos.x-player.x,e.pos.y-player.y)>=200) continue;
+            bool placed=false;
+            for (int attempt=0; attempt<20 && !placed; ++attempt) {
+                XY p{-16.f+52.f*float(Roll(0,999))/1000.f*16.f, -12.f+52.f*float(Roll(0,999))/1000.f*14.f};
+                if (std::hypot(p.x-player.x,p.y-player.y)<=400.f) continue;
+                if (p.x<=50 || p.x>=750 || p.y<=50 || p.y>=550) continue;
+                if (IsSolidAt(p,e.radius,e.flying)) continue;
+                e.pos=e.spritePos=e.legPos=p;
+                e.destination=-1;
+                placed=true;
+            }
+            if (!placed) e.hp=-1;
+        }
+        std::erase_if(enemies,[](auto& e){return e.hp<0;});
+    }
     roomCleared=enemies.empty() && !(episode==9 && room->Has(3) && !completed);
     if (roomCleared) cleared.emplace(x,y);
     RefreshDoors();
-    roomHasShip = episode==0 && room->Has(0);
+    roomHasShip = (episode==0 && room->Has(0)) || (episode==6 && room->Has(3));
     for (int i=0;i<8;++i) shipGlowPhase[i]=Roll(0,100);
     for (int i=0;i<4;++i) respawnGlowPhase[i]=Roll(0,100);
     for (int i=0;i<3;++i) shopGlowPhase[i]=Roll(0,100);

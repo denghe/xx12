@@ -18,19 +18,27 @@ void Game::UpdateMission() {
     bool final=episode==9 && room.Has(3);
     if (final && !completed) {
         if (!finalWave && enemies.empty()) finalWave=1;
-        if (finalWave && finalWave<=1000 && ++finalWave%100==0) {
-            XY pos{};
-            float best=-1;
-            for (int tries=0;tries<100;++tries) {
-                auto p=tiles[Roll(0,int(tiles.size())-1)].pos;
-                if (IsSolidAt(p,20)) continue;
-                float dist=std::hypot(player.x-p.x,player.y-p.y);
-                if (dist>best) { pos=p; best=dist; }
-                if (best>400) break;
+        // GameLevel.update last room: progress 1..1000; INCOMING! at 100, then a
+        // Sleeper teleports in every 100 ticks (lastRoomProgress <= 1000).
+        if (finalWave>0 && finalWave<=1000) {
+            ++finalWave;
+            if (finalWave==100) {
+                AddRewardText("INCOMING!",{255,72,62,255});
+                PlaySfx(sndTrap);
             }
-            SpawnEnemy(RoboEnemy::Kind::Hulk,pos,34,1);
+            if (finalWave<=1000 && finalWave%100==0) {
+                XY pos{};
+                float best=-1;
+                for (int tries=0;tries<100;++tries) {
+                    auto p=tiles[Roll(0,int(tiles.size())-1)].pos;
+                    if (IsSolidAt(p,20)) continue;
+                    float dist=std::hypot(player.x-p.x,player.y-p.y);
+                    if (dist>best) { pos=p; best=dist; }
+                    if (best>400) break;
+                }
+                SpawnEnemy(RoboEnemy::Kind::Hulk,pos,34,1,true);
+            }
         }
-
     }
 
     bool dirty=CollectLoot();
@@ -41,6 +49,12 @@ void Game::UpdateMission() {
         }
         RefreshDoors();
         dirty=true;
+    }
+    // MainScene.metaUpdate: a cleared RespawnPoint room with no loose keys becomes
+    // the spawn point used after the next death (spawnPoints.setPoint).
+    if (roomHasRespawn && roomCleared && enemies.empty() && keys==0 &&
+        std::none_of(pickups.begin(),pickups.end(),[](auto& p){return p.kind==Pickup::Key;})) {
+        spawnRoomX=roomX; spawnRoomY=roomY;
     }
     std::erase_if(pickups,[&](auto& p) {
         bool chest=p.kind==Pickup::Chest;
@@ -109,6 +123,13 @@ void Game::NextMission() {
     stockTicks=keys=noticeTicks=0;
     std::fill(gear.begin()+stockStart,gear.end(),Item{});
     shield=1;
+    // New LevelGrid: spawn points, per-level trap/pickup limits and death state reset.
+    spawnRoomX=spawnRoomY=-1000;
+    hasHadTrap=hadWeaponPickup=hadItemPickup=false;
+    ambushActive=false; ambushProgress=0;
+    playerFalling=0; dying=false; deathTicks=0; respawnSeek=false;
+    rewardTexts.clear(); pickupTexts.clear();
+    enraged=false; traps.clear();
     BuildEpisodeMap();
     screen=RoboScreen::Game;
     for (auto coord : roomCoords) {

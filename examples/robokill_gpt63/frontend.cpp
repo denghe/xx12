@@ -590,7 +590,15 @@ void Game::UpdateMenuPageInput(bool click) {
                 return;
             }
         }
-        if (currentMission >= 10 && hit(MissionEndingCenter())) return;
+        if (currentMission >= 10 && hit(MissionEndingCenter())) {
+            // MainMenu.missions(): ENDING pushes the End scene (lifetime totals).
+            screen = RoboScreen::End;
+            ReadSaveTotals(saveSlot, endCash, endKills);
+            titleHoverBtn = -1;
+            menuPageHover = -1;
+            RefreshDynamicText();
+            return;
+        }
         if (hit(MissionBackCenter())) GoMenuPage(missionsReturnPage == 3 ? RoboScreen::SaveSlots : RoboScreen::Title);
         return;
     }

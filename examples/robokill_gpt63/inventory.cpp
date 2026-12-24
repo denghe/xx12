@@ -11,9 +11,9 @@ constexpr GunSpec guns[]{
 constexpr const char* names[]{"BLASTER","SHOTGUN","GRENADE","LASER","PULSE GUN"};
 struct Upgrade { const char* name; const char* image; int episode, low, high, cost; };
 constexpr Upgrade upgrades[]{
-    {"FRONT SHIELD %","itemshield",1,4,15,100}, {"RECHARGE","itemrecharge",0,5,30,60},
-    {"EXTRA CASH %","itemmoregold",3,4,20,50}, {"REVENGE","itemrevenge",2,15,100,4},
-    {"MAGIC FIND %","itemmagicfind",4,4,10,200}, {"EMERGENCY REPAIR","itemmedkit",0,20,300,2}
+    {"RIOT SHIELD","itemshield",1,4,15,100}, {"SHIELD CHARGER","itemrecharge",0,5,30,60},
+    {"CASH SENSOR","itemmoregold",3,4,20,50}, {"REVENGE DETONATOR","itemrevenge",2,15,100,4},
+    {"RARE WEAPON SENSOR","itemmagicfind",4,4,10,200}, {"EMERGENCY REPAIR","itemmedkit",0,20,300,2}
 };
 std::string ItemName(Item const& item) {
     if (!item.Gun()) return upgrades[item.id-16].name;
@@ -304,8 +304,14 @@ void Game::FirePlayer() {
         EmitParticles(flash,muzzle[i],bodyRotation+pi,int(RoboFxLayer::Floor));
         float damage=float(int(guns[gun.id].damage*power));
         for (int pellet=0;pellet<(f==1?4:1);++pellet) {
-            float spread=f==1?9.f:f==2 || f==3?0.f:1.f;
-            float angle=playerRotation-pi*.5f+spread*Roll(-1000,1000)*pi/180000;
+            // Shotgun pellets follow Shotgun.as: fixed -9/-3/+3/+9 degree lanes plus 1 degree jitter.
+            float offsetDeg;
+            if (f==1) offsetDeg=(pellet-1.5f)*6.f+(float(Roll(0,1000))/1000.f-.5f)*2.f;
+            else {
+                float spread=f==2 || f==3?0.f:1.f;
+                offsetDeg=spread*Roll(-1000,1000)/1000.f;
+            }
+            float angle=playerRotation-pi*.5f+offsetDeg*pi/180.f;
             float speed=float(f==2?500:f==1?Roll(600,800):Roll(700,800))*(1+gun.boost*.01f);
             RoboBullet b{muzzle[i],{std::cos(angle)*speed,std::sin(angle)*speed},damage,f==1?.81f:2.f};
             b.angle=angle+pi*.5f;
@@ -358,12 +364,16 @@ bool Game::AddToBag(Item item) {
 }
 
 void Game::DropLoot(XY pos,int rank,bool crate) {
-    if (crate && !roomLoot.contains({roomX,roomY,2}) && Roll(1,10)==1) {
+    // FloorProp.hasBeenHit: 10% roll, once per level (hasHadTrap), canCreateTrap(),
+    // only when the player is more than 120px away and no RespawnPoint is nearby.
+    if (crate && Roll(1,10)==1 && !hasHadTrap && CanCreateTrap()) {
         auto& room=*FindRoom(roomX,roomY);
         if (!std::ranges::any_of(room.objects,[](auto& o){return o.type==28;})) {
             if (std::hypot(player.x-pos.x,player.y-pos.y)>120) {
                 traps.push_back(pos);
-                roomLoot.emplace(roomX,roomY,2);
+                AddPickupText("TRAP!",{255,72,62,255},{pos.x-5,pos.y-32});
+                hasHadTrap=true;
+                enraged=true;
             }
             return;
         }
@@ -387,7 +397,16 @@ void Game::DropLoot(XY pos,int rank,bool crate) {
     else if (rank>0 && roll(.05f)) item=GenerateItem(false);
     else if (rank>0 && roll(.05f)) item=GenerateItem(false,false,true);
     else return;
-    if (item.id>0 && !roomLoot.emplace(roomX,roomY,item.Gun()?0:1).second) return;
+    // PickupBase.maybeCreatePickup + GameLevel.pickupValid: only one weapon pickup
+    // and one item pickup may be generated per level.
+    if (item.id>0) {
+        if (item.Gun()?hadWeaponPickup:hadItemPickup) return;
+        if (!roomLoot.emplace(roomX,roomY,item.Gun()?0:1).second) return;
+        if (item.Gun()) hadWeaponPickup=true;
+        else hadItemPickup=true;
+        // A weapon found inside a crate shows the gold "HIDDEN ITEM!" PickupText.
+        if (crate && item.Gun()) AddPickupText("HIDDEN ITEM!",{255,207,55,255},{pos.x-5,pos.y-32});
+    }
     drops.push_back({roomX,roomY,FreePosition(pos,14),item});
 }
 
