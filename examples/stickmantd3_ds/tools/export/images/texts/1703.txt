@@ -1,0 +1,5 @@
+Generates a protective shield that cuts all 
+--- RECORDSEPARATOR ---
+damage taken by a percentage.  
+--- RECORDSEPARATOR ---
+Ah, ah, ah, ah, stayin aliiiiiiiiive.

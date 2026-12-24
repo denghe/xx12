@@ -1,0 +1,456 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_3_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_2_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_1_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_0_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Animation.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AnimationState.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AnimationStateData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Atlas.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AtlasAttachmentLoader.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Attachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AttachmentLoader.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AttachmentTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Bone.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\BoneData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\BoundingBoxAttachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ClippingAttachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ColorTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ConstraintData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\CurveTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\DeformTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\DrawOrderTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Event.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\EventData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\EventTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Extension.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\IkConstraint.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\IkConstraintData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\IkConstraintTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Json.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\LinkedMesh.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\MathUtil.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\MeshAttachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathAttachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraint.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintMixTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintPositionTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintSpacingTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PointAttachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\RTTI.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\RegionAttachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\RotateTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ScaleTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ShearTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Skeleton.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonBinary.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonBounds.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonClipping.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonJson.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Skin.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Slot.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SlotData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SpineObject.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TextureLoader.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Timeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TransformConstraint.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TransformConstraintData.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TransformConstraintTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TranslateTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Triangulator.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TwoColorTimeline.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Updatable.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\VertexAttachment.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\VertexEffect.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Animation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AnimationState.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AnimationStateData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Atlas.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AtlasAttachmentLoader.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Attachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AttachmentLoader.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AttachmentTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AttachmentType.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\BlendMode.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Bone.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\BoneData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\BoundingBoxAttachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ClippingAttachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Color.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ColorTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ConstraintData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ContainerUtil.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\CurveTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Debug.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\DeformTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\DrawOrderTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Event.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\EventData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\EventTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Extension.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\HasRendererObject.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\HashMap.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\IkConstraint.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\IkConstraintData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\IkConstraintTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Json.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\LinkedMesh.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MathUtil.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MeshAttachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MixBlend.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MixDirection.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathAttachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraint.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintMixTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintPositionTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintSpacingTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PointAttachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Pool.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PositionMode.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RTTI.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RegionAttachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RotateMode.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RotateTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ScaleTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ShearTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Skeleton.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonBinary.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonBounds.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonClipping.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonJson.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Skin.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Slot.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SlotData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SpacingMode.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SpineObject.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SpineString.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TextureLoader.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Timeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TimelineType.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformConstraint.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformConstraintData.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformConstraintTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformMode.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TranslateTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Triangulator.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TwoColorTimeline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Updatable.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Vector.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\VertexAttachment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\VertexEffect.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Vertices.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\dll.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\spine.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\spine-runtimes-cpp-38\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{8768DDB5-5948-3367-BC86-035DB709B520}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{87352E4E-7CF8-3726-86E8-D3E9D683EEE1}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

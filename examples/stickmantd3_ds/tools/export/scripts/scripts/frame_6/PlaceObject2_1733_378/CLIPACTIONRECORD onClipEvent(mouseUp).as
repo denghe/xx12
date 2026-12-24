@@ -1,0 +1,3 @@
+onClipEvent(mouseUp){
+   blink = false;
+}

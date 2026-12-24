@@ -1,0 +1,2 @@
+gotoAndStop("attack");
+play();

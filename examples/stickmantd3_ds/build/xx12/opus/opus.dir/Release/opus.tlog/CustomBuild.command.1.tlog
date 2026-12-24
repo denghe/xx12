@@ -1,0 +1,10 @@
+^C:\CODES\XX12\OPUS\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/stickmantd3_ds -BC:/Codes/xx12/examples/stickmantd3_ds/build --check-stamp-file C:/Codes/xx12/examples/stickmantd3_ds/build/xx12/opus/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

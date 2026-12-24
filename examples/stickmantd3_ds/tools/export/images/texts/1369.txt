@@ -1,0 +1,13 @@
+Hit 
+--- RECORDSEPARATOR ---
+Z
+--- RECORDSEPARATOR ---
+ or 
+--- RECORDSEPARATOR ---
+MouseWheel
+--- RECORDSEPARATOR ---
+ 
+--- RECORDSEPARATOR ---
+to switch weapons 
+--- RECORDSEPARATOR ---
+during the day

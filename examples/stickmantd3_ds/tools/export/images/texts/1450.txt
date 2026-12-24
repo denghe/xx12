@@ -1,0 +1,21 @@
+SpaceBar
+--- RECORDSEPARATOR ---
+ reloads
+--- RECORDSEPARATOR ---
+P
+--- RECORDSEPARATOR ---
+ pauses
+--- RECORDSEPARATOR ---
+Z
+--- RECORDSEPARATOR ---
+ or 
+--- RECORDSEPARATOR ---
+Mousewheel
+--- RECORDSEPARATOR ---
+ switches weapons
+--- RECORDSEPARATOR ---
+Click on a gun you've purchased or a 
+--- RECORDSEPARATOR ---
+tower you've built to upgrade it
+--- RECORDSEPARATOR ---
+Don't die

@@ -1,0 +1,375 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\cmake_pch.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_7_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_6_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_5_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_4_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_3_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_2_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_1_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Unity\unity_0_cxx.cxx">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\pch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_affine.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_bmfont.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_bmtext.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_camera.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_capture.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_console.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_curvemovepath.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_data.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_dx12.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_effect_text.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_embeds.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_file.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_frame.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_framebuffer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_gamebase.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_gamepad.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_grid2dbox.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_input.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_lmdb.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_log.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_math.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_node.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_opus.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_platform_win32.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_rectpacker.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_rnd.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_s9.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_scissor.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_hpbar.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_line.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_numbers.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_quad.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_quad_light.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_spine38.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_texvert.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shader_tiled.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_shaker.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_sound.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_space_.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_spine.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_spine38.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_stbimage.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_string.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_time.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_background.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_button.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_checkbox.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_colorpicker.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_dropdownlist.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_image.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_label.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_labelbutton.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_layouter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_link.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_logview.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_scrollview.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_slider.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_taskbar.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_textinput.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_utils.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_ui_window.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_zstd.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\src\xx_zstd_compress.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\pack.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\compositor.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\compositor.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\hpbar.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\hpbar.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\line.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\line.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\mipmap.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\numbers.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\numbers.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\quad.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\quad.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\quad_light.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\quad_light.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\spine38.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\spine38.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\texvert.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\texvert.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\tiled.ps.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\generated\shaders\tiled.vs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Debug\cmake_pch.hxx">
+      <Filter>Precompile Header File</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\Release\cmake_pch.hxx">
+      <Filter>Precompile Header File</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\MinSizeRel\cmake_pch.hxx">
+      <Filter>Precompile Header File</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\CMakeFiles\xx12.dir\RelWithDebInfo\cmake_pch.hxx">
+      <Filter>Precompile Header File</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\compositor.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\compositor.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\hpbar.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\hpbar.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\line.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\line.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\mipmap.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\numbers.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\numbers.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\quad.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\quad.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\quad_light.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\quad_light.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\spine38.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\spine38.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\texvert.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\texvert.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\tiled.ps.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\tiled.vs.cso.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\1467ccdebbe64e0ebc83baa8d84027a7\pack.h.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{CC1F461A-3758-33A6-94D7-93F1A871CCAC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{8768DDB5-5948-3367-BC86-035DB709B520}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Precompile Header File">
+      <UniqueIdentifier>{EB817FF7-F1CA-3FD2-AA5A-143F7C16B377}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{87352E4E-7CF8-3726-86E8-D3E9D683EEE1}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

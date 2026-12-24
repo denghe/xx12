@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <ProjectOutputs>
+    <ProjectOutput>
+      <FullPath>C:\Codes\xx12\examples\stickmantd3_ds\build\x64\Release\ZERO_CHECK</FullPath>
+    </ProjectOutput>
+    <ProjectOutput>
+      <FullPath>C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\quill\x64\Release\quill</FullPath>
+    </ProjectOutput>
+    <ProjectOutput>
+      <FullPath>C:\Codes\xx12\examples\stickmantd3_ds\build\Release\stickmantd3.exe</FullPath>
+    </ProjectOutput>
+  </ProjectOutputs>
+  <ContentFiles />
+  <SatelliteDlls />
+  <NonRecipeFileRefs />
+</Project>

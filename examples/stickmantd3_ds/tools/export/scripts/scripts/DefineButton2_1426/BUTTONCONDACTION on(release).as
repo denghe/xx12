@@ -1,0 +1,31 @@
+on(release){
+   _root.swordshit.unloadMovie();
+   _global.gametype = 4;
+   _global.gametypelabel = "zombie";
+   _global.money = 0;
+   _global.blitz = true;
+   _global.blitztype = "sword";
+   _global.score = 0;
+   _global.setguys();
+   _global.swordnum = 40;
+   _global.gun2 = "shotgun";
+   _global.gun1 = "pistol";
+   _global.gun = _global.gun1;
+   _global.sworddmg = 1;
+   _global.swordmaxhealth = 1;
+   _global.walllvl = 2;
+   _global.maxhealth = _global.walllvl * 100;
+   _global.health = _global.maxhealth;
+   _global.ztarget = 180;
+   _global.pistolmaxammo = _global.pistolmaxammoMAX;
+   _global.pistolacc = _global.pistolaccMAX;
+   _global.pistolreload = _global.pistolreloadMAX;
+   _global.shotgunmaxammo = 10;
+   _global.shotgunreload = _global.shotgunreloadMAX;
+   _global.shotgunshots = _global.shotgunshotsMAX;
+   _global.ammo1 = _global[_global.gun1 + "maxammo"];
+   _global.ammo2 = _global[_global.gun2 + "maxammo"];
+   _global.ammo = _global.ammo1;
+   _global.blitzwait = 40;
+   _root.gotoAndStop("fade");
+}

@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\3afe8ed58a86441e6da92647b2569fb7\PACKAGE_force.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{CC1F461A-3758-33A6-94D7-93F1A871CCAC}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

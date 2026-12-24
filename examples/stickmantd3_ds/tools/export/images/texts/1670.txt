@@ -1,0 +1,3 @@
+Fires heat seeking missiles that damage 
+--- RECORDSEPARATOR ---
+all units within it's blast radius.  

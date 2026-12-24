@@ -1,0 +1,32 @@
+on(initialize){
+   dayNames = [];
+   dayNames[0] = "S";
+   dayNames[1] = " M";
+   dayNames[2] = " T";
+   dayNames[3] = " W";
+   dayNames[4] = " T";
+   dayNames[5] = " F";
+   dayNames[6] = " S";
+   disabledDays = [];
+   disabledDays[0] = 0;
+   disabledDays[1] = 6;
+   firstDayOfWeek = 0;
+   monthNames = [];
+   monthNames[0] = "January";
+   monthNames[1] = " February";
+   monthNames[2] = " March";
+   monthNames[3] = " April";
+   monthNames[4] = " May";
+   monthNames[5] = " June";
+   monthNames[6] = " July";
+   monthNames[7] = " August";
+   monthNames[8] = " September";
+   monthNames[9] = " October";
+   monthNames[10] = " November";
+   monthNames[11] = " December";
+   showToday = true;
+   enabled = true;
+   visible = true;
+   minHeight = 0;
+   minWidth = 0;
+}

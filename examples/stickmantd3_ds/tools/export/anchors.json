@@ -1,0 +1,902 @@
+{
+ "DefineSprite_1051": {
+  "anchor": [
+   346.93,
+   544.15
+  ],
+  "png": [
+   675,
+   554
+  ],
+  "svg": [
+   674.55,
+   553.7
+  ],
+  "frames": 1
+ },
+ "DefineSprite_1223": {
+  "anchor": [
+   85.35,
+   91.17
+  ],
+  "png": [
+   359,
+   212
+  ],
+  "svg": [
+   358.4,
+   211.35
+  ],
+  "frames": 1
+ },
+ "DefineSprite_1232": {
+  "anchor": [
+   9.27,
+   28.9
+  ],
+  "png": [
+   92,
+   169
+  ],
+  "svg": [
+   91.65,
+   168.9
+  ],
+  "frames": 6
+ },
+ "DefineSprite_1299": {
+  "anchor": [
+   56.8,
+   62.62
+  ],
+  "png": [
+   104,
+   92
+  ],
+  "svg": [
+   83.8,
+   83.55
+  ],
+  "frames": 9
+ },
+ "DefineSprite_1374": {
+  "anchor": [
+   76.65,
+   8.0
+  ],
+  "png": [
+   155,
+   153
+  ],
+  "svg": [
+   154.7,
+   153.0
+  ],
+  "frames": 1
+ },
+ "DefineSprite_1477": {
+  "anchor": [
+   280.77,
+   201.35
+  ],
+  "png": [
+   931,
+   724
+  ],
+  "svg": [
+   908.45,
+   701.4
+  ],
+  "frames": 6
+ },
+ "DefineSprite_1511": {
+  "anchor": [
+   113.07,
+   85.47
+  ],
+  "png": [
+   408,
+   171
+  ],
+  "svg": [
+   407.85,
+   170.25
+  ],
+  "frames": 11
+ },
+ "DefineSprite_1514": {
+  "anchor": [
+   524.62,
+   140.3
+  ],
+  "png": [
+   850,
+   578
+  ],
+  "svg": [
+   849.25,
+   577.7
+  ],
+  "frames": 3
+ },
+ "DefineSprite_1519": {
+  "anchor": [
+   6.0,
+   17.33
+  ],
+  "png": [
+   213,
+   34
+  ],
+  "svg": [
+   203.0,
+   25.95
+  ],
+  "frames": 1
+ },
+ "DefineSprite_1524": {
+  "anchor": [
+   6.0,
+   17.02
+  ],
+  "png": [
+   218,
+   34
+  ],
+  "svg": [
+   208.0,
+   25.95
+  ],
+  "frames": 1
+ },
+ "DefineSprite_1534": {
+  "anchor": [
+   49.0,
+   34.5
+  ],
+  "png": [
+   98,
+   69
+  ],
+  "svg": [
+   98.0,
+   69.0
+  ],
+  "frames": 1
+ },
+ "DefineSprite_1539": {
+  "anchor": [
+   82.0,
+   77.48
+  ],
+  "png": [
+   164,
+   155
+  ],
+  "svg": [
+   163.4,
+   154.35
+  ],
+  "frames": 2
+ },
+ "DefineSprite_1541": {
+  "anchor": [
+   197.97,
+   12.43
+  ],
+  "png": [
+   201,
+   44
+  ],
+  "svg": [
+   200.95,
+   43.05
+  ],
+  "frames": 1
+ },
+ "DefineSprite_1576": {
+  "anchor": [
+   209.22,
+   253.85
+  ],
+  "png": [
+   1208,
+   429
+  ],
+  "svg": [
+   1199.15,
+   420.9
+  ],
+  "frames": 21
+ },
+ "DefineSprite_1577": {
+  "anchor": [
+   174.48,
+   438.42
+  ],
+  "png": [
+   349,
+   439
+  ],
+  "svg": [
+   348.65,
+   438.05
+  ],
+  "frames": 119
+ },
+ "DefineSprite_1586": {
+  "anchor": [
+   15.3,
+   15.85
+  ],
+  "png": [
+   31,
+   31
+  ],
+  "svg": [
+   30.3,
+   30.3
+  ],
+  "frames": 2
+ },
+ "DefineSprite_1777": {
+  "anchor": [
+   244.02,
+   202.47
+  ],
+  "png": [
+   484,
+   405
+  ],
+  "svg": [
+   437.85,
+   358.95
+  ],
+  "frames": 1
+ },
+ "DefineSprite_213": {
+  "anchor": [
+   585.28,
+   234.07
+  ],
+  "png": [
+   988,
+   451
+  ],
+  "svg": [
+   987.65,
+   450.35
+  ],
+  "frames": 307
+ },
+ "DefineSprite_214_sword": {
+  "anchor": [
+   48.52,
+   25.85
+  ],
+  "png": [
+   101,
+   46
+  ],
+  "svg": [
+   100.25,
+   45.7
+  ],
+  "frames": 1
+ },
+ "DefineSprite_232_youdead": {
+  "anchor": [
+   398.5,
+   142.97
+  ],
+  "png": [
+   775,
+   495
+  ],
+  "svg": [
+   774.2,
+   494.85
+  ],
+  "frames": 165
+ },
+ "DefineSprite_241_redicle": {
+  "anchor": [
+   11.23,
+   43.05
+  ],
+  "png": [
+   88,
+   52
+  ],
+  "svg": [
+   87.35,
+   52.0
+  ],
+  "frames": 2
+ },
+ "DefineSprite_245_puffdust": {
+  "anchor": [
+   25.0,
+   23.5
+  ],
+  "png": [
+   50,
+   47
+  ],
+  "svg": [
+   50.0,
+   47.0
+  ],
+  "frames": 1
+ },
+ "DefineSprite_248_puffblood": {
+  "anchor": [
+   23.62,
+   23.12
+  ],
+  "png": [
+   50,
+   47
+  ],
+  "svg": [
+   49.95,
+   46.95
+  ],
+  "frames": 1
+ },
+ "DefineSprite_32": {
+  "anchor": [
+   568.88,
+   492.45
+  ],
+  "png": [
+   1298,
+   1022
+  ],
+  "svg": [
+   1297.15,
+   1021.7
+  ],
+  "frames": 32
+ },
+ "DefineSprite_33_apache": {
+  "anchor": [
+   71.68,
+   51.45
+  ],
+  "png": [
+   126,
+   100
+  ],
+  "svg": [
+   125.95,
+   99.2
+  ],
+  "frames": 1
+ },
+ "DefineSprite_40": {
+  "anchor": [
+   8.5,
+   24.07
+  ],
+  "png": [
+   17,
+   29
+  ],
+  "svg": [
+   16.8,
+   28.15
+  ],
+  "frames": 2
+ },
+ "DefineSprite_454": {
+  "anchor": [
+   331.68,
+   176.93
+  ],
+  "png": [
+   867,
+   371
+  ],
+  "svg": [
+   866.05,
+   370.15
+  ],
+  "frames": 379
+ },
+ "DefineSprite_455_gunner": {
+  "anchor": [
+   36.95,
+   23.9
+  ],
+  "png": [
+   100,
+   49
+  ],
+  "svg": [
+   99.6,
+   48.6
+  ],
+  "frames": 1
+ },
+ "DefineSprite_458_mmissile": {
+  "anchor": [
+   10.7,
+   16.88
+  ],
+  "png": [
+   22,
+   60
+  ],
+  "svg": [
+   21.3,
+   59.85
+  ],
+  "frames": 1
+ },
+ "DefineSprite_461_jmissile": {
+  "anchor": [
+   4.85,
+   8.03
+  ],
+  "png": [
+   10,
+   27
+  ],
+  "svg": [
+   9.3,
+   26.15
+  ],
+  "frames": 1
+ },
+ "DefineSprite_463_amissile": {
+  "anchor": [
+   6.7,
+   10.4
+  ],
+  "png": [
+   14,
+   38
+  ],
+  "svg": [
+   13.3,
+   37.4
+  ],
+  "frames": 1
+ },
+ "DefineSprite_465_missile": {
+  "anchor": [
+   6.7,
+   10.4
+  ],
+  "png": [
+   14,
+   38
+  ],
+  "svg": [
+   13.3,
+   37.4
+  ],
+  "frames": 1
+ },
+ "DefineSprite_478_flame": {
+  "anchor": [
+   12.5,
+   19.8
+  ],
+  "png": [
+   25,
+   28
+  ],
+  "svg": [
+   24.9,
+   27.7
+  ],
+  "frames": 1
+ },
+ "DefineSprite_479": {
+  "anchor": [
+   -11.35,
+   16.95
+  ],
+  "png": [
+   25,
+   28
+  ],
+  "svg": [
+   24.9,
+   27.7
+  ],
+  "frames": 2
+ },
+ "DefineSprite_507": {
+  "anchor": [
+   363.45,
+   311.1
+  ],
+  "png": [
+   817,
+   478
+  ],
+  "svg": [
+   816.1,
+   477.5
+  ],
+  "frames": 71
+ },
+ "DefineSprite_508_jeep": {
+  "anchor": [
+   41.4,
+   36.95
+  ],
+  "png": [
+   93,
+   54
+  ],
+  "svg": [
+   92.3,
+   54.0
+  ],
+  "frames": 1
+ },
+ "DefineSprite_521": {
+  "anchor": [
+   238.2,
+   223.12
+  ],
+  "png": [
+   621,
+   344
+  ],
+  "svg": [
+   620.5,
+   343.45
+  ],
+  "frames": 290
+ },
+ "DefineSprite_522_tank": {
+  "anchor": [
+   59.65,
+   74.88
+  ],
+  "png": [
+   175,
+   97
+  ],
+  "svg": [
+   174.6,
+   96.65
+  ],
+  "frames": 1
+ },
+ "DefineSprite_525_laserpew": {
+  "anchor": [
+   25.0,
+   42.5
+  ],
+  "png": [
+   50,
+   60
+  ],
+  "svg": [
+   50.0,
+   60.0
+  ],
+  "frames": 1
+ },
+ "DefineSprite_546": {
+  "anchor": [
+   297.03,
+   193.53
+  ],
+  "png": [
+   559,
+   425
+  ],
+  "svg": [
+   558.05,
+   424.65
+  ],
+  "frames": 353
+ },
+ "DefineSprite_547_term": {
+  "anchor": [
+   17.02,
+   38.52
+  ],
+  "png": [
+   73,
+   72
+  ],
+  "svg": [
+   72.45,
+   71.65
+  ],
+  "frames": 1
+ },
+ "DefineSprite_548_twrflamesprite": {
+  "anchor": [
+   2.5,
+   3.15
+  ],
+  "png": [
+   5,
+   6
+  ],
+  "svg": [
+   4.9,
+   5.5
+  ],
+  "frames": 1
+ },
+ "DefineSprite_549_flamesprite": {
+  "anchor": [
+   12.5,
+   14.8
+  ],
+  "png": [
+   25,
+   28
+  ],
+  "svg": [
+   24.9,
+   27.7
+  ],
+  "frames": 1
+ },
+ "DefineSprite_555": {
+  "anchor": [
+   339.0,
+   84.98
+  ],
+  "png": [
+   678,
+   170
+  ],
+  "svg": [
+   667.7,
+   159.85
+  ],
+  "frames": 1
+ },
+ "DefineSprite_556_plane": {
+  "anchor": [
+   33.0,
+   12.0
+  ],
+  "png": [
+   66,
+   24
+  ],
+  "svg": [
+   56.0,
+   13.4
+  ],
+  "frames": 1
+ },
+ "DefineSprite_560_puff": {
+  "anchor": [
+   23.5,
+   22.5
+  ],
+  "png": [
+   45,
+   41
+  ],
+  "svg": [
+   45.0,
+   41.0
+  ],
+  "frames": 1
+ },
+ "DefineSprite_562_bomb": {
+  "anchor": [
+   5.5,
+   24.0
+  ],
+  "png": [
+   11,
+   34
+  ],
+  "svg": [
+   10.5,
+   33.7
+  ],
+  "frames": 1
+ },
+ "DefineSprite_564_grenade": {
+  "anchor": [
+   2.5,
+   7.0
+  ],
+  "png": [
+   5,
+   14
+  ],
+  "svg": [
+   4.8,
+   13.3
+  ],
+  "frames": 1
+ },
+ "DefineSprite_589_missileboom": {
+  "anchor": [
+   52.0,
+   66.27
+  ],
+  "png": [
+   104,
+   102
+  ],
+  "svg": [
+   104.0,
+   101.15
+  ],
+  "frames": 38
+ },
+ "DefineSprite_631": {
+  "anchor": [
+   87.45,
+   80.23
+  ],
+  "png": [
+   186,
+   188
+  ],
+  "svg": [
+   185.8,
+   187.95
+  ],
+  "frames": 99
+ },
+ "DefineSprite_632_mech": {
+  "anchor": [
+   89.25,
+   119.73
+  ],
+  "png": [
+   186,
+   188
+  ],
+  "svg": [
+   185.8,
+   187.95
+  ],
+  "frames": 1
+ },
+ "DefineSprite_656": {
+  "anchor": [
+   366.6,
+   179.55
+  ],
+  "png": [
+   537,
+   1426
+  ],
+  "svg": [
+   536.8,
+   1425.6
+  ],
+  "frames": 47
+ },
+ "DefineSprite_657_jet": {
+  "anchor": [
+   42.78,
+   31.15
+  ],
+  "png": [
+   83,
+   163
+  ],
+  "svg": [
+   82.85,
+   162.7
+  ],
+  "frames": 1
+ },
+ "DefineSprite_658_explosion2": {
+  "anchor": [
+   57.25,
+   48.25
+  ],
+  "png": [
+   112,
+   99
+  ],
+  "svg": [
+   111.9,
+   99.0
+  ],
+  "frames": 1
+ },
+ "DefineSprite_674_fisty": {
+  "anchor": [
+   105.98,
+   857.22
+  ],
+  "png": [
+   188,
+   874
+  ],
+  "svg": [
+   187.85,
+   873.35
+  ],
+  "frames": 32
+ },
+ "DefineSprite_692_youwin": {
+  "anchor": [
+   32.0,
+   32.35
+  ],
+  "png": [
+   714,
+   543
+  ],
+  "svg": [
+   650.0,
+   478.3
+  ],
+  "frames": 56
+ },
+ "DefineSprite_782_pause": {
+  "anchor": [
+   109.7,
+   2.1
+  ],
+  "png": [
+   762,
+   470
+  ],
+  "svg": [
+   757.4,
+   465.8
+  ],
+  "frames": 1
+ },
+ "DefineSprite_789_bomber": {
+  "anchor": [
+   135.0,
+   36.5
+  ],
+  "png": [
+   270,
+   73
+  ],
+  "svg": [
+   260.0,
+   62.2
+  ],
+  "frames": 1
+ },
+ "DefineSprite_810": {
+  "anchor": [
+   421.12,
+   334.2
+  ],
+  "png": [
+   957,
+   460
+  ],
+  "svg": [
+   956.85,
+   459.8
+  ],
+  "frames": 126
+ },
+ "DefineSprite_811_truck": {
+  "anchor": [
+   121.48,
+   96.53
+  ],
+  "png": [
+   276,
+   133
+  ],
+  "svg": [
+   275.45,
+   132.35
+  ],
+  "frames": 1
+ }
+}

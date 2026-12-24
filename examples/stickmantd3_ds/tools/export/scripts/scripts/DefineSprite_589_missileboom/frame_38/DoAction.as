@@ -1,0 +1,2 @@
+this.removeMovieClip();
+this.unloadMovie();

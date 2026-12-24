@@ -1,0 +1,5 @@
+# CMake generation dependency list for this directory.
+C:/Codes/xx12/examples/stickmantd3_ds/build/CMakeFiles/cmake.verify_globs
+C:/Codes/xx12/zstd/build/cmake/CMakeModules/JoinPaths.cmake
+C:/Codes/xx12/zstd/build/cmake/lib/CMakeLists.txt
+C:/Codes/xx12/zstd/lib/libzstd.pc.in

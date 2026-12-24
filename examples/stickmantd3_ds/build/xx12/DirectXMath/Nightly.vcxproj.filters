@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\examples\stickmantd3_ds\build\CMakeFiles\4981accb61f84f481782d5649a6a62ba\Nightly.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\DirectXMath\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\Codes\xx12\examples\stickmantd3_ds\build\xx12\DirectXMath\CMakeFiles\Nightly" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{CC1F461A-3758-33A6-94D7-93F1A871CCAC}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>
