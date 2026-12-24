@@ -21,7 +21,7 @@ struct RoboAssets {
     xx::Frame loadingImage, loadingBar, loadingCorner;
     xx::Frame titleButton, titleButtonOver, titleButtonGlow, unlockPanel, unlockButton;
     xx::Frame storyShip1, storyShip2;
-    xx::Shared<xx::BMFont> fontTitle, fontChrome;
+    xx::Shared<xx::BMFont> fontTitle, fontChrome, fontPixelation;
     std::array<std::vector<xx::Frame>, 19> particleSets;
     std::vector<xx::Frame> doorFrames;
     std::array<xx::Frame, 46> decalImages;
@@ -33,7 +33,7 @@ struct RoboAssets {
     xx::Frame commWindow, okButton, controlHelp;
     std::array<xx::Frame, 9> foreman;
     xx::Frame floor, shop, chassis, chest, shuttle, complete, beam, cashDrop, cashSmall, cashHeavy, shieldDrop;
-    xx::Frame uncommonGlow, rareGlow, levelStar, levelStar2;
+    xx::Frame uncommonGlow, rareGlow, levelStar, levelStar2, flare;
     std::array<xx::Frame,6> playerHead;
     std::array<xx::Frame,20> playerLegs;
     std::array<xx::Frame,22> icons, guns, projectiles;
@@ -309,9 +309,11 @@ struct Game : xx::GameBaseEx {
         Item item; // 0 cash, -1 shield, positive IDs use the inventory catalog
         XY velocity{};
         float anim{};
+        bool tutorial{}; // PickupWeapon.pickMeUp tutorial drop (auto-opens Inventory on pickup)
     };
     std::vector<Drop> drops;
     int dropCount{};
+    bool pendingTutorialInventory{};
     void DropLoot(XY pos,int rank,bool crate=false);
     std::set<std::tuple<int,int,int>> roomLoot, broken;
     bool enraged{};
@@ -354,6 +356,8 @@ struct Game : xx::GameBaseEx {
     std::array<int, 4> weaponShotCount{};
     RoboText titleText, subtitleText, hudText, helpText, overlayText, creditsText;
     std::array<RoboText, 16> labels;
+    RoboText levelShieldLabel, levelShieldPlus, levelShieldValue;
+    RoboText levelDamageLabel, levelDamagePlus, levelDamageValue, levelOkLabel;
     std::array<RoboText, 5> slotLabels;
     // Frontend: original preloader, three-part intro, title effects and menu art.
     std::unordered_map<std::string, xx::Frame> fxFrames;

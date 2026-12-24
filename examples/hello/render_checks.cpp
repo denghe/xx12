@@ -64,6 +64,70 @@ struct RenderChecks : GameBase {
         CHECK((result[0] == 127 || result[0] == 128) && result[3] == 255);
     }
 
+    void CheckTiledEx() {
+        // Non-square tiles, both sides of a row boundary, and the highest uint16 index.
+        std::vector<RGBA8> pixels(512 * 256);
+        uint16_t ids[]{ 0, 255, 256, 65535 };
+        for (int n = 0; n < 4; ++n) {
+            pixels[ids[n] * 2] = { uint8_t(10 + n), 0, 0, 255 };
+            pixels[ids[n] * 2 + 1] = { 0, uint8_t(20 + n), 0, 255 };
+        }
+        auto atlas = xx::LoadTexture(pixels.data(), 512, 256, TextureFormat::RGBA8);
+        auto map = LoadTiledTextureEx(ids, 2, 2);
+        FrameBuffer fb;
+        fb.Init();
+        auto dst = fb.Draw({ 4, 2 }, true, RGBA8{}, [&] {
+            TiledEx().Alloc(&atlas, &map)->Fill({ 2, 1 }, 1, { 2, 1 });
+        });
+        RGBA8 result[8]{};
+        dst->texture.Read(result, 16, 0, 0, 4, 2);
+        for (int n = 0; n < 4; ++n) {
+            CHECK(result[n * 2] == pixels[ids[n] * 2]);
+            CHECK(result[n * 2 + 1] == pixels[ids[n] * 2 + 1]);
+        }
+
+        // Switch pipelines in one pass. Legacy maps still carry an 8-bit multiplier.
+        std::array<uint8_t, 2> oldIds[]{ {255, 255}, {0, 0} };
+        auto oldMap = LoadTiledTexture(oldIds, 2, 1, { 2, 1 });
+        auto row = xx::LoadTexture(pixels.data(), 512, 1, TextureFormat::RGBA8);
+        dst = fb.Draw({ 4, 3 }, true, RGBA8{}, [&] {
+            Tiled().Alloc(&row, &oldMap)->Fill({ 2, .5f }, 1, { 2, 1 });
+            TiledEx().Alloc(&row, &map)->Fill({ 2, 2 }, 1, { 2, 1 });
+        });
+        RGBA8 mixed[12]{};
+        dst->texture.Read(mixed, 16, 0, 0, 4, 3);
+        CHECK(mixed[0] == pixels[510] && mixed[1] == pixels[511]);
+        CHECK(mixed[2] == RGBA8_Zero && mixed[3] == RGBA8_Zero);
+        CHECK(mixed[4] == pixels[0] && mixed[6] == pixels[510]);
+        for (int n = 8; n < 12; ++n) CHECK(mixed[n] == RGBA8_Zero); // outside this atlas
+
+        // BC6H UF16 mode 11, selector zero. Check block-row pitch, mip selection,
+        // and a red highlight above paper white in a floating-point target.
+        Texture bc;
+        bc.size = {8,8};
+        bc.texture.Init(8, 8, DXGI_FORMAT_BC6H_UF16, false, 1, {}, 2);
+        bc.SetParm(TextureFilter::Linear);
+        std::array<uint64_t, 8> blocks{3,0, 3,0, 3 | (495ull << 15),0, 3,0};
+        std::array<uint64_t, 2> highlight{3 | (529ull << 5),0};
+        bc.texture.Upload(blocks.data(), 32);
+        bc.texture.Upload(highlight.data(), 16, 1);
+        std::array<uint64_t, 8> copy{};
+        bc.texture.Read(copy.data(), 32, 0, 0, 8, 8);
+        CHECK(copy == blocks);
+        auto hdr = MakeShared<Texture>();
+        hdr->size = {4,4};
+        hdr->texture.Init(4, 4, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
+        auto single = LoadTiledTextureEx(ids, 1, 1);
+        fb.DrawTo(hdr, RGBA8{}, [&] {
+            auto item = TiledEx().Alloc(&bc, &single);
+            item->Fill({4,4}, .5f, 8);
+            item->mipLevel = 1;
+        });
+        uint16_t half[4]{};
+        hdr->texture.Read(half, 8, 2, 2, 1, 1);
+        CHECK(half[0] == 529 * 31 + 15 && half[1] == 0 && half[2] == 0 && half[3] == 0x3c00);
+    }
+
     void CheckTargets() {
         FrameBuffer fb, output;
         fb.Init();
@@ -282,6 +346,7 @@ struct RenderChecks : GameBase {
     void GfxInit() override {
         CheckOutputShortcuts();
         CheckMips();
+        CheckTiledEx();
         CheckTargets();
         CheckUI();
         CheckControls();

@@ -1272,6 +1272,7 @@ namespace xx {
 			shaderNumbers.Init();
 			shaderHPBar.Init();
 			shaderTiled.Init();
+			shaderTiledEx.Init();
 
 			DXPresent();
 #ifdef _WIN32

@@ -624,13 +624,13 @@ void Game::StepCombat(float dt) {
     for (auto& block : blocks) if (block.flash>0) --block.flash;
     StepTileTraps();
     for (int d=0; d<4; ++d) {
-        float target=roomDoorOpen[d]?100.f:0.f;
         // Door._update: doorOpen plays on the first opening step (minDelay guards multiple doors).
-        if (doorOpen[d]<target) {
+        // openProgress is an AS3 int, so each +-2.5 step truncates toward zero just like Flash.
+        if (roomDoorOpen[d]) {
             if (doorOpen[d]==0.f) PlaySfx(sndDoorOpen);
-            doorOpen[d]=std::min(target,doorOpen[d]+2.5f);
+            doorOpen[d]=float(int(std::min(doorOpen[d]+2.5f,100.f)));
         }
-        else doorOpen[d]=std::max(target,doorOpen[d]-2.5f);
+        else doorOpen[d]=float(int(std::max(doorOpen[d]-2.5f,0.f)));
     }
     std::vector<std::tuple<int,XY,int>> pending;
     for (auto& e : enemies) {

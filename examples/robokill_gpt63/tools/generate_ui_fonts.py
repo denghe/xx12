@@ -12,6 +12,8 @@ Then run:
 SFChromeFenders.fnt is used for story/typewriter text and "Unregistered".
 TitleItalic.fnt is SF Chrome Fenders with the synthetic oblique used by the
 original title buttons (FFDec's SFC.ttf export has wider, overlapping advances).
+Pixelation.fnt is the original Pixelation-34 bitmap font, rasterized at 28px
+(4x its in-game size 7) so HUD digits stay blocky and crisp at any window scale.
 """
 import struct
 import sys
@@ -100,6 +102,8 @@ def main() -> None:
     chrome = fonts / '500_Main_mainFont_SF Chrome Fenders.ttf'
     make_font(chrome, out / 'SFChromeFenders', 40, 'SF Chrome Fenders')
     make_font(chrome, out / 'TitleItalic', 48, 'SF Chrome Fenders', shear=0.24)
+    pixelation = fonts / '488_Main_pixelation_Pixelation-34.ttf'
+    make_font(pixelation, out / 'Pixelation', 28, 'Pixelation-34')
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@ struct I {
     float2 corner : POSITION;
     float4 posScale : POSSCALE;
     float4 tileMap : TILEMAP;
+    float mip : TILEMIP;
 };
 
 struct O {
@@ -16,6 +17,7 @@ struct O {
     float2 outUv : TEXCOORD0;
     nointerpolation float4 tileSizeOutSize : TEXCOORD1;
     nointerpolation float2 invTextureSize : TEXCOORD2;
+    nointerpolation float2 mipInset : TEXCOORD3;
 };
 
 O main(I i) {
@@ -31,5 +33,6 @@ O main(I i) {
     uint w, h;
     samples.GetDimensions(w, h);
     o.invTextureSize = 1.0 / float2(w, h);
+    o.mipInset = float2(i.mip, 0.5 * exp2(i.mip));
     return o;
 }

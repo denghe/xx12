@@ -221,7 +221,8 @@ std::string Game::SerializeProgress() const {
     for (auto& drop : drops) {
         auto& it=drop.item;
         f << "drop=" << drop.x << " " << drop.y << " " << drop.pos.x << " " << drop.pos.y << " "
-          << it.id << " " << it.attribute << " " << it.mods << " " << it.rapid << " " << it.boost << "\n";
+          << it.id << " " << it.attribute << " " << it.mods << " " << it.rapid << " " << it.boost
+          << " " << (drop.tutorial?1:0) << "\n";
     }
     f<<"xp="<<xp<<"\npendingXP="<<queuedXP<<"\n";
     if (spawnRoomX>-999) f<<"spawn="<<spawnRoomX<<" "<<spawnRoomY<<"\n";
@@ -285,9 +286,12 @@ void Game::LoadSave() {
         else if (key=="drop") {
             Drop drop{v};
             auto& it=drop.item;
-            if (in>>drop.y>>drop.pos.x>>drop.pos.y>>it.id>>it.attribute>>it.mods>>it.rapid>>it.boost &&
-                it.id>=-1 && it.id<=21 && it.rapid>=0 && it.rapid<=20 && it.boost>=0 && it.boost<=75 &&
-                it.attribute>=0 && it.attribute<=1000 && it.mods>=0 && it.mods<=31) drops.push_back(drop);
+            if (in>>drop.y>>drop.pos.x>>drop.pos.y>>it.id>>it.attribute>>it.mods>>it.rapid>>it.boost) {
+                int tutorial=0;
+                if (in>>tutorial) drop.tutorial=tutorial!=0;
+                if (it.id>=-1 && it.id<=21 && it.rapid>=0 && it.rapid<=20 && it.boost>=0 && it.boost<=75 &&
+                    it.attribute>=0 && it.attribute<=1000 && it.mods>=0 && it.mods<=31) drops.push_back(drop);
+            }
         }
         else if (key=="stockTicks") stockTicks=std::clamp(v,0,6000);
         else if (key=="clear" || key=="goal" || key=="taken") {

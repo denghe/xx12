@@ -329,7 +329,8 @@ void DrawHelpScreen(Game& g, float dy) {
 }
 
 void DrawHudBackdropScreen(Game& g, float dy) {
-    float alpha=std::clamp(g.uiTicks/15.f,0.f,1.f)*.4f;
+    int ticks=g.screen==RoboScreen::LevelUp?g.levelUpTicks:g.uiTicks;
+    float alpha=std::clamp(ticks/15.f,0.f,1.f)*.4f;
     g.DrawRectStage({400.f,300.f},{800.f,600.f},{0,0,0,uint8_t(std::lround(alpha*255.f))});
     (void)dy;
 }
@@ -373,6 +374,7 @@ void Game::DrawEnemyHealthBar() {
 void Game::EnterHudScreen(RoboScreen target) {
     if (screen==target) return;
     if (target==RoboScreen::Inventory && CollectLoot()) SaveGame();
+    if (target==RoboScreen::Inventory) pendingTutorialInventory=false;
     if (target==RoboScreen::Map) LayoutMap();
     if (target==RoboScreen::Inventory || target==RoboScreen::Shop) LayoutSlots(target==RoboScreen::Shop);
     if (target==RoboScreen::Inventory) {
@@ -431,7 +433,7 @@ void Game::TriggerHelp() {
 
 void Game::DrawHudBackdrop() {
     if (screen!=RoboScreen::Map && screen!=RoboScreen::Inventory && screen!=RoboScreen::Shop &&
-        screen!=RoboScreen::Paused && screen!=RoboScreen::GameHelp) return;
+        screen!=RoboScreen::Paused && screen!=RoboScreen::GameHelp && screen!=RoboScreen::LevelUp) return;
     DrawHudBackdropScreen(*this,0.f);
 }
 
@@ -452,12 +454,15 @@ void Game::DrawHudBars() {
     if (assets.hudCash.tex) DrawFrameStage(assets.hudCash,{0.f,0.f},{0.f,0.f});
     if (assets.hudLevel.tex) DrawFrameStage(assets.hudLevel,{800.f,0.f},{1.f,0.f});
     // cashText / levelText: Pixelation-34 size 7 gold (0xFFCF37) at stage (39,2) and (785,2).
-    // No drop shadow in the original; SFChrome at size 9 gives a matching cap height.
-    if (assets.fontChrome) {
-        hudLabel.SetEx(assets.fontChrome,std::format("{}",credits),StageToWorld({39.f,1.3f}),9.f*scale,kHudGold,{0.f,0.f});
+    // Flash's TextField adds a 2px left inset and centers the 10px text box on basey; the
+    // 28px BMFont has a 1px glyph inset and a 5px top bearing at size 7.  Placing the layout
+    // origin at (40.75, 0.75) therefore puts the visible 5px glyphs at x=41, y=2..6, exactly
+    // matching the CASH:$ artwork and the original SWF's vertical alignment.  No drop shadow.
+    if (auto font = assets.fontPixelation ? assets.fontPixelation : assets.fontChrome) {
+        hudLabel.SetEx(font,std::format("{}",credits),StageToWorld({40.75f,0.75f}),7.f*scale,kHudGold,{0.f,0.f});
         hudLabel.DrawCached();
         auto levelString=std::format("{:02}",level);
-        hudLabel.SetEx(assets.fontChrome,levelString,StageToWorld({785.f,1.3f}),9.f*scale,kHudGold,{0.f,0.f});
+        hudLabel.SetEx(font,levelString,StageToWorld({786.75f,0.75f}),7.f*scale,kHudGold,{0.f,0.f});
         hudLabel.DrawCached();
     }
     // PlayerBase.hudKeys: IconCollection(key_1_embed, "TextLayer", 800-4, 20, 5, 8, rightAlign).

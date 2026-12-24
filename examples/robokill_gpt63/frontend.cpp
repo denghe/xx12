@@ -196,6 +196,7 @@ void Game::LoadFrontendAssets() {
     assets.storyShip2 = LoadFrame("story_ship_2.png");
     assets.fontTitle = LoadBMFont("TitleItalic.fnt");
     assets.fontChrome = LoadBMFont("SFChromeFenders.fnt");
+    assets.fontPixelation = LoadBMFont("Pixelation.fnt");
     BuildStageEffects();
 }
 

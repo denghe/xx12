@@ -52,6 +52,7 @@ cmake --build cmake-build-release --target robokill_gpt63
 - 进入商店播 `alienTalk_1`；购买成功播 `alienTalk_2`；卖出播 `alienTalk_3`；现金不足或（商店内）等级不足播 `alienTalk_4`。每次先停止上一条店主语音。
 - 首次打开背包时机器人打字循环播放 `textPrint`（约 12% 总音量，打字结束或关闭背包即停）；HUD 面板开合播放 `slide`。
 - 玩家开火按武器种类播 `shoot` / `shotgunShoot` / `grenadeShoot` / `laserShoot` / `pulseShoot`；敌人开火按 `EnemyBase.getFireSound` 类型表或导弹的 `rocketShoot`；命中、爆炸、开门、拾取、拖拽、升级、护盾警报、经验结算、关卡结算、陷阱、油桶、刷怪、小房间环境音 `cavern` 均按原版补齐。
+- 门音效对照 `Door.as` / `GameLevel.createDoors`：房间清空后 `openProgress == 0` 时播一次 `doorOpen`（音量 0.6，最小间隔 200 ms；原版 MP3 与移植 Opus 时长均约 0.79 秒，本身就是短促单次音效）；门进度按 AS3 `int` 截断，每次 +2.5 实际步进 2，约 50 tick 开完。从相邻房间进入有敌人的新房间时，身后那扇门先呈打开状态并播 `doorClose`（0.4，200 ms）再滑下关闭；进入已清房间不会播 `doorClose`。
 - 标题/选档音乐 `menuTrack` 进入游戏后压低到 0.4，开场音乐 `introTrack` 随剧情结束或跳过淡出；OPTIONS 的 Music / Sound 开关分别静音背景音乐与音效。
 
 原版 `StaticLaserBase.playerLaserHit`、`LaserTile.laserBeam`、`FlameThrowerTile.flameTurretFire`、`FloorProp.propSounds` 对应实体已随房间陷阱数据一并实现：
@@ -72,7 +73,7 @@ cmake --build cmake-build-release --target robokill_gpt63
 
 主角的炮身和头部跟随鼠标，腿部是独立的坦克式底盘。原版在有移动输入时用移动向量设置 `PlayerLegs.baseRotation`，每逻辑步最多转 2 度，停止输入后保留朝向并冻结步行动画。当前移植使用原版 20 张 `player_legs` 序列帧、独立腿部角度、惯性移动和独立炮身旋转。
 
-武器挂点直接按 `PlayerBase.as` 的 `offsetsX=[6,-6,16,-16]`、`offsetsY=[14,14,16,16]` 和 `tformed()` 计算。原版 `baseRotation` 是鼠标方向减 90 度，炮图以炮口反方向为锚点，0、2 号挂点水平翻转。升级页按 `InventoryScreen.LevelUp.as` 的 HUD tick 显示 `shieldCount` 和 `damageCount`，并在第 140 tick 显示该等级新解锁的武器。这里没有加入原版不存在的属性选择分支。掉落图标保留原版 `PickupBase._update` 的速度衰减，并按 `properPluginCount()` 显示 `uncommon_glow` 或 `rare_glow`。
+武器挂点直接按 `PlayerBase.as` 的 `offsetsX=[6,-6,16,-16]`、`offsetsY=[14,14,16,16]` 和 `tformed()` 计算。原版 `baseRotation` 是鼠标方向减 90 度，炮图以炮口反方向为锚点，0、2 号挂点水平翻转。升级页按 `InventoryScreen.LevelUp.as` 的 HUD tick 显示 `shieldCount` 和 `damageCount`，并在第 140 tick 显示该等级新解锁的武器。升级页排版也按原版拆分：`Shields`、`+`、护盾数字、`Damage`、`+`、伤害百分比分别使用 SFC 28 号字的独立槽位，等级数字 70 号居中在星星里，解锁提示 24 号字从 `(204,317)` 逐字打出（`GameObjectFilterTextType`，速度 5/2、延迟 40 tick，大小写与原文一致），OK 按钮位于原版 `(521,332)` 并带悬停换图和 15 tick 滑入；同时补上全屏 40% 暗幕、`LevelUpFrame_constructor` 的 4 个旋转脉动光晕和 `levelup_star2` 底光、5 个 `levelup_star` 星爆。这里没有加入原版不存在的属性选择分支。掉落图标保留原版 `PickupBase._update` 的速度衰减，并按 `properPluginCount()` 显示 `uncommon_glow` 或 `rare_glow`。
 
 版本 3 存档可读取旧存档的已解锁武器。五槽独立保存角色、装备、背包、货架、已开锁的门、已清房间、地面掉落、已领取奖励和通关目标。重进已清房间不会刷新守敌。障碍物、未清房间的战斗和末关未完成的增援序列会重建。
 
@@ -89,10 +90,11 @@ python examples/robokill_gpt63/tools/generate_rooms.py "$env:TEMP/robokill_scrip
 按原版 AS 逐项复查后补齐的功能：
 
 - 事件文字：`RewardText`、`PickupText`、`notice` 统一走 `TextLayer`（36 号字缩放淡入淡出），已接入 `INCOMING!`、`SHUTTLES RESCUED`、`RARE WEAPON FOUND`、`BACKPACK FULL` 等事件。
-- HUD：钥匙超过 5 把时显示 `x N`；护盾低于一半且房间有敌人时叠加加法混合的 `shield_low` 闪烁，护盾低于 20% 时再显示红色 `SHIELDS CRITICAL!`；有门禁的房间会在门上方画箭头（缺钥匙时用 `keyRequired`）；第 7 章起始房显示原版飞船；地板按章节染色。
+- HUD：现金与等级数字改用从 SWF 导出的原版 `Pixelation-34` 像素字体（7 号字、金色 `0xFFCF37`），按原版 `(39,2)` / `(785,2)` 基准定位后与 `CASH:$`、`XP LEVEL:` 底图同排居中对齐（可见字形在第 2–6 行）；钥匙超过 5 把时显示 `x N`；护盾低于一半且房间有敌人时叠加加法混合的 `shield_low` 闪烁，护盾低于 20% 时再显示红色 `SHIELDS CRITICAL!`；有门禁的房间会在门上方画箭头（缺钥匙时用 `keyRequired`）；第 7 章起始房显示原版飞船；地板按章节染色。
 - 伏击房（布局 flag bit 6 且未清房）：进房先播 `trap`，敌人传送入场并隐身，伏击阶段（50 步）结束后播 `teleport` 与传送粒子再淡入行动。
 - 掉坑与死亡：掉坑按 `GameObjectBase` 节奏缩小淡出；护盾归零进入死亡流程，扣 100 现金并回到最近激活的 `RespawnPoint` 房间（没有则回起始房），同时回收已清房间。
 - 规则与持久化：进房时把离玩家 200 像素内的敌人挪到 400 像素外（挪不开则移除）；已清房间不再生成守敌；`collected` 过滤已领拾取物；陷阱/拾取限制、门、目标、已清房间、掉落、已领奖励与 `spawn`、`totalkills` 全部随存档保存。
+- 首次拾取教学：对应原版 `PickupBase.maybeCreatePickup` 的 `expediatedDrop` 强制掉落（前 6 次掉落判定为空，第 7 次强制生成 1 级 `Light Blaster`）；该武器带 `pickMeUp` 标记，地面显示 `PICK ME UP!` 闪烁金字（`GameObjectFilterBlink`，100 tick 间隔），玩家拾取时自动打开一次背包界面（`PickupWeapon.pickup` 中的 `if(pickMeUp) HUDDisplay.open(gs, Inventory)`），普通武器/道具拾取不会弹背包。标记随 `drop` 存档行最后一个字段保存，旧存档默认按 0 读取。
 - 武器与道具：`Shotgun` 4 发弹丸改为原版的固定 -9/-3/+3/+9 度加 ±1 度抖动；升级道具名称改回原版 `RIOT SHIELD`、`SHIELD CHARGER`、`CASH SENSOR`、`REVENGE DETONATOR`、`RARE WEAPON SENSOR`、`EMERGENCY REPAIR`；背包 `TOTAL KILLS` 改为跨关卡累计。
 - ENDING 场景：选关页点击 `ENDING` 打开原版 `End` 场景（`mission_complete` 图、`Total Cash Gained Before Destruction:` / `Total Number Of Robots Destroyed:` 两行 28 号 SFC 橙字及 `OK` 按钮），数值从当前档案读取，OK / Enter / Esc 返回标题。
 

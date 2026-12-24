@@ -344,6 +344,9 @@ namespace xx {
 
         Shader_Tiled shaderTiled;
         Shader_Tiled& Tiled() { return ShaderBegin(shaderTiled); }
+
+        Shader_TiledEx shaderTiledEx;
+        Shader_TiledEx& TiledEx() { return ShaderBegin(shaderTiledEx); }
         // ...
 
     private:

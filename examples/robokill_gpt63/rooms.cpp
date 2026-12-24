@@ -282,9 +282,17 @@ void Game::EnterRoom(int x, int y, int from) {
     for (int i=0;i<8;++i) shipGlowPhase[i]=Roll(0,100);
     for (int i=0;i<4;++i) respawnGlowPhase[i]=Roll(0,100);
     for (int i=0;i<3;++i) shopGlowPhase[i]=Roll(0,100);
-    for (int d=0;d<4;++d) doorOpen[d]=roomDoorOpen[d]?100.f:0.f;
-    // GameLevel constructor: doorClose plays when entering a room whose cleared exits are open.
-    if (from>=0 && std::any_of(roomDoorOpen.begin(),roomDoorOpen.end(),[](bool open){return open;})) PlaySfx(sndDoorClose);
+    // GameLevel.createDoors: a room with enemies starts with the doorway back to the
+    // previous room open and plays doorClose before it slides shut. Cleared rooms have
+    // every exit already open and play no door sound on entry.
+    int backDir = from >= 0 ? (from + 2) % 4 : -1;
+    for (int d=0; d<4; ++d) {
+        doorOpen[d] = roomDoorOpen[d] ? 100.f : 0.f;
+        if (d == backDir && HasAdjacentRoom(d) && !roomDoorOpen[d] && !doorLocked[d] && !enemies.empty()) {
+            doorOpen[d] = 100.f;
+            PlaySfx(sndDoorClose);
+        }
+    }
     UpdateCavernAmbient();
     StartPropAmbient();
     RoboCrashCheckpoint(std::format("enter room ready room={},{} layout={} tiles={} blocks={} enemies={} pickups={} doors={} floor={}",

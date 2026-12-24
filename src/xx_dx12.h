@@ -450,5 +450,7 @@ namespace xx {
 
     VertTexture LoadVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames);
     TiledTexture LoadTiledTexture(std::array<uint8_t, 2>* data, int width, int height, XYi mapSize);
+    // For Shader_TiledEx. Indices start at zero, left to right, then top to bottom.
+    TiledTexture LoadTiledTextureEx(uint16_t const* indices, int width, int height);
 }
 

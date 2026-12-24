@@ -387,9 +387,11 @@ void Game::DropLoot(XY pos,int rank,bool crate) {
     if (crate) chance*=.5f;
     auto roll=[&](float probability){ return Roll(1,10000)<=probability*chance*10000; };
     Item item;
+    bool tutorial=false;
     if (dropCount<7) {
         if (++dropCount<7) return;
         item={1};
+        tutorial=true;
     } else if (rank==2) {
         item=GenerateItem(false);
     } else if (roll(std::min(.1f,.2f*(1-shield)))) item={-1};
@@ -407,7 +409,9 @@ void Game::DropLoot(XY pos,int rank,bool crate) {
         // A weapon found inside a crate shows the gold "HIDDEN ITEM!" PickupText.
         if (crate && item.Gun()) AddPickupText("HIDDEN ITEM!",{255,207,55,255},{pos.x-5,pos.y-32});
     }
-    drops.push_back({roomX,roomY,FreePosition(pos,14),item});
+    Drop drop{roomX,roomY,FreePosition(pos,14),item};
+    drop.tutorial=tutorial;
+    drops.push_back(drop);
 }
 
 bool Game::CollectLoot() {
@@ -418,6 +422,9 @@ bool Game::CollectLoot() {
             if (!AddToBag(it)) return false;
             // PickupWeapon / PickupItem collect sounds.
             PlaySfx(it.Gun()?sndPickupWeapon:sndPickupItem);
+            // PickupWeapon.pickup: the first tutorial weapon (created with pickMeUp)
+            // opens the Inventory screen automatically; normal pickups do not.
+            if (drop.tutorial) pendingTutorialInventory=true;
             return true;
         }
         if (!it.id) {

@@ -8,6 +8,14 @@ Game gg;
 
 namespace {
 constexpr xx::RGBA8 kGold{ 255, 205, 70, 255 };
+constexpr xx::RGBA8 kLevelGold{ 255, 170, 0, 255 };       // 0xFFAA00 (GameObject defaultCol)
+constexpr xx::RGBA8 kLevelMaxGold{ 255, 214, 35, 255 };   // 0xFFD623 (16766499)
+constexpr xx::RGBA8 kLevelNumberGold{ 255, 200, 0, 255 }; // 0xFFC800 (16762880)
+// InventoryScreen.LevelUp.slide: sqrt slide-in from (0,-600) over 15 ticks.
+float LevelUpSlideY(int ticks) {
+    float p = std::clamp(ticks / 15.f, 0.f, 1.f);
+    return -600.f * (1.f - std::sqrt(p));
+}
 constexpr xx::RGBA8 kBlue{ 40, 145, 220, 255 };
 constexpr xx::RGBA8 kPanel{ 5, 13, 28, 235 };
 constexpr float kPi = 3.14159265358979323846f;
@@ -195,6 +203,7 @@ void Game::LoadGraphicsAssets() {
     assets.levelOK=LoadFrame("levelup_ok.png");
     assets.levelStar=LoadFrame("levelup_star.png");
     assets.levelStar2=LoadFrame("levelup_star2.png");
+    assets.flare=LoadFrame("flare_1.png");
     assets.uncommonGlow=LoadFrame("uncommon_glow.png");
     assets.rareGlow=LoadFrame("rare_glow.png");
     assets.enemyBullet = LoadFrame("gruntbullet.png");
@@ -228,6 +237,12 @@ void Game::GfxInit() {
         auto target = screen;
         BeginGame();
         if (!completed) screen = target;
+        if (screen == RoboScreen::LevelUp) {
+            // Dev/test hook for --state levelup: show the level-2 screen (level number 02,
+            // Light Shotgun unlock) from tick 0.
+            level = 2;
+            levelUpTicks = levelUpShieldCount = levelUpDamageCount = 0;
+        }
         if (screen==RoboScreen::Map) LayoutMap();
     }
     RefreshTextLayout();
@@ -332,8 +347,21 @@ void Game::RefreshDynamicText() {
     // HUDDisplay assets in DrawHudScreen(); the old debug text labels are unused.
     DrawText(labels[6],"",{0,0},10,{0,0,0,0});
     if (screen==RoboScreen::LevelUp) {
-        DrawText(labels[8],std::format("{:02}",level),{601,247},25,kGold,{.5f,.5f});
-        DrawText(labels[9],std::format("SHIELDS +{}        DAMAGE +{}%",levelUpShieldCount,levelUpDamageCount),{338,295},14,kGold,{.5f,.5f});
+        // InventoryScreen.LevelUp: separate SFC text objects in fixed slots (size 28 stats,
+        // size 70 level number centred in the star, size 24 typed unlock line, OK button label).
+        float dy=LevelUpSlideY(levelUpTicks);
+        auto put=[&](RoboText& t,std::string const& s,XY p,float size,xx::RGBA8 c,XY anchor) {
+            t.SetEx(assets.fontChrome,s,StageToWorld({p.x,p.y+dy}),size*scale,c,anchor);
+        };
+        put(levelShieldLabel,"Shields",{205,273},28,kLevelGold,{0.f,0.f});
+        put(levelShieldPlus,"+",{285,273},28,kLevelGold,{0.f,0.f});
+        put(levelShieldValue,levelUpShieldCount>0?std::to_string(levelUpShieldCount):"",{313,273},28,
+            levelUpShieldCount>=10?kLevelMaxGold:kLevelGold,{0.f,0.f});
+        put(levelDamageLabel,"Damage",{375,273},28,kLevelGold,{0.f,0.f});
+        put(levelDamagePlus,"+",{455,273},28,kLevelGold,{0.f,0.f});
+        put(levelDamageValue,levelUpDamageCount>0?std::format("{}%",levelUpDamageCount):"",{475,273},28,
+            levelUpDamageCount>=5?kLevelMaxGold:kLevelGold,{0.f,0.f});
+        put(labels[8],std::format("{:02}",level),{597,250},70,kLevelNumberGold,{.5f,.5f});
         std::string available;
         if (levelUpTicks>=140) {
             constexpr std::pair<int,std::string_view> unlocked[]{
@@ -343,11 +371,17 @@ void Game::RefreshDynamicText() {
                 {16,"Light Laser"},{20,"Light Pulse Gun"},{21,"Medium Laser"},
                 {25,"Medium Pulse Gun"},{26,"Heavy Laser"},{30,"Heavy Pulse Gun"}
             };
-            for (auto [required,name] : unlocked) if (required==level)
-                available=std::format("{} NOW AVAILABLE",name);
+            for (auto [required,name] : unlocked) if (required==level) {
+                available=std::format("{} Now Available",name);
+                // GameObjectFilterTextType created at tick 140: speed 5/2, offset 40.
+                int visible=int((levelUpTicks-140-40+2)/2.5f);
+                if (visible<=0) available.clear();
+                else if (visible<int(available.size())) available.resize(size_t(visible));
+                break;
+            }
         }
-        DrawText(labels[7],available,{400,349},15,{215,236,255,255},{.5f,.5f});
-        DrawText(labels[12],"OK   /   ENTER",{388,400},12,kGold,{.5f,.5f});
+        put(labels[7],available,{204,317},24,kLevelGold,{0.f,0.f});
+        put(levelOkLabel,"OK",{502,332},26,kLevelGold,{0.f,.5f});
     }
     if (screen==RoboScreen::Complete) {
         DrawText(labels[8],std::format("{}\n{}\nLV {}     CASH ${}     KILLS {}",
@@ -382,6 +416,7 @@ void Game::ResetGame() {
     pickups.clear();
     drops.clear();
     dropCount=0;
+    pendingTutorialInventory=false;
     roomLoot.clear(); broken.clear();
     xp=queuedXP=levelPause=stride=playerFlash=0;
     levelUpTicks=levelUpShieldCount=levelUpDamageCount=0;
@@ -692,7 +727,7 @@ void Game::UpdateScreenInput() {
         return;
     }
     if (screen==RoboScreen::LevelUp) {
-        if (keyboard[GLFW_KEY_ENTER].Once() || (click && HitButton({400,400},{120,42}))) ConfirmLevelUp();
+        if (keyboard[GLFW_KEY_ENTER].Once() || (levelUpTicks>=15 && click && HitButton({521,332},{114,39}))) ConfirmLevelUp();
         return;
     }
     if (screen==RoboScreen::Complete) {
@@ -1239,6 +1274,16 @@ void Game::Draw() {
             drop.item.attribute<750?&assets.cashDrop:&assets.cashHeavy;
         else image=&assets.icons[id];
         DrawFrameStage(*image,drop.pos);
+        if (drop.tutorial && assets.fontChrome) {
+            // PickupWeapon.createPickMeUp: Pixelation-34 size 7 "PICK ME UP!" 20px above
+            // the drop, gold #FFAA00 with GameObjectFilterBlink (100 tick interval).
+            int phase=(gameTicks+int(drop.pos.x*3.f+drop.pos.y*7.f))%100;
+            if (phase<=50) {
+                hudLabel.SetEx(assets.fontChrome,"PICK ME UP!",StageToWorld({drop.pos.x,drop.pos.y-20}),
+                    10.f*scale,{255,170,0,255},{.5f,.5f});
+                hudLabel.DrawCached();
+            }
+        }
     }
     for (auto const& p : pickups) {
         if (p.kind==RoboPickup::Kind::Chest) { DrawFrameStage(assets.chest,p.pos); continue; }
@@ -1341,18 +1386,51 @@ void Game::Draw() {
         screen == RoboScreen::Paused || screen == RoboScreen::GameHelp)
         DrawHudScreen();
     if (screen == RoboScreen::LevelUp) {
-        DrawRectStage({400,300},{680,302},kPanel,8,2,kGold);
-        DrawFrameStage(assets.levelFrame,{367,246});
-        DrawFrameStage(assets.levelOK,{400,400});
+        float dy=LevelUpSlideY(levelUpTicks);
+        // LevelUpFrame_constructor: four additive rotating/pulsing flares plus the big
+        // levelup_star2 glow attached to the frame.
+        auto pulseAlpha=[&](int seed,float speed)->uint8_t {
+            float p=(1.f+std::sin((levelUpTicks+seed)*2.f*speed*kPi/180.f))*.5f;
+            return uint8_t(std::lround(255.f*std::clamp(p,0.f,1.f)));
+        };
+        if (assets.flare.tex || assets.levelStar2.tex) {
+            auto previous=blend;
+            BlendFunc({xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Add});
+            if (assets.flare.tex) {
+                auto flare=[&](XY p,float sc,float rotSpeed,float pulseSpeed,int seed) {
+                    float angle=float(levelUpTicks)*rotSpeed+float(seed);
+                    DrawFrameStage(assets.flare,{p.x,p.y+dy},{.5f,.5f},{sc,sc},
+                        {255,255,255,pulseAlpha(seed,pulseSpeed)},angle);
+                };
+                flare({212,226},1.f,0.2f,0.7f,17);
+                flare({211,226},0.66f,0.1f,1.f,53);
+                flare({436,225},0.67f,0.2f,1.f,31);
+                flare({437,224},0.62f,0.3f,1.f,79);
+            }
+            if (assets.levelStar2.tex)
+                DrawFrameStage(assets.levelStar2,{599,245+dy},{.5f,.5f},{1.04f,1.04f},
+                    {255,255,255,pulseAlpha(11,1.f)});
+            BlendFunc(previous);
+        }
+        DrawFrameStage(assets.levelFrame,{367,246+dy});
+        bool okHover=levelUpTicks>=15 && HitButton({521,332},{114,39});
+        DrawFrameStage(okHover?assets.levelOKOver:assets.levelOK,{524,333+dy});
         if (levelUpTicks>=20 && levelUpTicks<100) {
             float starProgress=std::clamp((levelUpTicks-20)/80.f,0.f,1.f);
+            auto previous=blend;
+            BlendFunc({xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Add});
             for (int i=1;i<=5;++i) {
                 float starScale=1.f+(std::sqrt(float(i))-1.f)*starProgress;
-                DrawFrameStage(i&1?assets.levelStar:assets.levelStar2,{608,244},
-                    {.5f,.5f},{starScale,starScale},{255,255,255,uint8_t(128*(1-starProgress))});
+                DrawFrameStage(assets.levelStar,{598,244},
+                    {.5f,.5f},{starScale,starScale},
+                    {255,255,255,uint8_t(std::lround(128*(1-starProgress)))});
             }
+            BlendFunc(previous);
         }
-        for (int i : {7,8,9,12}) labels[i].DrawCached();
+        labels[7].DrawCached(); labels[8].DrawCached();
+        levelShieldLabel.DrawCached(); levelShieldPlus.DrawCached(); levelShieldValue.DrawCached();
+        levelDamageLabel.DrawCached(); levelDamagePlus.DrawCached(); levelDamageValue.DrawCached();
+        levelOkLabel.DrawCached();
     } else if (screen==RoboScreen::Complete) {
         DrawRectStage({400,300},{660,326},kPanel,8,2,kGold);
         DrawFrameStage(assets.complete,{110,172},{0,0});

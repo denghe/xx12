@@ -42,6 +42,10 @@ void Game::UpdateMission() {
     }
 
     bool dirty=CollectLoot();
+    if (pendingTutorialInventory) {
+        pendingTutorialInventory=false;
+        if (screen==RoboScreen::Game) EnterHudScreen(RoboScreen::Inventory);
+    }
     if (!roomCleared && enemies.empty() && (!final || finalWave>1000)) {
         roomCleared=true;
         if (cleared.emplace(roomX,roomY).second) {

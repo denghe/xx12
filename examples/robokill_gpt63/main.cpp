@@ -84,6 +84,7 @@ static int32_t RunApp(int argc, char** argv) {
             else if (state == "paused") gg.screen = RoboScreen::Paused;
             else if (state == "saves" || state == "save_slots") gg.screen = RoboScreen::SaveSlots;
             else if (state == "missions") { gg.screen = RoboScreen::Missions; gg.currentMission = 10; }
+            else if (state == "levelup") gg.screen = RoboScreen::LevelUp;
         }
         else if (arg == "--reset-save") gg.resetSaveRequested = true;
         else if (arg == "--episode" && i + 1 < argc) gg.requestedEpisode = std::clamp(std::atoi(argv[++i]), 0, 9);

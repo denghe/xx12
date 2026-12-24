@@ -549,12 +549,13 @@ namespace {
         buffer->Unmap(0, &noWrite);
     }
 
-    D3D12_TEXTURE_COPY_LOCATION TextureFootprint(D3D12_RESOURCE_DESC desc, UINT pitch, UINT& bytes, UINT mipLevel = 0) {
+    D3D12_TEXTURE_COPY_LOCATION TextureFootprint(D3D12_RESOURCE_DESC desc, UINT pitch, UINT& bytes, UINT& rows, UINT mipLevel = 0) {
         D3D12_TEXTURE_COPY_LOCATION location{};
         location.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         UINT64 rowSize{}, size{};
-        dx->device->GetCopyableFootprints(&desc, mipLevel, 1, 0, &location.PlacedFootprint, nullptr, &rowSize, &size);
-        if (desc.SampleDesc.Count != 1 || pitch < rowSize || !rowSize || size > UINT_MAX)
+        // BC textures have one copy row per block row, not per pixel row.
+        dx->device->GetCopyableFootprints(&desc, mipLevel, 1, 0, &location.PlacedFootprint, &rows, &rowSize, &size);
+        if (desc.SampleDesc.Count != 1 || pitch < rowSize || !rowSize || !rows || size > UINT_MAX)
             XX_THROW("Invalid DX12 texture copy layout");
         bytes = UINT(rowSize);
         return location;
@@ -616,10 +617,9 @@ D3D12_RESOURCE_DESC DX12Texture::GetDesc() const { return resource ? resource->d
 
 void DX12Texture::Upload(void const* data, UINT pitch, UINT mipLevel) {
     if (!resource || !data || mipLevel >= resource->desc.MipLevels) XX_THROW("Invalid texture upload");
-    UINT bytes{};
-    auto src = TextureFootprint(resource->desc, pitch, bytes, mipLevel);
+    UINT bytes{}, rows{};
+    auto src = TextureFootprint(resource->desc, pitch, bytes, rows, mipLevel);
     auto stride = src.PlacedFootprint.Footprint.RowPitch;
-    auto rows = std::max(1u, resource->desc.Height >> mipLevel);
     auto slice = ReserveUpload(stride * (rows - 1) + bytes, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
     for (UINT i = 0; i < rows; ++i)
         memcpy(slice.Data() + size_t(i) * stride, static_cast<uint8_t const*>(data) + size_t(i) * pitch, bytes);
@@ -642,10 +642,10 @@ void DX12Texture::Read(void* data, UINT pitch, UINT x, UINT y, UINT width, UINT 
         XX_THROW("Invalid texture readback bounds");
     desc.Width = width;
     desc.Height = height;
-    UINT bytes{};
-    auto dst = TextureFootprint(desc, pitch, bytes);
+    UINT bytes{}, rows{};
+    auto dst = TextureFootprint(desc, pitch, bytes, rows);
     auto stride = dst.PlacedFootprint.Footprint.RowPitch;
-    auto read = Allocate(BufferDesc(UINT64(stride) * height), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    auto read = Allocate(BufferDesc(UINT64(stride) * rows), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
     dst.pResource = read.Get();
     auto previous = resource->state;
     D3D12_TEXTURE_COPY_LOCATION src{ UseResource(*resource, D3D12_RESOURCE_STATE_COPY_SOURCE) };
@@ -654,7 +654,7 @@ void DX12Texture::Read(void* data, UINT pitch, UINT x, UINT y, UINT width, UINT 
     Commands()->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
     UseResource(*resource, previous);
     DX12WaitIdle();
-    ReadRows(read.Get(), data, pitch, stride, bytes, height);
+    ReadRows(read.Get(), data, pitch, stride, bytes, rows);
 }
 
 void DX12Resolve(DX12Texture const& dst, DX12Texture const& src) {
@@ -2216,6 +2216,13 @@ TiledTexture LoadTiledTexture(std::array<uint8_t, 2>* data, int width, int heigh
     TiledTexture texture;
     CreateTexture(texture, width, height, DXGI_FORMAT_R8G8_UINT, data, width * 2, false);
     texture.mapSize = mapSize;
+    return texture;
+}
+
+TiledTexture LoadTiledTextureEx(uint16_t const* indices, int width, int height) {
+    TiledTexture texture;
+    CreateTexture(texture, width, height, DXGI_FORMAT_R16_UINT, indices, UINT(width) * 2, false);
+    texture.mapSize = { width, height };
     return texture;
 }
 }
