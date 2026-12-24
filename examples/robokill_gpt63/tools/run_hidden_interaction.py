@@ -173,6 +173,31 @@ class Driver:
             time.sleep(.025)
         raise AssertionError(f"expected {expected}, got {last}")
 
+    def tp(self):
+        lines = self.trace.read_text().splitlines()
+        if lines:
+            for token in lines[-1].split():
+                if token.startswith("tp="):
+                    return int(token[3:])
+        return None
+
+    def wait_tp(self, minimum):
+        # Original PlayerBase.beforeTeleporting(): teleporting - teleportOffset < 0.
+        # Gameplay input is ignored until the teleport counter reaches 0.
+        end = min(self.deadline, time.monotonic()+4)
+        last = ''
+        while time.monotonic() < end:
+            lines = self.trace.read_text().splitlines()
+            if lines:
+                last = lines[-1]
+                if last.startswith("game "):
+                    tp = next((int(t[3:]) for t in last.split() if t.startswith("tp=")), None)
+                    if tp is not None and tp >= minimum:
+                        print(last)
+                        return last.split()
+            time.sleep(.025)
+        raise AssertionError(f"expected tp>={minimum}, got {last}")
+
     def key(self, vk, duration=.065):
         if isinstance(vk, str):
             vk = ord(vk)
@@ -213,6 +238,60 @@ class Driver:
             time.sleep(duration)
         send(self.hwnd, WM_LBUTTONUP, 0, lp)
         time.sleep(.06)
+
+
+def tutorial_gate(exe, root, timeout):
+    # PlayerBase.beforeTeleporting(): while the start-room comm window is open the
+    # original keeps teleportOffset in step with teleporting, so the player cannot
+    # move, aim or fire; the 80-tick freeze also holds after the window closes.
+    with launch(exe, root, timeout, "--state", "game", "--slot", "1", "--room", "2,4") as d:
+        d.wait("game 1 idle 2 4")
+        require(d.tp() == -80, "start room is not waiting for teleport")
+        lp = d.point(400, 150)
+        send(d.hwnd, WM_MOUSEMOVE, 0, lp)
+        send(d.hwnd, WM_LBUTTONDOWN, 1, lp)
+        scan = user32.MapVirtualKeyW(ord("W"), 0)
+        flags = 1 | (scan << 16)
+        send(d.hwnd, WM_KEYDOWN, ord("W"), flags)
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            line = d.trace.read_text().splitlines()[-1]
+            if line.startswith("game "):
+                f = line.split()
+                require(int(f[9]) == 0 and float(f[5]) == 400 and float(f[6]) == 300,
+                        "fired or moved during the comm window")
+                require(d.tp() == -80, "teleport advanced during the comm window")
+            time.sleep(.04)
+        send(d.hwnd, WM_KEYUP, ord("W"), flags | 0xC0000000)
+        send(d.hwnd, WM_LBUTTONUP, 0, lp)
+        for key in ("M", "I", "P"):
+            d.key(key)
+            time.sleep(.12)
+            require(d.trace.read_text().splitlines()[-1].startswith("game "), "HUD opened during comm window")
+        d.click(286.5, 160.5)  # SKIP
+        send(d.hwnd, WM_MOUSEMOVE, 0, lp)
+        send(d.hwnd, WM_LBUTTONDOWN, 1, lp)
+        saw_negative = False
+        try:
+            end = time.monotonic() + 5
+            while time.monotonic() < end:
+                line = d.trace.read_text().splitlines()[-1]
+                tp = d.tp()
+                if line.startswith("game ") and tp is not None:
+                    f = line.split()
+                    if tp < 0:
+                        saw_negative = True
+                        require(int(f[9]) == 0, "fired while beforeTeleporting")
+                    elif tp >= 20:
+                        require(int(f[9]) > 0, "did not fire after materializing")
+                        break
+                time.sleep(.03)
+            else:
+                raise AssertionError("teleport never completed")
+        finally:
+            send(d.hwnd, WM_LBUTTONUP, 0, lp)
+        require(saw_negative, "pre-teleport phase was not observed")
+    print("PASS tutorial teleport gate")
 
 
 def run(exe, root, timeout):
@@ -270,16 +349,19 @@ def run(exe, root, timeout):
         d.wait("missions 5 idle unlock=0")
         d.click(215.05,288.5)
         d.wait("game 5 idle 2 4")
-        d.click(752,568)
+        d.click(286.5,160.5)  # SKIP the start-room comm window
+        d.wait_tp(-79)
+        d.click(686,595)
         d.wait("map 5")
         d.key(VK_ESCAPE)
-        d.click(712,568)
+        d.click(732,595)
         d.wait("inventory 5")
         d.key("I")
-        d.click(788,568)
+        d.click(778,595)
         d.wait("paused 5")
         d.key(VK_RETURN)
         d.wait("game 5")
+        d.wait_tp(0)
         d.key("A",.8)
         state = d.wait("game 5 idle 2 4")
         require(336<=int(state[5])<=345, "walked through pit or did not move")
@@ -307,11 +389,17 @@ def run(exe, root, timeout):
         require("name=PROFILE 1Z" in slots[0].read_text(), "empty slot rename failed")
         d.key("1")
         d.wait("game 1 idle 2 4")
+        d.click(286.5,160.5)
+        d.wait_tp(0)
         d.key("W",1.47)
         d.wait("game 1 idle 2 3")
     require(not slots[4].exists(), "deleted slot recreated on exit")
-    with launch(exe,root,timeout,"--state","game","--slot","5","--room","3,-2") as d:
+    # Start with strong shields: the room guards are active during the 80-tick
+    # pre-teleport freeze and would otherwise kill a level 1 player.
+    slots[4].write_text("version=1\nname=CRATE\nepisode=0\nroomX=3\nroomY=-2\nlevel=30\nshield=1\n")
+    with launch(exe,root,timeout,"--state","game","--slot","5") as d:
         d.wait("game 5 idle 3 -2")
+        d.wait_tp(0)
         d.key("W",1.1)
         state = d.wait("game 5 idle 3 -2")
         require(184<=int(state[6])<=193, "crate failed to block player")
@@ -391,6 +479,8 @@ def read_profile(save):
 def shop_and_inventory(exe,root,timeout):
     save = root/"profile0.sav"
     def enter_shop(d):
+        d.click(286.5,160.5)  # SKIP the start-room comm window
+        d.wait_tp(0)
         d.key("W",.69)
         d.key("D",1.15)
         d.wait("shop 1 idle")
@@ -447,6 +537,8 @@ def shop_and_inventory(exe,root,timeout):
         data,saved = read_profile(save)
         require(saved==items and data["credits"]=="100","restart changed inventory")
         d.key("I")
+        d.click(286.5,160.5)  # SKIP the start-room comm window
+        d.wait_tp(0)
         d.click(400,80,.7)
         states = [line.split() for line in d.trace.read_text().splitlines() if line.startswith("game ")]
         require(max(int(f[9]) for f in states)>=4,"equipped weapons did not fire")
@@ -482,11 +574,15 @@ def pickups(exe,root,timeout):
                     "drop=2 4 400 300 4 0 8 0 0\ndrop=2 4 556 300 17 5 0 0 0\n")
     with launch(exe,root,timeout,"--state","game") as d:
         d.wait("game 1 idle 2 4")
+        d.click(286.5,160.5)  # SKIP the start-room comm window
+        d.wait_tp(-79)
         d.key("I")
         data,items=read_profile(save)
         require(data["credits"]=="52" and abs(float(data["shield"])-.55)<.001,"resource pickup")
         require(items[8]==[4,0,8,0,0],"weapon pickup")
     with launch(exe,root,timeout,"--state","game") as d:
+        d.click(286.5,160.5)  # SKIP the start-room comm window
+        d.wait_tp(0)
         d.key("D",.92)
         data,items=read_profile(save)
         require(items[9][0]==17 and data["credits"]=="52" and "drop" not in data,"ground item persistence")
@@ -571,7 +667,7 @@ if __name__ == "__main__":
         with log.open("w",buffering=1) as stream:
             from contextlib import redirect_stdout
             with redirect_stdout(stream):
-                for test in (run,shop_and_inventory,pickups,missions):
+                for test in (tutorial_gate,run,shop_and_inventory,pickups,missions):
                     test(Path(sys.argv[3]).resolve(), root, int(sys.argv[1]))
                 print("PASS")
     print("PASS",log)

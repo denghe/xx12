@@ -683,12 +683,17 @@ void Game::UpdateScreenInput() {
         awaitRelease = true;
         return;
     }
-    if (click && HitButton({752,568},{38,40})) { screen = RoboScreen::Map; return; }
-    if (click && HitButton({712,568},{38,40})) { if (CollectLoot()) SaveGame(); screen = RoboScreen::Inventory; return; }
-    if (click && HitButton({788,568},{34,40})) { screen = RoboScreen::Paused; return; }
-    if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_P].Once()) { screen = RoboScreen::Paused; return; }
-    if (keyboard[GLFW_KEY_M].Once()) { screen = RoboScreen::Map; return; }
-    if (keyboard[GLFW_KEY_I].Once()) { if (CollectLoot()) SaveGame(); screen = RoboScreen::Inventory; return; }
+    // Original MainScene mHit boxes use the Layout centers and 0.95-scaled bitmap size:
+    // MAP (686.125, 595.325), INV (731.875, 595.325), MENU (777.625, 595.325), 42.75 x 12.35 each.
+    // MainScene._update only opens Inventory/Map/Pause while !hasCommWindow().
+    if (!commWindow.active) {
+        if (click && HitButton({686.125f,595.325f},{42.75f,12.35f})) { screen = RoboScreen::Map; return; }
+        if (click && HitButton({731.875f,595.325f},{42.75f,12.35f})) { if (CollectLoot()) SaveGame(); screen = RoboScreen::Inventory; return; }
+        if (click && HitButton({777.625f,595.325f},{42.75f,12.35f})) { screen = RoboScreen::Paused; return; }
+        if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_P].Once()) { screen = RoboScreen::Paused; return; }
+        if (keyboard[GLFW_KEY_M].Once()) { screen = RoboScreen::Map; return; }
+        if (keyboard[GLFW_KEY_I].Once()) { if (CollectLoot()) SaveGame(); screen = RoboScreen::Inventory; return; }
+    }
     for (int i=0;i<5;++i) if (keyboard[GLFW_KEY_1+i].Once()) QuickEquip(i);
     int step=keyboard[GLFW_KEY_Q].Once()?-1:keyboard[GLFW_KEY_E].Once()?1:0;
     if (step) {
@@ -734,6 +739,13 @@ void Game::StepGame(Controls input) {
     if (noticeTicks>0) --noticeTicks;
     float dx=input.move.x, dy=input.move.y;
     StepCommWindow();
+    UpdatePlayerMotion(input.move);
+    UpdateMounts();
+    if (input.fire) FirePlayer();
+    // GameObjectBase._update runs at the end of PlayerBase._update, after movement and
+    // firing have been handled.  While a comm window is open the original increments
+    // teleportOffset alongside teleporting, so the delta (teleporting - teleportOffset)
+    // stays pinned and beforeTeleporting() keeps the player parked and unable to fire.
     if (teleportDelta < 50 && !commWindow.active) {
         ++teleportDelta;
         if (teleportDelta == 1) {
@@ -742,9 +754,6 @@ void Game::StepGame(Controls input) {
             if (assets.teleportSound && !headless) PlayAudio(assets.teleportSound, .25f);
         }
     }
-    UpdatePlayerMotion(input.move);
-    UpdateMounts();
-    if (input.fire) FirePlayer();
     StepCombat(.01f);
     if (shield<.1f && Bonus(19)) {
         for (auto& e : enemies) if (std::hypot(player.x-e.pos.x,player.y-e.pos.y)<200) e.hp-=Bonus(19);
@@ -989,9 +998,14 @@ void Game::Draw() {
     DrawRectStage({ 13 + 72.f * shield, 42 }, { 144.f * shield, 5 }, { 54, 175, 255, 235 }, 2.f);
     DrawRectStage({ 85, 54 }, { 150, 8 }, { 7, 14, 29, 220 }, 2.f);
     DrawRectStage({ 12 + 72.f * std::clamp(experience / 100.f, 0.f, 1.f), 54 }, { 144.f * std::clamp(experience / 100.f, 0.f, 1.f), 3 }, { 255, 165, 50, 240 }, 1.f);
-    DrawFrameStage(assets.invButton, { 712, 568 }, { .5f, .5f }, { .9f, .9f });
-    DrawFrameStage(assets.mapButton, { 752, 568 }, { .5f, .5f }, { .9f, .9f });
-    DrawFrameStage(assets.menuButton, { 785, 568 }, { .5f, .5f }, { .9f, .9f });
+    // MainScene.init(): horiz([mapButton, inventoryButton, menuButton], 3,
+    // 800 - 134.25 / 2 - 1, 600 - 15.35 / 2 + 3) using the 0.95-scaled base size of the 45x13
+    // bitmaps.  The SimpleButton upState bitmaps sit at center - int(base / 2), giving
+    // MAP (665.125, 589.325), INV (710.875, 589.325), MENU (756.625, 589.325).  PixelSnapping.AUTO
+    // snaps the unrotated bitmaps to whole stage pixels at 100% zoom.
+    DrawFrameStage(assets.mapButton, { 665.f, 589.f }, { 0.f, 0.f });
+    DrawFrameStage(assets.invButton, { 711.f, 589.f }, { 0.f, 0.f });
+    DrawFrameStage(assets.menuButton, { 757.f, 589.f }, { 0.f, 0.f });
     hudText.DrawCached();
     overlayText.DrawCached();
     if (screen == RoboScreen::Game) DrawCommWindow();

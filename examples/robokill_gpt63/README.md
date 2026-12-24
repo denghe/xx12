@@ -28,7 +28,7 @@ cmake --build cmake-build-release --target robokill_gpt63
 - 点击空槽进入 `ENTER YOUR NAME:` 页面，输入最多 12 个大写字母、数字或空格，Backspace 退格，Enter 或点击 CONTINUE 确认并写入档案名；点击已有档案进入 `SELECT A MISSION` 选关页。选关页按原版分为 EPISODE 1（MISSION 1～4）、EPISODE 2（MISSION 5～7）、EPISODE 3（MISSION 8～10）以及通关后的 ENDING，未解锁的关卡按钮减淡且不可点击；BACK 返回来源页面（选档页或标题页）。
 - 选关页点击已解锁的 MISSION 会从该关起点开始，保留档案中的角色等级、经验、现金和装备。完成关卡后解锁下一关，全部完成后解锁 ENDING；`currentmission` 随版本 3 存档保存。
 - 使用 WASD 或方向键移动，鼠标瞄准，按住左键让已装备的枪械按各自射速开火。数字键 1～5 或 Q/E 可把拥有且等级足够的武器换到第一枪位。清敌后朝门口移动，金色钥匙可开锁。
-- 进入关卡起始房间时按原版显示 Foreman 通讯窗（面板淡入、Foreman 说话/眨眼动画、逐字打字与任务语音，超时自动淡出，可点击 SKIP 立即淡出）。第一关通讯窗结束后左侧滑入 ControlHelp 操作提示面板，换房两次后移除；通讯窗显示期间玩家保持待传送状态，关闭后才触发传送入场光效。
+- 进入关卡起始房间时按原版显示 Foreman 通讯窗（面板淡入、Foreman 说话/眨眼动画、逐字打字与任务语音，超时自动淡出，可点击 SKIP 立即淡出）。第一关通讯窗结束后左侧滑入 ControlHelp 操作提示面板，换房两次后移除；通讯窗显示期间玩家保持待传送状态，关闭后才触发传送入场光效。按原版 `PlayerBase.beforeTeleporting()` / `MainScene.hasCommWindow()`：传送前（含通讯窗期间及关闭后的 80 tick）玩家固定在落点，不能移动、转向或开火，且不能打开背包、地图和暂停菜单。
 - 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。暂停后按 S 保存并返回选档页。
 - 五个槽位分别保存到 `%LOCALAPPDATA%\xx12\Robokill\profile0.sav` 至 `profile4.sav`。磁盘序号从 0 开始。
 - 按 F2 / N 修改所选槽位名称。最多 20 个大写英文字母、数字或空格。Backspace 退格，Enter 确认，Esc 取消。为空槽保存名称会创建初始进度。

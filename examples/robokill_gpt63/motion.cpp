@@ -12,6 +12,8 @@ XY Center(int id) { return {36.f+52*(id%15),40.f+52*(id/15)}; }
 
 // PlayerBase._update: input controls leg orientation even while sliding against a wall.
 void Game::UpdatePlayerMotion(XY move) {
+    // PlayerBase._update zeroes the movement keys while beforeTeleporting().
+    if (teleportDelta < 0) move = {};
     float length=std::hypot(move.x,move.y);
     if (length>0) {
         move.x/=length;
@@ -24,11 +26,14 @@ void Game::UpdatePlayerMotion(XY move) {
     playerVelocity.y=(playerVelocity.y+move.y*.2f)*.85f;
     MoveActor(player,{playerVelocity.x*2,playerVelocity.y*2},14);
     legPosition={player.x-(player.x-400)/80,player.y-(player.y-300)/60};
-    playerRotation=std::atan2(aim.y-player.y,aim.x-player.x)+pi*.5f;
-    // PlayerBase.baseRotation = atan2(mouse - player) - 90 degrees.
-    // playerRotation is the firing vector in the C++ sprite convention, so the
-    // exported ActionScript rotation is one half-turn behind it.
-    bodyRotation=Turn(bodyRotation,playerRotation-pi,10);
+    // PlayerBase.handleFiring() returns before updating baseRotation while beforeTeleporting().
+    if (teleportDelta >= 0) {
+        playerRotation=std::atan2(aim.y-player.y,aim.x-player.x)+pi*.5f;
+        // PlayerBase.baseRotation = atan2(mouse - player) - 90 degrees.
+        // playerRotation is the firing vector in the C++ sprite convention, so the
+        // exported ActionScript rotation is one half-turn behind it.
+        bodyRotation=Turn(bodyRotation,playerRotation-pi,10);
+    }
     if (playerFlash) --playerFlash;
     for (auto& n : recoil) if (n) --n;
 }

@@ -377,8 +377,8 @@ void Game::TraceState() {
         for (auto const& e : enemies)
             state += std::format("{}:{},{:.2f},{:.2f},{:.1f},{:.1f},{:.1f},{:.1f};",
                 e.originalType,e.frame,e.legPhase,e.angle,e.pos.x,e.pos.y,e.spritePos.x,e.spritePos.y);
-        state += std::format(" pickups={} drops={} credits={} keys={} tick={} instance={}",
-            pickups.size(),drops.size(),credits,keys,gameTicks,testInstance);
+        state += std::format(" pickups={} drops={} credits={} keys={} tick={} instance={} tp={}",
+            pickups.size(),drops.size(),credits,keys,gameTicks,testInstance,teleportDelta);
     }
     if (state==traceLast) return;
     traceLast=state;

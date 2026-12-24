@@ -250,6 +250,8 @@ void Game::UpdateMounts() {
 }
 
 void Game::FirePlayer() {
+    // PlayerBase.handleFiring() returns immediately while beforeTeleporting().
+    if (teleportDelta < 0) return;
     if (std::hypot(aim.x-player.x,aim.y-player.y)<32) return;
     constexpr int offsets[]{0,50,25,75};
     constexpr float side[]{6.f,-6.f,16.f,-16.f}, back[]{14.f,14.f,16.f,16.f};
