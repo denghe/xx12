@@ -32,6 +32,98 @@ std::string Game::ReadSaveName(int slot) const {
     return DefaultName(slot);
 }
 
+bool Game::AnyProfileExists() const {
+    for (int i = 0; i < 5; ++i) {
+        std::error_code ec;
+        if (std::filesystem::exists(SaveSlotPath(i), ec)) return true;
+    }
+    return false;
+}
+
+int Game::ReadCurrentMission(int slot) const {
+    int unlocked = -1, episodeIndex = 0, done = 0;
+    std::ifstream in(SaveSlotPath(slot));
+    for (std::string line; std::getline(in, line);) {
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        auto key = line.substr(0, eq);
+        int value = 0;
+        if (!(std::istringstream(line.substr(eq + 1)) >> value)) continue;
+        if (key == "currentmission") unlocked = std::clamp(value, 0, 10);
+        else if (key == "episode") episodeIndex = std::clamp(value, 0, 9);
+        else if (key == "completed") done = value != 0;
+    }
+    if (unlocked < 0) unlocked = done ? std::min(10, episodeIndex + 1) : episodeIndex;
+    return std::clamp(unlocked, 0, 10);
+}
+
+void Game::CreateProfileWithName(int slot, std::string const& name) {
+    SelectSaveSlot(slot);
+    std::error_code ec;
+    auto exists = std::filesystem::exists(savePath, ec);
+    std::string data;
+    if (exists) {
+        std::ifstream in(savePath, std::ios::binary);
+        std::ostringstream content;
+        content << in.rdbuf();
+        if (!in || !content) { saveError = true; return; }
+        data = content.str();
+    } else if (ec) {
+        saveError = true;
+        return;
+    } else {
+        ResetGame();
+        episode = 0;
+        currentMission = 0;
+        auto start = std::find_if(roboEpisode0.begin(), roboEpisode0.end(), [](auto& room){ return room.Has(0); });
+        roomX = start->x; roomY = start->y;
+        saveName = name;
+        data = SerializeProgress();
+    }
+    if (exists) {
+        auto pos = data.starts_with("name=") ? size_t(0) : data.find("\nname=");
+        if (pos == std::string::npos) data = "name=" + name + "\n" + data;
+        else {
+            if (data[pos] == '\n') ++pos;
+            auto end = data.find_first_of("\r\n", pos);
+            data.replace(pos, end - pos, "name=" + name);
+        }
+    }
+    saveError = !ReplaceFileData(savePath, data);
+    if (saveError) return;
+    saveName = name;
+    slotsDirty = true;
+    RefreshSlots();
+}
+
+void Game::StartMission(int mission) {
+    mission = std::clamp(mission, 0, 9);
+    SelectSaveSlot(saveSlot);
+    started = false;
+    ResetGame();
+    LoadSave();
+    episode = mission;
+    completed = false;
+    unlocked.clear(); objectives.clear(); collected.clear();
+    roomLoot.clear(); broken.clear(); drops.clear(); cleared.clear();
+    stockTicks = keys = noticeTicks = 0;
+    dropCount = 0; finalWave = 0; lastMedkit = -101; shopReady = false;
+    notice.clear();
+    std::fill(gear.begin() + stockStart, gear.end(), Item{});
+    shield = 1.f;
+    BuildEpisodeMap();
+    screen = RoboScreen::Game;
+    started = true;
+    for (auto coord : roomCoords) {
+        int x = int(coord.x), y = int(coord.y);
+        auto* room = FindRoom(x, y);
+        if (room && room->Has(0)) { EnterRoom(x, y); break; }
+    }
+    teleportDelta = -80;
+    StartCommWindow();
+    SaveGame();
+}
+
 void Game::SelectSaveSlot(int slot) {
     saveSlot = std::clamp(slot,0,4);
     savePath = SaveSlotPath(saveSlot);
@@ -101,7 +193,7 @@ void Game::ResetSave() {
 
 std::string Game::SerializeProgress() const {
     std::ostringstream f;
-    f << "version=3\nname=" << saveName << "\nepisode=" << episode << "\nroomX=" << roomX << "\nroomY=" << roomY
+    f << "version=3\nname=" << saveName << "\nepisode=" << episode << "\ncurrentmission=" << currentMission << "\nroomX=" << roomX << "\nroomY=" << roomY
       << "\nlevel=" << level << "\nexperience=" << experience << "\ncredits=" << credits
       << "\nscore=" << score << "\nkeys=" << keys << "\nshield=" << shield << "\ncompleted=" << completed
       << "\nstockTicks=" << stockTicks << "\n";
@@ -137,7 +229,7 @@ void Game::SaveGame() {
 }
 
 void Game::LoadSave() {
-    int legacyWeapon=0, points=-1;
+    int legacyWeapon=0, points=-1, unlockedMission=-1;
     bool legacy=true;
     std::ifstream f(savePath);
     for (std::string line; std::getline(f,line);) {
@@ -159,6 +251,7 @@ void Game::LoadSave() {
         else if (key=="keys") keys=std::max(0,v);
         else if (key=="version" && v>=2) { gear={}; legacy=false; }
         else if (key=="completed") completed=v!=0;
+        else if (key=="currentmission") unlockedMission=std::clamp(v,0,10);
         else if (key=="xp") points=std::max(0,v);
         else if (key=="pendingXP") queuedXP=std::clamp(v,0,500000000);
         else if (key=="loot" || key=="broken") {
@@ -195,6 +288,7 @@ void Game::LoadSave() {
             gear[bagStart+family-1]={family*3+1};
         }
     }
+    currentMission = unlockedMission>=0 ? unlockedMission : (completed ? std::min(10, episode+1) : episode);
     xp=points<0?int(experience*.01f*XPForLevel()):std::min(points,500000000);
     if (legacy && legacyWeapon) QuickEquip(legacyWeapon);
     if (std::none_of(gear.begin(),gear.begin()+stockStart,[](auto& it){ return it.Gun(); }))
@@ -206,6 +300,12 @@ void Game::LeaveGame() {
     if (saveError) return;
     started = false;
     screen = RoboScreen::SaveSlots;
+    menuFromPage = menuToPage = 3;
+    menuAnimTicks = 0;
+    menuPageHover = -1;
+    titleHoverBtn = -1;
+    slotsDirty = true;
+    RefreshSlots();
 }
 
 std::string Game::SaveSlotSummary(int slot) const {
@@ -232,10 +332,6 @@ void Game::RefreshSlots() {
     for (int i=0;i<5;++i) {
         std::error_code ec;
         occupied[i]=std::filesystem::exists(SaveSlotPath(i),ec);
-        float y=155.f+i*62;
-        DrawText(slotLabels[i],SaveSlotSummary(i),{142,y},13,i==saveSlot?gold:normal);
-        DrawText(editLabels[i],"EDIT",{565,y},12,normal,{.5f,.5f});
-        DrawText(deleteLabels[i],"DELETE",{645,y},11,occupied[i]?xx::RGBA8{255,144,116,255}:xx::RGBA8{76,99,115,255},{.5f,.5f});
     }
     if (editingSaveName || deleteConfirm) {
         auto msg = editingSaveName ? std::format("EDIT PROFILE {:02}\n\n{}_\n\nA-Z   0-9   SPACE   /   20 MAX",saveSlot+1,saveNameDraft)
@@ -245,20 +341,26 @@ void Game::RefreshSlots() {
         DrawText(cancelLabel,"CANCEL  /  ESC",{505,365},13,normal,{.5f,.5f});
     }
     slotsDirty = false;
+    ++slotTextRevision;
+    RefreshMenuText();
 }
 
 void Game::TraceState() {
-    constexpr const char* names[]{"title","story","help","credits","slots","game","map","inventory","paused","failed","shop","complete","levelup"};
+    constexpr const char* names[]{"title","story","help","credits","slots","name","missions","game","map","inventory","paused","failed","shop","complete","levelup"};
     auto state = std::format("{} {} {}",names[int(screen)],saveSlot+1,
         editingSaveName ? "edit "+saveNameDraft+"|" : deleteConfirm ? "confirm" : "idle");
     if (screen==RoboScreen::Game)
-        state += std::format(" {} {} {:.0f} {:.0f} {} {} {} {}",roomX,roomY,player.x,player.y,blocks.size(),enemies.size(),bullets.size(),effects.size());
+        state += std::format(" {} {} {:.0f} {:.0f} {} {} {} {}",roomX,roomY,player.x,player.y,blocks.size(),enemies.size(),bullets.size(),effects.size()+particles.size());
     if (screen==RoboScreen::Game && !blocks.empty())
         state+=std::format(" hp={} aim={:.0f},{:.0f} firing={}",blocks.front().hp,aim.x,aim.y,int(mousePrev));
     if (screen==RoboScreen::Shop || screen==RoboScreen::Inventory)
         state+=std::format(" drag={} hover={} cash={} {}",dragSlot,hoverSlot,credits,notice);
     if (screen==RoboScreen::Complete || screen==RoboScreen::Game)
         state+=std::format(" episode={} goals={} wave={}",episode,objectives.size(),finalWave/100);
+    if (screen == RoboScreen::EnterName)
+        state += " input=" + enterNameDraft + "|";
+    if (screen == RoboScreen::Missions)
+        state += std::format(" unlock={}", currentMission);
     if (screen==RoboScreen::Game && !enemies.empty()) {
         auto nearest=std::ranges::min_element(enemies,{},[&](auto& e){
             return std::hypot(player.x-e.pos.x,player.y-e.pos.y);
@@ -285,7 +387,9 @@ void Game::TraceState() {
     auto screenName = state.substr(0, screenEnd);
     bool screenChanged = screenName != traceFileScreen;
     traceFileScreen = std::string(screenName);
-    if (!screenChanged && (++traceFileCounter % 6)) return;
+    // Gameplay telemetry changes every tick, so it stays sampled. Menu and
+    // profile states only change on input and must be visible immediately.
+    if (!screenChanged && screenName == "game" && (++traceFileCounter % 6)) return;
     std::error_code ec;
     std::filesystem::create_directories(saveRoot,ec);
     xx::LogChannelWrite(traceChannel, xx::LogSeverity::Info, state,

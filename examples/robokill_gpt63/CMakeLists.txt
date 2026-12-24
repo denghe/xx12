@@ -1,6 +1,7 @@
 add_executable(robokill_gpt63 WIN32
     main.cpp
     game.cpp
+    frontend.cpp
     rooms.cpp
     motion.cpp
     tools/campaign.cpp

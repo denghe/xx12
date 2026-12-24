@@ -93,8 +93,11 @@ void Game::Shoot(RoboEnemy& e,float angle,float side,float forward,float speed,b
     }
     bullets.push_back(b);
     e.attackPulse=.14f;
-    effects.push_back({t==30?RoboEffect::Kind::Acid:RoboEffect::Kind::Muzzle,origin,.14f,.14f,
-        t==26?46.f:25.f,{255,220,156,250},b.angle});
+    if (t==30) effects.push_back({RoboEffect::Kind::Acid,origin,.14f,.14f,25.f,{255,220,156,250},b.angle});
+    else {
+        char const* flash=t==26?"ShootBig":(t==33 || t==15)?"LaserShoot":"Shoot";
+        EmitParticles(flash,origin,e.angle,int(RoboFxLayer::Floor));
+    }
     auto& clip=missile ? assets.rocketSound : assets.attackSounds[t] ? assets.attackSounds[t] : assets.enemyShoot;
     if (clip && !headless) PlayAudio(clip,.15f);
 }

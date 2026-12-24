@@ -2,6 +2,16 @@
 
 本项目从同目录的 `robokill.swf` 移植到 C++23 / xx12，使用 800×600 舞台。运行时读取 `assets/` 中的图像和 24 kbps Opus 音频，无需 Flash Player。
 
+## 开场、加载与标题
+
+普通启动会按原版顺序播放：加载画面 → 三段开场动画 → 标题页。加载界面使用原版 `loadingImage`、进度条与四角圆角贴图，含淡入、进度填充、淡出，最短 6.5 秒；按 Esc / Enter 或点击可提前跳过。开场三段对应 `Story` / `Story2` / `Story3`，保留原版底图、叠加特效、飞船位移、逐字打印文本、黑色淡入淡出和右下角 SKIP 按钮，同样可用 Esc / Enter 跳过。
+
+标题页直接使用 `menu.jpg` 原画，不再叠加文字标题或深色面板。原版 `MainMenu_constructor` 的 32 个场景对象（叠加混合的旋转/脉冲/闪烁光效、遮罩与标题辉光）按 100 Hz 逻辑步更新；START / OPTIONS / CREDITS 使用原版按钮贴图和滑入动画，鼠标悬停切换到 `menu_button_over.png`，右下角解锁提示板滑入。按钮文字与开场/剧情文字使用从 SWF 导出的字体生成的小型 BMFont 图集（`assets/fonts/`），可用 `tools/generate_ui_fonts.py` 重新生成。
+
+OPTIONS 和 CREDITS 按原版 `MainMenu.options()` / `credits()` 实现：OPTIONS 为 Music、Sound、Level of Detail 三组 OFF/ON（LOW/HIGH）切换按钮和 BACK，选中项使用 `menu_button_over.png`；CREDITS 为标题、PROGRAMMING / MICHAEL REITZENSTEIN、GRAPHICS AND SFX / ROD SMITH、版权行和 BACK。进入与返回沿用 100 Hz 左右交替滑入/滑出动画。设置会写入存档目录的 `prefs.txt` 并在下次启动时恢复；关闭音乐或音效会分别静音背景音乐与游戏音效，Low 细节会隐藏标题页的小型光效。
+
+`--skip-intro` 可直接进入标题页；隐藏桌面与无头回归会自动跳过加载和开场，以保持测试速度。`ROBOKILL_OUTPUT_MODE=sdr|hdr` 可覆盖输出模式，便于截取与 HDR 桌面无关的对比画面。
+
 ## 构建
 
 在仓库根目录的 VS Developer PowerShell 中运行
@@ -14,12 +24,15 @@ cmake --build cmake-build-release --target robokill_gpt63
 
 ## 游戏操作
 
-- 标题页按 Enter 或点击 START。上下键选档，Enter、数字键 1～5 或点击槽位开始。
+- 标题页按 Enter 或点击 START：没有任何档案时按原版 `MainMenu` 直接进入 `ENTER YOUR NAME:` 创建 0 号档案；已有档案时进入原版风格选档页，五个档案按钮（显示档案名，空槽显示 `(EMPTY SLOT)`）加 BACK，沿用标题页背景、原版按钮贴图和左右交替的滑入/滑出动画。
+- 点击空槽进入 `ENTER YOUR NAME:` 页面，输入最多 12 个大写字母、数字或空格，Backspace 退格，Enter 或点击 CONTINUE 确认并写入档案名；点击已有档案进入 `SELECT A MISSION` 选关页。选关页按原版分为 EPISODE 1（MISSION 1～4）、EPISODE 2（MISSION 5～7）、EPISODE 3（MISSION 8～10）以及通关后的 ENDING，未解锁的关卡按钮减淡且不可点击；BACK 返回来源页面（选档页或标题页）。
+- 选关页点击已解锁的 MISSION 会从该关起点开始，保留档案中的角色等级、经验、现金和装备。完成关卡后解锁下一关，全部完成后解锁 ENDING；`currentmission` 随版本 3 存档保存。
 - 使用 WASD 或方向键移动，鼠标瞄准，按住左键让已装备的枪械按各自射速开火。数字键 1～5 或 Q/E 可把拥有且等级足够的武器换到第一枪位。清敌后朝门口移动，金色钥匙可开锁。
+- 进入关卡起始房间时按原版显示 Foreman 通讯窗（面板淡入、Foreman 说话/眨眼动画、逐字打字与任务语音，超时自动淡出，可点击 SKIP 立即淡出）。第一关通讯窗结束后左侧滑入 ControlHelp 操作提示面板，换房两次后移除；通讯窗显示期间玩家保持待传送状态，关闭后才触发传送入场光效。
 - 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。暂停后按 S 保存并返回选档页。
 - 五个槽位分别保存到 `%LOCALAPPDATA%\xx12\Robokill\profile0.sav` 至 `profile4.sav`。磁盘序号从 0 开始。
-- 点击 EDIT 或按 F2 / N 修改名称。最多 20 个大写英文字母、数字或空格。Backspace 退格，Enter 确认，Esc 取消。为空槽保存名称会创建初始进度。
-- 点击 DELETE 或按 Delete 后核对槽号和名称。Y、Enter 或弹窗中的 DELETE 确认，N、Esc 或 CANCEL 取消。空槽禁用删除。
+- 按 F2 / N 修改所选槽位名称。最多 20 个大写英文字母、数字或空格。Backspace 退格，Enter 确认，Esc 取消。为空槽保存名称会创建初始进度。
+- 按 Delete 后核对槽号和名称。Y、Enter 或弹窗中的 DELETE 确认，N、Esc 或 CANCEL 取消。空槽禁用删除。
 
 ## 商店、装备与通关
 
@@ -67,7 +80,7 @@ python examples/robokill_gpt63/tools/run_hidden_campaign.py cmake-build-release/
 
 十关结算用例仍保留，用于快速覆盖十个结算分支。它使用预置进度和强化角色，不替代上面的新档连续流程。
 
-调试时可使用 `--state game|saves|map|inventory|paused|help|credits|story`、`--slot 1..5`、`--episode 0..9`、`--room X,Y` 和 `--weapon 1..5`。直接进入游戏会写入所选槽位，请使用独立的测试目录。`--reset-save` 打开所选槽位的确认弹窗。`--trace-input` 开启状态记录，此时 F9 将渲染后缓冲区保存到测试存档目录的 `backbuffer.png`。F10 开关垂直同步，F11 切换 HDR 输出。
+调试时可使用 `--state game|saves|map|inventory|paused|help|credits|story`（其中 `help` 为原版 OPTIONS 设置页，保留旧状态名以兼容测试）、`--slot 1..5`、`--episode 0..9`、`--room X,Y` 和 `--weapon 1..5`。直接进入游戏会写入所选槽位，请使用独立的测试目录。`--reset-save` 打开所选槽位的确认弹窗。`--trace-input` 开启状态记录，此时 F9 将渲染后缓冲区保存到测试存档目录的 `backbuffer.png`。F10 开关垂直同步，F11 切换 HDR 输出。
 
 自动压力驱动使用隐藏桌面、独立存档和普通窗口消息。它会持续移动、瞄准、开火、清理障碍、收集掉落并经过正常出口和房间构建流程。`--autoplay-cheat` 只在测试进程中启用低护盾回满和清房后的自动出口辅助，`--crash-test-after N` 用于在第 N 个逻辑步主动触发异常以验证日志。
 

@@ -23,6 +23,11 @@ static void ApplyGraphicsEnvironment(xx::DXOutputConfig& config) {
     readNumber(L"ROBOKILL_DX12_INIT_RETRIES", config.initRetries);
     config.traceDraws = GetEnvironmentVariableW(L"ROBOKILL_DX12_TRACE", nullptr, 0) != 0;
     config.offscreen = GetEnvironmentVariableW(L"ROBOKILL_OFFSCREEN", nullptr, 0) != 0;
+    wchar_t outputMode[16]{};
+    if (GetEnvironmentVariableW(L"ROBOKILL_OUTPUT_MODE", outputMode, std::size(outputMode))) {
+        if (_wcsicmp(outputMode, L"sdr") == 0) config.mode = xx::DXOutputMode::SDR;
+        else if (_wcsicmp(outputMode, L"hdr") == 0) config.mode = xx::DXOutputMode::HDR;
+    }
     if (GetEnvironmentVariableW(L"ROBOKILL_DRED", nullptr, 0)) {
         config.dred = true;
         config.debugLayer = true;
@@ -66,8 +71,10 @@ static int32_t RunApp(int argc, char** argv) {
         else if (arg == "--adapter-index" && i + 1 < argc)
             gg.outputConfig.adapterIndex = std::max(-1, std::atoi(argv[++i]));
         else if (arg == "--seconds" && i + 1 < argc) gg.runSeconds = std::atof(argv[++i]);
+        else if (arg == "--skip-intro") gg.skipIntroRequested = true;
         else if (arg == "--state" && i + 1 < argc) {
             auto state = std::string_view(argv[++i]);
+            gg.stateSpecified = true;
             if (state == "game") gg.screen = RoboScreen::Game;
             else if (state == "story") gg.screen = RoboScreen::Story;
             else if (state == "help") gg.screen = RoboScreen::Help;

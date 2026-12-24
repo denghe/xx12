@@ -252,6 +252,7 @@ void Game::UpdateMounts() {
 void Game::FirePlayer() {
     if (std::hypot(aim.x-player.x,aim.y-player.y)<32) return;
     constexpr int offsets[]{0,50,25,75};
+    constexpr float side[]{6.f,-6.f,16.f,-16.f}, back[]{14.f,14.f,16.f,16.f};
     int mounted=0;
     float power=(1+.05f*(level-1))/(1+.15f*episode);
     power=std::max(1.01f,power*(episode==8?1.1f:episode==9?1.25f:1.f));
@@ -260,7 +261,19 @@ void Game::FirePlayer() {
         if (!gun.Gun() || (gameTicks+offsets[mounted++])%gun.Interval()) continue;
         int f=gun.Family();
         recoil[i]=8;
-        effects.push_back({RoboEffect::Kind::Muzzle,muzzle[i],.07f,.07f,18,{255,211,122,250},bodyRotation});
+        int shotCount=++weaponShotCount[i];
+        float c=std::cos(bodyRotation), s=std::sin(bodyRotation);
+        if (detailHigh && (f!=0 || shotCount%4==0)) {
+            XY local{side[i],back[i]-20.f};
+            XY casingPos{player.x+c*local.x-s*local.y,player.y+s*local.x+c*local.y};
+            auto casings=EmitParticles("BulletCasing",casingPos,bodyRotation+pi,int(RoboFxLayer::Player));
+            float vx=(side[i]>=0.f?1.f:-1.f)*4.f*(.8f+float(Roll(0,1000))/1000.f*.2f);
+            float vy=(float(Roll(0,1000))/1000.f-.5f)*.5f;
+            XY velocity{c*vx-s*vy,s*vx+c*vy};
+            for (int idx : casings) if (idx<int(particles.size())) particles[idx].vel={velocity.x*.5f,velocity.y*.5f};
+        }
+        char const* flash=f==3?"LaserShoot":f==4?"PulseShoot":"Shoot";
+        EmitParticles(flash,muzzle[i],bodyRotation+pi,int(RoboFxLayer::Floor));
         float damage=float(int(guns[gun.id].damage*power));
         for (int pellet=0;pellet<(f==1?4:1);++pellet) {
             float spread=f==1?9.f:f==2 || f==3?0.f:1.f;

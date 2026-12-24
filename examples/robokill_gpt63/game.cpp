@@ -11,6 +11,18 @@ constexpr xx::RGBA8 kGold{ 255, 205, 70, 255 };
 constexpr xx::RGBA8 kBlue{ 40, 145, 220, 255 };
 constexpr xx::RGBA8 kPanel{ 5, 13, 28, 235 };
 constexpr float kPi = 3.14159265358979323846f;
+constexpr std::string_view kCommTexts[10]{
+    "THE MAIN LIFT IS OFFLINE.     \nTRY AND FIND A SERVICE LIFT TO DECK 1.         \nGOOD LUCK.",
+    "OK, WE NEED TO SET UP A BASE OF OPERATIONS ON THIS DECK.      \nYOUR MISSION PLAN IS TO ... *(GARBLED TAUNT)*",
+    "LOCATE AND DESTROY THE FOUR MANUFACTURING UNITS ON THIS DECK.",
+    "THIS IS THE POWER GENERATION FACILITY. \nFIND THE MAIN CONTROL COMPUTER AND SHUT IT DOWN.",
+    "I'M GETTING DISTRESS CALLS FROM SURVIVORS TRAPPED IN THE SHUTTLE BAYS.    \nDO WHATEVER YOU CAN TO HELP THEM.",
+    "FIND AND SECURE THE DECK LIFT AND DESTROY ALL TARGETS OF OPPORTUNITY. ",
+    "MAYDAY.         \nWE ARE UNDER ATTACK. WE NEED YOUR ASSISTANCE. \nGET TO THE DOCKS IMMEDIATELY.",
+    "THE ENEMY ARE PREPARING ASSASSIN BOTS TO USE AGAINST YOU.   \nHUNT THEM DOWN BEFORE THEY COME ONLINE.",
+    "BEFORE YOU MOVE UP TO THE COMMAND DECK, RAID THE ARMOURY. \nTHERE ARE FOUR RARE WEAPONS TO FIND.",
+    "WE'RE GETTING MASSIVE ROBOT PRODUCTION READINGS FROM THE DECKS BELOW.\nWE CANNOT STOP THEM.\nFIND THE COMMAND ROOM AND SET A COURSE FOR THE SUN.",
+};
 }
 
 XY Game::StageOrigin() const {
@@ -74,6 +86,8 @@ void Game::Init() {
     std::error_code crashDirectoryError;
     std::filesystem::create_directories(saveRoot,crashDirectoryError);
     RoboSetCrashDirectory(saveRoot);
+    LoadPrefs();
+    ApplyPrefs();
     outputConfig.onDeviceDiagnostic = [](std::string const& report) {
         RoboCrashCheckpoint(std::format("device lost tick={} screen={} episode={} room={},{} player={},{} "
             "shield={} enemies={} bullets={} blocks={} drops={} credits={} gear={},{},{},{}",
@@ -169,12 +183,8 @@ void Game::Delay() {
 }
 
 void Game::LoadGraphicsAssets() {
-    assets.menu = LoadFrame("menu.jpg");
-    assets.logo = LoadFrame("logo_glow.png");
+    LoadFrontendAssets();
     if (startupProbe.find("menu-only") != std::string::npos) return;
-    assets.story1 = LoadFrame("story_1.jpg");
-    assets.story2 = LoadFrame("story_2.jpg");
-    assets.story3 = LoadFrame("story_3.jpg");
     LoadCombatAssets();
     LoadInventoryAssets();
     for (int i=0;i<6;++i) assets.playerHead[i]=LoadFrame(std::format("player_head{:03}.png",i+1));
@@ -224,7 +234,15 @@ void Game::GfxInit() {
         if (screen==RoboScreen::Map) LayoutMap();
     }
     RefreshTextLayout();
-    if (musicOn && assets.menuMusic && !headless) PlayMusic(assets.menuMusic, .3f);
+    launchEnabled = screen == RoboScreen::Title && !headless && !campaignTest && !verifyRooms &&
+        startupProbe.empty() && !resetSaveRequested && !stateSpecified && !skipIntroRequested;
+    if (launchEnabled) {
+        StartLaunchFlow();
+    } else {
+        StartTitleMenu();
+        if (screen != RoboScreen::Title && screen != RoboScreen::Help && screen != RoboScreen::Credits && screen != RoboScreen::SaveSlots &&
+            assets.menuMusic && !headless) PlayMusic(assets.menuMusic, .3f);
+    }
     if (!startupProbe.empty()) {
         ProbeStage("layout");
         delayUpdates.Emplace([this] {
@@ -265,8 +283,8 @@ void Game::DrawRectStage(XY p, XY size, xx::RGBA8 c, float radius, float border,
         c, border * scale, borderColor, { .5f, .5f });
 }
 
-void RoboText::SetEx(xx::Shared<xx::BMFont> font, std::string_view text, XY pos, float size, xx::RGBA8 color, XY anchor) {
-    float height=size*1.35f;
+void RoboText::SetEx(xx::Shared<xx::BMFont> font, std::string_view text, XY pos, float size, xx::RGBA8 color, XY anchor, float lineHeight) {
+    float height=lineHeight>0.f?lineHeight:size*1.35f;
     pos.y-=std::count(text.begin(),text.end(),'\n')*height*anchor.y;
     count=0;
     while (!text.empty() && count<int(lines.size())) {
@@ -305,6 +323,8 @@ void Game::RefreshTextLayout() {
 
     DrawText(labels[10], "GAME PAUSED\n\nP / ENTER   RESUME\n\nS   SAVE AND EXIT TO PROFILES", { 400, 300 }, 17, kGold, { .5f, .5f });
     RefreshDynamicText();
+    RefreshMenuText();
+    RefreshStoryText();
 }
 
 void Game::RefreshDynamicText() {
@@ -363,6 +383,15 @@ void Game::ResetGame() {
     legTarget=legRotation=bodyRotation=0;
     unlocked.clear();
     effects.clear();
+    particles.clear();
+    floorMarks.clear();
+    roomDecals.clear(); roomLights.clear();
+    commWindow = {};
+    controlHelp = {};
+    doorOpen.fill(0.f);
+    roomHasRespawn = roomHasShip = false;
+    teleportDelta = 50;
+    for (int i=0;i<4;++i) weaponShotCount[i]=Roll(0,10);
     player = { 400.f, 300.f };
     aim = player;
     shield = 1.f;
@@ -383,8 +412,135 @@ void Game::ResetGame() {
     gear={};
     gear[0]=gear[1]=Item{1};
     episode = requestedEpisode >= 0 ? std::clamp(requestedEpisode, 0, 9) : 0;
+    currentMission = 0;
     roomX = roomY = -1000;
     roomCleared = false;
+}
+
+void Game::StartCommWindow() {
+    auto* room = FindRoom(roomX, roomY);
+    if (!room || !room->Has(0)) return;
+    commWindow = {};
+    commWindow.active = true;
+    commWindow.textShown = -1;
+    commWindow.blinkRange = 200;
+    commWindow.talkLimit = 5;
+    commWindow.talkDirection = 1;
+}
+
+void Game::SkipCommWindow() {
+    if (!commWindow.active || commWindow.killed) return;
+    commWindow.killed = true;
+    commWindow.killTicks = 0;
+}
+
+void Game::StepCommWindow() {
+    if (controlHelp.active && controlHelp.slideTicks < 80) ++controlHelp.slideTicks;
+    if (!commWindow.active) return;
+    int length = int(kCommTexts[std::clamp(episode, 0, 9)].size());
+    if (commWindow.killed) {
+        ++commWindow.killTicks;
+        if (commWindow.killTicks > 20) {
+            commWindow.active = false;
+            if (episode == 0) controlHelp = { true, 0, 0 };
+        }
+        return;
+    }
+    ++commWindow.ticks;
+    if (commWindow.ticks == 40 && !commWindow.soundStarted) {
+        commWindow.soundStarted = true;
+        if (episode >= 0 && episode < 10 && assets.questSounds[episode] && !headless)
+            PlayAudio(assets.questSounds[episode], .35f);
+    }
+    if (commWindow.ticks >= 40)
+        commWindow.textShown = std::min(length, std::max(0, (commWindow.ticks - 38) / 5));
+    if (commWindow.ticks > 420 + 4 * length) {
+        commWindow.active = false;
+        if (episode == 0) controlHelp = { true, 0, 0 };
+        return;
+    }
+    // Foreman's AlienBase talking/blink animation.
+    commWindow.talking = commWindow.ticks >= 40 && commWindow.ticks < 340;
+    if ((commWindow.ticks % 2) == 0 && Roll(0, 999) < 800) {
+        commWindow.talk += commWindow.talkDirection;
+        if (commWindow.talk >= commWindow.talkLimit) commWindow.talkDirection = -1;
+        if (commWindow.talk <= 0) {
+            if (commWindow.talking) {
+                commWindow.talkDirection = 1;
+                commWindow.talkLimit = Roll(3, 5);
+            } else commWindow.talkDirection = 0;
+        }
+    }
+    int frame = commWindow.talk;
+    if (!commWindow.talking && commWindow.talk == 0) {
+        ++commWindow.blink;
+        if (commWindow.blink > commWindow.blinkRange) {
+            commWindow.blink = 0;
+            commWindow.blinkRange = Roll(150, 250);
+        } else if (commWindow.blink >= commWindow.blinkRange - 20) {
+            int left = commWindow.blinkRange - commWindow.blink;
+            int step = std::abs(10 - left) / 4;
+            frame = 5 + (3 - step);
+        }
+    }
+    commWindow.frame = std::clamp(frame, 0, 8);
+}
+
+void Game::DrawCommWindow() {
+    if (!commWindow.active) return;
+    auto text = kCommTexts[std::clamp(episode, 0, 9)];
+    int length = int(text.size());
+    float fadeIn = std::clamp(commWindow.ticks / 30.f, 0.f, 1.f);
+    float fadeOut = 1.f;
+    if (commWindow.killed)
+        fadeOut = std::clamp(1.f - commWindow.killTicks / 20.f, 0.f, 1.f);
+    else
+        fadeOut = std::clamp(1.f - (commWindow.ticks - (400 + 4 * length)) / 20.f, 0.f, 1.f);
+    float alpha = std::clamp(fadeIn * fadeOut, 0.f, 1.f);
+    if (alpha <= .001f) return;
+    uint8_t v = uint8_t(std::lround(alpha * 255.f));
+    if (assets.commWindow.tex)
+        DrawFrameStage(assets.commWindow, { 400.f, 120.f }, { .5f, .5f }, { 1.f, 1.f }, { v, v, v, v });
+    int frame = std::clamp(commWindow.frame, 0, int(assets.foreman.size()) - 1);
+    if (assets.foreman[frame].tex)
+        DrawFrameStage(assets.foreman[frame], { 156.f, 118.5f }, { .5f, .5f }, { 1.f, 1.f }, { v, v, v, v });
+    if (commWindow.ticks >= 40 && commWindow.textShown > 0 && assets.fontChrome) {
+        auto shown = text.substr(0, size_t(std::clamp(commWindow.textShown, 0, length)));
+        uint8_t ta = v;
+        RoboText shadow, body;
+        shadow.SetEx(assets.fontChrome, shown, StageToWorld({ 247.1f, 75.1f }), 18.f * scale, { 0, 0, 0, ta }, { 0.f, 0.f }, 22.5f * scale);
+        body.SetEx(assets.fontChrome, shown, StageToWorld({ 246.f, 74.f }), 18.f * scale, { 0, 253, 253, ta }, { 0.f, 0.f }, 22.5f * scale);
+        shadow.DrawCached();
+        body.DrawCached();
+    }
+    if (assets.okButton.tex) {
+        bool over = !commWindow.killed && HitButton({ 286.5f, 160.5f }, { 161.f, 41.f });
+        bool down = over && mouse[GLFW_MOUSE_BUTTON_LEFT];
+        float s = down ? .95f : 1.f;
+        if (over) {
+            uint8_t gv = uint8_t(std::lround(alpha * 255.f * .45f));
+            auto previous = blend;
+            BlendFunc({ xx::BlendFactor::One, xx::BlendFactor::One, xx::BlendOp::Add });
+            DrawFrameStage(assets.okButton, { 286.5f, 160.5f }, { .5f, .5f }, { s * 1.04f, s * 1.04f }, { gv, gv, gv, 255 });
+            BlendFunc(previous);
+        }
+        DrawFrameStage(assets.okButton, { 286.5f, 160.5f }, { .5f, .5f }, { s, s }, { v, v, v, v });
+    }
+    if (assets.fontChrome) {
+        RoboText shadow, label;
+        shadow.SetEx(assets.fontChrome, "SKIP", StageToWorld({ 287.5f, 160.5f }), 26.f * scale, { 0, 0, 0, v }, { .5f, .5f });
+        label.SetEx(assets.fontChrome, "SKIP", StageToWorld({ 286.f, 159.f }), 26.f * scale, { 0, 253, 253, v }, { .5f, .5f });
+        shadow.DrawCached();
+        label.DrawCached();
+    }
+}
+
+void Game::DrawControlHelp() {
+    if (!controlHelp.active || !assets.controlHelp.tex) return;
+    float t = std::clamp(controlHelp.slideTicks / 80.f, 0.f, 1.f);
+    float ease = t < .5f ? 2.f * t * t : 1.f - (-2.f * t + 2.f) * (-2.f * t + 2.f) * .5f;
+    float x = -220.f + 400.f * ease;
+    DrawFrameStage(assets.controlHelp, { x, 295.f }, { .5f, .5f }, { 1.f, 1.f }, { 255, 255, 255, 255 });
 }
 
 void Game::BeginGame() {
@@ -414,6 +570,8 @@ void Game::BeginGame() {
     if (shield <= 0.f) shield = 1.f;
     BuildEpisodeMap();
     EnterRoom(roomX, roomY);
+    teleportDelta = -80;
+    StartCommWindow();
     started = true;
     screen = completed?RoboScreen::Complete:RoboScreen::Game;
     runStartTime = time;
@@ -448,53 +606,41 @@ void Game::UpdateScreenInput() {
     mousePrev = bool(mouse[GLFW_MOUSE_BUTTON_LEFT]);
 
     if (screen == RoboScreen::Title) {
-        if (keyboard[GLFW_KEY_ENTER].Once() || (click && HitButton({ 400, 245 }, { 245, 48 }))) screen = RoboScreen::SaveSlots;
-        else if (click && HitButton({ 400, 305 }, { 245, 48 })) screen = RoboScreen::Help;
-        else if (click && HitButton({ 400, 365 }, { 245, 48 })) screen = RoboScreen::Credits;
-        else if (keyboard[GLFW_KEY_H].Once()) screen = RoboScreen::Help;
-        else if (keyboard[GLFW_KEY_C].Once()) screen = RoboScreen::Credits;
+        auto stage = WorldToStage(mousePos);
+        auto hitTitle = [&](int i) {
+            // Keep the settled hit boxes active while the decorative slide-in
+            // animation is still playing, matching the original clickable slots.
+            float x0 = 320.f, y0 = 225.f + 53.f * i;
+            return stage.x >= x0 && stage.x <= x0 + 161.f && stage.y >= y0 && stage.y <= y0 + 45.f;
+        };
+        if (keyboard[GLFW_KEY_ENTER].Once() || (click && hitTitle(0))) {
+            if (AnyProfileExists()) GoMenuPage(RoboScreen::SaveSlots);
+            else { SelectSaveSlot(0); enterNameReturnPage = 0; GoMenuPage(RoboScreen::EnterName); }
+        }
+        else if (click && hitTitle(1)) GoMenuPage(RoboScreen::Help);
+        else if (click && hitTitle(2)) GoMenuPage(RoboScreen::Credits);
+        else if (keyboard[GLFW_KEY_H].Once()) GoMenuPage(RoboScreen::Help);
+        else if (keyboard[GLFW_KEY_C].Once()) GoMenuPage(RoboScreen::Credits);
+        else if (keyboard[GLFW_KEY_S].Once()) {
+            if (launchEnabled) {
+                StartStoryScene(1, true);
+                launchStage = RoboLaunchStage::Scene;
+                launchAccum = 0;
+            } else screen = RoboScreen::Story;
+        }
         else if (keyboard[GLFW_KEY_ESCAPE].Once()) running = false;
         return;
     }
     if (screen == RoboScreen::SaveSlots) {
-        if (deleteConfirm) {
-            if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_N].Once() || (click && HitButton({ 505, 365 }, { 180, 42 }))) { deleteConfirm = saveError = false; return; }
-            if (keyboard[GLFW_KEY_ENTER].Once() || keyboard[GLFW_KEY_Y].Once() || (click && HitButton({ 295, 365 }, { 180, 42 }))) { ResetSave(); deleteConfirm = false; return; }
-            return;
-        }
-        if (editingSaveName) {
-            if (keyboard[GLFW_KEY_ENTER].Once() || (click && HitButton({295,365},{180,42}))) { CommitSaveNameEdit(); return; }
-            if (keyboard[GLFW_KEY_ESCAPE].Once() || (click && HitButton({505,365},{180,42}))) { CancelSaveNameEdit(); return; }
-            if (keyboard[GLFW_KEY_BACKSPACE].Once()) { if (!saveNameDraft.empty()) saveNameDraft.pop_back(); slotsDirty = true; return; }
-            if (keyboard[GLFW_KEY_SPACE].Once() && saveNameDraft.size() < 20) { saveNameDraft.push_back(' '); slotsDirty = true; return; }
-            for (int i = 0; i < 26 && saveNameDraft.size() < 20; ++i) if (keyboard[GLFW_KEY_A + i].Once()) { saveNameDraft.push_back(char('A' + i)); slotsDirty = true; return; }
-            for (int i = 0; i < 10 && saveNameDraft.size() < 20; ++i) if (keyboard[GLFW_KEY_0 + i].Once()) { saveNameDraft.push_back(char('0' + i)); slotsDirty = true; return; }
-            return;
-        }
-        if (keyboard[GLFW_KEY_ESCAPE].Once()) { screen = RoboScreen::Title; return; }
-        for (int i = 0; i < 5; ++i) if (keyboard[GLFW_KEY_1 + i].Once()) { SelectSaveSlot(i); BeginGame(); return; }
-        if (keyboard[GLFW_KEY_UP].Once()) SelectSaveSlot((saveSlot + 4) % 5);
-        if (keyboard[GLFW_KEY_DOWN].Once()) SelectSaveSlot((saveSlot + 1) % 5);
-        if (keyboard[GLFW_KEY_DELETE].Once() && occupied[saveSlot]) { slotsDirty = deleteConfirm = true; return; }
-        if (click) for (int i=0; i<5; ++i) {
-            float y = 155.f+i*62;
-            if (HitButton({565,y},{68,36})) { SelectSaveSlot(i); BeginSaveNameEdit(); return; }
-            if (HitButton({645,y},{78,36})) {
-                if (occupied[i]) { SelectSaveSlot(i); deleteConfirm = true; }
-                return;
-            }
-        }
-        if (keyboard[GLFW_KEY_F2].Once() || keyboard[GLFW_KEY_N].Once()) { BeginSaveNameEdit(); return; }
-        if (keyboard[GLFW_KEY_ENTER].Once()) { BeginGame(); return; }
-        for (int i = 0; i < 5; ++i) if (click && HitButton({ 320, 155.f + i * 62.f }, { 408, 54 })) { SelectSaveSlot(i); BeginGame(); return; }
+        UpdateSaveSlotsInput(click);
         return;
     }
     if (screen == RoboScreen::Story) {
         if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_ENTER].Once() || click) screen = RoboScreen::Title;
         return;
     }
-    if (screen == RoboScreen::Help || screen == RoboScreen::Credits) {
-        if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_ENTER].Once() || click) screen = RoboScreen::Title;
+    if (screen == RoboScreen::Help || screen == RoboScreen::Credits || screen == RoboScreen::EnterName || screen == RoboScreen::Missions) {
+        UpdateMenuPageInput(click);
         return;
     }
     if (screen==RoboScreen::Inventory || screen==RoboScreen::Shop) {
@@ -530,6 +676,11 @@ void Game::UpdateScreenInput() {
     if (screen == RoboScreen::GameOver) {
         if (keyboard[GLFW_KEY_ENTER].Once() || click) BeginGame();
         else if (keyboard[GLFW_KEY_ESCAPE].Once()) LeaveGame();
+        return;
+    }
+    if (commWindow.active && !commWindow.killed && click && HitButton({286.5f,160.5f},{161.f,41.f})) {
+        SkipCommWindow();
+        awaitRelease = true;
         return;
     }
     if (click && HitButton({752,568},{38,40})) { screen = RoboScreen::Map; return; }
@@ -582,6 +733,15 @@ void Game::StepGame(Controls input) {
     if (stockTicks>0) --stockTicks;
     if (noticeTicks>0) --noticeTicks;
     float dx=input.move.x, dy=input.move.y;
+    StepCommWindow();
+    if (teleportDelta < 50 && !commWindow.active) {
+        ++teleportDelta;
+        if (teleportDelta == 1) {
+            EmitParticles("Teleport", player, 0.f, int(RoboFxLayer::AbovePlayer));
+            EmitParticles("TeleportRing", player, 0.f, int(RoboFxLayer::Player));
+            if (assets.teleportSound && !headless) PlayAudio(assets.teleportSound, .25f);
+        }
+    }
     UpdatePlayerMotion(input.move);
     UpdateMounts();
     if (input.fire) FirePlayer();
@@ -663,33 +823,56 @@ void Game::Update() {
         RefreshDynamicText();
         return;
     }
-    auto before = screen;
-    if (screen==RoboScreen::LevelUp) {
-        // InventoryScreen.LevelUp._update, one HUD tick per update.
-        ++levelUpTicks;
-        if (levelUpTicks%8==0 && levelUpTicks>110)
-            levelUpDamageCount=std::min(5,levelUpDamageCount+1);
-        if (levelUpTicks%7==0 && levelUpTicks>30)
-            levelUpShieldCount=std::min(10,levelUpShieldCount+1);
+    bool launchFrame = launchStage != RoboLaunchStage::None;
+    if (launchFrame) {
+        UpdateLaunchInput();
+        launchAccum += std::min(double(delta), 0.25);
+        int steps = 0;
+        while (launchAccum >= .01 && steps < 60 && launchStage != RoboLaunchStage::None) {
+            StepLaunch(.01f);
+            launchAccum -= .01;
+            ++steps;
+        }
+        if (launchStage == RoboLaunchStage::None) menuAccum = 0;
+        UpdateMenuHover();
+    } else if (screen == RoboScreen::Title || screen == RoboScreen::Help || screen == RoboScreen::Credits || screen == RoboScreen::SaveSlots || screen == RoboScreen::EnterName || screen == RoboScreen::Missions) {
+        menuAccum += std::min(double(delta), 0.25);
+        int steps = 0;
+        while (menuAccum >= .01 && steps < 60) {
+            StepMenuTick();
+            menuAccum -= .01;
+            ++steps;
+        }
+        UpdateMenuHover();
     }
-    UpdateScreenInput();
-    if (!mousePrev) awaitRelease = false;
-    else if (screen != before) awaitRelease = true;
-    if (before==RoboScreen::Game && screen==RoboScreen::Game) {
-        tickRemainder+=delta*simulationSpeed;
-        int ticks=int(tickRemainder*100);
-        int tickBudget=std::clamp(int(std::ceil(5.f*simulationSpeed)),5,500);
-        int runTicks=std::min(tickBudget,ticks);
-        tickRemainder-=runTicks*.01;
-        for (int i=0;i<runTicks && screen==RoboScreen::Game;++i) UpdateGame(.01f);
+    if (!launchFrame) {
+        auto before = screen;
+        if (screen==RoboScreen::LevelUp) {
+            // InventoryScreen.LevelUp._update, one HUD tick per update.
+            ++levelUpTicks;
+            if (levelUpTicks%8==0 && levelUpTicks>110)
+                levelUpDamageCount=std::min(5,levelUpDamageCount+1);
+            if (levelUpTicks%7==0 && levelUpTicks>30)
+                levelUpShieldCount=std::min(10,levelUpShieldCount+1);
+        }
+        UpdateScreenInput();
+        if (!mousePrev) awaitRelease = false;
+        else if (screen != before) awaitRelease = true;
+        if (before==RoboScreen::Game && screen==RoboScreen::Game) {
+            tickRemainder+=delta*simulationSpeed;
+            int ticks=int(tickRemainder*100);
+            int tickBudget=std::clamp(int(std::ceil(5.f*simulationSpeed)),5,500);
+            int runTicks=std::min(tickBudget,ticks);
+            tickRemainder-=runTicks*.01;
+            for (int i=0;i<runTicks && screen==RoboScreen::Game;++i) UpdateGame(.01f);
+        }
+        if (screen==RoboScreen::Map && before!=screen) LayoutMap();
+        if (screen!=before && (screen==RoboScreen::Inventory || screen==RoboScreen::Shop)) {
+            dragSlot=hoverSlot=-1;
+            noticeTicks=0;
+            notice.clear();
+        }
     }
-    if (screen==RoboScreen::Map && before!=screen) LayoutMap();
-    if (screen!=before && (screen==RoboScreen::Inventory || screen==RoboScreen::Shop)) {
-        dragSlot=hoverSlot=-1;
-        noticeTicks=0;
-        notice.clear();
-    }
-    if (screen == RoboScreen::Title && keyboard[GLFW_KEY_S].Once()) screen = RoboScreen::Story;
     RefreshDynamicText();
     if (traceInput) {
         TraceState();
@@ -713,7 +896,33 @@ void Game::Update() {
 
 void Game::Draw() {
     if (probeClearOnly) return;
-    if (screen == RoboScreen::Title || screen == RoboScreen::Help || screen == RoboScreen::Credits || screen == RoboScreen::Story || screen == RoboScreen::SaveSlots) {
+    if (launchStage == RoboLaunchStage::Loading) { DrawLoading(); return; }
+    if (launchStage == RoboLaunchStage::Scene) {
+        DrawIntroScene(launchScene);
+        DrawStageCorners();
+        return;
+    }
+    if (launchStage == RoboLaunchStage::Transition) {
+        if (!launchNextActive) {
+            DrawIntroScene(launchFromScene);
+            float sceneAlpha = std::clamp(1.f - launchTransTime / 0.5f, 0.f, 1.f);
+            float ramp = std::clamp(launchTransTime / 0.3f, 0.f, 1.f);
+            DrawBlackOverlay(1.f - sceneAlpha * (1.f - ramp));
+            DrawStageCorners();
+        } else {
+            float hold = launchTransActiveAt + 0.1f;
+            float overlay = launchTransTime < hold ? 1.f : std::clamp(1.f - (launchTransTime - hold) / 0.3f, 0.f, 1.f);
+            if (launchToScene <= 3) {
+                DrawIntroScene(launchToScene);
+                DrawStageCorners();
+            } else {
+                DrawTitleScene(true);
+            }
+            DrawBlackOverlay(overlay);
+        }
+        return;
+    }
+    if (screen == RoboScreen::Title || screen == RoboScreen::Help || screen == RoboScreen::Credits || screen == RoboScreen::Story || screen == RoboScreen::SaveSlots || screen == RoboScreen::EnterName || screen == RoboScreen::Missions) {
         if (screen == RoboScreen::Story) {
             auto& story = assets.story1;
             DrawFrameStage(story, { 0, 0 }, { 0, 0 });
@@ -721,23 +930,9 @@ void Game::Draw() {
             labels[0].DrawCached();
             return;
         }
-        if (!probeNoImages) DrawFrameStage(assets.menu, { 0, 0 }, { 0, 0 });
-        if (!probeNoSdf && screen != RoboScreen::SaveSlots) DrawRectStage({ 400, 310 }, screen == RoboScreen::Title ? XY{300,220} : XY{590,245}, { 0, 0, 0, 130 }, 8.f, 1.f, { 180, 130, 40, 180 });
-        if (!probeNoImages && screen != RoboScreen::SaveSlots) DrawFrameStage(assets.logo, { 400, 82 }, { .5f, .5f }, { 1.0f, 1.0f });
-        if (screen == RoboScreen::SaveSlots) {
-            DrawRectStage({ 400, 300 }, { 610, 470 }, kPanel, 8.f, 2.f, { 45, 120, 180, 255 });
-            labels[13].DrawCached();
-            for (int i = 0; i < 5; ++i) {
-                DrawRectStage({ 400, 155.f + i * 62.f }, { 580, 54 }, i == saveSlot ? xx::RGBA8{ 16, 63, 92, 245 } : xx::RGBA8{ 8, 30, 52, 235 }, 4.f, 1.f, i == saveSlot ? kGold : xx::RGBA8{ 35, 100, 150, 220 });
-                DrawRectStage({565,155.f+i*62},{68,36},{19,60,87,255},4);
-                DrawRectStage({645,155.f+i*62},{78,36},{46,29,36,255},4);
-                slotLabels[i].DrawCached();
-                editLabels[i].DrawCached();
-                deleteLabels[i].DrawCached();
-            }
-            labels[14].DrawCached();
-            if (saveError) saveErrorLabel.DrawCached();
-            if (editingSaveName || deleteConfirm) {
+        if (screen == RoboScreen::Title || screen == RoboScreen::Help || screen == RoboScreen::Credits || screen == RoboScreen::SaveSlots || screen == RoboScreen::EnterName || screen == RoboScreen::Missions) {
+            DrawTitleScene(true);
+            if (screen == RoboScreen::SaveSlots && (editingSaveName || deleteConfirm)) {
                 DrawRectStage({400,300},{600,410},{3,9,19,195},5);
                 DrawRectStage({400,300},{500,220},{5,16,28,255},8,2,kGold);
                 DrawRectStage({295,365},{180,42},{69,39,23,255},4,1,kGold);
@@ -745,17 +940,7 @@ void Game::Draw() {
                 acceptLabel.DrawCached(); cancelLabel.DrawCached();
                 labels[15].DrawCached();
             }
-        } else if (screen == RoboScreen::Title) {
-            if (!probeNoText) { titleText.DrawCached(); subtitleText.DrawCached(); }
-            for (int i = 0; i < 3; ++i) {
-                if (!probeNoSdf) DrawRectStage({ 400.f, 245.f + i * 60.f }, { 245, 42 }, { 7, 25, 54, 230 }, 4.f, 1.f, { 211, 160, 57, 220 });
-                if (!probeNoText) labels[i + 1].DrawCached();
-            }
-        } else if (screen == RoboScreen::Help) {
-            labels[4].DrawCached();
-        } else {
-            creditsText.DrawCached();
-            labels[5].DrawCached();
+            return;
         }
         return;
     }
@@ -783,15 +968,23 @@ void Game::Draw() {
         xx::RGBA8 c = p.kind == RoboPickup::Kind::Key ? xx::RGBA8{ 255, 200, 50, 255 } : p.kind == RoboPickup::Kind::Cash ? xx::RGBA8{ 80, 230, 150, 255 } : xx::RGBA8{ 60, 160, 255, 255 };
         DrawRectStage(p.pos, { 16, 16 }, c, 5.f, 1.f, { 220, 245, 255, 220 });
     }
-    auto tint=playerFlash?xx::RGBA8{255,116,110,255}:xx::RGBA8_White;
-    if (Bonus(16)) DrawFrameStage(assets.riot,player,{.5f,.5f},{1,1},tint,bodyRotation);
-    DrawFrameStage(assets.playerLegs[stride/3],legPosition,{.5f,.5f},{1,1},tint,legRotation);
-    DrawFrameStage(assets.playerHead[std::min(5,(level-1)/5)],player,{.5f,.5f},{1,1},tint,bodyRotation);
-    // Weapon children are submitted after the player bitmap in the original
-    // Player layer, so their barrels remain visible where they overlap it.
-    for (int i=0;i<4;++i) if (gear[i].Gun())
-        DrawFrameStage(assets.guns[gear[i].id],gunPositions[i],{.5f,1},
-            {(i==0 || i==2) ? -1.f : 1.f,1.f},tint,bodyRotation);
+    float playerAlpha=teleportDelta<50?std::clamp(teleportDelta/50.f,0.f,1.f):1.f;
+    if (playerAlpha>.001f) {
+        auto baseTint=playerFlash?xx::RGBA8{255,116,110,255}:xx::RGBA8_White;
+        auto fade=[](uint8_t c,float a){ return uint8_t(std::lround(c*a)); };
+        xx::RGBA8 tint{fade(baseTint.r,playerAlpha),fade(baseTint.g,playerAlpha),
+            fade(baseTint.b,playerAlpha),fade(baseTint.a,playerAlpha)};
+        if (Bonus(16)) DrawFrameStage(assets.riot,player,{.5f,.5f},{1,1},tint,bodyRotation);
+        DrawFrameStage(assets.playerLegs[stride/3],legPosition,{.5f,.5f},{1,1},tint,legRotation);
+        DrawFrameStage(assets.playerHead[std::min(5,(level-1)/5)],player,{.5f,.5f},{1,1},tint,bodyRotation);
+        // Weapon children are submitted after the player bitmap in the original
+        // Player layer, so their barrels remain visible where they overlap it.
+        for (int i=0;i<4;++i) if (gear[i].Gun())
+            DrawFrameStage(assets.guns[gear[i].id],gunPositions[i],{.5f,1},
+                {(i==0 || i==2) ? -1.f : 1.f,1.f},tint,bodyRotation);
+    }
+    DrawCombatOverlay();
+    DrawControlHelp();
     DrawRectStage({ 85, 42 }, { 150, 12 }, { 7, 14, 29, 220 }, 3.f, 1.f, { 50, 130, 180, 200 });
     DrawRectStage({ 13 + 72.f * shield, 42 }, { 144.f * shield, 5 }, { 54, 175, 255, 235 }, 2.f);
     DrawRectStage({ 85, 54 }, { 150, 8 }, { 7, 14, 29, 220 }, 2.f);
@@ -801,6 +994,7 @@ void Game::Draw() {
     DrawFrameStage(assets.menuButton, { 785, 568 }, { .5f, .5f }, { .9f, .9f });
     hudText.DrawCached();
     overlayText.DrawCached();
+    if (screen == RoboScreen::Game) DrawCommWindow();
 
     if (screen == RoboScreen::Map) {
         DrawRectStage({ 400, 300 }, { 720, 500 }, kPanel, 8.f, 2.f, { 45, 120, 180, 255 });

@@ -76,6 +76,7 @@ void Game::UpdateMission() {
         }
         if (int(objectives.size())>=GoalQuota()) {
             completed=dirty=true;
+            currentMission=std::max(currentMission,std::min(10,episode+1));
             screen=RoboScreen::Complete;
             if (assets.winSound && !headless) PlayAudio(assets.winSound,.45f);
         }
@@ -89,6 +90,7 @@ void Game::UpdateMission() {
 }
 
 void Game::NextMission() {
+    currentMission=std::max(currentMission,std::min(10,episode+1));
     episode=(episode+1)%10;
     completed=false;
     unlocked.clear();

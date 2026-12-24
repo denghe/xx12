@@ -104,6 +104,7 @@ void Game::EnterAdjacentRoom(int d) {
         --keys;
         unlocked.emplace(x,y);
     }
+    if (controlHelp.active) { ++controlHelp.rc; if (controlHelp.rc>=2) controlHelp.active=false; }
     EnterRoom(x,y,d);
     CheckLevelUp();
 }
@@ -118,11 +119,12 @@ void Game::EnterRoom(int x, int y, int from) {
     }
     roomX=x; roomY=y;
     roomTicks=0;
+    if (commWindow.active) commWindow = {};
     traps.clear();
     enraged=false;
     playerVelocity={};
     recoil={};
-    enemies.clear(); bullets.clear(); pickups.clear(); effects.clear();
+    enemies.clear(); bullets.clear(); pickups.clear(); effects.clear(); particles.clear();
     blocks.clear(); tiles.clear();
     routeOrigin = -1;
     nextEnemyId = 0;
@@ -138,6 +140,18 @@ void Game::EnterRoom(int x, int y, int from) {
         int left=10+i%15*52, top=14+i/15*52;
         tiles.push_back({{left+26.f,top+26.f},floorGrid[i]-'A',xx::Frame(assets.floor.tex,left,top,52,52)});
     }
+    roomDecals.clear();
+    if (room->layout>=0 && room->layout<int(std::size(layoutDecals))) roomDecals=layoutDecals[room->layout];
+    roomLights.clear();
+    if (room->layout>=0 && room->layout<int(std::size(layoutLights))) {
+        for (auto const& def : layoutLights[room->layout]) {
+            RoboRoomLightState s;
+            s.kind=def.kind; s.image=def.image; s.pos={def.x,def.y};
+            s.rotation=def.rotation; s.scaleX=def.scaleX; s.scaleY=def.scaleY;
+            s.randTicks=Roll(0,1000); s.cutoff=Roll(2,9);
+            roomLights.push_back(s);
+        }
+    }
     for (auto& o : room->objects) {
         if (o.type!=40 || broken.contains({x,y,o.y*800+o.x})) continue;
         if (o.prop < 0 || o.prop >= int(assets.props.size())) {
@@ -151,6 +165,7 @@ void Game::EnterRoom(int x, int y, int from) {
     legPosition=player;
     UpdateMounts();
     shopPos=shuttlePos={};
+    roomHasRespawn=false; roomHasShip=false; respawnPos={};
     shopReady=false;
     finalWave=0;
     bool safe=cleared.contains({x,y});
@@ -159,6 +174,7 @@ void Game::EnterRoom(int x, int y, int from) {
         XY pos{float(o.x),float(o.y)};
         if (o.type==39) shopPos=pos;
         if (o.type==31) shuttlePos=pos;
+        if (o.type==28) { roomHasRespawn=true; respawnPos=pos; }
         if (o.type==5 || o.type==6 || o.type==10) {
             int index=int(&o-room->objects.data());
             if (!collected.contains({x,y,index}))
@@ -197,6 +213,11 @@ void Game::EnterRoom(int x, int y, int from) {
     roomCleared=enemies.empty() && !(episode==9 && room->Has(3) && !completed);
     if (roomCleared) cleared.emplace(x,y);
     RefreshDoors();
+    roomHasShip = episode==0 && room->Has(0);
+    for (int i=0;i<8;++i) shipGlowPhase[i]=Roll(0,100);
+    for (int i=0;i<4;++i) respawnGlowPhase[i]=Roll(0,100);
+    for (int i=0;i<3;++i) shopGlowPhase[i]=Roll(0,100);
+    for (int d=0;d<4;++d) doorOpen[d]=roomDoorOpen[d]?100.f:0.f;
     RoboCrashCheckpoint(std::format("enter room ready room={},{} layout={} tiles={} blocks={} enemies={} pickups={} doors={} floor={}",
         roomX,roomY,room->layout,tiles.size(),blocks.size(),enemies.size(),pickups.size(),
         std::count(roomDoorOpen.begin(),roomDoorOpen.end(),true),floorGrid.size()));

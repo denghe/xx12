@@ -236,13 +236,11 @@ def run(exe, root, timeout):
         d.wait("slots 5 idle")
         d.key(VK_DOWN)
         for i,path in enumerate(slots):
-            y = 155 + 62*i
             label = f"slots {i+1} "
             before = [s.read_bytes() for s in slots]
-            if not i:
-                d.key(VK_F2)
-            else:
-                d.click(565,y)
+            if i:
+                d.key(VK_DOWN)
+            d.key(VK_F2)
             d.wait(label+f"edit A{i}|")
             d.key(VK_BACK)
             d.key("B")
@@ -255,7 +253,7 @@ def run(exe, root, timeout):
             d.wait(label+"idle")
             before[i] = before[i].replace(f"name=A{i}".encode(), f"name=AB{i}".encode())
             require([s.read_bytes() for s in slots] == before, "rename changed progress or another slot")
-            d.click(645,y)
+            d.key(VK_DELETE)
             d.wait(label+"confirm")
             if i%2:
                 d.key(VK_ESCAPE)
@@ -269,6 +267,8 @@ def run(exe, root, timeout):
         d.wait("slots 5 idle")
         require(slots[4].read_bytes()==before[4], "cancel committed rename")
         d.click(330,403)
+        d.wait("missions 5 idle unlock=0")
+        d.click(215.05,288.5)
         d.wait("game 5 idle 2 4")
         d.click(752,568)
         d.wait("map 5")
@@ -292,13 +292,14 @@ def run(exe, root, timeout):
         d.key(VK_Y)
         d.wait("slots 5 idle")
         require(not slots[4].exists(), "keyboard deletion failed")
-        d.click(645,155)
+        d.key(VK_DOWN)
+        d.key(VK_DELETE)
         d.wait("slots 1 confirm")
         d.click(295,365)
         d.wait("slots 1 idle")
         require(not slots[0].exists(), "mouse deletion failed")
         require([s.read_bytes() for s in slots[1:4]]==before[1:4], "other slots changed")
-        d.click(565,155)
+        d.key(VK_F2)
         d.wait("slots 1 edit PROFILE 1|")
         d.key("Z")
         d.key(VK_RETURN)
@@ -343,7 +344,9 @@ def run(exe, root, timeout):
         require(all(path.exists() for path in slots),"reset bypassed confirmation")
         for i in range(1,4):
             previous = {p:p.read_bytes() for p in slots if p.exists() and p!=slots[i]}
-            d.click(645,155+62*i)
+            if i > 1:
+                d.key(VK_DOWN)
+            d.key(VK_DELETE)
             d.wait(f"slots {i+1} confirm")
             d.key(VK_RETURN)
             d.wait(f"slots {i+1} idle")
@@ -533,7 +536,11 @@ def missions(exe,root,timeout):
             if ep==9:
                 d.key(VK_ESCAPE)
                 d.wait("slots 1")
-                d.key(VK_RETURN)
+                d.click(400,211.125)
+                d.wait("missions 1 idle unlock=10")
+                d.key(VK_ESCAPE)
+                d.wait("slots 1")
+                d.key("1")
                 d.wait("complete 1")
             d.key(VK_RETURN)
             d.wait("game 1 idle")

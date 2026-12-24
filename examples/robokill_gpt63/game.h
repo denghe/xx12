@@ -3,9 +3,27 @@
 #include "room_data.h"
 #include "xx_log.h"
 #include <set>
+#include <unordered_map>
 
 struct RoboAssets {
-    xx::Frame menu, logo, story1, story2, story3, walls, riot, levelFrame, levelOK;
+    xx::Frame menu, logo, story1, story2, story3, walls, riot, levelFrame, levelOK, levelOKOver;
+    xx::Frame loadingImage, loadingBar, loadingCorner;
+    xx::Frame titleButton, titleButtonOver, titleButtonGlow, unlockPanel, unlockButton;
+    xx::Frame storyShip1, storyShip2;
+    xx::Shared<xx::BMFont> fontTitle, fontChrome;
+    xx::Shared<xx::SoundSource> introMusic, textPrint;
+    std::array<std::vector<xx::Frame>, 19> particleSets;
+    std::vector<xx::Frame> doorFrames;
+    std::array<xx::Frame, 46> decalImages;
+    std::array<xx::Frame, 60> freeDecalImages;
+    std::array<xx::Frame, 15> pulseImages;
+    std::array<xx::Frame, 2> flickerImages;
+    std::array<xx::Frame, 6> explosionScars;
+    xx::Frame respawnOff, respawnOn, decalFree33, decalFree20, pulse01, pulse04, ship, doorMask;
+    xx::Frame commWindow, okButton, controlHelp;
+    std::array<xx::Frame, 9> foreman;
+    std::array<xx::Shared<xx::SoundSource>, 10> questSounds;
+    std::array<xx::Shared<xx::SoundSource>, 3> wallHitSounds;
     xx::Frame floor, shop, chassis, chest, shuttle, complete, beam, cashDrop, cashSmall, cashHeavy, shieldDrop;
     xx::Frame uncommonGlow, rareGlow, levelStar, levelStar2;
     std::array<xx::Frame,6> playerHead;
@@ -16,7 +34,7 @@ struct RoboAssets {
     xx::Shared<xx::SoundSource> pickupSound, placeSound, winSound, rocketSound;
     std::array<xx::Frame, 17> tiles;
     std::array<xx::Shared<xx::SoundSource>,39> attackSounds;
-    xx::Shared<xx::SoundSource> spawnSound, gasSound;
+    xx::Shared<xx::SoundSource> spawnSound, gasSound, teleportSound;
     std::array<xx::Frame, 29> props;
     std::array<xx::Frame, 5> pits;
     std::array<std::vector<xx::Frame>, 39> bodies, shots;
@@ -27,7 +45,8 @@ struct RoboAssets {
     xx::Shared<xx::SoundSource> explosion, enemyShoot, menuMusic;
 };
 
-enum class RoboScreen { Title, Story, Help, Credits, SaveSlots, Game, Map, Inventory, Paused, GameOver, Shop, Complete, LevelUp };
+enum class RoboScreen { Title, Story, Help, Credits, SaveSlots, EnterName, Missions, Game, Map, Inventory, Paused, GameOver, Shop, Complete, LevelUp };
+enum class RoboLaunchStage { None, Loading, Scene, Transition };
 
 struct RoboEnemy {
     enum class Kind { Alien, Droid, Spider, Hulk } kind{};
@@ -96,6 +115,35 @@ struct RoboEffect {
 struct Block {
     XY pos, half;
     int frame, hp{6};
+    int flash{};
+};
+
+enum class RoboFxLayer : int { Background, Floor, BelowPlayer, Player, AbovePlayer, AfterAbovePlayer };
+
+enum class RoboParticleSet : int {
+    Purple, SmokeD, SmokeC, SmokeB, Ring, Trail, Shellcase,
+    Shrapnel, Shrapnel2, Shrapnel3, GunFlash, GunFlash2,
+    LaserFlash, PulseFlash, LaserHit, GasDestroy, Medkit, TeleportRing, ShieldLow
+};
+
+struct RoboParticle {
+    int set{}, frame{}, lastFrame{}, animSpeed{1};
+    int totalLife{}, currentLife{}, spawnTick{};
+    XY pos{}, vel{}, accel{};
+    float rotation{}, dRotation{}, aRotation{};
+    float startScale{1}, endScale{1}, scale{1};
+    float startAlpha{1}, endAlpha{1}, alpha{1};
+    float friction{}, baseWidth{}, baseHeight{};
+    float tintR{1}, tintG{1}, tintB{1};
+    bool additive{}, stayAfterDeath{}, fall{}, globalEmit{}, toKill{}, dead{};
+    int layer{};
+};
+
+struct RoboFloorMark {
+    xx::Frame frame;
+    XY pos{};
+    float rotation{}, scale{1};
+    uint8_t r{255}, g{255}, b{255};
 };
 
 struct Tile {
@@ -104,14 +152,57 @@ struct Tile {
     xx::Frame base;
 };
 
+struct RoboRoomLightState {
+    int kind{}, image{};
+    XY pos{};
+    float rotation{}, scaleX{1}, scaleY{1}, alpha{};
+    int ticks{}, randTicks{}, enabledTicks{}, cutoff{5};
+};
+
+struct RoboCommWindowState {
+    bool active{}, killed{}, soundStarted{}, talking{};
+    int ticks{}, killTicks{}, textShown{-1};
+    int talk{}, talkDirection{1}, talkLimit{5}, blink{}, blinkRange{200}, frame{};
+};
+
+struct RoboControlHelpState {
+    bool active{};
+    int slideTicks{}, rc{};
+};
+
 // BMText is single-line. Split while laying out so DrawCached only submits quads.
 struct RoboText {
     std::array<xx::BMText,8> lines;
     int count{};
-    void SetEx(xx::Shared<xx::BMFont> font, std::string_view text, XY pos, float size, xx::RGBA8 color, XY anchor);
+    void SetEx(xx::Shared<xx::BMFont> font, std::string_view text, XY pos, float size, xx::RGBA8 color, XY anchor, float lineHeight = 0.f);
     void DrawCached() const {
         for (int i=0; i<count; ++i) lines[i].DrawCached();
     }
+};
+
+// Original scene objects from MainMenu_constructor / Story*_constructor.
+// The filters are evaluated at 100 Hz, matching GameSceneStack's 10 ms ticks.
+struct StageEffectSpec {
+    const char* image;
+    float x, y, alpha, scaleX, scaleY, rotation;
+    bool additive;
+    float rotateSpeed, pulseSpeed;
+    int blinkInterval;
+    float blinkAlpha;
+};
+
+struct StageEffect {
+    xx::Frame frame;
+    float x{}, y{}, baseAlpha{1.f}, scaleX{1.f}, scaleY{1.f}, baseRotation{};
+    bool additive{};
+    float rotateSpeed{}, pulseSpeed{};
+    int blinkInterval{};
+    float blinkAlpha{1.f};
+    int pulseTicks{}, blinkTicks{};
+    float rotation{}, alpha{1.f};
+    void Init(StageEffectSpec const& spec, xx::Frame f);
+    void Reset(std::mt19937& rng);
+    void Advance();
 };
 
 struct Game : xx::GameBaseEx {
@@ -158,9 +249,61 @@ struct Game : xx::GameBaseEx {
     std::array<bool,4> doorLocked{};
     int pitIndex{};
     std::vector<RoboEffect> effects;
+    std::vector<RoboParticle> particles;
+    std::unordered_map<int, std::vector<RoboFloorMark>> floorMarks;
+    std::array<float, 4> doorOpen{};
+    bool roomHasRespawn{}, roomHasShip{};
+    int teleportDelta = 50;
+    std::vector<RoomDecal> roomDecals;
+    std::vector<RoboRoomLightState> roomLights;
+    RoboCommWindowState commWindow;
+    RoboControlHelpState controlHelp;
+    XY respawnPos{}, shipPos{ 200.f, 300.f };
+    std::array<int, 8> shipGlowPhase{};
+    std::array<int, 4> respawnGlowPhase{};
+    std::array<int, 3> shopGlowPhase{};
+    std::array<int, 4> weaponShotCount{};
     RoboText titleText, subtitleText, hudText, helpText, overlayText, creditsText;
     std::array<RoboText, 16> labels;
     std::array<RoboText, 5> slotLabels;
+    // Frontend: original preloader, three-part intro, title effects and menu art.
+    std::unordered_map<std::string, xx::Frame> fxFrames;
+    std::vector<StageEffect> menuFx, storyFx[3], ship1Fx, ship2Fx;
+    std::array<RoboText, 3> titleLabels, titleShadows;
+    std::array<RoboText, 3> optionLabels, optionLabelShadows;
+    std::array<RoboText, 7> optionButtonLabels, optionButtonShadows;
+    std::array<RoboText, 7> creditLabels, creditShadows;
+    std::array<RoboText, 6> slotButtonLabels, slotButtonShadows;
+    std::array<RoboText, 3> enterNameLabels, enterNameShadows;
+    std::array<RoboText, 12> missionButtonLabels, missionButtonShadows;
+    std::array<RoboText, 3> missionEpisodeLabels, missionEpisodeShadows;
+    RoboText missionTitle, missionTitleShadow;
+    std::string enterNameDraft;
+    float enterNameTextWidth{};
+    int enterNameReturnPage{}, enterNameRevision{};
+    int missionsReturnPage{}, currentMission{};
+    RoboText skipLabel, skipShadow, storyText, storyShadow, unregisteredLabel;
+    RoboLaunchStage launchStage{ RoboLaunchStage::None };
+    bool launchEnabled{}, skipIntroRequested{}, stateSpecified{};
+    int launchScene{}, launchFromScene{}, launchToScene{};
+    bool launchNextActive{};
+    float launchTime{}, launchTransTime{}, launchTransActiveAt{}, launchTransTotal{};
+    float loadingAlpha{}, loadingProgress{};
+    double launchAccum{};
+    int storyTicks{}, storyShownChars{ -1 };
+    bool menuInitialized{};
+    int titleTicks{};
+    int menuFromPage{}, menuToPage{}, menuAnimTicks{ 80 };
+    int menuPageHover{ -1 };
+    int menuTextTicks{ -1 }, menuTextAnim{ -1 }, menuTextFrom{ -1 }, menuTextTo{ -1 };
+    int menuTextSlots{ -1 }, slotTextRevision{};
+    int menuTextMission{ -1 }, menuTextName{ -1 };
+    float menuTextScale{ -1.f };
+    float notifierX{ 976.f };
+    int titleHoverBtn{ -1 };
+    bool soundOn{ true }, detailHigh{ true };
+    bool skipHover{};
+    double menuAccum{};
     bool headless{};
     bool resetSaveRequested{};
     int requestedSaveSlot{-1}, requestedWeapon{-1};
@@ -289,6 +432,25 @@ struct Game : xx::GameBaseEx {
     void ResetGame();
     void LoadCombatAssets();
     void DrawCombat();
+    void DrawCombatOverlay();
+    int RoomMarkKey() const { return roomX * 1000 + roomY; }
+    std::vector<int> EmitParticles(std::string_view name, XY pos, float rotationOffset, int defaultLayer);
+    void AdvanceParticle(RoboParticle& p);
+    bool FloorCellExists(XY p) const;
+    void BakeFloorMark(RoboParticle const& p);
+    void MarkExplosion(XY center);
+    void DoShrapnel(int count, float r, float g, float b, XY pos, float baseAngle = -9999.f);
+    void StepParticles();
+    void DrawParticleLayer(int layer);
+    void DrawFloorMarks();
+    void DrawRoomDecals(bool freeDecals);
+    void DrawRoomLights();
+    void StepRoomLights();
+    void StartCommWindow();
+    void SkipCommWindow();
+    void StepCommWindow();
+    void DrawCommWindow();
+    void DrawControlHelp();
     void StepCombat(float dt);
     void UpdateEnemy(RoboEnemy& e, float dt);
     void Shoot(RoboEnemy& e, float angle, float side=0, float forward=0, float speed=1, bool missile=false, bool rear=false);
@@ -325,6 +487,45 @@ struct Game : xx::GameBaseEx {
     void MoveActor(XY& p, XY delta, float radius, bool flying = false);
     xx::Frame LoadFrame(std::string_view name);
     xx::Shared<xx::SoundSource> LoadSound(std::string_view name, bool looping = false);
+    xx::Shared<xx::BMFont> LoadBMFont(std::string_view name);
+    xx::Frame& FxFrame(std::string_view name);
+    void LoadFrontendAssets();
+    void BuildStageEffects();
+    void ResetEffects(std::vector<StageEffect>& effects);
+    void StartLaunchFlow();
+    void StartStoryScene(int scene, bool playMusic);
+    void StartTitleMenu();
+    void SkipLaunchToTitle();
+    void StepLaunch(float dt);
+    void StepStoryTick(int scene);
+    void StepMenuTick();
+    void UpdateLaunchInput();
+    void UpdateMenuHover();
+    void UpdateMenuPageInput(bool click);
+    void UpdateSaveSlotsInput(bool click);
+    void GoMenuPage(RoboScreen target);
+    void StartMission(int mission);
+    bool AnyProfileExists() const;
+    int ReadCurrentMission(int slot) const;
+    void CreateProfileWithName(int slot, std::string const& name);
+    void LoadPrefs();
+    void SavePrefs() const;
+    void ApplyPrefs();
+    float MenuSlideOffset(int page, float dx) const;
+    float MenuSlideOffsetY(int page, float dy) const;
+    void RefreshMenuText();
+    void RefreshStoryText();
+    void AdvanceStoryText(int scene, int chars);
+    int StoryDurationTicks(int scene) const { return scene == 3 ? 560 : 700; }
+    void DrawStageEffectList(std::vector<StageEffect>& effects, XY offset = {}, float alpha = 1.f, bool applyMenuLod = false);
+    void DrawBlackOverlay(float alpha);
+    void DrawStageCorners();
+    void DrawLoading();
+    void DrawIntroScene(int scene, float overlay = 0.f);
+    void DrawTitleScene(bool controls);
+    void DrawTitleButton(int index, XY topLeft);
+    void DrawMenuButtonVisual(XY center, bool overImage, bool selectedGlow, bool hoverGlow, bool down);
+    void DrawMenuItems();
 };
 
 extern Game gg;
