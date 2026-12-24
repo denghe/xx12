@@ -25,6 +25,7 @@
 
 | 画面 | 原版参考 | 移植侧 | 结果 |
 |---|---|---|---|
+| 主菜单动态背景 | `live_menu/menu70.png`、`live_menu_live/later80..740.png` | `build/Release/menu_final.png` | 左侧 10 个剑士从左侧分带随机走出（开场即有小人），房子每 51 tick 开枪击杀最靠前者并播放 1222 枪口火光；中下红框内 1410 蚂蚁 69 帧完整播放一次后停在末帧，返回第 1 页重播；房前仅显示 3 个 1299 帧 0 塔位，房子 1223 按 SWF 矩阵 (0.7612, 1.0) 绘制，地面影子恢复 45/255 半透明（修复右下角黑色方块） |
 | 主菜单 6 页 | `tools/export/live_menu/menu70.png`, `menu_p2..p6.png` | `build/Release/menu4x.png` (650×400), `menu4x_hd.png` (2600×1600), `menu2_4x.png`, `sandbox_4x.png` | 改为用 4× 采样的 `1477` 主菜单 6 页叠到 4× 场景上，难度面板/解锁/作弊覆盖文字用 120–224px Impact 字模；2600 窗口下全部菜单文字为高分辨率 |
 | 读盘页 | FFDec `frames/1.png` | `build/Release/loading4x.png` | 底图改为 FFDec `-zoom 4` frame 1（2600×1600）；进度数字用高分辨率 Impact 字模 |
 | 4K 文字 | 原 SWF 内嵌 Impact / Arial Bold | `menu4_hd.png`, `buy4_hd.png`, `fight4.png`, `load4.png` | Impact 11 档 + Arial Bold 12 档字模，按 `字号×uiScale` 选档；2600×1600 下 HUD、商店、标题、读盘页均清晰 |

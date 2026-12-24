@@ -108,6 +108,7 @@ struct Enemy {
     bool spawned{ false };
     bool remove{ false };
     int flameShotTicks{ 0 };
+    int menuBand{ -1 };        // main-menu demo swords keep one of the 10 spawn lanes
 };
 
 struct Projectile {
@@ -222,6 +223,12 @@ struct Game final : GameBase {
     int loadingTicks_{ 0 };
     int splashTicks_{ 0 };        // frame-2 intro (1127 logo -> 1093 Kongregate ants -> 1094 house slide)
     int menuPage_{ 0 };           // 1..6 matches mainmenu frames; 0 means options page 1
+    // main-menu live demo (SWF frame 3: _root.startguys() swords, ant sprite 1410, house muzzle flashes)
+    std::vector<Enemy> menuSwords_;
+    int menuGa_{ 0 };             // tick counter between support-gun shots (fires when > 50)
+    int menuAntTicks_{ 0 };       // frames played by the mini ant sprite (stops on its last frame)
+    int menuPrevPage_{ 1 };       // page seen on the previous tick, restarts the ant when page 1 is re-entered
+    std::array<int, 3> houseFlashT_{ 0, 0, 0 }; // per-muzzle flash timer: 0 idle, 2..6 = visible frame (sprite 1222)
     int diff_{ 1 };               // 0 easy, 1 normal, 2 hard, 3 whygod
     std::string diffLabel_{ "normal" };
     float diffDmg_{ 1.5f }, diffMoney_{ 1.f };
@@ -335,6 +342,10 @@ struct Game final : GameBase {
     int buyPanelTabAnim_{ 0 };
     float buyInfoFlash_{ 0.f };
     bool slotHelpPending_{ false };
+    // per-cell hover/press spring state from the original DefineSprite_1734 clips
+    float buyBtnScale_[12]{};
+    float buyBtnVel_[12]{};
+    bool buyBtnDown_[12]{};
 
     // save
     std::string savePath_{ "st_save.txt" };
@@ -346,7 +357,8 @@ struct Game final : GameBase {
     void DrawTex(Shared<Texture> const& t, XY topLeft, float alpha = 1.f, float scale = 1.f, RGBA8 color = { 255,255,255,255 });
     void DrawCentered(Shared<Texture> const& t, XY pos, float alpha = 1.f, float scale = 1.f, float rot = 0.f);
     void DrawSpriteFrame(int sid, int frame, XY pos, float alpha = 1.f, float scale = 1.f, float rot = 0.f, RGBA8 col = { 255,255,255,255 });
-    void DrawEnemyFrame(Enemy const& e, XY pos, float alpha = 1.f, RGBA8 col = { 255,255,255,255 });
+    void DrawSpriteFrameStretch(int sid, int frame, XY pos, float scx, float scy, float alpha = 1.f, float rot = 0.f, RGBA8 col = { 255,255,255,255 });
+    void DrawEnemyFrame(Enemy const& e, XY pos, float alpha = 1.f, RGBA8 col = { 255,255,255,255 }, float flipX = 1.f);
     void DrawText(char const* s, XY pos, float size, RGBA8 color, XY anchor = { 0.5f, 0.5f }, bool bold = false);
     void DrawTextEx(char const* s, XY pos, float size, RGBA8 color, XY anchor, bool arialBold, float xscale = 1.f);
     // draw text scaled anisotropically so its ink bounding box exactly fills [left,left+w] x [top,top+h]
@@ -388,6 +400,11 @@ struct Game final : GameBase {
     void HandleBuyClick();
     void HandleFightClick();
     void TickMenu();
+    void MenuResetSword(Enemy& e, int band = -1);
+    void TickMenuSword(Enemy& e);
+    void TickMenuBattle();
+    void TriggerHouseFlash();
+    void AdvanceHouseFlashes();
     void TickSplash();
     void TickBuy();
     void TickFade();

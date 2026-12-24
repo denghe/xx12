@@ -3,6 +3,7 @@
 
 namespace {
 constexpr int dx[]{0,1,0,-1}, dy[]{-1,0,1,0};
+constexpr float kDeg = 3.14159265f / 180.f;
 constexpr XY entrance[]{{400,50},{750,300},{400,550},{50,300}};
 bool Touches(XY p, float radius, XY center, XY half) {
     float x = std::max(0.f, std::abs(p.x-center.x)-half.x);
@@ -119,13 +120,15 @@ void Game::EnterRoom(int x, int y, int from) {
     }
     roomX=x; roomY=y;
     roomTicks=0;
-    if (commWindow.active) commWindow = {};
+    if (commWindow.active) { StopCommVoice(); commWindow = {}; }
     traps.clear();
     enraged=false;
     playerVelocity={};
     recoil={};
     enemies.clear(); bullets.clear(); pickups.clear(); effects.clear(); particles.clear();
+    StopPropAmbient();
     blocks.clear(); tiles.clear();
+    roomTraps.clear();
     routeOrigin = -1;
     nextEnemyId = 0;
     constexpr int pits[]{0,1,2,3,4,1,0,3,4,2};
@@ -160,6 +163,33 @@ void Game::EnterRoom(int x, int y, int from) {
         }
         auto size = assets.props[o.prop].Size();
         blocks.push_back({{float(o.x),float(o.y)},{size.x*.5f,size.y*.5f},o.prop});
+    }
+    // decalSet LaserTile / FlameThrowerTile: solid 52x52 floor hazards, updated from room entry.
+    if (room->layout>=0 && room->layout<int(std::size(layoutTraps))) {
+        for (auto const& def : layoutTraps[room->layout]) {
+            RoboTileTrap t;
+            t.kind=def.kind; t.pos={def.x,def.y};
+            t.rotation=def.rotation; t.scaleX=def.scaleX; t.scaleY=def.scaleY;
+            t.phaseA=Roll(0,100); t.phaseB=Roll(0,100);
+            roomTraps.push_back(t);
+            blocks.push_back({{def.x,def.y},{26.f,26.f},def.kind==1 ? -1 : -2});
+        }
+        // LaserTile.target(): first other LaserTile in the firing column (dx==0) or row (dy==0).
+        auto axis=[](float v) { return v<-.9f ? -1 : v>.9f ? 1 : 0; };
+        for (int i=0;i<int(roomTraps.size());++i) {
+            auto& a=roomTraps[i];
+            if (a.kind!=1) continue;
+            float angle=a.rotation+180.f+(a.scaleY<0 ? 180.f : 0.f);
+            float rad=angle*kDeg;
+            int dirX=axis(std::sin(rad)), dirY=axis(std::cos(rad));
+            int squareX=int((a.pos.x-10)/52), squareY=int((a.pos.y-14)/52);
+            for (int j=0;j<int(roomTraps.size());++j) {
+                if (j==i || roomTraps[j].kind!=1) continue;
+                auto& b=roomTraps[j];
+                if ((dirX==0 && int((b.pos.x-10)/52)==squareX) ||
+                    (dirY==0 && int((b.pos.y-14)/52)==squareY)) { a.target=j; break; }
+            }
+        }
     }
     player = FreePosition(from<0 ? XY{400,300} : entrance[(from+2)%4],14);
     legPosition=player;
@@ -218,8 +248,16 @@ void Game::EnterRoom(int x, int y, int from) {
     for (int i=0;i<4;++i) respawnGlowPhase[i]=Roll(0,100);
     for (int i=0;i<3;++i) shopGlowPhase[i]=Roll(0,100);
     for (int d=0;d<4;++d) doorOpen[d]=roomDoorOpen[d]?100.f:0.f;
+    // GameLevel constructor: doorClose plays when entering a room whose cleared exits are open.
+    if (from>=0 && std::any_of(roomDoorOpen.begin(),roomDoorOpen.end(),[](bool open){return open;})) PlaySfx(sndDoorClose);
+    UpdateCavernAmbient();
+    StartPropAmbient();
     RoboCrashCheckpoint(std::format("enter room ready room={},{} layout={} tiles={} blocks={} enemies={} pickups={} doors={} floor={}",
         roomX,roomY,room->layout,tiles.size(),blocks.size(),enemies.size(),pickups.size(),
         std::count(roomDoorOpen.begin(),roomDoorOpen.end(),true),floorGrid.size()));
-    if (started) SaveGame();
+    if (started) {
+        visited.insert({x,y});
+        TriggerHelp();
+        SaveGame();
+    }
 }

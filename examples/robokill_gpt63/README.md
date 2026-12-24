@@ -29,7 +29,8 @@ cmake --build cmake-build-release --target robokill_gpt63
 - 选关页点击已解锁的 MISSION 会从该关起点开始，保留档案中的角色等级、经验、现金和装备。完成关卡后解锁下一关，全部完成后解锁 ENDING；`currentmission` 随版本 3 存档保存。
 - 使用 WASD 或方向键移动，鼠标瞄准，按住左键让已装备的枪械按各自射速开火。数字键 1～5 或 Q/E 可把拥有且等级足够的武器换到第一枪位。清敌后朝门口移动，金色钥匙可开锁。
 - 进入关卡起始房间时按原版显示 Foreman 通讯窗（面板淡入、Foreman 说话/眨眼动画、逐字打字与任务语音，超时自动淡出，可点击 SKIP 立即淡出）。第一关通讯窗结束后左侧滑入 ControlHelp 操作提示面板，换房两次后移除；通讯窗显示期间玩家保持待传送状态，关闭后才触发传送入场光效。按原版 `PlayerBase.beforeTeleporting()` / `MainScene.hasCommWindow()`：传送前（含通讯窗期间及关闭后的 80 tick）玩家固定在落点，不能移动、转向或开火，且不能打开背包、地图和暂停菜单。
-- 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。暂停后按 S 保存并返回选档页。
+- 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。第一次进关时，尚未打开过背包则 INV 按钮间歇发出白色光晕，打开过背包后改为 MAP 按钮发光，两者都打开过之后不再发光（对应 `MainScene._update` 的 `inventoryHelp` / `mapHelp`）。暂停后按 S 保存并返回选档页。
+- 地图、背包、商店、暂停和帮助界面按原版 `InventoryScreen` 布局绘制：面板边框、标题、属性与说明文字、武器/升级槽、7×4 背包格、OK 按钮均使用原版坐标与字号。玩家挂接的全部武器绘制在躯干之下、头部与肩甲之下，头部和肩部会遮住枪身根部，与原版 `ZOrder` 分层一致。
 - 五个槽位分别保存到 `%LOCALAPPDATA%\xx12\Robokill\profile0.sav` 至 `profile4.sav`。磁盘序号从 0 开始。
 - 按 F2 / N 修改所选槽位名称。最多 20 个大写英文字母、数字或空格。Backspace 退格，Enter 确认，Esc 取消。为空槽保存名称会创建初始进度。
 - 按 Delete 后核对槽号和名称。Y、Enter 或弹窗中的 DELETE 确认，N、Esc 或 CANCEL 取消。空槽禁用删除。
@@ -39,12 +40,33 @@ cmake --build cmake-build-release --target robokill_gpt63
 - 第一关从出生点向上再向右走到商店图标。离开图标后再次靠近可以重新开店。同一关内，货架首次生成后保留 6000 个游戏逻辑步，约为 60 秒。
 - 把商品拖到空背包格或合适的空装备槽购买。把自己的物品拖到货架上出售。购买价是出售价值的 7 倍。悬停查看等级、属性与价格。拖到格子外取消操作。
 - 背包有 28 格，装备区上方有 4 个枪位，下方有 4 个辅助槽。支持五类武器、每类三档，以及护盾、充能、额外现金、复仇、寻宝和应急修复。背包满时可先装备或出售物品，再回来拾取。
-- 按 M 查看目标和当前位置。清完房间后，点击已激活的传送点或商店图标可返回对应房间。第 3、5、8、9 关分别需要完成 4、3、4、4 个不同房间的目标。目标房间须清除敌人、避过剩余敌弹并打开宝箱。第 10 关还要击败十波增援。
+- 按 M 查看目标和当前位置。清完房间后，点击已探索房间的传送点或商店图标可返回对应房间；已探索房间随存档保留（读档时由已清房间恢复）。第 3、5、8、9 关分别需要完成 4、3、4、4 个不同房间的目标。目标房间须清除敌人、避过剩余敌弹并打开宝箱。第 10 关还要击败十波增援。
 - 结算页按 Enter 或点击 NEXT MISSION 进入下一关。保留角色、现金和装备，重置地图、钥匙和货架。按 Esc 返回选档，再次读档会恢复结算页。最后一关可选择 REPLAY，带着角色和装备重玩。
+
+## 音效与语音
+
+音效库按原版 `Audio/GameSound.as` 的 `eqVolume` 与 `minDelay` 从 `assets/sounds/` 的 `*_embed.opus` 加载，背景音乐按 `GameSoundScene` 状态机处理。主要行为与原版调用点对应：
+
+- 通讯窗打开 40 tick 后播放本关任务语音 `Quest_n`；点击 SKIP 立即停止该语音并淡出通讯窗；通讯窗关闭后主音乐用 2 秒淡入 `droneBig`。
+- 玩家传送落地时播放 `teleport`（原版 `Sounds.teleport.play()`，音量 1.0）。
+- 进入商店播 `alienTalk_1`；购买成功播 `alienTalk_2`；卖出播 `alienTalk_3`；现金不足或（商店内）等级不足播 `alienTalk_4`。每次先停止上一条店主语音。
+- 首次打开背包时机器人打字循环播放 `textPrint`（约 12% 总音量，打字结束或关闭背包即停）；HUD 面板开合播放 `slide`。
+- 玩家开火按武器种类播 `shoot` / `shotgunShoot` / `grenadeShoot` / `laserShoot` / `pulseShoot`；敌人开火按 `EnemyBase.getFireSound` 类型表或导弹的 `rocketShoot`；命中、爆炸、开门、拾取、拖拽、升级、护盾警报、经验结算、关卡结算、陷阱、油桶、刷怪、小房间环境音 `cavern` 均按原版补齐。
+- 标题/选档音乐 `menuTrack` 进入游戏后压低到 0.4，开场音乐 `introTrack` 随剧情结束或跳过淡出；OPTIONS 的 Music / Sound 开关分别静音背景音乐与音效。
+
+原版 `StaticLaserBase.playerLaserHit`、`LaserTile.laserBeam`、`FlameThrowerTile.flameTurretFire`、`FloorProp.propSounds` 对应实体已随房间陷阱数据一并实现：
+
+- 生成器 `tools/generate_rooms.py` 从原版 `decalSet` 提取 `LaserTile` 和 `FlameThrowerTile` 到 `room_data.h` 的 `layoutTraps[]`（104 套布局中 6 套有陷阱，分布在 21 个房间（第 3、4、8 章）。进入房间时按布局创建陷阱状态并登记为占格、不可破坏的障碍物（激光/火塔底图占 52×52），阻挡玩家与子弹；子弹命中只闪白，不会破坏。
+- `FlameThrowerTile` 沿 `effectiveAngle()` 方向每 100 tick 从炮口位置发射一枚 `BigTurretBullet`（350 px/s，速度乘数 0.9～1.1，伤害为护盾容量的 10%），同时播 `flameTurretFire`（音量 1.0，最小间隔 250 ms）。
+- `LaserTile` 每 200 tick 向同行/同列的配对炮塔发射持续 100 tick 的固定中点光束（纹理 `85.png`，随机粗细 0.5～1.5 倍，长度按距离拉伸），发射时播 `laserBeam`（0.7，最小间隔 100 ms）；光束每 tick 用 45×45 玩家框与拉伸后的判定框做重叠检测，命中一次造成 20% 容量伤害并播 `playerLaserHit`（0.6），同时喷出 `LaserHit` 与 5 个 `EnemyHit` 粒子。
+- 底图按原版叠两层加法混合的动态副图：`LaserTile` 为 `decal_free_33.png`（本地 y=15 闪烁+呼吸、y=19 呼吸），`FlameThrowerTile` 为 `gun_flash_2.png`（速度 2.5）与 `red_glow.png`（速度 1），呼吸/闪烁公式与 `pulseAlpha` 一致。
+- `FloorProp` 动画帧 4、8、12、13、17、21 在进房时分别循环播放 `propSounds_5`、`propSounds_9`、`propSounds_13`、`propSounds_14`、`propSounds_18`、`propSounds_22`（0.6，最小间隔 500 ms），同一时刻仅首个道具出声；换房、重开或返回选档页立即停止。
+
+`--trace-input` 测试模式下音效事件会写入存档目录的 `audio.log`，每行形如 `t=1.57 tick=40 screen=7 play Quest_1 vol=1.000`，便于回归核对播放与停止顺序。
 
 ## 数据和物理
 
-`room_data.h` 收录 10 张地图的 465 个房间及 104 套地板布局。坐标按原版 15×11 网格、每格 52 像素导入。地面单位受坑洞和障碍物阻挡，飞行单位可越过坑洞。普通子弹遇到实体障碍会停止，激光在目标位置判定命中。木箱可击碎，油罐可连锁引爆。
+`room_data.h` 收录 10 张地图的 465 个房间及 104 套地板布局（含 6 套带激光/火焰陷阱的布局）。坐标按原版 15×11 网格、每格 52 像素导入。地面单位受坑洞和障碍物阻挡，飞行单位可越过坑洞。普通子弹遇到实体障碍会停止，激光在目标位置判定命中。木箱可击碎，油罐可连锁引爆。
 
 战斗按原版 `GameSceneStack.update` 每 10 毫秒执行一步，每帧最多补算 5 步。`attacks.cpp` 对照敌人及子弹类实现开火窗口、伤害倍率、生命值和各关难度。`motion.cpp` 对照 `PathfindToPoint`、`moveTowardsPlayer`、`moveRandomly` 和惯性参数实现矩形寻路。`inventory.cpp` 处理交易、掉落和装备。`missions.cpp` 处理地图、目标及结算。掉落概率和升级经验已按 `PickupBase.maybeCreatePickup`、`EnemyBase.experience` 和 `PlayerBase.experienceForLevel` 校准。
 

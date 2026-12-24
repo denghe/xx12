@@ -9,6 +9,7 @@ add_executable(robokill_gpt63 WIN32
     attacks.cpp
     inventory.cpp
     missions.cpp
+    hud.cpp
     profiles.cpp
     crashlog.cpp
 )

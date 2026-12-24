@@ -54,20 +54,20 @@ struct TowerStatic {
 // tower indices in slot frame numbering: 0 blank, 1 missile, 2 fan, 3 tesla, 4 quake, 5 laser, 6 flamefag, 7 shield, 8 zombie
 const TowerStatic kTower[8] = {
     { 0, "blank", "Empty", 0, {"","",""}, {0,0,0}, {0.f,0.f,0.f}, {0,0,0}, {0.f,0.f,0.f,0.f}, {0.f,0.f,0.f,0.f}, "" },
-    { 1, "missile", "Missile Battery", 6000, {"Missiles","Damage","Fire Rate"}, {GK_SHOTS,GK_DMG,GK_WAIT}, {1.f,0.2f,10.f}, {3000,2000,1600},
-      { 3.f, 0.8f, 50.f, 40.f }, { 7.f, 2.f, 50.f, 140.f }, "Fires homing missile salvos at ground targets." },
-    { 2, "fan", "Fan", 2000, {"Slow","Range",""}, {GK_SPREAD,GK_RAD,0}, {0.01f,5.f,0.f}, {700,1000,0},
-      { 0.04f, 100.f, 2.f, 0.f }, { 0.08f, 130.f, 8.f, 0.f }, "A giant fan slows approaching enemies." },
-    { 3, "tesla", "Tesla Coil", 4000, {"Damage","Range","Fire Rate"}, {GK_DMG,GK_RAD,GK_WAIT}, {2.f,10.f,5.f}, {2000,2000,2000},
+    { 1, "missile", "Missile Turret", 6000, {"Missiles","Damage","Fire Rate"}, {GK_SHOTS,GK_DMG,GK_WAIT}, {1.f,0.2f,10.f}, {3000,2000,1600},
+      { 3.f, 0.8f, 50.f, 40.f }, { 7.f, 2.f, 50.f, 140.f }, "Fires heat seeking missiles that damage\nall units within it's blast radius." },
+    { 2, "fan", "Fan Tower", 2000, {"Slow","Range",""}, {GK_SPREAD,GK_RAD,0}, {0.01f,5.f,0.f}, {700,1000,0},
+      { 0.04f, 100.f, 2.f, 0.f }, { 0.08f, 130.f, 8.f, 0.f }, "This giant fan has a slowing effect that\nwill stop those puny swordsmen right in\ntheir tracks.  LOL!" },
+    { 3, "tesla", "Tesla Tower", 4000, {"Damage","Range","Fire Rate"}, {GK_DMG,GK_RAD,GK_WAIT}, {2.f,10.f,5.f}, {2000,2000,2000},
       { 2.f, 90.f, 60.f, 0.f }, { 10.f, 170.f, 90.f, 0.f }, "Zaps the closest enemy with lightning." },
-    { 4, "quake", "Quake", 2000, {"Fire Rate","",""}, {GK_WAIT,0,0}, {20.f,0.f,0.f}, {500,0,0},
-      { 0.f, 0.f, 0.f, 0.f }, { 140.f, 0.f, 0.f, 0.f }, "Stomps the ground and knocks enemies over." },
-    { 5, "laser", "Laser", 8000, {"Damage","Fire Rate",""}, {GK_DMG,GK_WAIT,0}, {5.f,10.f,0.f}, {5000,2000,0},
-      { 9.f, 85.f, 100.f, 0.f }, { 34.f, 175.f, 160.f, 0.f }, "Long range laser burns through the strongest foe." },
-    { 6, "flamefag", "Flame Trooper", 5000, {"Damage","Range","Fire Rate"}, {GK_DMG,GK_RAD,GK_WAIT}, {0.02f,5.f,1.f}, {1500,1200,2000},
-      { 0.04f, 50.f, 0.f, 0.f }, { 0.14f, 70.f, 5.f, 0.f }, "Sets enemies on fire with a flamethrower." },
-    { 7, "shield", "Shield", 3000, {"Shield","",""}, {GK_DMG,0,0}, {5.f,0.f,0.f}, {1000,0,0},
-      { 20.f, 0.f, 0.f, 0.f }, { 60.f, 0.f, 0.f, 0.f }, "Projects a force field that reduces house damage." },
+    { 4, "quake", "Quake Box", 2000, {"Fire Rate","",""}, {GK_WAIT,0,0}, {20.f,0.f,0.f}, {500,0,0},
+      { 0.f, 0.f, 0.f, 0.f }, { 140.f, 0.f, 0.f, 0.f }, "This beastbox initiates minor tremors\ncausing foot soldiers to fall over and\narmored units to take damage." },
+    { 5, "laser", "Laser Tower", 8000, {"Damage","Fire Rate",""}, {GK_DMG,GK_WAIT,0}, {5.f,10.f,0.f}, {5000,2000,0},
+      { 9.f, 85.f, 100.f, 0.f }, { 34.f, 175.f, 160.f, 0.f }, "The M6 Laser Tower fires a very\npowerful blast of energy at the toughest\nenemy on the screen." },
+    { 6, "flamefag", "Flamer Joe", 5000, {"Damage","Range","Fire Rate"}, {GK_DMG,GK_RAD,GK_WAIT}, {0.02f,5.f,1.f}, {1500,1200,2000},
+      { 0.04f, 50.f, 0.f, 0.f }, { 0.14f, 70.f, 5.f, 0.f }, "Flamer Joe likes to set people on fire." },
+    { 7, "shield", "Shield Generator", 3000, {"Shield","",""}, {GK_DMG,0,0}, {5.f,0.f,0.f}, {1000,0,0},
+      { 20.f, 0.f, 0.f, 0.f }, { 60.f, 0.f, 0.f, 0.f }, "Generates a protective shield that cuts all\ndamage taken by a percentage.\nAh, ah, ah, ah, stayin aliiiiiiiiive." },
 };
 
 struct ClipRange { int start, end; };
@@ -86,8 +86,14 @@ const ClipRange kClips[ET_COUNT][7] = {
     { {1,85}, {1,85}, {85,99}, {86,99}, {1,85}, {1,85}, {0,1} },               // mech
 };
 
-const char* kGunTitles[12] = { "Pistol", "Uzi", "Scar", "Shotgun", "DAO-12", "Flamer", "Para", "Chainsaw", "Grenade Launcher", "Satellite", "Quaker", "Minigun" };
+const char* kGunTitles[12] = { "Desert Eagle", "Uzi", "Scar", "Shotgun", "DAO-12", "Flamer", "Para", "Chainsaw", "Grenade Launcher", "Satellite", "Quaker", "Minigun" };
 const char* kGunOrder[12] = { "pistol", "uzi", "scar", "shotgun", "dao12", "flamer", "para", "chainsaw", "gren", "sat", "quaker", "minigun" };
+// Shelf order and 1733 gunicon frame ids follow the original frame_6 weapon list:
+// pistol, uzi, shotgun, scar, dao12, flamer, para, chainsaw, gren, sat, quaker, minigun.
+const int kGunShelfOrder[12] = { 0, 1, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11 };
+const int kGunFrame[12] = { 1, 2, 4, 3, 5, 6, 7, 10, 9, 11, 12, 8 };
+// Tower frame id in 1733 indexed by internal tower frame 1..7 (shelf button order 1..7).
+const int kTowerFrame[8] = { 0, 15, 17, 16, 18, 19, 20, 21 };
 int GunIndex(const char* n) {
     for (int i = 0; i < 12; ++i) if (std::strcmp(kGunOrder[i], n) == 0) return i;
     return -1;
@@ -262,6 +268,10 @@ void Game::DrawCentered(Shared<Texture> const& t, XY pos, float alpha, float sca
 }
 
 void Game::DrawSpriteFrame(int sid, int frame, XY pos, float alpha, float scale, float rot, RGBA8 col) {
+    DrawSpriteFrameStretch(sid, frame, pos, scale, scale, alpha, rot, col);
+}
+
+void Game::DrawSpriteFrameStretch(int sid, int frame, XY pos, float scx, float scy, float alpha, float rot, RGBA8 col) {
     int idx = -1;
     for (int i = 0; i < int(sizeof(kSpriteIds) / sizeof(kSpriteIds[0])); ++i) if (kSpriteIds[i] == sid) { idx = i; break; }
     if (idx < 0) return;
@@ -271,8 +281,8 @@ void Game::DrawSpriteFrame(int sid, int frame, XY pos, float alpha, float scale,
     if (!t) return;
     col.a = uint8_t(Clamp(col.a * alpha, 0.f, 255.f));
     Frame f(t, 0, 0, d.w, d.h, { d.ax / float(d.w), d.ay / float(d.h) });
-    float scx = scale * uiScaleX_ * d.downscale, scy = scale * uiScaleY_ * d.downscale;
-    Quad().DrawFrame(f, ToScreen(pos), { scx, scy }, rot, 1.f, col);
+    float fx = scx * uiScaleX_ * d.downscale, fy = scy * uiScaleY_ * d.downscale;
+    Quad().DrawFrame(f, ToScreen(pos), { fx, fy }, rot, 1.f, col);
 }
 
 // Bounded texture cache for the frame-2 intro.  Its sprites are sampled at 4x and have
@@ -308,9 +318,9 @@ void Game::DrawSplashFrame(int sid, int frame, XY pos, float alpha, float scale)
     Quad().DrawFrame(f, ToScreen(pos), { scx, scy }, 0.f, 1.f, col);
 }
 
-void Game::DrawEnemyFrame(Enemy const& e, XY pos, float alpha, RGBA8 col) {
+void Game::DrawEnemyFrame(Enemy const& e, XY pos, float alpha, RGBA8 col, float flipX) {
     char const* key = kEnemyTypes[e.type].key;
-    if (e.type == ET_SWORD && gameType_ == 3) key = "sword_sparta";
+    if (e.type == ET_SWORD && gameType_ == 3 && screen_ != Screen::Menu) key = "sword_sparta";
     auto it = enemyAtlas_.find(key);
     if (it == enemyAtlas_.end()) return;
     auto const& a = it->second;
@@ -318,7 +328,7 @@ void Game::DrawEnemyFrame(Enemy const& e, XY pos, float alpha, RGBA8 col) {
     int cx = f % a.cols, cy = f / a.cols;
     col.a = uint8_t(Clamp(col.a * alpha, 0.f, 255.f));
     Frame fr(a.t, cx * a.w, cy * a.h, a.w, a.h, { a.ax / float(a.w), a.ay / float(a.h) });
-    float scx = uiScaleX_ * a.downscale, scy = uiScaleY_ * a.downscale;
+    float scx = flipX * uiScaleX_ * a.downscale, scy = uiScaleY_ * a.downscale;
     Quad().DrawFrame(fr, ToScreen(pos), { scx, scy }, 0.f, 1.f, col);
 }
 
@@ -668,7 +678,98 @@ void Game::EnterMenu() {
     paused_ = false;
     blitz_ = false;
     for (int i = 0; i < 7; ++i) { slots_[i].index = i; slots_[i].x = kSlotPos[i].x; slots_[i].y = kSlotPos[i].y; slots_[i].scale = kSlotScale[i]; }
+    // SWF frame 3: _root.startguys() attaches 10 "sword" clips, the ant sprite replays, and birds loops in the background.
+    // Give every sword its own shuffled 60px spawn lane so men keep coming out of the left edge
+    // right from the first second (a plain uniform draw can leave the whole demo empty for a long time).
+    menuSwords_.assign(10, Enemy{});
+    std::array<int, 10> bands{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+    for (int i = 9; i > 0; --i) std::swap(bands[i], bands[RandInt(0, i + 1)]);
+    for (int i = 0; i < int(menuSwords_.size()); ++i) {
+        menuSwords_[i].type = ET_SWORD;
+        MenuResetSword(menuSwords_[i], bands[i]);
+    }
+    menuGa_ = 0;
+    menuAntTicks_ = 0;
+    menuPrevPage_ = 1;
+    houseFlashT_ = { 0, 0, 0 };
+    if (auto itB = sounds_.find("birds"); itB != sounds_.end() && itB->second) sound.PlayBGM(itB->second, 0.16f);
     SaveGame();
+}
+
+void Game::MenuResetSword(Enemy& e, int band) {
+    // _global.sword2reset: spawn off-screen left, random walk frame, speed and stop line (Tx uses -15).
+    // The 600px spawn range is split into 10 lanes so one sword starts near the screen on every cycle.
+    e = Enemy{};
+    e.type = ET_SWORD;
+    e.menuBand = std::clamp(band, 0, 9);
+    e.x = float(e.menuBand * 60 + RandInt(0, 60)) - 650.f;
+    e.y = 240.f + RandF(0.f, 1.f) * 116.f;
+    e.frame = 1 + RandInt(0, 17);
+    e.maxSpeed = 1.3f + RandF(0.f, 1.f) * 0.5f;
+    e.minSpeed = 0.4f;
+    e.tx = 450.f + (e.y - 240.f) * 0.5f - 15.f;
+    e.health = 2.f;
+    e.speed = e.maxSpeed;
+    e.action = 0;
+    e.clip = 0;
+}
+
+void Game::TickMenuSword(Enemy& e) {
+    // advance the man clip; dead / deadrun end -> respawn (frame 183 handler calls sword2reset)
+    auto r = kClips[ET_SWORD][std::clamp(e.clip, 0, 3)];
+    if (e.frame < r.start || e.frame >= r.end) e.frame = r.start;
+    e.frame++;
+    if (e.frame >= r.end) {
+        if (e.clip == 0 || e.clip == 1) e.frame = r.start;
+        else MenuResetSword(e, e.menuBand);
+    }
+}
+
+void Game::TriggerHouseFlash() {
+    houseFlashT_[RandInt(0, 3)] = 1;
+}
+
+void Game::AdvanceHouseFlashes() {
+    for (int& t : houseFlashT_) {
+        if (t <= 0) continue;
+        t++;
+        if (t > 6) t = 0;
+    }
+}
+
+void Game::TickMenuBattle() {
+    // SWF frame 3 onEnterFrame: walk -> attack at Tx, keep moving, support gun picks the front-most live sword every 51 ticks
+    for (auto& e : menuSwords_) {
+        TickMenuSword(e);
+        if (e.action == 0) {
+            if (e.x > e.tx) { e.action = 1; e.clip = 1; e.frame = kClips[ET_SWORD][1].start; }
+            e.x += e.speed;
+        }
+    }
+    health_ = maxHealth_;
+    menuGa_++;
+    if (menuGa_ > 50) {
+        int highI = 0;
+        float highX = -30.f;
+        for (int i = 0; i < int(menuSwords_.size()); ++i) {
+            auto const& s = menuSwords_[i];
+            float X = s.x + (240.f - s.y) * 0.5f;
+            if (X > highX && s.action != 4) { highI = i; highX = X; }
+        }
+        auto& tgt = menuSwords_[highI];
+        if (tgt.x > 5.f && tgt.health > 0.f) {
+            PlaySound("gunsound", 0.5f);
+            TriggerHouseFlash();
+            tgt.health -= 2.f;
+            if (tgt.health <= 0.f) {
+                bool wasWalk = tgt.action == 0;
+                tgt.action = 4;
+                tgt.clip = wasWalk ? 3 : 2;
+                tgt.frame = kClips[ET_SWORD][tgt.clip].start;
+            }
+        }
+        menuGa_ = 0;
+    }
 }
 
 void Game::StartNewCampaign() {
@@ -816,6 +917,7 @@ void Game::EnterBuy() {
     FindShield();
     buyTowerTab_ = false; buySelIsTower_ = false; buySelSlot_ = -1; buySelGun_ = curGun_; buyDragging_ = false;
     buyHoverUp_ = -1; buyHoverSlot_ = -1;
+    for (int i = 0; i < 12; ++i) { buyBtnScale_[i] = 100.f; buyBtnVel_[i] = 0.f; buyBtnDown_[i] = false; }
     for (int i = 0; i < 7; ++i) { slots_[i].x = kSlotPos[i].x; slots_[i].y = kSlotPos[i].y; slots_[i].scale = kSlotScale[i]; }
     if (gameType_ == 1) { if (day_ >= 5 && day_ <= 30) { /* minigames unlock by day in menu */ } }
 }
@@ -944,6 +1046,7 @@ void Game::Update() {
 
 void Game::Tick() {
     tickCount_++;
+    AdvanceHouseFlashes();
     if (screen_ == Screen::Loading) {
         loadingTicks_++;
         if (KeyPressed(GLFW_KEY_SPACE) || KeyPressed(GLFW_KEY_ENTER) || mousePressed_ || loadingTicks_ > 110) {
@@ -976,6 +1079,11 @@ void Game::Tick() {
 }
 
 void Game::TickMenu() {
+    // live demo keeps running on every page; the mini ant (sprite 1410) replays whenever page 1 is shown again
+    if (menuPage_ == 1 && menuPrevPage_ != 1) menuAntTicks_ = 0;
+    menuPrevPage_ = menuPage_;
+    if (menuPage_ == 1 && menuAntTicks_ < 68) menuAntTicks_++;
+    TickMenuBattle();
     // keyboard shortcuts
     if (menuPage_ == 1) {
         if (KeyPressed(GLFW_KEY_ENTER)) menuPage_ = 2;
@@ -1022,23 +1130,19 @@ void Game::HandleMenuClick() {
             PlaySound("select"); StartNewCampaign(); return;
         }
         if (m.x >= 240 && m.x <= 410 && m.y >= 330 && m.y <= 365) { menuPage_ = 1; PlaySound("select"); return; }
-        // minigame buttons: unlock by campaign progress (day)
-        int unlockDay[7] = { 0, 0, 5, 10, 15, 20, 30 }; // index 2..6
+        // Original minigame buttons are available from the start (minigames[i]=2 in frame_1).
         int order[6] = { 2, 3, 4, 5, 7, 6 };
-        int cy[6] = { 177, 202, 227, 252, 281, 300 };
+        int cy[6] = { 177, 203, 228, 253, 280, 307 };
         for (int k = 0; k < 6; ++k) {
-            if (m.x >= 235 && m.x <= 420 && std::abs(m.y - cy[k]) <= 11) {
+            if (m.x >= 235 && m.x <= 420 && std::abs(m.y - cy[k]) <= 11.5f) {
                 int mg = order[k];
-                int need = (mg == 7) ? 25 : unlockDay[mg];
-                if (day_ >= need) {
-                    PlaySound("select");
-                    if (mg == 2) { gameType_ = 2; day_ = 2; StartMode(2, false); }
-                    else if (mg == 3) { gameType_ = 3; StartMode(3, false); }
-                    else if (mg == 4) { StartMode(4, false); }
-                    else if (mg == 5) { StartMode(5, false); }
-                    else if (mg == 7) { StartMode(7, false); }
-                    else if (mg == 6) { menuPage_ = 5; startAt_ = true; infiniteDay_ = false; blitz_ = false; }
-                } else PlaySound("beep");
+                PlaySound("select");
+                if (mg == 2) { gameType_ = 2; day_ = 2; StartMode(2, true); }
+                else if (mg == 3) { gameType_ = 3; StartMode(3, true); }
+                else if (mg == 4) { StartMode(4, true); }
+                else if (mg == 5) { StartMode(5, true); }
+                else if (mg == 7) { StartMode(7, true); }
+                else if (mg == 6) { menuPage_ = 5; startAt_ = true; infiniteDay_ = false; blitz_ = false; }
                 return;
             }
         }
@@ -1176,6 +1280,7 @@ static void ApplyTowerUpgrade(TowerSlot& s) {
 }
 
 void Game::TickBuy() {
+    bool pressedNow = mousePressed_;
     // pause-like overlays are not used here
     if (KeyPressed(GLFW_KEY_ESCAPE)) { EnterMenu(); return; }
     if (mousePressed_ && MouseIn(610, 360, 645, 393)) {
@@ -1202,15 +1307,15 @@ void Game::TickBuy() {
         static const float bx[4] = { 212.9f, 272.9f, 332.9f, 392.9f };
         static const float by[3] = { 99.85f, 149.85f, 199.85f };
         for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) {
-            if (std::fabs(mouse_.x - bx[c]) < 25.f && std::fabs(mouse_.y - by[r]) < 19.f) btnHit = r * 4 + c + 1;
+            if (std::fabs(mouse_.x - bx[c]) < 25.f && std::fabs(mouse_.y - by[r]) < 18.5f) btnHit = r * 4 + c + 1;
         }
-        btn13 = std::fabs(mouse_.x - 60.4f) < 41.f && std::fabs(mouse_.y - 315.85f) < 31.f;
-        btn14 = std::fabs(mouse_.x - 129.4f) < 41.f && std::fabs(mouse_.y - 322.85f) < 31.f;
+        btn13 = mouse_.x >= 23.f && mouse_.x <= 97.f && mouse_.y >= 287.f && mouse_.y <= 344.f;
+        btn14 = mouse_.x >= 102.f && mouse_.x <= 157.f && mouse_.y >= 301.f && mouse_.y <= 344.f;
         doneHit = mouse_.x >= 18.f && mouse_.x <= 170.f && mouse_.y >= 356.f && mouse_.y <= 390.f;
-        // upgrade rows / buy button within info panel (reference layout: bars x254..348, prices -> x396, button x354..414 y340..366)
+        // upgrade rows / buy button within info panel (live BUY button sits at x363..414, y352..373)
         static const float uy[3] = { 275.f, 296.5f, 317.f };
         for (int u = 0; u < 3; ++u) if (mouse_.x >= 200 && mouse_.x <= 402 && std::fabs(mouse_.y - uy[u]) < 10.f) hitUp = u;
-        upgradeBuyHit = mouse_.x >= 350 && mouse_.x <= 418 && mouse_.y >= 337 && mouse_.y <= 369;
+        upgradeBuyHit = mouse_.x >= 360 && mouse_.x <= 417 && mouse_.y >= 349 && mouse_.y <= 376;
     }
     // left house-service buttons (gunman / repairman / wall / house repair)
     if (!buyDragging_ && mousePressed_ && mouse_.x >= 96.f && mouse_.x <= 156.f && mouse_.y >= 70.f && mouse_.y <= 285.f) {
@@ -1252,7 +1357,7 @@ void Game::TickBuy() {
         bool towers = mouse_.x < 328.f;
         if (buyTowerTab_ != towers) {
             buyTowerTab_ = towers; buySelIsTower_ = false; buySelSlot_ = -1;
-            if (towers) { buySelGun_ = 1; } else { buySelGun_ = curGun_; }
+            if (towers) { buySelGun_ = 0; } else { buySelGun_ = curGun_; }
             PlaySound("select");
         }
         mousePressed_ = false;
@@ -1262,11 +1367,8 @@ void Game::TickBuy() {
         mousePressed_ = false;
         if (!buyTowerTab_) {
             int wi = -1;
-            // weapon grid: order stored in frame_6 weapon list: button index i maps to weapon[i]
-            static int wmap[12] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
-            // source button order in buyscreen: button1..12 are weapons 1..12? Screenshot row1: pistol, uzi, shotgun, scar; row2: dao12, flamer, para, minigun? etc.
-            // The true mapping (weapon1..12 from frame_6): pistol,uzi,shotgun,scar,dao12,flamer,para,chainsaw,gren,sat,quaker,minigun
-            static int orderScreen[12] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+            // weapon grid follows the original frame_6 weapon list (shotgun before scar).
+            static int orderScreen[12] = { 0, 1, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11 };
             wi = orderScreen[btnHit - 1];
             buySelIsTower_ = false; buySelSlot_ = -1; buySelGun_ = wi; gunBuySelWeapon_ = wi;
             if (guns_[wi].have) {
@@ -1285,9 +1387,9 @@ void Game::TickBuy() {
         }
     }
     // loadout buttons
-    if (!buyDragging_ && mousePressed_ && (btn13 || btn14 || ((std::fabs(mouse_.x - 60.4f) < 41.f && std::fabs(mouse_.y - 315.85f) < 31.f) || (std::fabs(mouse_.x - 129.4f) < 41.f && std::fabs(mouse_.y - 322.85f) < 31.f)))) {
+    if (!buyDragging_ && mousePressed_ && (btn13 || btn14)) {
         mousePressed_ = false;
-        bool is14 = (std::fabs(mouse_.x - 129.4f) < 41.f && std::fabs(mouse_.y - 322.85f) < 31.f);
+        bool is14 = btn14;
         int w = is14 ? gun2_ : gun1_;
         if (w < 12 && guns_[w].have) {
             buyDragging_ = true; buyDragHasTower_ = true; buyDragGun_ = w;
@@ -1408,12 +1510,12 @@ void Game::TickBuy() {
                 }
             } else {
                 // weapon payload dropped on gun slots or a tower slot
-                if (btn13 || std::fabs(mouse_.x - 60.4f) < 42.f && std::fabs(mouse_.y - 315.85f) < 32.f) {
+                if (mouse_.x >= 23.f && mouse_.x <= 97.f && mouse_.y >= 287.f && mouse_.y <= 344.f) {
                     int w = buyDragGun_;
                     if (w == gun2_) { gun2_ = gun1_; ammo_[1] = guns_[gun2_].maxAmmo; }
                     gun1_ = w; curGun_ = gun1_; gunOut_ = 1; ammo_[0] = guns_[gun1_].maxAmmo;
                     placed = true; PlaySound("select"); SaveGame();
-                } else if (std::fabs(mouse_.x - 129.4f) < 42.f && std::fabs(mouse_.y - 322.85f) < 32.f) {
+                } else if (mouse_.x >= 102.f && mouse_.x <= 157.f && mouse_.y >= 301.f && mouse_.y <= 344.f) {
                     int w = buyDragGun_;
                     if (!(w == gun1_ && gun2_ == 12)) {
                         if (w == gun1_) { gun1_ = gun2_; curGun_ = gun2_; gunOut_ = 1; ammo_[0] = guns_[gun1_].maxAmmo; }
@@ -1426,6 +1528,17 @@ void Game::TickBuy() {
             }
             if (!(buyTowerTab_ && !placed && buyHoverSlot_ < 0 && false)) { buyDragging_ = false; }
         }
+    }
+    // original shelf hover/press spring (frame_6 onEnterFrame runs at the same 32 Hz tick rate):
+    // hover target 200, held down 160, otherwise 100; velocity carries the overshoot.
+    if (!mouseDown_) { for (int i = 0; i < 12; ++i) buyBtnDown_[i] = false; }
+    else if (pressedNow && btnHit >= 1) buyBtnDown_[btnHit - 1] = true;
+    for (int i = 0; i < 12; ++i) {
+        float ts = 100.f;
+        if (!buyDragging_ && btnHit == i + 1) ts = buyBtnDown_[i] ? 160.f : 200.f;
+        buyBtnVel_[i] += (ts - buyBtnScale_[i]) * 0.7f;
+        buyBtnScale_[i] += buyBtnVel_[i];
+        buyBtnVel_[i] *= 0.3f;
     }
     if (mousePressed_ && !pressOverride_) mousePressed_ = false;
 }
@@ -2290,6 +2403,7 @@ void Game::TickFight() {
             }
             if (best && best->x > 5.f && best->health > 0.f) {
                 PlaySound("gunsound", 0.5f);
+                TriggerHouseFlash();
                 EnemyHit(best->type, best->idx, 2.f);
                 gunmanDmgAmt_ += 2.f;
                 Effect fx; fx.kind = 1; fx.x = best->x; fx.y = best->y; effects_.push_back(fx); // puffblood
@@ -2708,12 +2822,20 @@ void Game::DrawMenu() {
     int p = std::clamp(menuPage_, 1, 6);
     // High-res (4x-sampled) menu: compose the same world sprites as in-game plus the
     // SWF mainmenu symbol 1477 (6 pages, every baked glyph from the 4x export).
-    DrawWorld(0.f, 0.f, 0, 0, true, 0.f, 0.f, 7, false);
+    // SWF frame 3 stacks: world (ground 1061, house + flashes, 3 empty slots) -> swordshit clips -> 1477 page.
+    DrawWorld(0.f, 0.f, 0, 0, true, 0.f, 0.f, 3, false);
+    for (int i = 0; i < int(menuSwords_.size()); ++i) {
+        auto const& e = menuSwords_[i];
+        DrawEnemyFrame(e, { e.x, e.y }, 1.f, { 255, 255, 255, 255 }, moonraker_ ? -1.f : 1.f);
+    }
     DrawSpriteFrame(1477, p - 1, { 322.9f, 200.05f }, 1.f, 1.f);
+    // instance32 inside 1477 page 1: the mini ant animation plays once inside the red square, then holds its last frame
+    if (p == 1) DrawSplashFrame(1410, menuAntTicks_, { 322.65f, 344.45f }, 1.f, 0.3098f);
 
     // difficulty selector (bounds/label boxes measured on live_menu/menu_diff.png)
+    // panel is translucent white (alpha 50) like the SWF menudiff clip, so the live demo shows through it
     {
-        Quad().DrawRoundRect(ToScreen({ 72.5f, 260.f }), { 145.f * uiScaleX_, 170.f * uiScaleY_ }, 14.f * uiScale_, { 124, 118, 111, 255 });
+        Quad().DrawRoundRect(ToScreen({ 72.5f, 260.f }), { 145.f * uiScaleX_, 170.f * uiScaleY_ }, 14.f * uiScale_, { 255, 255, 255, 50 });
         static char const* names[4] = { "EASY", "NORMAL", "HARD", "WHY GOD!?" };
         static const float bx[4] = { 12.5f, 11.5f, 11.5f, 13.f };
         static const float by[4] = { 191.f, 228.f, 265.f, 302.f };
@@ -2726,17 +2848,14 @@ void Game::DrawMenu() {
     }
 
     if (menuPage_ == 2) {
-        // campaign progress / minigame locks
-        int order[6] = { 2, 3, 5, 4, 7, 6 };
-        int need[6] = { 5, 10, 20, 15, 25, 30 };
-        float cy[6] = { 176.f, 201.5f, 226.5f, 252.f, 279.f, 306.f };
+        // Original 1477 page 2 starts with every minigame unlocked (minigames[i]=2):
+        // draw the frame-2 active labels of the mini button clips over the cleaned page.
+        static const int miniSid[6] = { 1420, 1423, 1427, 1430, 1437, 1433 }; // flag, sparta, zomb, music, jeeppunch, sandbox
+        static const float miniX[6] = { 322.3f, 322.3f, 322.3f, 322.3f, 324.45f, 322.3f };
+        static const float miniY[6] = { 176.8f, 202.6f, 227.6f, 253.4f, 280.1f, 306.9f };
+        static const float miniS[6] = { 0.8f, 0.8f, 0.8f, 0.8f, 1.f, 0.8f };
         for (int k = 0; k < 6; ++k) {
-            bool un = day_ >= need[k];
-            if (un) {
-                static char const* labels[6] = { "Flag Defense", "Sparta", "Music", "Zombies", "JeepPunch", "Fisty" };
-                DrawPanel(240, cy[k] - 10, 170, 20, { 84, 80, 76, 255 }, { 45, 42, 40, 255 });
-                DrawText(labels[k], { 325, cy[k] }, 12, { 255, 230, 170, 255 }, { 0.5f, 0.5f }, true);
-            }
+            DrawSpriteFrame(miniSid[k], 1, { miniX[k], miniY[k] }, 1.f, miniS[k]);
         }
     }
     if (menuPage_ == 3) {
@@ -2814,14 +2933,33 @@ void Game::DrawMenu() {
 
 void Game::DrawWorld(float sunX, float sunY, int groundFrame, int wallFrame, bool showHouse, float shakeX, float shakeY, int slotsToShow, bool showBars) {
     (void)sunX; (void)sunY; (void)showBars;
-    DrawSpriteFrame(1051, 0, { 324.75f + shakeX, 199.75f + shakeY });
-    DrawSpriteFrame(1514, std::clamp(groundFrame, 0, 2), { 324.95f + shakeX, 258.95f + shakeY });
     bool inMenu = (screen_ == Screen::Menu);
+    DrawSpriteFrame(1051, 0, { 324.75f + shakeX, 199.75f + shakeY });
+    // the menu timeline places ground 1061 (intro ground); gameplay uses the 3-state 1514 ground
+    if (inMenu) DrawSpriteFrame(1061, 0, { 324.95f + shakeX, 258.95f + shakeY });
+    else DrawSpriteFrame(1514, std::clamp(groundFrame, 0, 2), { 324.95f + shakeX, 258.95f + shakeY });
     if (gameType_ == 4 && !inMenu) DrawSpriteFrame(1539, 1, { 557.75f + shakeX, 270.10f + shakeY });
-    if (showHouse) DrawSpriteFrame(1223, 0, { 565.6f + shakeX, 270.85f + shakeY });
+    if (showHouse) {
+        // house matrix in the SWF is (0.7612, 1.0): stretched vertically, not uniformly scaled
+        const float kHouseX = 565.6f + shakeX, kHouseY = 270.85f + shakeY;
+        const float kHouseSX = 0.7612f, kHouseSY = 1.0f;
+        DrawSpriteFrameStretch(1223, 0, { kHouseX, kHouseY }, kHouseSX, kHouseSY);
+        // muzzle flashes (sprite 1222): children flash0..2 of the house, frames 2..6 are the visible flash / fade
+        static const float kFlashLX[3] = { -64.65f, -35.85f, -4.3f };
+        static const float kFlashLY[3] = { -43.65f, -13.05f, 24.15f };
+        static const float kFlashS[3] = { 0.8f, 0.9f, 1.0f };
+        for (int i = 0; i < 3; ++i) {
+            int ft = houseFlashT_[i];
+            if (ft < 2 || ft > 6) continue;
+            XY fp{ kHouseX + kFlashLX[i] * kHouseSX, kHouseY + kFlashLY[i] * kHouseSY };
+            DrawSpriteFrameStretch(1222, ft, fp, kFlashS[i] * kHouseSX, kFlashS[i] * kHouseSY);
+        }
+    }
     if (showHouse) DrawSpriteFrame(1232, std::clamp(wallFrame, 0, 5), { 452.45f + shakeX, 240.0f + shakeY });
     for (int i = 0; i < std::min(slotsToShow, 7); ++i) {
         int sf = inMenu ? 0 : slots_[i].frame;
+        // menu init parks twrslot3..6 on their blank ("zombie") frame, so only the front 3 slots are visible
+        if (inMenu && i >= 3) break;
         if (!inMenu && sf == 0 && i >= twrSlots_) break;
         float sc = inMenu ? kSlotScale[i] : slots_[i].scale;
         if (i == buyHoverSlot_ && screen_ == Screen::Buy && !buyDragging_ && sf != 0) sc += 0.07f;
@@ -3124,42 +3262,60 @@ void Game::DrawBuyPanel() {
 
     static const float bx[4] = { 212.9f, 272.9f, 332.9f, 392.9f };
     static const float by[3] = { 99.85f, 149.85f, 199.85f };
-    static int orderScreen[12] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }; // weapons
     static int tmap[12] = { 2, 4, 3, 1, 5, 6, 7, 0, 0, 0, 0, 0 };           // button1..7 -> tower frame ids
-    auto drawIconFit = [&](int iconIdx, XY pos, float maxW, float maxH, float alpha = 1.f) {
-        if (iconIdx < 0 || iconIdx >= 21 || !iconTex_[iconIdx]) return;
-        XY sz = iconTex_[iconIdx]->size;
-        float sc = std::min(maxW / sz.x, maxH / sz.y);
-        DrawCentered(iconTex_[iconIdx], pos, alpha, sc);
+    auto drawTile = [&](XY c, float sc, float alpha) {
+        // 1730 tile uses the 1734 307x222 canvas: its visible center is (-27,+13.5) texture
+        // pixels from the anchor, so shift the draw point by (+6.75,-3.375) stage px at sc=1.
+        RGBA8 col{ 255, 255, 255, 255 };
+        if (alpha < 0.999f) {
+            // textures are premultiplied; premultiply the vertex colour too so the whole
+            // tile fades like the original button clip's _alpha instead of brightening.
+            uint8_t v = uint8_t(std::clamp(alpha * 255.f, 0.f, 255.f));
+            col = { v, v, v, 255 };
+        }
+        DrawSpriteFrame(1730, 0, { c.x + 6.75f * sc, c.y - 3.375f * sc }, alpha, sc, 0.f, col);
     };
-    auto drawRound = [&](XY c, float w, float h, float rad, RGBA8 fill, RGBA8 border) {
-        Quad().DrawRoundRect(ToScreen(c), { w * uiScaleX_, h * uiScaleY_ }, rad * uiScale_, fill, 2.f * uiScale_, border);
+    auto drawGunIcon = [&](int frame, XY c, float sc, float alpha = 1.f) {
+        // 1733 gunicon frames share the same canvas and art center as the tile.
+        RGBA8 col{ 255, 255, 255, 255 };
+        if (alpha < 0.999f) {
+            // premultiplied texture + premultiplied vertex colour for a clean clip fade
+            uint8_t v = uint8_t(std::clamp(alpha * 255.f, 0.f, 255.f));
+            col = { v, v, v, 255 };
+        }
+        DrawSpriteFrame(1733, frame - 1, { c.x + 6.75f * sc, c.y - 3.375f * sc }, alpha, sc, 0.f, col);
     };
-    // cover baked button icons with fresh vector buttons and draw the real current icons
-    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) {
-        int bi = r * 4 + c + 1;
+    // Dynamic shelf buttons, painted back-to-front by current hover scale so an enlarged
+    // cell always covers its neighbours (original swaps it to the highest depth on hover).
+    int drawOrder[12];
+    for (int i = 0; i < 12; ++i) drawOrder[i] = i;
+    std::stable_sort(drawOrder, drawOrder + 12, [&](int a, int b) { return buyBtnScale_[a] < buyBtnScale_[b]; });
+    for (int oi = 0; oi < 12; ++oi) {
+        int bi = drawOrder[oi];
+        int r = bi / 4, c = bi % 4;
         XY cp{ bx[c], by[r] };
-        drawRound(cp, 50.f, 39.f, 7.f, { 138, 138, 138, 255 }, { 72, 72, 72, 255 });
+        float sc = std::max(0.02f, buyBtnScale_[bi] / 100.f);
         if (!buyTowerTab_) {
-            int wi = orderScreen[bi - 1];
-            bool sel = !buySelIsTower_ && buySelGun_ == wi;
-            if (sel) DrawPanel(cp.x - 25, cp.y - 19, 50, 38, { 255, 255, 255, 35 });
-            drawIconFit(wi, cp, 40.f, 28.f, guns_[wi].have ? 1.f : 0.4f);
+            int wi = kGunShelfOrder[bi];
+            bool owned = guns_[wi].have;
+            drawTile(cp, sc, owned ? 1.f : 0.4f);
+            drawGunIcon(kGunFrame[wi], cp, sc, owned ? 1.f : 0.65f);
         } else {
-            int tf = tmap[bi - 1];
+            int tf = tmap[bi];
             if (tf > 0) {
-                int icon = 0;
-                switch (tf) { case 1: icon = 14; break; case 2: icon = 16; break; case 3: icon = 15; break; case 4: icon = 17; break; case 5: icon = 18; break; case 6: icon = 19; break; case 7: icon = 20; break; }
-                if (!buySelIsTower_ && buySelGun_ == tf) DrawPanel(cp.x - 25, cp.y - 19, 50, 38, { 255, 255, 255, 35 });
-                drawIconFit(icon, cp, 42.f, 30.f, money_ >= kTower[tf].cost ? 1.f : 0.45f);
+                bool canBuy = money_ >= kTower[tf].cost;
+                drawTile(cp, sc, canBuy ? 1.f : 0.4f);
+                drawGunIcon(kTowerFrame[tf], cp, sc, canBuy ? 1.f : 0.45f);
+            } else {
+                drawTile(cp, sc, 0.4f);
             }
         }
     }
-    // loadout slots 1 & 2 (vector rounded buttons, high-res at any window scale)
-    drawRound({ 60.4f, 315.85f }, 82.f, 62.f, 10.f, { 138, 138, 138, 255 }, { 58, 58, 58, 255 });
-    drawRound({ 129.4f, 322.85f }, 82.f, 62.f, 10.f, { 138, 138, 138, 255 }, { 58, 58, 58, 255 });
-    drawIconFit(gun1_, { 60.4f, 315.85f }, 68.f, 50.f);
-    if (gun2_ < 12) drawIconFit(gun2_, { 129.4f, 322.85f }, 68.f, 50.f);
+    // loadout slots 1 & 2: exact 1730 tile at original button13 1.46 / button14 1.1 scales
+    drawTile({ 60.4f, 315.85f }, 1.46f, 1.f);
+    if (gun1_ >= 0 && gun1_ < 12) drawGunIcon(kGunFrame[gun1_], { 60.4f, 315.85f }, 1.46f, 1.f);
+    drawTile({ 129.4f, 322.85f }, 1.1f, 1.f);
+    if (gun2_ >= 0 && gun2_ < 12) drawGunIcon(kGunFrame[gun2_], { 129.4f, 322.85f }, 1.1f, 1.f);
 
     // dynamic house prices on the left: keep the 4x baked block/labels/icons from 1777,
     // only cover the baked "$100" placeholder and redraw the current price.
@@ -3189,8 +3345,8 @@ void Game::DrawBuyPanel() {
         DrawTextEx(maxed ? "MAX" : costText, { 396.5f, uy[u] }, 12.2f, { 240, 240, 240, 255 }, { 1.f, 0.5f }, false, 1.01f);
     };
     auto drawInfoButton = [&](char const* label, bool enabled) {
-        DrawPanel(354, 340, 60, 26, enabled ? RGBA8{ 185, 185, 185, 255 } : RGBA8{ 110, 110, 110, 255 }, { 25, 25, 25, 255 });
-        DrawText(label, { 384, 353 }, 15, enabled ? RGBA8{ 20, 20, 20, 255 } : RGBA8{ 80, 80, 80, 255 }, { 0.5f, 0.5f }, true);
+        DrawPanel(363, 352, 52, 22, enabled ? RGBA8{ 88, 90, 89, 255 } : RGBA8{ 66, 68, 68, 255 }, { 20, 22, 22, 255 });
+        DrawText(label, { 389, 363 }, 14, enabled ? RGBA8{ 16, 18, 18, 255 } : RGBA8{ 42, 44, 44, 255 }, { 0.5f, 0.5f }, true);
     };
     bool noInfo = false;
     if (!buyTowerTab_) {
@@ -3202,26 +3358,34 @@ void Game::DrawBuyPanel() {
                 char b[32]; std::snprintf(b, sizeof(b), "$%d", g.cost);
                 DrawTextEx(b, { 414, 254.f }, 20.3f, { 240, 240, 240, 255 }, { 1.f, 0.5f }, false, 0.94f);
                 static char const* desc[12] = {
-                    "A trusty sidearm. Reliable and accurate.",
-                    "Fully automatic. Hold fire to spray.",
-                    "Heavy rifle with high damage and accuracy.",
-                    "Fires a wide spread of pellets.",
-                    "Automatic shotgun. Deadly up close.",
-                    "Sets enemies on fire with a stream of flame.",
+                    "Every game has a starting pistol. You\ncan upgrade it if you want, weirdo, or\nyou could just buy a new gun.",
+                    "A drive-by favorite, the uzi is an\naffordable, fully automatic solution to all\nyour semi-automatic problems.",
+                    "You're standard automatic rifle.\nAccurate and powerful. A step\nabove that cute lil' uzi.",
+                    "Rednecks and zombie slayers agree,\nshotguns are always a good decision.\nDon't forget... shop smart, shop S-Mart.",
+                    "A ballsier, automatic version of the\ncombat shotgun. For when you really\nneed to call down the rain.",
+                    "Perfect for getting rid of termites, hilarious\nWWII reenactments with friends, or even when\nyour son's little league game runs long. The\nflame thrower. Don't leave home without it.",
                     "Powerful machine gun with a huge magazine.",
-                    "Mows down everything within reach.",
-                    "Lobs explosive grenades at the cursor.",
-                    "Calls down a devastating satellite strike.",
-                    "Stomps the ground, hurting and tripping enemies.",
-                    "Spins up to unleash a storm of bullets."
+                    "There's a chainsaw?  Sweet!",
+                    "Perfect for launching grenades.",
+                    "This baby focuses a satellite mounted\nlaser at your feeble enemies and\npromptly deatomizes them.",
+                    "Handheld tele-geo-dynamics manipulating\noscillator generator capable of knocking\ndown troops and damaging vehicles",
+                    "A gun so big it overlaps the buy button."
                 };
-                DrawText(desc[std::clamp(buySelGun_, 0, 11)], { 191, 279 }, 10, { 230, 230, 230, 245 }, { 0.f, 0.5f });
-                DrawText("Every gun can be upgraded in 3 ways.", { 191, 296 }, 10, { 220, 220, 220, 240 }, { 0.f, 0.5f });
-                DrawText("Kill enemies to earn cash for it.", { 191, 310 }, 10, { 220, 220, 220, 240 }, { 0.f, 0.5f });
-                drawIconFit(buySelGun_, { 218, 352 }, 60.f, 32.f);
+                // draw the original copy in its authored line breaks
+                char const* p = desc[std::clamp(buySelGun_, 0, 11)];
+                int line = 0;
+                while (*p && line < 5) {
+                    char lbuf[128]; int n = 0;
+                    while (*p && *p != '\n' && n < 127) lbuf[n++] = *p++;
+                    lbuf[n] = 0;
+                    if (*p == '\n') ++p;
+                    DrawTextEx(lbuf, { 191.f, 278.5f + line * 15.6f }, 11.0f, { 190, 190, 190, 255 }, { 0.f, 0.5f }, true, 1.f);
+                    ++line;
+                }
+                drawGunIcon(kGunFrame[buySelGun_], { 224.f, 351.5f }, 1.66f, 1.f);
                 drawInfoButton("BUY", money_ >= g.cost);
             } else {
-                drawIconFit(buySelGun_, { 219, 351 }, 62.f, 32.f);
+                drawGunIcon(kGunFrame[buySelGun_], { 224.f, 351.5f }, 1.66f, 1.f);
                 auto valOf = [&](int key)->float {
                     switch (key) { case GK_MAXAMMO: return g.maxAmmo; case GK_ACC: return g.acc; case GK_RELOAD: return g.reload; case GK_SHOTS: return g.shots;
                     case GK_DMG: return g.dmg; case GK_SPREAD: return g.spread; case GK_WAIT: return g.wait; case GK_RAD: return g.rad;
@@ -3247,23 +3411,34 @@ void Game::DrawBuyPanel() {
             auto const& td = kTower[tf];
             DrawTextEx(td.title, { 191.f, 254.f }, 20.3f, { 240, 240, 240, 255 }, { 0.f, 0.5f }, false, 0.94f);
             bool selling = buySelIsTower_ && buySelSlot_ >= 0;
+            drawGunIcon(kTowerFrame[std::clamp(tf, 1, 7)], { 224.f, 351.5f }, 1.66f, 1.f);
             if (!selling) {
+                // unowned tower: original shows cost + a short authored description + BUY
                 char b[32]; std::snprintf(b, sizeof(b), "$%d", td.cost);
                 DrawTextEx(b, { 414, 254.f }, 20.3f, { 240, 240, 240, 255 }, { 1.f, 0.5f }, false, 0.94f);
+                char const* p = td.info;
+                int line = 0;
+                while (*p && line < 5) {
+                    char lbuf[128]; int n = 0;
+                    while (*p && *p != '\n' && n < 127) lbuf[n++] = *p++;
+                    lbuf[n] = 0;
+                    if (*p == '\n') ++p;
+                    DrawTextEx(lbuf, { 191.f, 278.5f + line * 15.6f }, 11.0f, { 190, 190, 190, 255 }, { 0.f, 0.5f }, true, 1.f);
+                    ++line;
+                }
+                drawInfoButton("BUY", money_ >= td.cost);
+            } else {
+                for (int u = 0; u < 3; ++u) {
+                    if (td.upKey[u] == 0) continue;
+                    float val = slots_[buySelSlot_].v[u];
+                    float ratio = (td.maxv[u] > td.init[u]) ? (val - td.init[u]) / (td.maxv[u] - td.init[u]) : 0.f;
+                    int uc = slots_[buySelSlot_].upCost[u];
+                    char cb[24]; std::snprintf(cb, sizeof(cb), "$%d", uc);
+                    bool maxed = val >= td.maxv[u] - 0.0001f;
+                    drawUpgradeRow(u, td.upName[u], val, ratio, cb, maxed);
+                }
+                drawInfoButton("SELL", true);
             }
-            int icon = 14 + (tf == 1 ? 0 : tf == 2 ? 2 : tf == 3 ? 1 : tf == 4 ? 3 : tf == 5 ? 4 : tf == 6 ? 5 : 6);
-            drawIconFit(icon, { 219, 351 }, 62.f, 32.f);
-            for (int u = 0; u < 3; ++u) {
-                if (td.upKey[u] == 0) continue;
-                float val = selling ? slots_[buySelSlot_].v[u] : td.init[u];
-                float ratio = (td.maxv[u] > td.init[u]) ? (val - td.init[u]) / (td.maxv[u] - td.init[u]) : 0.f;
-                int uc = selling ? slots_[buySelSlot_].upCost[u] : int(td.upCost[u]);
-                char cb[24]; std::snprintf(cb, sizeof(cb), "$%d", uc);
-                bool maxed = val >= td.maxv[u] - 0.0001f;
-                drawUpgradeRow(u, td.upName[u], val, ratio, cb, maxed);
-            }
-            if (selling) drawInfoButton("SELL", true);
-            else drawInfoButton("BUY", money_ >= td.cost);
         }
     }
     if (noInfo) {
@@ -3273,11 +3448,11 @@ void Game::DrawBuyPanel() {
 
     // dragging icon follows cursor
     if (buyDragging_) {
-        if (!buyTowerTab_) drawIconFit(buyDragGun_, { buyDragX_, buyDragY_ }, 58.f, 40.f, 0.85f);
-        else {
-            int tf = buyDragGun_;
-            int icon = 14 + (tf == 1 ? 0 : tf == 2 ? 2 : tf == 3 ? 1 : tf == 4 ? 3 : tf == 5 ? 4 : tf == 6 ? 5 : 6);
-            drawIconFit(icon, { buyDragX_, buyDragY_ }, 44.f, 38.f, 0.85f);
+        if (!buyTowerTab_) {
+            if (buyDragGun_ >= 0 && buyDragGun_ < 12) drawGunIcon(kGunFrame[buyDragGun_], { buyDragX_, buyDragY_ }, 1.5f, 0.85f);
+        } else {
+            int tf = std::clamp(buyDragGun_, 1, 7);
+            drawGunIcon(kTowerFrame[tf], { buyDragX_, buyDragY_ }, 1.4f, 0.85f);
             if (buyHoverSlot_ >= 0) Quad().DrawRing(ToScreen({ slots_[buyHoverSlot_].x, slots_[buyHoverSlot_].y - 20.f }), 30.f * uiScale_, 0.9f, { 120, 255, 120, 220 }, 2.f * uiScale_);
         }
     }

@@ -49,18 +49,24 @@ void Game::UpdateMission() {
         if (p.kind==Pickup::Key) {
             ++keys;
             RefreshDoors();
+            PlaySfx(sndPickupKey); // PickupKey
         } else if (chest && room.Has(7)) {
             if (std::none_of(gear.begin()+bagStart,gear.begin()+stockStart,[](auto& it){return !it.id;})) {
                 notice="BACKPACK FULL";
                 noticeTicks=150;
                 return false;
             }
+            // TreasureChestBase opens with treasureOpen, then the rare weapon is collected.
+            PlaySfx(sndTreasureOpen);
             AddToBag(GenerateItem(false,true));
+            PlaySfx(sndPickupWeapon);
             notice="RARE WEAPON FOUND";
             noticeTicks=150;
         } else {
+            if (chest) PlaySfx(sndTreasureOpen);
             for (int i=0;i<(chest?10:1);++i)
                 credits+=Roll(20+10*episode,60+40*episode)*(100+Bonus(18))/100;
+            if (!chest) PlaySfx(sndPickup); // CashBase
         }
         collected.emplace(roomX,roomY,p.index);
         dirty=true;
@@ -78,7 +84,8 @@ void Game::UpdateMission() {
             completed=dirty=true;
             currentMission=std::max(currentMission,std::min(10,episode+1));
             screen=RoboScreen::Complete;
-            if (assets.winSound && !headless) PlayAudio(assets.winSound,.45f);
+            // CommWindow plays missionComplete when the level finishes.
+            PlaySfx(sndMissionComplete);
         }
     }
     if (dirty) SaveGame();
@@ -111,23 +118,31 @@ void Game::NextMission() {
 }
 
 void Game::LayoutMap() {
-    auto [left,right]=std::ranges::minmax_element(roomCoords,{},[](XY p){return p.x;});
-    auto [top,bottom]=std::ranges::minmax_element(roomCoords,{},[](XY p){return p.y;});
-    float factor=std::min({1.f,670.f/(39*(right->x-left->x+1)),350.f/(29*(bottom->y-top->y+1))});
-    mapScale={factor,factor};
+    // Original Map.as draws the LevelGrid bitmap unscaled: 39x29 cells centred at (400,344).
+    int minX=999, maxX=-999, minY=999, maxY=-999;
+    for (XY p : roomCoords) {
+        minX=std::min(minX,int(p.x)); maxX=std::max(maxX,int(p.x));
+        minY=std::min(minY,int(p.y)); maxY=std::max(maxY,int(p.y));
+    }
+    if (roomCoords.empty()) { mapCells.clear(); return; }
+    mapGridOrigin={400.f-(maxX-minX+1)*39.f*.5f,344.f-(maxY-minY+1)*29.f*.5f};
     mapCells.clear();
+    mapTeleportCell=-1;
+    mapTeleportProgress=0;
     for (XY p : roomCoords) {
         int x=int(p.x), y=int(p.y);
         auto& room=*FindRoom(x,y);
-        bool here=roomX==x && roomY==y;
-        bool explored=cleared.contains({x,y});
-        bool portal=!here && explored && (room.Has(0) || std::ranges::any_of(room.objects,[](auto& o){return o.type==28;}));
-        XY pos{400+(p.x-(left->x+right->x)*.5f)*39*factor,
-               277+(p.y-(top->y+bottom->y)*.5f)*29*factor};
-        MapCell cell{pos,x,y,portal,explored?assets.mapRoom:assets.mapHidden};
-        if (here) cell.marker=assets.mapHere;
-        else if (portal) cell.marker=room.Has(0)?assets.mapShop:assets.mapPortal;
-        else if (room.Has(3) || room.Has(4)) cell.marker=objectives.contains({x,y})?assets.mapComplete:assets.mapGoal;
+        XY leftTop{mapGridOrigin.x+(x-minX)*39.f,mapGridOrigin.y+(y-minY)*29.f};
+        MapCell cell{};
+        cell.pos={leftTop.x+17.5f,leftTop.y+13.5f};
+        cell.leftTop=leftTop; cell.x=x; cell.y=y;
+        cell.here=roomX==x && roomY==y;
+        cell.visited=visited.contains({x,y});
+        cell.portal=cell.visited && !cell.here;
+        cell.shopPortal=cell.portal && room.Has(0);
+        bool objectiveRoom=room.Has(3)||room.Has(4);
+        cell.goal=objectiveRoom && !objectives.contains({x,y});
+        cell.complete=objectiveRoom && objectives.contains({x,y});
         mapCells.push_back(cell);
     }
 }

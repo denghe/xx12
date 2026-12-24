@@ -196,8 +196,6 @@ void Game::LoadFrontendAssets() {
     assets.storyShip2 = LoadFrame("story_ship_2.png");
     assets.fontTitle = LoadBMFont("TitleItalic.fnt");
     assets.fontChrome = LoadBMFont("SFChromeFenders.fnt");
-    assets.introMusic = LoadSound("introTrack_introTrack_embed.opus", true);
-    assets.textPrint = LoadSound("textPrint_textPrint_embed.opus");
     BuildStageEffects();
 }
 
@@ -252,7 +250,9 @@ void Game::StartStoryScene(int scene, bool playMusic) {
     if (scene == 2) ResetEffects(ship2Fx);
     else if (scene == 3) ResetEffects(ship1Fx);
     AdvanceStoryText(scene, 0);
-    if (playMusic && assets.introMusic && !headless) PlayMusic(assets.introMusic, .3f);
+    StopVoice(textVoice, "textPrint");
+    // Story.as: Sounds.introTrack.play() (music channel, plays once, no fade in).
+    if (playMusic) SetMainMusic(sndIntroTrack, RoboMusicKind::Intro, 0, false);
 }
 
 void Game::StartTitleMenu() {
@@ -284,6 +284,9 @@ void Game::SkipLaunchToTitle() {
     skipHover = false;
     launchAccum = menuAccum = 0.0;
     screen = RoboScreen::Title;
+    // Story skip: Story.introTrackPlay.stop(250) fades the intro track out.
+    StopVoice(textVoice, "textPrint");
+    FadeOutMainMusic(250);
     StartTitleMenu();
     StepMenuTick();
     UpdateMenuHover();
@@ -364,9 +367,11 @@ void Game::StepStoryTick(int scene) {
         for (auto& e : fx) e.Advance();
         if (scene == 2) for (auto& e : ship2Fx) e.Advance();
         if (scene == 3) for (auto& e : ship1Fx) e.Advance();
-        if (storyTicks == 40 && assets.textPrint && !headless) PlayAudio(assets.textPrint, .55f);
+        if (storyTicks == 40) textVoice = PlaySfx(sndTextPrint);
         int chars = std::clamp(int(float(storyTicks - 38) / 1.25f), 0, int(kStorySource[scene - 1].size()));
         if (chars != storyShownChars) AdvanceStoryText(scene, chars);
+        // Typing finished: Story.finishSound() stops the typewriter clip.
+        if (textVoice && chars >= int(kStorySource[scene - 1].size())) StopVoice(textVoice, "textPrint");
     }
 }
 
@@ -374,7 +379,7 @@ void Game::StepMenuTick() {
     ++titleTicks;
     for (auto& e : menuFx) e.Advance();
     notifierX = 976.f + (-400.f) * SquareSquareInterp(0.f, 1.f, float(titleTicks) / 100.f);
-    if (titleTicks == 10 && assets.menuMusic && !headless) PlayMusic(assets.menuMusic, .3f);
+    if (titleTicks == 10) SetMainMusic(sndMenuTrack, RoboMusicKind::Menu, 0, true);
     bool animating = menuAnimTicks < 80;
     if (animating) ++menuAnimTicks;
     if (animating || titleTicks <= 100) RefreshMenuText();
@@ -412,8 +417,10 @@ void Game::SavePrefs() const {
 }
 
 void Game::ApplyPrefs() {
-    SetMusicVolume(musicOn ? .5f : 0.f);
+    // globalMusicVolume / globalSoundVolume are 1 or 0 in the original.
+    SetMusicVolume(musicOn ? 1.f : 0.f);
     SetAudioVolume(soundOn ? 1.f : 0.f);
+    UpdateAudio(0.f);
 }
 
 void Game::GoMenuPage(RoboScreen target) {

@@ -15,6 +15,22 @@ constexpr Upgrade upgrades[]{
     {"EXTRA CASH %","itemmoregold",3,4,20,50}, {"REVENGE","itemrevenge",2,15,100,4},
     {"MAGIC FIND %","itemmagicfind",4,4,10,200}, {"EMERGENCY REPAIR","itemmedkit",0,20,300,2}
 };
+std::string ItemName(Item const& item) {
+    if (!item.Gun()) return upgrades[item.id-16].name;
+    constexpr const char* tiers[]{"LIGHT","MEDIUM","HEAVY"};
+    return std::format("{} {}",tiers[(item.id-1)%3],names[item.Family()]);
+}
+std::string ItemFlavor(Item const& item) {
+    if (!item.Gun()) return std::format("{} +{}",upgrades[item.id-16].name,item.attribute);
+    std::string text;
+    if (item.mods&Item::Pierce) text+="PIERCING, ";
+    if (item.mods&Item::Knockback) text+="KNOCKBACK, ";
+    if (item.mods&Item::Freeze) text+="FREEZE, ";
+    if (item.rapid) text+=std::format("RAPID FIRE +{}%, ",item.rapid);
+    if (item.boost) text+=std::format("SPEED +{}%, ",item.boost);
+    if (!text.empty()) text.resize(text.size()-2);
+    return text.empty()?"NO SPECIAL ABILITIES.":text;
+}
 constexpr xx::RGBA8 gold{255,205,70,255}, white{213,235,255,255};
 constexpr float pi=3.14159265f;
 }
@@ -52,13 +68,31 @@ void Game::LoadInventoryAssets() {
     assets.chest=LoadFrame("treasure.png");
     assets.shuttle=LoadFrame("shuttle.png");
     assets.complete=LoadFrame("mission_complete.png");
-    assets.winSound=LoadSound("missionComplete_missionComplete_embed.opus");
-    assets.pickupSound=LoadSound("invPickup_invPickup_embed.opus");
-    assets.placeSound=LoadSound("invPlace_invPlace_embed.opus");
+    assets.shieldEmpty=LoadFrame("shield_empty.png");
+    assets.xpEmpty=LoadFrame("xp_empty.png");
+    assets.hudCash=LoadFrame("hud_cash.png");
+    assets.hudLevel=LoadFrame("hud_xp_lev.png");
+    assets.healthBacking=LoadFrame("health_backing.png");
+    assets.healthOverlay=LoadFrame("health_overlay.png");
+    assets.shieldLow=LoadFrame("shield_low.png");
+    assets.statsPanel=LoadFrame("character_stats.png");
+    assets.itemDescription=LoadFrame("item_descript.png");
+    assets.itemDescriptionSmall=LoadFrame("item_description_small.png");
+    assets.inventoryTitle=LoadFrame("inventory_text.png");
+    assets.itemSale=LoadFrame("item_sale.png");
+    assets.invSlot=LoadFrame("weaponslot.png");
+    assets.menuTemplate=LoadFrame("menu_button.png");
+    assets.menuTemplateOver=LoadFrame("menu_button_over.png");
+    assets.invButtonGlow=LoadFrame("button_inv_glow.png");
+    assets.mapButtonGlow=LoadFrame("button_map_glow.png");
+    for (int i=0;i<4;++i) assets.mapConn[i]=LoadFrame(std::format("map_con_{}.png",i+1));
+    assets.mapYouAreHere=LoadFrame("youarehere.png");
+    for (int i=0;i<9;++i) {
+        assets.droidFrames[i]=LoadFrame(std::format("droid{:03}.png",i+1));
+        assets.alienFrames[i]=LoadFrame(std::format("alien{:03}.png",i+1));
+    }
     constexpr const char* types[]{"blaster","shotgun","grenade","lazer","pulsegun"};
-    constexpr const char* sounds[]{"shoot","shotgunShoot","grenadeShoot","laserShoot","pulseShoot"};
     for (int f=0;f<5;++f) {
-        assets.fireSounds[f]=LoadSound(std::format("{0}_{0}_embed.opus",sounds[f]));
         for (int j=0;j<3;++j) {
             int id=1+3*f+j;
             assets.icons[id]=LoadFrame(std::format("{}{}.png",types[f],j==0?"":j==1?"_2":"_3"));
@@ -70,11 +104,17 @@ void Game::LoadInventoryAssets() {
         }
     }
     for (int i=0;i<6;++i) assets.icons[16+i]=LoadFrame(std::format("{}.png",upgrades[i].image));
+    LayoutSlots(false);
+}
+
+void Game::LayoutSlots(bool shop) {
     constexpr XY mounts[]{{96,40},{152,40},{27,129},{223,129},{27,200},{69,200},{181,200},{223,200}};
-    for (int i=0;i<bagStart;++i) slotPos[i]={mounts[i].x+97,mounts[i].y+323};
+    XY weapons = shop ? shopWeaponsTopLeft : invWeaponsTopLeft;
+    XY bag = shop ? shopBagTopLeft : invBagTopLeft;
+    for (int i=0;i<bagStart;++i) slotPos[i]={mounts[i].x+weapons.x,mounts[i].y+weapons.y};
     for (int i=0;i<28;++i) {
-        slotPos[bagStart+i]={442.f+i%7*48,120.f+i/7*48};
-        slotPos[stockStart+i]={78.f+i%7*48,120.f+i/7*48};
+        slotPos[bagStart+i]={bag.x+20.f+i%7*invCellStep,bag.y+20.f+i/7*invCellStep};
+        slotPos[stockStart+i]={shopStockTopLeft.x+20.f+i%7*invCellStep,shopStockTopLeft.y+20.f+i/7*invCellStep};
     }
 }
 
@@ -130,6 +170,11 @@ void Game::OpenShop() {
     screen=RoboScreen::Shop;
     dragSlot=hoverSlot=-1;
     notice.clear();
+    uiTicks=0;
+    uiSpeech.clear();
+    LayoutSlots(true);
+    // Shop._open: randomSpeak.sound = Sounds.alienTalk; speak(0).
+    PlayShopVoice(0);
 }
 
 void Game::MoveItem(int from,int to) {
@@ -138,26 +183,45 @@ void Game::MoveItem(int from,int to) {
     if ((buy || sell) && (screen!=RoboScreen::Shop || buy==sell)) return;
     auto& item=gear[from];
     auto& target=gear[to];
+    auto fail=[&](std::string message) {
+        notice=message;
+        SetHudSpeech(notice);
+    };
     auto fits=[&](int slot,Item const& it) {
         if (slot>=bagStart || !it.id) return true;
-        if ((slot<4)!=it.Gun()) { notice=slot<4?"WEAPONS ONLY":"UPGRADES ONLY"; return false; }
-        if (it.Required()>level) { notice=std::format("REQUIRES LEVEL {}",it.Required()); return false; }
+        if ((slot<4)!=it.Gun()) { fail(slot<4?"WEAPONS ONLY":"UPGRADES ONLY"); return false; }
+        if (it.Required()>level) {
+            fail(std::format("REQUIRES LEVEL {}",it.Required()));
+            // Inventory.doNoEquip -> speak(3) (only the shop has a voice for it).
+            if (screen==RoboScreen::Shop) PlayShopVoice(3);
+            return false;
+        }
         return true;
     };
-    if (buy && target.id) { notice="CHOOSE AN EMPTY SLOT"; return; }
+    if (buy && target.id) { fail("CHOOSE AN EMPTY SLOT"); return; }
     if (!fits(to,item) || (!sell && !fits(from,target))) return;
     int price=item.Value()*(buy?7:1);
-    if (buy && credits<price) { notice="INSUFFICIENT CASH"; return; }
+    if (buy && credits<price) { fail("INSUFFICIENT CASH"); PlayShopVoice(3); return; }
     if (sell) {
         credits+=price;
+        auto name=ItemName(item);
         item={};
         notice=std::format("SOLD   +${}",price);
+        SetHudSpeech(std::format("YOU SOLD A {} FOR ${}.",name,price));
+        PlayShopVoice(2);
     } else {
         if (buy) credits-=price;
+        auto name=ItemName(item);
         std::swap(item,target);
         notice=buy?std::format("PURCHASED   -${}",price):"";
+        if (buy) {
+            SetHudSpeech(std::format("YOU BOUGHT A {} FOR ${}.",name,price));
+            PlayShopVoice(1);
+        } else uiSpeech.clear();
     }
-    if (assets.placeSound && !headless) PlayAudio(assets.placeSound,.25f);
+    // InventorySlot.doSwap plays the target slot placeSound: equipment slots use
+    // invPlace, bag / shop slots (createSlots default) use invPickup.
+    if (!sell) PlaySfx(to<bagStart ? sndInvPlace : sndInvPickup);
     SaveGame();
 }
 
@@ -169,30 +233,24 @@ void Game::QuickEquip(int family) {
 }
 
 void Game::UpdateInventory(bool click) {
-    if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_I].Once() ||
-        (click && HitButton({691,520},{132,38}))) {
-        dragSlot=hoverSlot=-1;
-        if (std::none_of(gear.begin(),gear.begin()+4,[](auto& it){return it.Gun();})) {
-            if (credits<500 && std::none_of(gear.begin()+bagStart,gear.begin()+stockStart,[](auto& it){return it.Gun();})) {
-                credits=0;
-                gear[0]=gear[1]=Item{1};
-                notice="BACKUP WEAPONS GRANTED";
-                SaveGame();
-            } else notice="NO WEAPON EQUIPPED";
-            noticeTicks=200;
-        }
-        screen=RoboScreen::Game;
+    bool shop=screen==RoboScreen::Shop;
+    bool closeKey=keyboard[GLFW_KEY_ESCAPE].Once() ||
+        (!shop && (keyboard[GLFW_KEY_I].Once() || keyboard[GLFW_KEY_Q].Once()));
+    if (closeKey || (click && HitButton(hudOkCenter,hudButtonSize))) {
+        CloseInventoryScreen();
         return;
     }
     cursor=WorldToStage(mousePos);
     hoverSlot=-1;
-    for (int i=0;i<(screen==RoboScreen::Shop?slotCount:stockStart);++i)
+    int limit=shop?slotCount:stockStart;
+    for (int i=0;i<limit;++i)
         if (HitButton(slotPos[i],{41,41})) { hoverSlot=i; break; }
     if (click) {
         notice.clear();
         if (hoverSlot>=0 && gear[hoverSlot].id) {
             dragSlot=hoverSlot;
-            if (assets.pickupSound && !headless) PlayAudio(assets.pickupSound,.25f);
+            // InventorySlot.startDrag: Sounds.invPickup.play()
+            PlaySfx(sndInvPickup);
         }
     }
     if (!mousePrev && dragSlot>=0) {
@@ -202,39 +260,7 @@ void Game::UpdateInventory(bool click) {
 }
 
 void Game::RefreshInventory() {
-    bool shop=screen==RoboScreen::Shop;
-    DrawText(labels[8],std::format("{}      LV {:02}      ${}",shop?"SHOP":"INVENTORY",level,credits),
-             {400,43},20,gold,{.5f,.5f});
-    DrawText(labels[9],shop?"FOR SALE":"LOADOUT",{222,82},13,white,{.5f,.5f});
-    DrawText(labels[12],"BACKPACK",{586,82},13,white,{.5f,.5f});
-    DrawText(labels[15],"CLOSE   /   I",{691,520},13,gold,{.5f,.5f});
-    int slot=dragSlot>=0?dragSlot:hoverSlot;
-    std::string detail="HOVER TO INSPECT\nDRAG TO MOVE OR EQUIP";
-    if (slot>=0 && gear[slot].id) {
-        auto& item=gear[slot];
-        detail=item.Description()+std::format("\n{}   ${}",slot>=stockStart?"BUY":shop?"SELL":"VALUE",
-                                             item.Value()*(slot>=stockStart?7:1));
-    }
-    DrawText(labels[7],detail,{430,328},13,white,{0,0});
-    DrawText(labels[6],saveError?"SAVE FAILED":notice,{430,480},13,gold);
-    if (!shop) DrawText(labels[11],"DRAG GUNS TO THE FOUR MOUNTS\nAND UPGRADES TO THE LOWER ROW.\n\nALL MOUNTED GUNS FIRE TOGETHER.\n\nVISIT A SHOP TILE TO TRADE.",{222,192},13,white,{.5f,.5f});
-    else DrawText(labels[11],"DRAG STOCK TO AN EMPTY SLOT TO BUY    /    DRAG YOUR GEAR TO THE SHOP TO SELL",{400,576},11,white,{.5f,.5f});
-}
-
-void Game::DrawInventory() {
-    bool shop=screen==RoboScreen::Shop;
-    DrawRectStage({400,300},{772,594},{4,15,34,251},9,2,{62,135,188,255});
-    DrawFrameStage(assets.chassis,{97,323},{0,0});
-    DrawRectStage({586,425},{354,239},{9,34,54,255},5,1,{46,109,149,255});
-    DrawRectStage({691,520},{132,38},{16,54,79,255},4,1,gold);
-    for (int i=0;i<(shop?slotCount:stockStart);++i) {
-        auto& it=gear[i];
-        DrawRectStage(slotPos[i],{41,41},{5,18,32,229},3,1,
-            i==hoverSlot?gold:it.mods?xx::RGBA8{133,239,153,255}:xx::RGBA8{68,130,170,255});
-        if (it.id && i!=dragSlot) DrawFrameStage(assets.icons[it.id],slotPos[i]);
-    }
-    for (int label : {6,7,8,9,11,12,15}) labels[label].DrawCached();
-    if (dragSlot>=0) DrawFrameStage(assets.icons[gear[dragSlot].id],cursor);
+    // Inventory / Shop paint directly from HUD assets in DrawInventory.
 }
 
 
@@ -296,7 +322,9 @@ void Game::FirePlayer() {
             }
             bullets.push_back(b);
         }
-        if (assets.fireSounds[f] && !headless) PlayAudio(assets.fireSounds[f],.25f);
+        // PlayerBase.doShoot: one fire clip per weapon family.
+        RoboSound* fire[]{&sndShoot,&sndShotgunShoot,&sndGrenadeShoot,&sndLaserShoot,&sndPulseShoot};
+        if (f>=0 && f<5) PlaySfx(*fire[f]);
     }
 }
 
@@ -305,7 +333,13 @@ void Game::HitPlayer(float damage, XY origin) {
     float angle=std::atan2(origin.y-player.y,origin.x-player.x);
     if (std::abs(std::remainder(angle-playerRotation+pi*.5f,pi*2))<pi*.25f)
         damage*=std::max(0.f,1-Bonus(16)*.01f);
+    float before=shield;
     shield-=damage*(episode==8?.9f:episode==9?.8f:1.f)/Capacity();
+    // PlayerBase.handleHit: low / critical shield warnings, throttled to one per second.
+    if (gameTicks-shieldsLastWarnTick>1000) {
+        if (shield<.2f && before>.2f) { shieldsLastWarnTick=gameTicks; PlaySfx(sndShieldsCritical); }
+        else if (shield<.5f && before>.5f) { shieldsLastWarnTick=gameTicks; PlaySfx(sndShieldsLow); }
+    }
 }
 
 bool Game::AddToBag(Item item) {
@@ -320,7 +354,6 @@ bool Game::AddToBag(Item item) {
     notice=item.Description();
     if (auto end=notice.find('\n');end!=std::string::npos) notice.resize(end);
     noticeTicks=150;
-    if (assets.placeSound && !headless) PlayAudio(assets.placeSound,.25f);
     return true;
 }
 
@@ -362,9 +395,19 @@ bool Game::CollectLoot() {
     return std::erase_if(drops,[&](auto& drop){
         if (drop.x!=roomX || drop.y!=roomY || std::hypot(player.x-drop.pos.x,player.y-drop.pos.y)>=30) return false;
         auto& it=drop.item;
-        if (it.id>0) return AddToBag(it);
-        if (!it.id) credits+=it.attribute*(100+Bonus(18))/100;
-        else shield=std::min(1.f,shield+.05f);
+        if (it.id>0) {
+            if (!AddToBag(it)) return false;
+            // PickupWeapon / PickupItem collect sounds.
+            PlaySfx(it.Gun()?sndPickupWeapon:sndPickupItem);
+            return true;
+        }
+        if (!it.id) {
+            credits+=it.attribute*(100+Bonus(18))/100;
+            PlaySfx(sndPickup); // CashBase
+        } else {
+            shield=std::min(1.f,shield+.05f);
+            PlaySfx(sndShieldPickup); // ShieldPickup
+        }
         return true;
     })!=0;
 }

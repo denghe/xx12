@@ -121,6 +121,7 @@ void Game::StartMission(int mission) {
     }
     teleportDelta = -80;
     StartCommWindow();
+    DuckMainMusic();
     SaveGame();
 }
 
@@ -293,12 +294,23 @@ void Game::LoadSave() {
     if (legacy && legacyWeapon) QuickEquip(legacyWeapon);
     if (std::none_of(gear.begin(),gear.begin()+stockStart,[](auto& it){ return it.Gun(); }))
         gear[0]=gear[1]=Item{1};
+    // Original levelgrid keeps "Explored" across save/load; cleared rooms were explored,
+    // so seed the runtime visited set (map tiles, connectors and teleport targets).
+    for (auto const& room : cleared) visited.insert(room);
 }
 
 void Game::LeaveGame() {
     SaveGame();
     if (saveError) return;
     started = false;
+    StopCommVoice();
+    StopVoice(shopVoice, "alienTalk");
+    StopVoice(expVoice, "experienceTick");
+    StopVoice(cavernHandle, "cavern");
+    StopVoice(inventoryTextVoice, "textPrintRobot");
+    StopPropAmbient();
+    // Back in the MainMenu scene: GameSoundScene.setBackgroundMusic(menuTrack, 0).
+    SetMainMusic(sndMenuTrack, RoboMusicKind::Menu, 0, true);
     screen = RoboScreen::SaveSlots;
     menuFromPage = menuToPage = 3;
     menuAnimTicks = 0;

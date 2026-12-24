@@ -197,6 +197,49 @@ for name, wrap, man, M, T, variant in ENEMIES:
     enemy_meta[name] = dict(w=nw * ss, h=nh * ss, cols=cols, rows=rows, count=n, ax=ax * ss, ay=ay * ss, downscale=1.0 / ss)
     print('enemy', name, enemy_meta[name], flush=True)
 
+# ---------------- composed 4x sprites (children re-assembled from shape exports) ----------------
+def shape_anchor4(cid):
+    """Registration point (4x px) of a single-shape FFDec export in sprites4x/<cid>.png."""
+    im = Image.open(os.path.join(PNG4, f'{cid}.png'))
+    txt = open(os.path.join(SVG4, f'{cid}.svg'), encoding='utf-8').read(600)
+    m = re.search(r'height="([0-9.]+)px" width="([0-9.]+)px"', txt)
+    g = re.search(r'<g transform="matrix\(([^)]+)\)"', txt)
+    sw, sh = float(m.group(2)), float(m.group(1))
+    vals = [float(v) for v in g.group(1).split(',')]
+    return vals[4] + (im.width - sw) / 2.0, vals[5] + (im.height - sh) / 2.0
+
+def compose_sprite_layers(sid, canvas_png, layers):
+    """Re-assemble a sprite from its shape children: [(cid, sx, sy, tx, ty[, alpha]), ...] in parent local space."""
+    pax, pay = anchor4_of(sid, canvas_png)
+    W, H = Image.open(canvas_png).size
+    out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    for lay in layers:
+        cid, sx, sy, tx, ty = lay[:5]
+        la = lay[5] if len(lay) > 5 else 1.0
+        ax, ay = shape_anchor4(cid)
+        im = Image.open(os.path.join(PNG4, f'{cid}.png')).convert('RGBA')
+        if la < 1.0:
+            # The SWF applies the parent clip's alpha to the baked shadow shape; FFDec
+            # exports that shape opaque, so restore its translucency here.
+            arr = np.asarray(im).astype(np.float32)
+            arr[:, :, 3] *= la
+            im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), 'RGBA')
+        nw, nh = max(1, int(round(im.width * sx))), max(1, int(round(im.height * sy)))
+        s = im.resize((nw, nh), Image.LANCZOS) if (nw, nh) != im.size else im
+        layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        layer.paste(s, (int(round(pax + 4.0 * tx - sx * ax)), int(round(pay + 4.0 * ty - sy * ay))))
+        out = Image.alpha_composite(out, layer)
+    return out
+
+COMPOSED = {
+    # 1223 house: same layers as the SWF, minus the flash0..2 sub-clips (sprite 1222) which FFDec bakes into its frame.
+    # Shape 1063 is the ground shadow: raw sprite 1223 has it at alpha 45/255, while the FFDec shape PNG is opaque.
+    1223: [(1063, 1.0, 0.3414, 153.95, 103.3, 45.0 / 255.0), (1221, 1.0, 1.0, 0.0, 0.0), (1066, 1.0, 1.0, 17.7, 19.75),
+           (1067, 0.7681, 0.7681, -46.15, -46.3), (1068, 0.875, 0.875, -15.45, -15.95)],
+    # 1051 background without the sun child (1047): the menu sets bkg.sun._alpha = 0, so rays/disc must not be baked in
+    1051: [(1042, 1.0, 1.0, 0.0, -300.0), (1049, 1.0, 1.0, -1.6, -125.9)],
+}
+
 # ---------------- static sprites copied for runtime ----------------
 STATIC = [
     (1051, 1), (1514, 3), (1223, 1), (1232, 6), (1299, 9), (1539, 2),
@@ -211,6 +254,12 @@ STATIC = [
     (662, 65), (467, 1), (469, 1), (471, 1), (473, 1), (475, 1), (477, 1), (675, 1), (587, 1),
     # frame 2 intro after clicking PLAY: ground, STORM logo fade, house wrapper, Kongregate ants logo (4x)
     (1061, 1), (1127, 27), (1094, 18), (1093, 138),
+    # main-menu live bits: muzzle flash sprite (1222) and the mini ant animation (1410) shown in the red square
+    (1222, 8), (1410, 69),
+    # shop shelf icons (1733 has 12 gun frames + 2 empty + 7 tower frames)
+    (1733, 21),
+    # main-menu page 2 minigame buttons: frame 1 locked, frame 2 active label (1477 instance transforms)
+    (1420, 2), (1423, 2), (1427, 2), (1430, 2), (1433, 2), (1437, 2),
 ]
 static_meta = {}
 for sid, n in STATIC:
@@ -222,7 +271,10 @@ for sid, n in STATIC:
             pw, ph = Image.open(fs[0]).size
             for i, p in enumerate(fs):
                 dst = os.path.join(SPR, f's{sid}_{i}.png')
-                shutil.copyfile(p, dst)
+                if sid in COMPOSED:
+                    compose_sprite_layers(sid, p, COMPOSED[sid]).save(dst)
+                else:
+                    shutil.copyfile(p, dst)
                 if sid == 245:
                     # FFDec exports the blurred puffdust bitmap on an opaque black background;
                     # un-premultiply luminance into a soft alpha cloud (beige RGB on transparent).
@@ -249,6 +301,45 @@ for sid, n in STATIC:
         print('skip static', sid, e); continue
     static_meta[str(sid)] = dict(w=pw, h=ph, count=len(fs), ax=ax, ay=ay, downscale=(0.25 if fs4 else 1.0))
     print('static', sid, static_meta[str(sid)], '4x' if fs4 else '1x')
+
+# ---------------- shop panel cleanup ----------------
+# 1734 carries a baked pistol icon; erase only the inner fill so it becomes the reusable
+# clean shelf tile (1730) while keeping the original rounded border and its alpha.
+tile4 = Image.open(os.path.join(SPR, 's1734_0.png')).convert('RGBA')
+tarr = np.asarray(tile4).copy()
+tarr[70:180, 50:205] = (50, 53, 53, 199)
+Image.fromarray(tarr, 'RGBA').save(os.path.join(SPR, 's1730_0.png'))
+static_meta['1730'] = dict(w=307, h=222, count=1, ax=153.5, ay=111.0, downscale=0.25)
+
+# 1777 bakes a placeholder pistol into every shelf cell and both loadout boxes; clear those
+# regions to the panel fill so runtime draws the real tiles / icons / hover scales.
+p1777 = Image.open(os.path.join(SPR, 's1777_0.png')).convert('RGBA')
+a1777 = np.asarray(p1777).copy()
+def _tp1777(x, y):
+    return int(round(976.1 + (x - 221.85) * 4)), int(round(809.9 + (y - 216.45) * 4))
+def _clean1777(x0, y0, x1, y1):
+    px0, py0 = _tp1777(x0, y0)
+    px1, py1 = _tp1777(x1, y1)
+    a1777[max(0, py0):py1, max(0, px0):px1] = (106, 106, 106, 206)
+for _r in range(3):
+    for _c in range(4):
+        _cx = [212.9, 272.9, 332.9, 392.9][_c]
+        _cy = [99.85, 149.85, 199.85][_r]
+        _clean1777(_cx - 27, _cy - 21, _cx + 27, _cy + 21)
+_clean1777(21, 285, 99, 346)
+_clean1777(98, 298, 161, 347)
+Image.fromarray(a1777, 'RGBA').save(os.path.join(SPR, 's1777_0.png'))
+
+# 1477 page 2 bakes the minigame buttons in their frame-1 "LOCKED" state. The SWF starts
+# every minigame unlocked (minigames[i]=2 -> button gotoAndStop(2) black active label), so
+# clear the baked LOCKED rows to the translucent white panel fill and let runtime overlay
+# the exported frame-2 mini button sprites (1420/1423/1427/1430/1433/1437).
+p1477 = Image.open(os.path.join(SPR, 's1477_1.png')).convert('RGBA')
+a1477 = np.asarray(p1477).copy()
+for _cy in (176.0, 201.6, 226.6, 252.4, 279.0, 306.9):
+    _py = int(round(804.4 + (_cy - 200.05) * 4.0))
+    a1477[max(0, _py - 48):_py + 48, 990:1254] = (255, 255, 255, 124)
+Image.fromarray(a1477, 'RGBA').save(os.path.join(SPR, 's1477_1.png'))
 
 # ---------------- menu pages from live captures ----------------
 menu_src = os.path.join(EXP, 'live_menu')

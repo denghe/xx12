@@ -187,6 +187,7 @@ void Game::LoadGraphicsAssets() {
     if (startupProbe.find("menu-only") != std::string::npos) return;
     LoadCombatAssets();
     LoadInventoryAssets();
+    LoadSoundBank();
     for (int i=0;i<6;++i) assets.playerHead[i]=LoadFrame(std::format("player_head{:03}.png",i+1));
     for (int i=0;i<20;++i) assets.playerLegs[i]=LoadFrame(std::format("player_legs{:03}.png",i+1));
     assets.riot=LoadFrame("riotshield.png");
@@ -196,7 +197,6 @@ void Game::LoadGraphicsAssets() {
     assets.levelStar2=LoadFrame("levelup_star2.png");
     assets.uncommonGlow=LoadFrame("uncommon_glow.png");
     assets.rareGlow=LoadFrame("rare_glow.png");
-    assets.levelSound=LoadSound("levelUp_levelUp_embed.opus");
     assets.enemyBullet = LoadFrame("gruntbullet.png");
     assets.door = LoadFrame("door001.png");
     assets.invButton = LoadFrame("button_inv.png");
@@ -213,9 +213,6 @@ void Game::LoadGraphicsAssets() {
     assets.mapHidden=LoadFrame("map_room2.png");
     assets.mapShop=LoadFrame("map_teleporter_base.png");
     assets.mapPortal=LoadFrame("map_teleporter.png");
-    assets.explosion = LoadSound("explosion_1_explosion_1_embed.opus");
-    assets.enemyShoot = LoadSound("enemyShoot_enemyShoot_embed.opus");
-    assets.menuMusic = LoadSound("menuTrack_menuTrack_embed.opus", true);
 }
 
 void Game::GfxInit() {
@@ -240,8 +237,10 @@ void Game::GfxInit() {
         StartLaunchFlow();
     } else {
         StartTitleMenu();
-        if (screen != RoboScreen::Title && screen != RoboScreen::Help && screen != RoboScreen::Credits && screen != RoboScreen::SaveSlots &&
-            assets.menuMusic && !headless) PlayMusic(assets.menuMusic, .3f);
+        // Title/menu track is the base "Main" scene music; a direct game launch
+        // (dev/test hook) starts from the same state and ducks it like MainScene.init.
+        SetMainMusic(sndMenuTrack, RoboMusicKind::Menu, 0, true);
+        if (started && screen >= RoboScreen::Game) DuckMainMusic();
     }
     if (!startupProbe.empty()) {
         ProbeStage("layout");
@@ -329,12 +328,9 @@ void Game::RefreshTextLayout() {
 
 void Game::RefreshDynamicText() {
     if (scale <= 0.f) return;
-    if (screen==RoboScreen::Map) {
-        DrawText(labels[6],"MAP DISPLAY",{400,75},22,kGold,{.5f,.5f});
-        DrawText(labels[7],std::format("{}\nKEYS {}    /    CLICK SHOP OR ACTIVE TELEPORTER TO TRAVEL    /    ESC TO CLOSE",ObjectiveText(),keys),
-                 {400,493},13,{210,225,245,255},{.5f,.5f});
-    }
-    if (screen==RoboScreen::Inventory || screen==RoboScreen::Shop) RefreshInventory();
+    // Map / Inventory / Shop / Pause / Help are painted directly from the original
+    // HUDDisplay assets in DrawHudScreen(); the old debug text labels are unused.
+    DrawText(labels[6],"",{0,0},10,{0,0,0,0});
     if (screen==RoboScreen::LevelUp) {
         DrawText(labels[8],std::format("{:02}",level),{601,247},25,kGold,{.5f,.5f});
         DrawText(labels[9],std::format("SHIELDS +{}        DAMAGE +{}%",levelUpShieldCount,levelUpDamageCount),{338,295},14,kGold,{.5f,.5f});
@@ -361,13 +357,6 @@ void Game::RefreshDynamicText() {
         DrawText(labels[12],"PROFILES   /   ESC",{530,390},13,kGold,{.5f,.5f});
     }
     if (screen == RoboScreen::GameOver) labels[11].SetEx(uiDefaults.font, std::format("MISSION FAILED\n\nSCORE {:05d}\nENTER RETRY    ESC PROFILES", score), StageToWorld({ 400, 300 }), 20.f * scale, { 255, 210, 120, 255 }, { .5f, .5f });
-    if (screen==RoboScreen::Game) {
-        auto status=finalWave>0?std::format("INCOMING  {}/10",finalWave/100):roomCleared?"DOORS OPEN":"CLEAR ROOM";
-        DrawText(overlayText,noticeTicks>0?notice:std::format("EPISODE {}  ROOM {},{}   {}",episode+1,roomX,roomY,status),
-                 {430,22},11,{180,210,235,255},{.5f,.5f});
-        DrawText(hudText,std::format("LV {:02d}   SCORE {:05d}   CREDITS {:04d}   KEYS {}",level,score,credits,keys),
-                 {10,10},10,{235,240,255,255},{0,0});
-    }
     if (screen == RoboScreen::SaveSlots && slotsDirty) RefreshSlots();
 }
 
@@ -402,9 +391,23 @@ void Game::ResetGame() {
     level = 1;
     dragSlot=hoverSlot=-1;
     completed=false;
+    StopCommVoice();
+    StopVoice(shopVoice, "alienTalk");
+    StopVoice(textVoice, "textPrint");
+    StopVoice(expVoice, "experienceTick");
+    StopVoice(cavernHandle, "cavern");
+    StopVoice(inventoryTextVoice, "textPrintRobot");
+    StopPropAmbient();
+    roomTraps.clear();
+    inventoryOpenedCount=inventoryTextTicks=expVoiceUntilMs=0;
+    shieldsLastWarnTick=-1000000;
+    hudWasOpen=false;
     objectives.clear();
     collected.clear();
     cleared.clear();
+    visited.clear();
+    inventoryHelp=mapHelp=shopHelp=teleportHelp=false;
+    roomsExplored=0;
     stockTicks=noticeTicks=gameTicks=0;
     tickRemainder=0;
     lastMedkit=-101;
@@ -420,6 +423,7 @@ void Game::ResetGame() {
 void Game::StartCommWindow() {
     auto* room = FindRoom(roomX, roomY);
     if (!room || !room->Has(0)) return;
+    StopCommVoice();
     commWindow = {};
     commWindow.active = true;
     commWindow.textShown = -1;
@@ -432,6 +436,8 @@ void Game::SkipCommWindow() {
     if (!commWindow.active || commWindow.killed) return;
     commWindow.killed = true;
     commWindow.killTicks = 0;
+    // CommWindow skip: chan.stop() immediately cuts the foreman's voice.
+    StopCommVoice();
 }
 
 void Game::StepCommWindow() {
@@ -442,6 +448,8 @@ void Game::StepCommWindow() {
         ++commWindow.killTicks;
         if (commWindow.killTicks > 20) {
             commWindow.active = false;
+            // CommWindow._remove: switch the Main scene music to droneBig (2 s fade in).
+            SetMainMusic(sndDroneBig, RoboMusicKind::Drone, 2000, true);
             if (episode == 0) controlHelp = { true, 0, 0 };
         }
         return;
@@ -449,13 +457,15 @@ void Game::StepCommWindow() {
     ++commWindow.ticks;
     if (commWindow.ticks == 40 && !commWindow.soundStarted) {
         commWindow.soundStarted = true;
-        if (episode >= 0 && episode < 10 && assets.questSounds[episode] && !headless)
-            PlayAudio(assets.questSounds[episode], .35f);
+        // CommWindow._update: Quest.playSpecific(currentEpisode) (or missionComplete on finish).
+        if (episode >= 0 && episode < 10) questVoice = PlaySfx(sndQuest[episode], 0);
     }
     if (commWindow.ticks >= 40)
         commWindow.textShown = std::min(length, std::max(0, (commWindow.ticks - 38) / 5));
     if (commWindow.ticks > 420 + 4 * length) {
         commWindow.active = false;
+        // CommWindow._remove: switch the Main scene music to droneBig (2 s fade in).
+        SetMainMusic(sndDroneBig, RoboMusicKind::Drone, 2000, true);
         if (episode == 0) controlHelp = { true, 0, 0 };
         return;
     }
@@ -575,6 +585,8 @@ void Game::BeginGame() {
     started = true;
     screen = completed?RoboScreen::Complete:RoboScreen::Game;
     runStartTime = time;
+    // MainScene.init: GameSoundScene.forName("Main").volumeTarget = 0.4 while in game.
+    DuckMainMusic();
     SaveGame();
 }
 
@@ -657,20 +669,41 @@ void Game::UpdateScreenInput() {
         return;
     }
     if (screen == RoboScreen::Map) {
-        if (click && roomCleared) for (auto& cell : mapCells) {
-            if (cell.portal && HitButton(cell.pos,{37*mapScale.x,27*mapScale.y})) {
-                EnterRoom(cell.x,cell.y);
-                screen=RoboScreen::Game;
-                CheckLevelUp();
-                return;
+        // Map.as teleport buttons: only while the current room is cleared and no
+        // teleport slide is already running.  OK / M / ESC close the display.
+        if (click && mapTeleportCell<0 && roomCleared && !HitButton(hudOkCenter,hudButtonSize)) {
+            auto stage=WorldToStage(mousePos);
+            for (int i=0;i<int(mapCells.size());++i) {
+                auto& cell=mapCells[i];
+                if (cell.portal && HitButton(cell.pos,{36,28})) {
+                    mapTeleportCell=i;
+                    mapTeleportProgress=0;
+                    return;
+                }
             }
         }
-        if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_M].Once() || keyboard[GLFW_KEY_I].Once() || click) screen = RoboScreen::Game;
+        bool okClick=click && HitButton(hudOkCenter,hudButtonSize);
+        bool closeKey=keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_M].Once() ||
+            keyboard[GLFW_KEY_E].Once() || keyboard[GLFW_KEY_I].Once() || keyboard[GLFW_KEY_Q].Once();
+        if ((okClick || closeKey) && mapTeleportCell<0) {
+            uiSpeech.clear();
+            screen=RoboScreen::Game;
+        }
         return;
     }
     if (screen == RoboScreen::Paused) {
-        if (keyboard[GLFW_KEY_S].Once() || (click && HitButton({400,340},{320,44}))) { LeaveGame(); return; }
-        if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_P].Once() || keyboard[GLFW_KEY_ENTER].Once() || click) screen = RoboScreen::Game;
+        bool overQuit=HitButton(pauseQuitCenter,pauseButtonSize);
+        bool overContinue=HitButton(pauseContinueCenter,pauseButtonSize);
+        if (click && overQuit) { LeaveGame(); return; }
+        if ((click && overContinue) || keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_P].Once()) {
+            screen=RoboScreen::Game;
+            return;
+        }
+        return;
+    }
+    if (screen == RoboScreen::GameHelp) {
+        if ((click && HitButton(helpOkCenter,{150,42})) || keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_ENTER].Once())
+            screen=RoboScreen::Game;
         return;
     }
     if (screen == RoboScreen::GameOver) {
@@ -683,25 +716,15 @@ void Game::UpdateScreenInput() {
         awaitRelease = true;
         return;
     }
-    // Original MainScene mHit boxes use the Layout centers and 0.95-scaled bitmap size:
-    // MAP (686.125, 595.325), INV (731.875, 595.325), MENU (777.625, 595.325), 42.75 x 12.35 each.
-    // MainScene._update only opens Inventory/Map/Pause while !hasCommWindow().
+    // Original MainScene key handler only reacts while !hasCommWindow():
+    // I/Q or INV opens Inventory, M/E or MAP opens Map, P/ESC or MENU opens Pause.
     if (!commWindow.active) {
-        if (click && HitButton({686.125f,595.325f},{42.75f,12.35f})) { screen = RoboScreen::Map; return; }
-        if (click && HitButton({731.875f,595.325f},{42.75f,12.35f})) { if (CollectLoot()) SaveGame(); screen = RoboScreen::Inventory; return; }
-        if (click && HitButton({777.625f,595.325f},{42.75f,12.35f})) { screen = RoboScreen::Paused; return; }
-        if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_P].Once()) { screen = RoboScreen::Paused; return; }
-        if (keyboard[GLFW_KEY_M].Once()) { screen = RoboScreen::Map; return; }
-        if (keyboard[GLFW_KEY_I].Once()) { if (CollectLoot()) SaveGame(); screen = RoboScreen::Inventory; return; }
-    }
-    for (int i=0;i<5;++i) if (keyboard[GLFW_KEY_1+i].Once()) QuickEquip(i);
-    int step=keyboard[GLFW_KEY_Q].Once()?-1:keyboard[GLFW_KEY_E].Once()?1:0;
-    if (step) {
-        int family=gear[0].Family();
-        for (int i=1;i<=4;++i) {
-            QuickEquip((family+step*i+5)%5);
-            if (gear[0].Family()!=family) break;
-        }
+        if (click && HitButton({686.125f,595.325f},{42.75f,12.35f})) { mapHelp=true; EnterHudScreen(RoboScreen::Map); return; }
+        if (click && HitButton({731.875f,595.325f},{42.75f,12.35f})) { inventoryHelp=true; EnterHudScreen(RoboScreen::Inventory); return; }
+        if (click && HitButton({777.625f,595.325f},{42.75f,12.35f})) { EnterHudScreen(RoboScreen::Paused); return; }
+        if (keyboard[GLFW_KEY_ESCAPE].Once() || keyboard[GLFW_KEY_P].Once()) { EnterHudScreen(RoboScreen::Paused); return; }
+        if (keyboard[GLFW_KEY_M].Once() || keyboard[GLFW_KEY_E].Once()) { mapHelp=true; EnterHudScreen(RoboScreen::Map); return; }
+        if (keyboard[GLFW_KEY_I].Once() || keyboard[GLFW_KEY_Q].Once()) { inventoryHelp=true; EnterHudScreen(RoboScreen::Inventory); return; }
     }
 }
 
@@ -751,7 +774,8 @@ void Game::StepGame(Controls input) {
         if (teleportDelta == 1) {
             EmitParticles("Teleport", player, 0.f, int(RoboFxLayer::AbovePlayer));
             EmitParticles("TeleportRing", player, 0.f, int(RoboFxLayer::Player));
-            if (assets.teleportSound && !headless) PlayAudio(assets.teleportSound, .25f);
+            // GameObjectBase._update: Sounds.teleport.play() when teleporting hits offset + 1.
+            PlaySfx(sndTeleport);
         }
     }
     StepCombat(.01f);
@@ -759,12 +783,14 @@ void Game::StepGame(Controls input) {
         for (auto& e : enemies) if (std::hypot(player.x-e.pos.x,player.y-e.pos.y)<200) e.hp-=Bonus(19);
         for (int i=4;i<bagStart;++i) if (gear[i].id==19) gear[i]={};
         effects.push_back({RoboEffect::Kind::Explosion,player,.45f,.45f,400});
+        PlaySfx(sndExplosion); // PlayerBase.doRevenge
     }
     if (shield<.25f && gameTicks-lastMedkit>100) {
         for (int i=4;i<bagStart;++i) if (gear[i].id==21) {
             shield+=gear[i].attribute/Capacity();
             lastMedkit=gameTicks;
             gear[i]={};
+            PlaySfx(sndMedkit); // PlayerBase.medKitParticles
             break;
         }
     }
@@ -774,7 +800,13 @@ void Game::StepGame(Controls input) {
     }
     UpdateExperience();
     shield = std::clamp(shield, 0.f, 1.f);
-    if (shield <= 0.f) { queuedXP=0; screen = RoboScreen::GameOver; SaveGame(); return; }
+    if (shield <= 0.f) {
+        queuedXP=0;
+        PlaySfx(sndExplosion); // PlayerBase.kill
+        screen = RoboScreen::GameOver;
+        SaveGame();
+        return;
+    }
     UpdateMission();
     if (screen==RoboScreen::Complete) CheckLevelUp();
     if (screen!=RoboScreen::Game) return;
@@ -856,6 +888,10 @@ void Game::Update() {
     }
     if (!launchFrame) {
         auto before = screen;
+        if (screen==RoboScreen::Map || screen==RoboScreen::Inventory || screen==RoboScreen::Shop ||
+            screen==RoboScreen::Paused || screen==RoboScreen::GameHelp) ++uiTicks;
+        // First inventory open: stop the robot typewriter loop once its help text is typed.
+        if (inventoryTextVoice && ++inventoryTextTicks>=240) StopVoice(inventoryTextVoice, "textPrintRobot");
         if (screen==RoboScreen::LevelUp) {
             // InventoryScreen.LevelUp._update, one HUD tick per update.
             ++levelUpTicks;
@@ -875,13 +911,32 @@ void Game::Update() {
             tickRemainder-=runTicks*.01;
             for (int i=0;i<runTicks && screen==RoboScreen::Game;++i) UpdateGame(.01f);
         }
+        if (screen==RoboScreen::Map && mapTeleportCell>=0) {
+            ++mapTeleportProgress;
+            if (mapTeleportProgress>=60 && mapTeleportCell<int(mapCells.size())) {
+                auto target=mapCells[mapTeleportCell];
+                mapTeleportCell=-1;
+                mapTeleportProgress=0;
+                screen=RoboScreen::Game;
+                EnterRoom(target.x,target.y);
+                teleportDelta=-80;
+                CheckLevelUp();
+                if (screen==RoboScreen::Game) SaveGame();
+            }
+        }
         if (screen==RoboScreen::Map && before!=screen) LayoutMap();
         if (screen!=before && (screen==RoboScreen::Inventory || screen==RoboScreen::Shop)) {
             dragSlot=hoverSlot=-1;
             noticeTicks=0;
             notice.clear();
         }
+        // HUDDisplay.open / HUDDisplay.kill slide sound whenever a panel toggles.
+        bool hudOpen = screen==RoboScreen::Map || screen==RoboScreen::Inventory || screen==RoboScreen::Shop ||
+            screen==RoboScreen::Paused || screen==RoboScreen::GameHelp;
+        if (hudOpen != hudWasOpen) PlaySfx(sndSlide);
+        hudWasOpen = hudOpen;
     }
+    UpdateAudio(float(delta));
     RefreshDynamicText();
     if (traceInput) {
         TraceState();
@@ -954,6 +1009,8 @@ void Game::Draw() {
         return;
     }
 
+    // World layers, low to high (original GameSceneZOrder):
+    // "" / Background / Floor -> BelowPlayer -> Player -> PlayerHead -> AbovePlayer / AfterAbovePlayer
     DrawCombat();
     for (auto& drop : drops) if (drop.x==roomX && drop.y==roomY) {
         int id=drop.item.id;
@@ -978,49 +1035,47 @@ void Game::Draw() {
         DrawRectStage(p.pos, { 16, 16 }, c, 5.f, 1.f, { 220, 245, 255, 220 });
     }
     float playerAlpha=teleportDelta<50?std::clamp(teleportDelta/50.f,0.f,1.f):1.f;
-    if (playerAlpha>.001f) {
+    auto playerTint=[&]() {
         auto baseTint=playerFlash?xx::RGBA8{255,116,110,255}:xx::RGBA8_White;
         auto fade=[](uint8_t c,float a){ return uint8_t(std::lround(c*a)); };
-        xx::RGBA8 tint{fade(baseTint.r,playerAlpha),fade(baseTint.g,playerAlpha),
+        return xx::RGBA8{fade(baseTint.r,playerAlpha),fade(baseTint.g,playerAlpha),
             fade(baseTint.b,playerAlpha),fade(baseTint.a,playerAlpha)};
+    };
+    // BelowPlayer: riot shield and legs sit below the Player layer (enemies, projectiles, weapons).
+    if (playerAlpha>.001f) {
+        auto tint=playerTint();
         if (Bonus(16)) DrawFrameStage(assets.riot,player,{.5f,.5f},{1,1},tint,bodyRotation);
         DrawFrameStage(assets.playerLegs[stride/3],legPosition,{.5f,.5f},{1,1},tint,legRotation);
-        DrawFrameStage(assets.playerHead[std::min(5,(level-1)/5)],player,{.5f,.5f},{1,1},tint,bodyRotation);
-        // Weapon children are submitted after the player bitmap in the original
-        // Player layer, so their barrels remain visible where they overlap it.
+    }
+    DrawParticleLayer(int(RoboFxLayer::BelowPlayer));
+    // Player layer: enemies, projectiles and the player weapons (PlayerBase.applyOffsetsToWeapons
+    // adds the in-game weapon objects to the "Player" layer, same as enemies).
+    DrawCombatActors();
+    if (playerAlpha>.001f) {
+        auto tint=playerTint();
         for (int i=0;i<4;++i) if (gear[i].Gun())
             DrawFrameStage(assets.guns[gear[i].id],gunPositions[i],{.5f,1},
                 {(i==0 || i==2) ? -1.f : 1.f,1.f},tint,bodyRotation);
     }
+    DrawParticleLayer(int(RoboFxLayer::Player));
+    // PlayerHead: the robot head & shoulders layer is above "Player", so it covers the
+    // inner part of every attached weapon (Player_constructor.LayerName = "PlayerHead").
+    if (playerAlpha>.001f) {
+        auto tint=playerTint();
+        DrawFrameStage(assets.playerHead[std::min(5,(level-1)/5)],player,{.5f,.5f},{1,1},tint,bodyRotation);
+    }
     DrawCombatOverlay();
+    // Text layers: BeforeTextLayer (HUDDisplay backdrop) -> TextLayer (HUD, help, buttons)
+    // -> HUDDisplay panels -> AfterTextLayer (CommWindow, OK buttons) -> AfterAfterTextLayer (map token)
+    DrawHudBackdrop();
+    DrawHudBars();
+    DrawEnemyHealthBar();
     DrawControlHelp();
-    DrawRectStage({ 85, 42 }, { 150, 12 }, { 7, 14, 29, 220 }, 3.f, 1.f, { 50, 130, 180, 200 });
-    DrawRectStage({ 13 + 72.f * shield, 42 }, { 144.f * shield, 5 }, { 54, 175, 255, 235 }, 2.f);
-    DrawRectStage({ 85, 54 }, { 150, 8 }, { 7, 14, 29, 220 }, 2.f);
-    DrawRectStage({ 12 + 72.f * std::clamp(experience / 100.f, 0.f, 1.f), 54 }, { 144.f * std::clamp(experience / 100.f, 0.f, 1.f), 3 }, { 255, 165, 50, 240 }, 1.f);
-    // MainScene.init(): horiz([mapButton, inventoryButton, menuButton], 3,
-    // 800 - 134.25 / 2 - 1, 600 - 15.35 / 2 + 3) using the 0.95-scaled base size of the 45x13
-    // bitmaps.  The SimpleButton upState bitmaps sit at center - int(base / 2), giving
-    // MAP (665.125, 589.325), INV (710.875, 589.325), MENU (756.625, 589.325).  PixelSnapping.AUTO
-    // snaps the unrotated bitmaps to whole stage pixels at 100% zoom.
-    DrawFrameStage(assets.mapButton, { 665.f, 589.f }, { 0.f, 0.f });
-    DrawFrameStage(assets.invButton, { 711.f, 589.f }, { 0.f, 0.f });
-    DrawFrameStage(assets.menuButton, { 757.f, 589.f }, { 0.f, 0.f });
-    hudText.DrawCached();
-    overlayText.DrawCached();
-    if (screen == RoboScreen::Game) DrawCommWindow();
-
-    if (screen == RoboScreen::Map) {
-        DrawRectStage({ 400, 300 }, { 720, 500 }, kPanel, 8.f, 2.f, { 45, 120, 180, 255 });
-        labels[6].DrawCached();
-        for (auto& cell : mapCells) {
-            DrawFrameStage(cell.base,cell.pos,{.5f,.5f},mapScale);
-            if (cell.marker.tex) DrawFrameStage(cell.marker,cell.pos,{.5f,.5f},mapScale);
-        }
-        labels[7].DrawCached();
-    } else if (screen==RoboScreen::Inventory || screen==RoboScreen::Shop) {
-        DrawInventory();
-    } else if (screen==RoboScreen::LevelUp) {
+    DrawHudButtons();
+    if (screen == RoboScreen::Map || screen == RoboScreen::Inventory || screen == RoboScreen::Shop ||
+        screen == RoboScreen::Paused || screen == RoboScreen::GameHelp)
+        DrawHudScreen();
+    if (screen == RoboScreen::LevelUp) {
         DrawRectStage({400,300},{680,302},kPanel,8,2,kGold);
         DrawFrameStage(assets.levelFrame,{367,246});
         DrawFrameStage(assets.levelOK,{400,400});
@@ -1038,15 +1093,13 @@ void Game::Draw() {
         DrawFrameStage(assets.complete,{110,172},{0,0});
         for (float x : {288.f,530.f}) DrawRectStage({x,390},{220,44},{10,48,76,255},5,1,kBlue);
         labels[8].DrawCached(); labels[9].DrawCached(); labels[12].DrawCached();
-        if (saveError) saveErrorLabel.DrawCached();
-    } else if (screen == RoboScreen::Paused) {
-        DrawRectStage({ 400, 300 }, { 330, 180 }, { 0, 0, 0, 205 }, 8.f, 2.f, kGold);
-        labels[10].DrawCached();
-        if (saveError) saveErrorLabel.DrawCached();
     } else if (screen == RoboScreen::GameOver) {
         DrawRectStage({ 400, 300 }, { 390, 220 }, { 0, 0, 0, 220 }, 8.f, 2.f, { 220, 65, 45, 255 });
         labels[11].DrawCached();
     }
+    if (commWindow.active) DrawCommWindow();
+    overlayText.DrawCached();
+    if (saveError) saveErrorLabel.DrawCached();
 }
 
 void Game::VerifyRooms() {
@@ -1083,4 +1136,217 @@ void Game::VerifyRooms() {
     }
     report << "rooms=" << tested << " types=" << types.size() << " attacks=" << attacks.size() << " failures=" << failures << "\n";
     ResetGame();
+}
+
+// ---------------------------------------------------------------------------
+// Audio: mirrors Actionscript Audio.GameSound / GameSoundChannel / GameSoundScene.
+// ---------------------------------------------------------------------------
+
+void Game::LoadSoundBank() {
+    auto add = [this](RoboSound& snd, std::string name, float volume, std::initializer_list<const char*> takes,
+                      int delay = 0, bool looping = false) {
+        snd.name = std::move(name);
+        snd.eqVolume = volume;
+        snd.minDelayMs = delay;
+        snd.clips.clear();
+        for (auto clip : takes)
+            snd.clips.push_back(LoadSound(std::format("{0}_{0}_embed.opus", clip), looping));
+    };
+    // Player weapons (PlayerBase.doShoot -> index by weapon family).
+    add(sndShoot, "shoot", .6f, {"shoot"});
+    add(sndShotgunShoot, "shotgunShoot", .4f, {"shotgunShoot"});
+    add(sndGrenadeShoot, "grenadeShoot", .3f, {"grenadeShoot"});
+    add(sndLaserShoot, "laserShoot", .5f, {"laserShoot"});
+    add(sndPulseShoot, "pulseShoot", .2f, {"pulseShoot"});
+    // Combat feedback.
+    add(sndExplosion, "explosion", .4f, {"explosion_1", "explosion_2", "explosion_3"});
+    add(sndWallHit, "wallHit", .1f, {"wallHit_1", "wallHit_2", "wallHit_3"});
+    add(sndObjectHit, "objectHit", .2f, {"objectHit_1", "objectHit_2", "objectHit_3"});
+    add(sndRocketHit, "rocketHit", .45f, {"rocketHit_1", "rocketHit_2", "rocketHit_3"});
+    add(sndRocketShoot, "rocketShoot", .5f, {"rocketShoot"});
+    add(sndEnemyShoot, "enemyShoot", .2f, {"enemyShoot"});
+    add(sndEnemySpawn, "enemySpawn", 1.f, {"enemySpawn"});
+    add(sndGasTankDestroy, "gasTankDestroy", .4f, {"gasTankDestroy"});
+    add(sndTrap, "trap", 1.f, {"trap"});
+    add(sndDoorOpen, "doorOpen", .6f, {"doorOpen"}, 200);
+    add(sndDoorClose, "doorClose", .4f, {"doorClose"}, 200);
+    add(sndAttack[0], "hulkFire", 1.f, {"hulkFire"});
+    add(sndAttack[11], "turretFire", 1.f, {"turretFire"});
+    add(sndAttack[14], "hoverFire", .1f, {"hoverFire"});
+    add(sndAttack[15], "spiderGunnerFire", .5f, {"spiderGunnerFire"});
+    add(sndAttack[25], "hunterFire", .5f, {"hunterFire"});
+    add(sndAttack[26], "bigTurretFire", .5f, {"bigTurretFire"});
+    add(sndAttack[27], "shooteyGruntFire", 1.f, {"shooteyGruntFire"});
+    add(sndAttack[29], "bigHoverFire", 1.f, {"bigHoverFire"});
+    add(sndAttack[30], "grenadeShoot", .3f, {"grenadeShoot"});
+    add(sndAttack[33], "laserEnemyFire", .5f, {"laserEnemyFire"});
+    add(sndAttack[34], "sleeperFire", 1.f, {"sleeperFire"});
+    add(sndAttack[38], "shieldGunnerFire", 1.f, {"shieldGunnerFire"});
+    // Pickups.
+    add(sndPickup, "pickup", .5f, {"pickup"});
+    add(sndPickupKey, "pickupKey", 1.f, {"pickupKey"});
+    add(sndPickupItem, "pickupItem", 1.f, {"pickupItem"});
+    add(sndPickupWeapon, "pickupWeapon", .3f, {"pickupWeapon"});
+    add(sndShieldPickup, "shieldPickup", 1.f, {"shieldPickup"});
+    add(sndTreasureOpen, "treasureOpen", 1.f, {"treasureOpen"});
+    // UI / player status.
+    add(sndInvPickup, "invPickup", 1.f, {"invPickup"});
+    add(sndInvPlace, "invPlace", .7f, {"invPlace"});
+    add(sndSlide, "slide", .6f, {"slide"});
+    add(sndLevelUp, "levelUp", 1.f, {"levelUp"});
+    add(sndMissionComplete, "missionComplete", 1.f, {"missionComplete"});
+    add(sndTeleport, "teleport", 1.f, {"teleport"}, 100);
+    add(sndTextPrint, "textPrint", .6f, {"textPrint"});
+    add(sndTextPrintLoop, "textPrintRobot", .12f, {"textPrint"}, 0, true);
+    add(sndShieldsLow, "shieldsLow", 1.f, {"shieldsLow"});
+    add(sndShieldsCritical, "shieldsCritical", 1.f, {"shieldsCritical"});
+    add(sndMedkit, "medkit", 1.f, {"medkit"});
+    add(sndExperienceTick, "experienceTick", .6f, {"experienceTick"});
+    // Voices.
+    for (int i = 0; i < 10; ++i)
+        add(sndQuest[i], std::format("Quest_{}", i + 1), 1.f, {std::format("Quest_{}", i + 1).c_str()});
+    for (int i = 0; i < 4; ++i)
+        add(sndAlienTalk[i], std::format("alienTalk_{}", i + 1), 1.f, {std::format("alienTalk_{}", i + 1).c_str()});
+    // Floor hazards and animated props (LaserTile / FlameThrowerTile / FloorProp).
+    add(sndLaserBeam, "laserBeam", .7f, {"laserBeam"}, 100);
+    add(sndPlayerLaserHit, "playerLaserHit", .6f, {"playerLaserHit"});
+    add(sndFlameTurretFire, "flameTurretFire", 1.f, {"flameTurretFire"}, 250);
+    for (auto [frame, clip] : std::initializer_list<std::pair<int, const char*>>{
+        {4, "propSounds_5"}, {8, "propSounds_9"}, {12, "propSounds_13"},
+        {13, "propSounds_14"}, {17, "propSounds_18"}, {21, "propSounds_22"}})
+        add(sndPropSounds[frame], clip, .6f, {clip}, 500, true);
+    // Music and ambience (GameSound.isMusic / Sounds.cavern).
+    add(sndIntroTrack, "introTrack", 1.f, {"introTrack"});
+    add(sndMenuTrack, "menuTrack", 1.f, {"menuTrack"}, 0, true);
+    add(sndDroneBig, "droneBig", .4f, {"droneBig_1"}, 0, true);
+    add(sndCavern, "cavern", 1.f, {"cavern"}, 0, true);
+}
+
+RoboSound* Game::AttackSound(int type, bool missile) {
+    if (missile) return &sndRocketShoot;
+    if (type >= 0 && type < int(sndAttack.size()) && sndAttack[type].Ready()) return &sndAttack[type];
+    return &sndEnemyShoot;
+}
+
+void Game::AudioLog(std::string const& event) {
+    if (!traceInput) return;
+    std::ofstream(saveRoot / "audio.log", std::ios::app)
+        << std::format("t={:.2f} tick={} screen={} {}\n", time, gameTicks, int(screen), event);
+}
+
+xx::SoundHandle Game::PlaySfx(RoboSound& snd, int specific) {
+    if (!snd.Ready()) return 0;
+    int nowMs = int(time * 1000.0);
+    if (nowMs - snd.lastPlayedMs < snd.minDelayMs) return 0;
+    snd.lastPlayedMs = nowMs;
+    int index = specific >= 0 ? specific : (snd.clips.size() > 1 ? Roll(0, int(snd.clips.size()) - 1) : 0);
+    if (index < 0 || index >= int(snd.clips.size()) || !snd.clips[index]) return 0;
+    AudioLog(std::format("play {} vol={:.3f}", snd.name, snd.eqVolume));
+    if (headless) return ++fakeAudioHandle;
+    return PlayAudio(snd.clips[index], snd.eqVolume);
+}
+
+void Game::StopVoice(xx::SoundHandle& handle, char const* name) {
+    if (!handle) return;
+    AudioLog(std::format("stop {}", name));
+    if (handle < 0x40000000) sound.Stop(handle);
+    handle = 0;
+}
+
+void Game::SetMainMusic(RoboSound& snd, RoboMusicKind kind, int fadeMs, bool loop) {
+    if (!snd.Ready()) return;
+    auto clip = snd.clips[0];
+    if (musicKind == kind && musicClip == clip && !musicStopping) {
+        // GameSoundScene.setBackgroundMusic on the same track only refreshes the target.
+        musicTarget = 1.f;
+        return;
+    }
+    if (traceInput) AudioLog(std::format("music {} fade={}", snd.name, fadeMs));
+    if (!headless) {
+        PlayMusic(clip, 1.f, 0.f, 1.f, loop);
+        sound.SetBGMVolume(0.f);
+    }
+    musicKind = kind;
+    musicClip = clip;
+    musicEq = snd.eqVolume;
+    musicTarget = 1.f;
+    musicFadeMs = std::max(0, fadeMs);
+    musicFadeElapsedMs = 0;
+    musicStopping = false;
+    musicStopElapsedMs = 0;
+}
+
+void Game::DuckMainMusic() {
+    // MainScene.init: GameSoundScene.forName("Main").volumeTarget = 0.4
+    if (musicKind == RoboMusicKind::Menu) musicTarget = .4f;
+}
+
+void Game::FadeOutMainMusic(int ms) {
+    if (musicKind == RoboMusicKind::None || musicStopping) return;
+    if (traceInput) AudioLog(std::format("music fadeout ms={}", ms));
+    musicStopping = true;
+    musicStopMs = std::max(1, ms);
+    musicStopElapsedMs = 0;
+}
+
+void Game::UpdateAudio(float dt) {
+    if (musicKind == RoboMusicKind::None) return;
+    float gain = musicOn ? 1.f : 0.f;
+    if (musicStopping) {
+        musicStopElapsedMs += int(dt * 1000.f + .5f);
+        float left = 1.f - float(musicStopElapsedMs) / float(musicStopMs);
+        if (left <= 0.f) {
+            if (!headless) sound.StopBGM();
+            AudioLog("music stopped");
+            musicStopping = false;
+            musicKind = RoboMusicKind::None;
+            musicClip = {};
+            musicFadeMs = 0;
+            return;
+        }
+        if (!headless) sound.SetBGMVolume(std::max(0.f, left) * musicEq * musicCurrent * gain);
+        return;
+    }
+    // GameSoundScene.update: volumeCurrent tends 0.01 per tick toward volumeTarget.
+    constexpr float kTendPerSecond = 1.f;
+    if (musicCurrent < musicTarget) musicCurrent = std::min(musicTarget, musicCurrent + kTendPerSecond * dt);
+    else if (musicCurrent > musicTarget) musicCurrent = std::max(musicTarget, musicCurrent - kTendPerSecond * dt);
+    if (musicFadeMs > 0 && musicFadeElapsedMs < musicFadeMs)
+        musicFadeElapsedMs = std::min(musicFadeMs, musicFadeElapsedMs + int(dt * 1000.f + .5f));
+    float fadeIn = musicFadeMs > 0 ? float(musicFadeElapsedMs) / float(musicFadeMs) : 1.f;
+    // fadeIn maps to the channel volume ramp (1.f == full equalization volume while fading).
+    float vol = (musicFadeMs > 0 ? fadeIn : 1.f) * musicCurrent * musicEq * gain;
+    if (!headless) sound.SetBGMVolume(std::max(0.f, vol));
+}
+
+void Game::PlayShopVoice(int index) {
+    StopVoice(shopVoice, "alienTalk");
+    if (index >= 0 && index < int(sndAlienTalk.size())) shopVoice = PlaySfx(sndAlienTalk[index], 0);
+}
+
+void Game::StopCommVoice() {
+    if (questVoice) StopVoice(questVoice, "Quest");
+}
+
+void Game::UpdateCavernAmbient() {
+    // GameLevel._update: small rooms (fewer than 100 floor tiles) loop the cavern ambience.
+    if (tiles.size() < 100) {
+        if (!cavernHandle) cavernHandle = PlaySfx(sndCavern);
+    } else if (cavernHandle) {
+        StopVoice(cavernHandle, "cavern");
+    }
+}
+
+void Game::StartPropAmbient() {
+    // FloorProp._update: the first update loops propSounds_sparse[animFrame] while the prop lives.
+    for (auto& block : blocks) {
+        if (block.frame<0 || block.frame>=int(sndPropSounds.size())) continue;
+        auto& snd=sndPropSounds[block.frame];
+        if (!snd.Ready()) continue;
+        block.ambient=PlaySfx(snd, 0);
+    }
+}
+
+void Game::StopPropAmbient() {
+    for (auto& block : blocks) if (block.ambient) StopVoice(block.ambient, "propSounds");
 }

@@ -154,10 +154,22 @@ void Game::MoveEnemy(RoboEnemy& e,float angle,float distance) {
 
 void Game::UpdateExperience() {
     if (levelPause>0) --levelPause;
+    bool ticking=false;
     if (enemies.empty() && queuedXP>0 && !levelPause) {
         int step=std::min(queuedXP,XPForLevel()/400);
         queuedXP-=step;
         xp+=step;
+        ticking=true;
+    }
+    // PlayerBase.updateExperience: experienceTick loops while XP drains from the queue.
+    if (ticking) {
+        int nowMs=int(time*1000.0);
+        if (!expVoice || nowMs>=expVoiceUntilMs) {
+            expVoice=PlaySfx(sndExperienceTick);
+            expVoiceUntilMs=nowMs+220;
+        }
+    } else if (expVoice) {
+        StopVoice(expVoice,"experienceTick");
     }
     experience=std::min(100.f,100.f*xp/XPForLevel());
 }
@@ -170,7 +182,7 @@ void Game::CheckLevelUp() {
     levelPause=100;
     levelUpTicks=levelUpShieldCount=levelUpDamageCount=0;
     screen=RoboScreen::LevelUp;
-    if (assets.levelSound && !headless) PlayAudio(assets.levelSound,.35f);
+    PlaySfx(sndLevelUp); // PlayerBase: Sounds.levelUp on level up
     SaveGame();
 }
 

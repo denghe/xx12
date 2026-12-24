@@ -359,14 +359,16 @@ def run(exe, root, timeout):
         d.key("I")
         d.click(778,595)
         d.wait("paused 5")
-        d.key(VK_RETURN)
+        d.key(VK_ESCAPE)
         d.wait("game 5")
         d.wait_tp(0)
         d.key("A",.8)
         state = d.wait("game 5 idle 2 4")
         require(336<=int(state[5])<=345, "walked through pit or did not move")
         d.key("P")
-        d.key("S")
+        d.wait("paused 5")
+        time.sleep(0.4)
+        d.click(400.5,303.5)
         d.wait("slots 5 idle")
         require("credits=109" in slots[4].read_text(), "load lost credits")
         d.key(VK_DELETE)
@@ -419,7 +421,9 @@ def run(exe, root, timeout):
         d.wait("game 5 idle 3 -2")
         d.key("P")
         d.wait("paused 5")
-        d.key("S")
+        # PauseMenu MAIN MENU button (measured centre 400.5,303.5); there is no S shortcut in the original.
+        time.sleep(0.4)
+        d.click(400.5,303.5)
         d.wait("slots 5 idle")
     with launch(exe,root,timeout,"--state","game") as d:
         d.wait("game 1 idle 2 3")
@@ -489,38 +493,44 @@ def shop_and_inventory(exe,root,timeout):
         enter_shop(d)
         data,items = read_profile(save)
         require(len(items)==23 and items[0][0]==items[1][0]==1,"starting loadout or stock")
-        d.drag((78,120),(442,120))
+        d.drag((414,184),(414,388))
         require("INSUFFICIENT" in " ".join(d.wait("shop 1 idle drag=-1")),"missing funds warning")
         require(read_profile(save)==(data,items),"unpaid purchase")
     save.write_text("version=2\nname=TRADER\nepisode=0\nroomX=2\nroomY=4\nlevel=6\ncredits=10150\n"
                     "stockTicks=6000\nitem=0 1 0 0 0 0\nitem=1 1 0 0 0 0\nitem=8 15 0 0 0 0\n"
                     "item=36 4 0 0 0 0\nitem=37 17 5 0 0 0\nitem=38 7 0 0 0 0\nitem=39 2 0 2 15 0\n")
-    gun1,gun3,gun4,unit = (193,363),(124,452),(320,452),(124,523)
-    bag1,bag2,bag3 = (442,120),(490,120),(538,120)
+    # Original Shop layout (measured from the SWF): ITEMS FOR SALE 7x3 grid from (394,164),
+    # bag 7x4 grid from (394,368), cell step 42, gun slots (200,347),(256,347),(131,436),(327,436),
+    # upgrade slots (131,507),(173,507),(285,507),(327,507).
+    stock1,stock2,stock3,stock4,emptyStock = (414,184),(456,184),(498,184),(540,184),(414,226)
+    gun1,gun3,gun4,unit = (200,347),(131,436),(327,436),(131,507)
+    bag1,bag2,bag3 = (414,388),(456,388),(498,388)
     with launch(exe,root,timeout,"--state","game") as d:
         enter_shop(d)
         before = read_profile(save)
-        for source,target,error in [((78,120),bag1,"EMPTY SLOT"),(bag1,gun3,"LEVEL 30"),
-                                    ((126,120),gun3,"WEAPONS ONLY"),((78,120),unit,"UPGRADES ONLY"),
-                                    ((78,120),(394,296),""),((78,120),(126,120),"")]:
+        for source,target,error in [(emptyStock,bag1,""),(bag1,gun3,"LEVEL 30"),
+                                    (stock2,gun3,"WEAPONS ONLY"),(stock3,unit,"UPGRADES ONLY"),
+                                    (stock1,(394,296),""),(emptyStock,stock1,"")]:
             d.drag(source,target)
-            state = " ".join(d.wait("shop 1 idle drag=-1"))
+            time.sleep(.25)
+            state = d.trace.read_text().splitlines()[-1]
             require(error in state and read_profile(save)==before,"invalid trade mutated state")
-        d.drag((78,120),bag2)
-        d.drag(bag2,gun3)
-        d.drag((126,120),unit)
-        d.drag((174,120),gun4)
-        d.drag((222,120),bag2)
+        d.drag(stock1,bag2); time.sleep(.2)
+        d.drag(bag2,gun3); time.sleep(.2)
+        d.drag(stock2,unit); time.sleep(.2)
+        d.drag(stock3,gun4); time.sleep(.2)
+        d.drag(stock4,bag2); time.sleep(.3)
         data,items = read_profile(save)
+        # Shop prices are item value x7: 200+300+500+450 (with plugin) -> 10150 exactly spent.
         require(data["credits"]=="0" and [items[i][0] for i in range(5)]==[1,1,4,7,17],"four guns or balance")
         require(not any(i>=36 for i in items),"purchase duplicated stock")
         d.drag(bag2,bag3)
         d.drag(bag3,gun1)
         require(read_profile(save)[1][0]==[2,0,2,15,0],"plugin lost on swap")
-        d.drag(bag3,(78,264))
+        d.drag(bag3,emptyStock)
         data,items = read_profile(save)
         require(data["credits"]=="100" and 10 not in items,"sale")
-        d.click(691,520)
+        d.click(400.5,568.5)
         d.wait("game 1 idle")
         d.key("I")
         d.wait("inventory 1")
@@ -547,7 +557,7 @@ def shop_and_inventory(exe,root,timeout):
         d.wait("game 1 idle 2 3")
         d.key("M")
         d.wait("map 1")
-        d.click(381,408)
+        d.click(379.5,474.5)
         d.wait("game 1 idle 2 4")
         enter_shop(d)
         require(read_profile(save)[1]==items,"teleport changed inventory")
@@ -595,7 +605,7 @@ def pickups(exe,root,timeout):
         d.wait("inventory 1")
         before,items=read_profile(save)
         require("taken" not in before and before["completed"]=="0","full bag consumed chest")
-        d.drag((442,120),(124,452))
+        d.drag((414,390),(138,436))
         d.key("I")
         d.wait("complete 1 idle episode=8 goals=4")
         after,items=read_profile(save)

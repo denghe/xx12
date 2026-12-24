@@ -111,7 +111,7 @@ struct Campaign {
                 int x=a%15+dx[d],y=a/15+dy[d],b=x+15*y;
                 if (x<0 || x>=15 || y<0 || y>=11 || parent[b]>=0 || g.floorGrid[b]=='.') continue;
                 auto block=g.BlockAt(Center(b),14);
-                if (block && block->frame>3 && block->frame!=6 && block->frame!=7 && block->frame!=18) continue;
+                if (block && (block->frame<0 || (block->frame>3 && block->frame!=6 && block->frame!=7 && block->frame!=18))) continue;
                 parent[b]=a;
                 q[tail++]=b;
             }
@@ -141,7 +141,7 @@ struct Campaign {
         for (int i=1;i<n;++i) {
             float t=float(i)/n;
             if (auto b=g.BlockAt({g.player.x+(target.x-g.player.x)*t,g.player.y+(target.y-g.player.y)*t},4))
-                if (b->frame>3 && b->frame!=6 && b->frame!=7 && b->frame!=18) return false;
+                if (b->frame<0 || (b->frame>3 && b->frame!=6 && b->frame!=7 && b->frame!=18)) return false;
         }
         return true;
     }

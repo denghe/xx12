@@ -92,6 +92,24 @@ for layout in range(len(decal_items)):
     lines.append('    {' + ', '.join(entries) + '},')
 lines.append('};')
 
+# Floor-mounted hazards from decalSet: LaserTile (kind 1) and FlameThrowerTile (kind 2).
+lines.append('struct RoomTileTrap { int kind; float x, y, rotation, scaleX, scaleY; };')
+lines.append('inline const std::vector<RoomTileTrap> layoutTraps[] = {')
+for layout in range(len(decal_items)):
+    entries = []
+    for item in decal_items[layout]:
+        kind = item['kind']
+        if kind not in ('LaserTile', 'FlameThrowerTile'):
+            continue
+        p = item['props']
+        entries.append('{%d,%s,%s,%s,%s,%s}' % (
+            1 if kind == 'LaserTile' else 2,
+            fmt(item['x']), fmt(item['y']),
+            fmt(float(p.get('baseRotation', 0))),
+            fmt(float(p.get('baseScaleX', 1))), fmt(float(p.get('baseScaleY', 1)))))
+    lines.append('    {' + ', '.join(entries) + '},')
+lines.append('};')
+
 source = (levels / 'mainGameLevels.as').read_text(encoding='utf-8')
 episodes = re.split(r'if\(param1 == \d+\)\s*\{', source)[1:11]
 counts = []

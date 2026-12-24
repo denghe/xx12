@@ -5,13 +5,23 @@
 #include <set>
 #include <unordered_map>
 
+// Mirrors Audio.GameSound: a named effect with alternate takes, an equalization
+// volume and an optional minimum retrigger delay in milliseconds (100 Hz clock).
+struct RoboSound {
+    std::string name;
+    std::vector<xx::Shared<xx::SoundSource>> clips;
+    float eqVolume{1.f};
+    int minDelayMs{};
+    int lastPlayedMs{-1000000};
+    bool Ready() const { return !clips.empty() && clips[0]; }
+};
+
 struct RoboAssets {
     xx::Frame menu, logo, story1, story2, story3, walls, riot, levelFrame, levelOK, levelOKOver;
     xx::Frame loadingImage, loadingBar, loadingCorner;
     xx::Frame titleButton, titleButtonOver, titleButtonGlow, unlockPanel, unlockButton;
     xx::Frame storyShip1, storyShip2;
     xx::Shared<xx::BMFont> fontTitle, fontChrome;
-    xx::Shared<xx::SoundSource> introMusic, textPrint;
     std::array<std::vector<xx::Frame>, 19> particleSets;
     std::vector<xx::Frame> doorFrames;
     std::array<xx::Frame, 46> decalImages;
@@ -22,30 +32,33 @@ struct RoboAssets {
     xx::Frame respawnOff, respawnOn, decalFree33, decalFree20, pulse01, pulse04, ship, doorMask;
     xx::Frame commWindow, okButton, controlHelp;
     std::array<xx::Frame, 9> foreman;
-    std::array<xx::Shared<xx::SoundSource>, 10> questSounds;
-    std::array<xx::Shared<xx::SoundSource>, 3> wallHitSounds;
     xx::Frame floor, shop, chassis, chest, shuttle, complete, beam, cashDrop, cashSmall, cashHeavy, shieldDrop;
     xx::Frame uncommonGlow, rareGlow, levelStar, levelStar2;
     std::array<xx::Frame,6> playerHead;
     std::array<xx::Frame,20> playerLegs;
-    xx::Shared<xx::SoundSource> levelSound;
     std::array<xx::Frame,22> icons, guns, projectiles;
-    std::array<xx::Shared<xx::SoundSource>,5> fireSounds;
-    xx::Shared<xx::SoundSource> pickupSound, placeSound, winSound, rocketSound;
     std::array<xx::Frame, 17> tiles;
-    std::array<xx::Shared<xx::SoundSource>,39> attackSounds;
-    xx::Shared<xx::SoundSource> spawnSound, gasSound, teleportSound;
     std::array<xx::Frame, 29> props;
+    xx::Frame laserTile, flameTile, redGlow;
     std::array<xx::Frame, 5> pits;
     std::array<std::vector<xx::Frame>, 39> bodies, shots;
     std::vector<xx::Frame> legs, ring, smoke, trail;
     xx::Frame flash, flame, glow, light, turretBase;
     xx::Frame enemyBullet, door, invButton, mapButton, menuButton;
     xx::Frame shield, xp, inventory, controls, mapRoom, mapComplete, mapGoal, mapHere, mapHidden, mapShop, mapPortal;
-    xx::Shared<xx::SoundSource> explosion, enemyShoot, menuMusic;
+    // HUDDisplay screens: original panel art, buttons, map connectors and portraits.
+    xx::Frame shieldEmpty, xpEmpty, hudCash, hudLevel;
+    xx::Frame healthBacking, healthOverlay, shieldLow;
+    xx::Frame statsPanel, itemDescription, itemDescriptionSmall, inventoryTitle, itemSale, invSlot;
+    xx::Frame menuTemplate, menuTemplateOver;
+    xx::Frame invButtonGlow, mapButtonGlow;
+    std::array<xx::Frame, 4> mapConn;
+    xx::Frame mapYouAreHere;
+    std::array<xx::Frame, 9> droidFrames, alienFrames;
 };
 
-enum class RoboScreen { Title, Story, Help, Credits, SaveSlots, EnterName, Missions, Game, Map, Inventory, Paused, GameOver, Shop, Complete, LevelUp };
+// GameHelp is the in-game tutorial popup (original InventoryScreen.Help).
+enum class RoboScreen { Title, Story, Help, Credits, SaveSlots, EnterName, Missions, Game, Map, Inventory, Paused, GameOver, Shop, Complete, LevelUp, GameHelp };
 enum class RoboLaunchStage { None, Loading, Scene, Transition };
 
 struct RoboEnemy {
@@ -83,6 +96,7 @@ struct RoboBullet {
     int item{}, mods{}, ticks{}, beamDuration{};
     XY origin{}, target{}, beamScale{};
     bool missile{}, bounced{};
+    bool staticBeam{}, staticHit{};
 };
 
 // IDs 1..15 are five gun families with three tiers each, 16..21 are upgrades.
@@ -116,6 +130,16 @@ struct Block {
     XY pos, half;
     int frame, hp{6};
     int flash{};
+    xx::SoundHandle ambient{};
+};
+
+// Original decalSet hazards: LaserTile (kind 1) and FlameThrowerTile (kind 2).
+struct RoboTileTrap {
+    int kind{};
+    XY pos{};
+    float rotation{}, scaleX{1.f}, scaleY{1.f};
+    int ticks{}, target{-1};
+    int phaseA{}, phaseB{};
 };
 
 enum class RoboFxLayer : int { Background, Floor, BelowPlayer, Player, AbovePlayer, AfterAbovePlayer };
@@ -210,6 +234,47 @@ struct Game : xx::GameBaseEx {
     static constexpr float cStageH = 600.f;
 
     RoboAssets assets;
+
+    // --- Audio bank (mirrors Actionscript Sounds.as) ------------------------
+    RoboSound sndShoot, sndLaserShoot, sndGrenadeShoot, sndShotgunShoot, sndPulseShoot;
+    RoboSound sndExplosion, sndWallHit, sndObjectHit, sndRocketHit, sndRocketShoot;
+    RoboSound sndEnemyShoot, sndEnemySpawn, sndGasTankDestroy, sndTrap, sndDoorOpen, sndDoorClose;
+    std::array<RoboSound, 39> sndAttack;
+    RoboSound sndPickup, sndPickupKey, sndPickupItem, sndPickupWeapon, sndShieldPickup, sndTreasureOpen;
+    RoboSound sndInvPickup, sndInvPlace, sndSlide;
+    RoboSound sndLevelUp, sndMissionComplete, sndTeleport, sndTextPrint, sndTextPrintLoop;
+    RoboSound sndShieldsLow, sndShieldsCritical, sndMedkit, sndExperienceTick;
+    std::array<RoboSound, 10> sndQuest;
+    std::array<RoboSound, 4> sndAlienTalk;
+    RoboSound sndLaserBeam, sndPlayerLaserHit, sndFlameTurretFire;
+    std::array<RoboSound, 29> sndPropSounds;
+    RoboSound sndIntroTrack, sndMenuTrack, sndDroneBig, sndCavern;
+    // Mirrors GameSoundChannel / GameSoundScene("Main") state.
+    enum class RoboMusicKind { None, Intro, Menu, Drone };
+    RoboMusicKind musicKind{RoboMusicKind::None};
+    xx::Shared<xx::SoundSource> musicClip;
+    float musicEq{1.f}, musicCurrent{1.f}, musicTarget{1.f};
+    int musicFadeMs{}, musicFadeElapsedMs{}, musicStopMs{}, musicStopElapsedMs{};
+    bool musicStopping{};
+    xx::SoundHandle questVoice{}, textVoice{}, shopVoice{}, cavernHandle{}, inventoryTextVoice{}, expVoice{};
+    int inventoryOpenedCount{}, inventoryTextTicks{}, expVoiceUntilMs{}, shieldsLastWarnTick{-1000000};
+    xx::SoundHandle fakeAudioHandle{0x40000000};
+    bool hudWasOpen{};
+    void LoadSoundBank();
+    RoboSound* AttackSound(int type, bool missile);
+    xx::SoundHandle PlaySfx(RoboSound& snd, int specific = -1);
+    void StopVoice(xx::SoundHandle& handle, char const* name);
+    void AudioLog(std::string const& event);
+    void UpdateAudio(float dt);
+    void SetMainMusic(RoboSound& snd, RoboMusicKind kind, int fadeMs, bool loop);
+    void DuckMainMusic();
+    void FadeOutMainMusic(int ms);
+    void PlayShopVoice(int index);
+    void StopCommVoice();
+    void UpdateCavernAmbient();
+    void StepTileTraps();
+    void StartPropAmbient();
+    void StopPropAmbient();
     RoboScreen screen{ RoboScreen::Title };
     RoboScreen previousScreen{ RoboScreen::Title };
     std::vector<RoboEnemy> enemies;
@@ -256,6 +321,7 @@ struct Game : xx::GameBaseEx {
     int teleportDelta = 50;
     std::vector<RoomDecal> roomDecals;
     std::vector<RoboRoomLightState> roomLights;
+    std::vector<RoboTileTrap> roomTraps;
     RoboCommWindowState commWindow;
     RoboControlHelpState controlHelp;
     XY respawnPos{}, shipPos{ 200.f, 300.f };
@@ -331,13 +397,13 @@ struct Game : xx::GameBaseEx {
     std::array<bool, 4> roomDoorOpen{};
     std::vector<XY> roomCoords;
     struct MapCell {
-        XY pos;
+        XY pos;      // cell center (stage coordinates)
+        XY leftTop;  // cell top-left (stage coordinates)
         int x,y;
-        bool portal;
-        xx::Frame base, marker;
+        bool visited{}, portal{}, shopPortal{}, goal{}, complete{}, here{};
     };
     std::vector<MapCell> mapCells;
-    XY mapScale{};
+    XY mapGridOrigin{};
     void LayoutMap();
     static constexpr int bagStart=8, stockStart=36, slotCount=64;
     std::array<Item,slotCount> gear{};
@@ -345,6 +411,46 @@ struct Game : xx::GameBaseEx {
     std::array<XY,4> muzzle{};
     int dragSlot{-1}, hoverSlot{-1}, stockTicks{}, gameTicks{}, noticeTicks{};
     std::string notice;
+    // Original PlayerBase help flags and the per-episode visited rooms that drive
+    // the pulsing HUD button glow and the Map teleport targets.
+    bool inventoryHelp{}, mapHelp{}, shopHelp{}, teleportHelp{};
+    int roomsExplored{};
+    std::set<std::pair<int,int>> visited;
+    // HUDDisplay animation state (shared by Map/Inventory/Shop/Pause/Help).
+    int uiTicks{};
+    std::string uiSpeech;
+    int mapTeleportCell{-1}, mapTeleportProgress{};
+    // HUDDisplay shared geometry (stage coordinates).
+    static constexpr XY hudOkCenter{400.5f,568.5f};
+    static constexpr XY hudButtonSize{161.f,41.f};
+    static constexpr XY pauseQuitCenter{400.5f,303.5f};
+    static constexpr XY pauseContinueCenter{400.5f,364.5f};
+    static constexpr XY pauseButtonSize{153.f,43.f};
+    static constexpr XY helpOkCenter{286.5f,287.5f};
+    // Inventory / Shop panel placement measured from the original SWF.
+    static constexpr XY invPanelCenter{400.f,344.f};
+    static constexpr XY invStatsTopLeft{110.f,149.f};
+    static constexpr XY invWeaponsTopLeft{111.f,307.f};
+    static constexpr XY invDescriptTopLeft{393.f,152.f};
+    static constexpr XY invTitleTopLeft{395.f,359.f};
+    static constexpr XY invBagTopLeft{394.f,370.f};
+    static constexpr XY shopDescriptTopLeft{103.f,149.f};
+    static constexpr XY shopWeaponsTopLeft{104.f,307.f};
+    static constexpr XY shopSaleTopLeft{395.f,153.f};
+    static constexpr XY shopStockTopLeft{394.f,164.f};
+    static constexpr XY shopTitleTopLeft{395.f,357.f};
+    static constexpr XY shopBagTopLeft{394.f,368.f};
+    static constexpr int invCellStep=42;
+    void TriggerHelp();
+    void EnterHudScreen(RoboScreen target);
+    void CloseInventoryScreen();
+    void SetHudSpeech(std::string text);
+    void DrawCombatActors();
+    void DrawHudScreen();
+    void DrawHudBars();
+    void DrawHudBackdrop();
+    void DrawHudButtons();
+    void DrawEnemyHealthBar();
     XY cursor{}, shopPos{}, shuttlePos{};
     bool shopReady{}, completed{};
     double tickRemainder{};
@@ -354,11 +460,11 @@ struct Game : xx::GameBaseEx {
     std::mt19937 rng{std::random_device{}()};
     int Roll(int lo,int hi) { return std::uniform_int_distribution<int>(lo,hi)(rng); }
     void LoadInventoryAssets();
+    void LayoutSlots(bool shop);
     Item GenerateItem(bool shop, bool rare=false, bool upgrade=false);
     void OpenShop();
     void UpdateInventory(bool click);
     void RefreshInventory();
-    void DrawInventory();
     void MoveItem(int from,int to);
     void QuickEquip(int family);
     int Bonus(int id) const;
@@ -376,6 +482,7 @@ struct Game : xx::GameBaseEx {
     std::array<bool,5> occupied{};
     std::array<RoboText,5> editLabels, deleteLabels;
     RoboText acceptLabel, cancelLabel, saveErrorLabel;
+    RoboText hudLabel, hudShadow;
     bool slotsDirty{true}, saveError{}, traceInput{};
     bool autoplayCheat{};
     int crashTestAfter{-1}, deviceLossAfter{-1};

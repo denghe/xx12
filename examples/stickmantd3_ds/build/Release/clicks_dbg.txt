@@ -1,0 +1,6 @@
+fire t=1.50 p=200.0,100.0 page=1 screen=2
+TickMenu pressed=1 pending=1 page=1 m=200.0,100.0
+menu click page=1 m=200.0,100.0
+fire t=2.30 p=322.0,176.0 page=2 screen=2
+TickMenu pressed=1 pending=1 page=2 m=322.0,176.0
+menu click page=2 m=322.0,176.0

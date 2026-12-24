@@ -98,8 +98,8 @@ void Game::Shoot(RoboEnemy& e,float angle,float side,float forward,float speed,b
         char const* flash=t==26?"ShootBig":(t==33 || t==15)?"LaserShoot":"Shoot";
         EmitParticles(flash,origin,e.angle,int(RoboFxLayer::Floor));
     }
-    auto& clip=missile ? assets.rocketSound : assets.attackSounds[t] ? assets.attackSounds[t] : assets.enemyShoot;
-    if (clip && !headless) PlayAudio(clip,.15f);
+    // EnemyBase.getFireSound: a missile plays rocketShoot, otherwise the per-type fire clip.
+    PlaySfx(*AttackSound(t,missile));
 }
 
 // Called exactly once per 10 ms GameSceneStack tick, independently of rendering.

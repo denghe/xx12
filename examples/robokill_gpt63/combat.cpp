@@ -331,19 +331,15 @@ void Game::LoadCombatAssets() {
             frames.push_back(LoadFrame(std::format("{}{:03}.png",base,i)));
     };
     assets.floor=LoadFrame("floor_base.jpg");
-    assets.spawnSound=LoadSound("enemySpawn_enemySpawn_embed.opus");
-    assets.gasSound=LoadSound("gasTankDestroy_gasTankDestroy_embed.opus");
-    assets.teleportSound=LoadSound("teleport_teleport_embed.opus");
-    for (auto [type,clip] : std::initializer_list<std::pair<int,const char*>>{
-        {0,"hulkFire"},{27,"shooteyGruntFire"},{38,"shieldGunnerFire"},{30,"grenadeShoot"},{11,"turretFire"},{26,"bigTurretFire"},{14,"hoverFire"},{15,"spiderGunnerFire"},
-        {25,"hunterFire"},{29,"bigHoverFire"},{33,"laserEnemyFire"},{34,"sleeperFire"}})
-        assets.attackSounds[type]=LoadSound(std::format("{}_{}_embed.opus",clip,clip));
     assets.walls=LoadFrame("walls.png");
     for (int i=0; i<5; ++i) assets.pits[i]=LoadFrame(std::format("pit_{:02}.jpg",i+1));
     for (int i=0; i<17; ++i) assets.tiles[i]=LoadFrame(std::format("floor_tile_{:02}.png",i+1));
     // FFDec uses numeric filenames for bitmaps shared by several SymbolClass entries.
     for (int i=0; i<29; ++i)
         assets.props[i]=LoadFrame(i==11 ? "145.png" : i==14 ? "240.png" : std::format("prop_{:02}.png",i+1));
+    assets.laserTile=LoadFrame("lazer_machine.png");
+    assets.flameTile=LoadFrame("flamethrowertile.png");
+    assets.redGlow=LoadFrame("red_glow.png");
     auto& body=assets.bodies;
     sequence(body[0],"hulk_head",4);
     body[1].push_back(LoadFrame("442.png"));
@@ -366,7 +362,6 @@ void Game::LoadCombatAssets() {
         {25,"hunter_bullet"},{26,"big_turret_bullet"},{29,"droidshot"},{32,"sleeperbullet"},
         {33,"85"},{34,"sleeperbullet"},{36,"droidshot"}})
         assets.shots[type].push_back(LoadFrame(std::string(name)+".png"));
-    assets.rocketSound=LoadSound("rocketShoot_rocketShoot_embed.opus");
     assets.beam=LoadFrame("85.png");
     assets.turretBase=LoadFrame("turretmedium.png");
     assets.light=LoadFrame("sleeper_light.png");
@@ -412,14 +407,12 @@ void Game::LoadCombatAssets() {
     assets.okButton=LoadFrame("ok.png");
     assets.controlHelp=LoadFrame("control.png");
     for(int i=0;i<9;++i) assets.foreman[i]=LoadFrame(std::format("foreman{:03}.png",i+1));
-    for(int i=0;i<10;++i) assets.questSounds[i]=LoadSound(std::format("Quest_{0}_Quest_{0}_embed.opus",i+1));
     assets.decalFree33=LoadFrame("decal_free_33.png");
     assets.decalFree20=LoadFrame("decal_free_20.png");
     assets.pulse01=LoadFrame("pulse_01.png");
     assets.pulse04=LoadFrame("pulse_04.png");
     assets.ship=LoadFrame("ship.png");
     assets.doorMask=LoadFrame("doormask.png");
-    for(int i=0;i<3;++i) assets.wallHitSounds[i]=LoadSound(std::format("wallHit_{0}_wallHit_{0}_embed.opus",i+1));
 }
 
 void Game::SpawnEnemy(Kind kind, XY pos, int type, int toughness) {
@@ -506,6 +499,8 @@ void Game::HitEnemy(RoboEnemy& e,RoboBullet const& shot) {
 
 void Game::DamageBlock(Block& block, int amount) {
     int f=block.frame;
+    // LaserTile / FlameThrowerTile: FloorProp.hasBeenHit never removes them (animFrame 999).
+    if (f<0) { block.flash=5; return; }
     bool gas=f==6 || f==7 || f==18;
     if (block.hp<0 || (f>3 && !gas)) return;
     block.flash=5;
@@ -517,12 +512,12 @@ void Game::DamageBlock(Block& block, int amount) {
         MarkExplosion(block.pos);
         EmitParticles("GasTankDestroy",block.pos,0.f,int(RoboFxLayer::Floor));
         EmitParticles((Roll(0,1)?"Destroy":"Destroy2"),block.pos,0.f,int(RoboFxLayer::Floor));
-        if (assets.gasSound && !headless) PlayAudio(assets.gasSound,.25f);
+        PlaySfx(sndGasTankDestroy);
         Blast(block.pos,100,10,false);
     } else {
         MarkExplosion(block.pos);
         DoShrapnel(4,.5f,0.f,.5f,block.pos);
-        if (assets.explosion && !headless) PlayAudio(assets.explosion,.25f);
+        PlaySfx(sndExplosion);
         DropLoot(block.pos,0,true);
     }
 }
@@ -538,6 +533,46 @@ void Game::Blast(XY pos, float radius, float damage, bool enemy) {
     }
 }
 
+void Game::StepTileTraps() {
+    auto effectiveAngle=[](RoboTileTrap const& t) { return t.rotation+180.f+(t.scaleY<0 ? 180.f : 0.f); };
+    auto axis=[](float v) { return v<-.9f ? -1.f : v>.9f ? 1.f : 0.f; };
+    for (auto& t : roomTraps) {
+        ++t.phaseA; ++t.phaseB; ++t.ticks;
+        float angle=effectiveAngle(t)*kDeg;
+        if (t.kind==2) {
+            // FlameThrowerTile._update: every 100 ticks fire a BigTurretBullet along effectiveAngle().
+            if (t.ticks%100) continue;
+            float dirX=axis(std::sin(angle)), dirY=-axis(std::cos(angle));
+            XY origin{t.pos.x+dirX*30.f, t.pos.y+dirY*50.f};
+            float speedMult=.9f+Roll(0,1000)/1000.f*.2f;
+            RoboBullet b{origin,{dirX*350.f*speedMult,dirY*350.f*speedMult},Capacity()/10.f,3.5f,true};
+            b.source=26;
+            b.angle=angle;
+            bullets.push_back(b);
+            PlaySfx(sndFlameTurretFire);
+        } else if (t.kind==1) {
+            // LaserTile.shoot: every 200 ticks, beam between both paired tiles' tformed(0,22).
+            if (t.ticks%200 || t.target<0) continue;
+            auto point=[](RoboTileTrap const& tile, float ly) {
+                float r=tile.rotation*kDeg;
+                return XY{tile.pos.x-std::sin(r)*ly*tile.scaleY, tile.pos.y+std::cos(r)*ly*tile.scaleY};
+            };
+            XY start=point(t,22.f), end=point(roomTraps[t.target],22.f);
+            float dist=std::hypot(end.x-start.x,end.y-start.y);
+            RoboBullet b{start,{},Capacity()/5.f,1.5f,true};
+            b.origin=start;
+            b.target=end;
+            b.beamDuration=100; // StaticLaserBase: _loc1_ = 100
+            b.staticBeam=true;
+            b.pos={(start.x+end.x)*.5f,(start.y+end.y)*.5f};
+            b.angle=std::atan2(end.y-start.y,end.x-start.x)-pi*.5f;
+            b.beamScale={.5f+Roll(0,100)/100.f,dist/71.f};
+            bullets.push_back(b);
+            PlaySfx(sndLaserBeam);
+        }
+    }
+}
+
 void Game::StepCombat(float dt) {
     if ((gameTicks % 30) == 0)
         RoboCrashCheckpoint(std::format("combat begin tick={} room={},{} enemies={} bullets={} blocks={} effects={} player={:.1f},{:.1f}",
@@ -546,9 +581,14 @@ void Game::StepCombat(float dt) {
     for (auto& fx : effects) fx.life-=dt;
     std::erase_if(effects,[](auto& fx){return fx.life<=0;});
     for (auto& block : blocks) if (block.flash>0) --block.flash;
+    StepTileTraps();
     for (int d=0; d<4; ++d) {
         float target=roomDoorOpen[d]?100.f:0.f;
-        if (doorOpen[d]<target) doorOpen[d]=std::min(target,doorOpen[d]+2.5f);
+        // Door._update: doorOpen plays on the first opening step (minDelay guards multiple doors).
+        if (doorOpen[d]<target) {
+            if (doorOpen[d]==0.f) PlaySfx(sndDoorOpen);
+            doorOpen[d]=std::min(target,doorOpen[d]+2.5f);
+        }
         else doorOpen[d]=std::max(target,doorOpen[d]-2.5f);
     }
     std::vector<std::tuple<int,XY,int>> pending;
@@ -563,27 +603,23 @@ void Game::StepCombat(float dt) {
             int child=e.originalType==37?35:e.cycle?13:4;
             if (child==4 && std::ranges::any_of(enemies,[](auto& other){return other.originalType==13 || other.originalType==35;})) e.cycle=child=13;
             pending.emplace_back(child,Offset(e.pos,e.created*2.4f,36),e.toughness);
-            if (assets.spawnSound && !headless) PlayAudio(assets.spawnSound,.18f);
+            PlaySfx(sndEnemySpawn);
             ++e.created;
             effects.push_back({FX::Spawn,e.pos,.55f,.55f,76,{100,220,255,250}});
         }
     }
     for (auto [type,pos,toughness] : pending) SpawnEnemy(type==4?Kind::Alien:Kind::Spider,pos,type,toughness);
     pending.clear();
-    auto playWallHit = [&]() {
-        if (!headless) {
-            auto& clip=assets.wallHitSounds[Roll(0,2)];
-            if (clip) PlayAudio(clip,.2f);
-        }
-    };
     auto rocketImpact = [&](RoboBullet const& b) {
+        // GrenadeBulletBase.removeWithEffects / SpiderShot.kill.
+        PlaySfx(sndRocketHit);
         EmitParticles("RocketExplosion",b.pos,0.f,int(RoboFxLayer::Floor));
     };
     auto wallImpact = [&](RoboBullet const& b) {
         if (b.explosive || b.missile) rocketImpact(b);
         else {
             if (detailHigh) EmitParticles("EnemyHit",b.pos,0.f,int(RoboFxLayer::Floor));
-            playWallHit();
+            PlaySfx(sndWallHit);
         }
     };
     for (auto& b : bullets) {
@@ -593,6 +629,31 @@ void Game::StepCombat(float dt) {
         ++b.ticks;
         bool impactVisual=false;
         if (b.beamDuration) {
+            if (b.staticBeam) {
+                // LaserTileLaser / StaticLaserBase._update: fixed midpoint, random thickness,
+                // full-length beam for 100 ticks; PlayerBase.handleCollisions hit box (fudge 0.5).
+                XY d{b.target.x-b.origin.x,b.target.y-b.origin.y};
+                float dist=std::hypot(d.x,d.y);
+                b.pos={(b.origin.x+b.target.x)*.5f,(b.origin.y+b.target.y)*.5f};
+                b.angle=std::atan2(d.y,d.x)-pi*.5f;
+                b.beamScale={.5f+Roll(0,100)/100.f,dist/71.f};
+                if (!b.staticHit) {
+                    float hackW,hackH;
+                    if (std::abs(d.y)>std::abs(d.x)) { hackW=8.f; hackH=dist*2.f; }
+                    else { hackW=dist*2.f; hackH=8.f; }
+                    // Player sprite is 45x45 (player_head001.png).
+                    if (std::abs(player.x-b.pos.x)<.25f*(45.f+hackW) &&
+                        std::abs(player.y-b.pos.y)<.25f*(45.f+hackH)) {
+                        b.staticHit=true;
+                        HitPlayer(b.damage,b.pos);
+                        PlaySfx(sndPlayerLaserHit);
+                        EmitParticles("LaserHit",player,0.f,int(RoboFxLayer::Floor));
+                        for (int n=0;n<5;++n) EmitParticles("EnemyHit",player,0.f,int(RoboFxLayer::Floor));
+                    }
+                }
+                if (b.ticks>b.beamDuration) b.life=0;
+                continue;
+            }
             float progress=float(b.ticks)/b.beamDuration;
             float head=std::min(1.f,3*progress), tail=std::clamp(1.5f*progress-.5f,0.f,1.f);
             XY d{b.target.x-b.origin.x,b.target.y-b.origin.y};
@@ -656,6 +717,7 @@ void Game::StepCombat(float dt) {
                     EmitParticles("BulletHitPlayer",player,0.f,int(RoboFxLayer::Floor));
                     HitPlayer(b.damage,b.pos);
                     EmitParticles("EnemyHit",b.pos,0.f,int(RoboFxLayer::Floor));
+                    PlaySfx(sndObjectHit);
                     impactVisual=true;
                     b.life=0;
                 }
@@ -674,13 +736,16 @@ void Game::StepCombat(float dt) {
                 if (!b.explosive) HitEnemy(e,b);
                 if (detailHigh) EmitParticles("EnemyHit",e.pos,0.f,int(RoboFxLayer::Floor));
                 if (b.explosive) EmitParticles(Roll(0,1)?"Destroy":"Destroy2",b.pos,0.f,int(RoboFxLayer::Floor));
-                if (!b.piercing) { b.life=0; break; }
+                if (!b.piercing) {
+                    if (!b.explosive) PlaySfx(sndObjectHit);
+                    b.life=0;
+                    break;
+                }
                 b.hits.push_back(e.id);
             }
         }
         if (b.life<=0) {
-            if (b.explosive && !impactVisual) EmitParticles("RocketExplosion",b.pos,0.f,int(RoboFxLayer::Floor));
-            if (b.missile && !impactVisual) EmitParticles("RocketExplosion",b.pos,0.f,int(RoboFxLayer::Floor));
+            if ((b.explosive || b.missile) && !impactVisual) rocketImpact(b);
             if (b.explosive) Blast(b.pos,b.splashRadius,b.damage,b.enemy);
             if (b.source==30 && !enemies.empty() && enemies.size()<48) {
                 SpawnEnemy(Kind::Spider,b.pos,13,1);
@@ -703,7 +768,7 @@ void Game::StepCombat(float dt) {
         if (!e.contact && !e.flying) DropLoot(e.pos,t==13?0:t==25 || t==32 || t==34?2:1);
         if (!e.contact && level-1<=(episode+1)*3+2)
             queuedXP+=e.xpReward;
-        if (assets.explosion && !headless) PlayAudio(assets.explosion,.25f);
+        PlaySfx(sndExplosion);
     }
     std::erase_if(enemies,[](auto& e){return e.hp<0;});
     for (auto [type,pos,toughness] : pending) SpawnEnemy(Kind::Spider,pos,type,toughness);
@@ -712,6 +777,7 @@ void Game::StepCombat(float dt) {
         int type=types[episode];
         for (int n=0;n<(episode==1 || episode==6?4:1);++n)
             SpawnEnemy(type==13 || type==35?Kind::Spider:Kind::Droid,pos,type,episode==9?2:1);
+        PlaySfx(sndTrap);
         enraged=true;
         roomCleared=false;
         RefreshDoors();
@@ -789,15 +855,56 @@ void Game::DrawCombat() {
         BlendFunc(previous);
     }
     if (shuttlePos.x) DrawFrameStage(assets.shuttle,shuttlePos);
-    for (auto& b : blocks) if (auto* frame=frameAt(assets.props,b.frame)) {
-        DrawFrameStage(*frame,b.pos);
-        if (b.flash>0) {
-            auto previous=blend;
-            BlendFunc({xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Add});
-            DrawFrameStage(*frame,b.pos,{.5f,.5f},{1,1},{255,235,220,230});
-            BlendFunc(previous);
+    for (auto& b : blocks) {
+        if (b.frame<0) continue;
+        if (auto* frame=frameAt(assets.props,b.frame)) {
+            DrawFrameStage(*frame,b.pos);
+            if (b.flash>0) {
+                auto previous=blend;
+                BlendFunc({xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Add});
+                DrawFrameStage(*frame,b.pos,{.5f,.5f},{1,1},{255,235,220,230});
+                BlendFunc(previous);
+            }
         }
     }
+    // decalSet LaserTile / FlameThrowerTile (Flash z-order "Player", created after floor props).
+    for (auto& t : roomTraps) {
+        auto* base=t.kind==1 ? &assets.laserTile : &assets.flameTile;
+        float r=t.rotation*kDeg;
+        auto child=[&](xx::Frame& frame,float localY,float alpha) {
+            if (!frame.tex || alpha<=.002f) return;
+            XY p{t.pos.x-std::sin(r)*localY*t.scaleY, t.pos.y+std::cos(r)*localY*t.scaleY};
+            uint8_t v=uint8_t(std::lround(std::clamp(alpha,0.f,1.f)*255.f));
+            DrawFrameStage(frame,p,{.5f,.5f},{t.scaleX,t.scaleY},{v,v,v,255},r);
+        };
+        if (base && base->tex) DrawFrameStage(*base,t.pos,{.5f,.5f},{t.scaleX,t.scaleY},xx::RGBA8_White,r);
+        bool flash=false;
+        for (auto& b : blocks) if (b.frame<0 && b.flash>0 && std::abs(b.pos.x-t.pos.x)<.5f && std::abs(b.pos.y-t.pos.y)<.5f) flash=true;
+        auto previous=blend;
+        BlendFunc({xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Add});
+        if (flash && base && base->tex) DrawFrameStage(*base,t.pos,{.5f,.5f},{t.scaleX,t.scaleY},{255,235,220,230},r);
+        if (t.kind==1) {
+            // LaserTile_constructor: decal_free_33 blink+pulse at (0,15), pulse at (0,19).
+            child(assets.decalFree33,15.f,pulseAlpha(t.phaseA,true,1.f,true,200,.5f));
+            child(assets.decalFree33,19.f,pulseAlpha(t.phaseB,true,1.f,false,0,1.f));
+        } else {
+            // FlameThrowerTile_constructor: gun_flash_2 pulse 2.5 at (0,16), red_glow pulse 1 at (0,16).
+            child(assets.flash,16.f,pulseAlpha(t.phaseA,true,2.5f,false,0,1.f));
+            child(assets.redGlow,16.f,pulseAlpha(t.phaseB,true,1.f,false,0,1.f));
+        }
+        BlendFunc(previous);
+    }
+    DrawParticleLayer(int(RoboFxLayer::Floor));
+    DrawRoomLights();
+}
+
+// ZOrder "Player" layer: enemies, enemy/player projectiles and (added in Draw) the
+// player's weapons.  Drawn after the BelowPlayer layer (legs, riot shield) and before
+// the PlayerHead layer (player robot head & shoulders).
+void Game::DrawCombatActors() {
+    auto frameAt = [](auto& frames, int index) -> xx::Frame* {
+        return index >= 0 && index < int(frames.size()) ? &frames[index] : nullptr;
+    };
     for (auto& e : enemies) {
         int t=e.originalType;
         auto* frames=t>=0 && t<int(assets.bodies.size()) ? &assets.bodies[t] : nullptr;
@@ -818,11 +925,6 @@ void Game::DrawCombat() {
         if (body) DrawFrameStage(*body,e.spritePos,{.5f,.5f},{e.spriteScale,e.spriteScale},color,e.angle);
         if (t==32 && !assets.bodies[11].empty()) for (auto pos : e.mounts)
             DrawFrameStage(assets.bodies[11][0],pos,{.5f,.5f},{.65f,.65f},color,e.heading+pi*.5f);
-        if (e.hp<e.maxHp) {
-            float w=32*e.hp/e.maxHp;
-            DrawRectStage({e.pos.x,e.pos.y-28},{32,3},{25,14,18,230});
-            DrawRectStage({e.pos.x-16+w*.5f,e.pos.y-28},{w,3},{108,231,142,255});
-        }
     }
     for (auto& b : bullets) {
         if (b.beamDuration) continue;
@@ -838,8 +940,6 @@ void Game::DrawCombat() {
         DrawFrameStage(*sprite,b.pos,{.5f,.5f},{1,1},xx::RGBA8_White,b.angle);
     }
     BlendFunc(blendDefault);
-    DrawParticleLayer(int(RoboFxLayer::Floor));
-    DrawRoomLights();
 }
 
 void Game::DrawCombatOverlay() {
@@ -849,7 +949,6 @@ void Game::DrawCombatOverlay() {
     auto vectorFrameAt = [](std::vector<xx::Frame>& frames, int index) -> xx::Frame* {
         return index >= 0 && index < int(frames.size()) ? &frames[index] : nullptr;
     };
-    DrawParticleLayer(int(RoboFxLayer::Player));
     constexpr XY doors[]{{400,28},{772,300},{400,572},{28,300}};
     auto pulseAlpha=[&](int phase,bool pulse,float speed,bool blink,int interval,float blinkAlpha) {
         int t=int(gameTicks)+phase;
