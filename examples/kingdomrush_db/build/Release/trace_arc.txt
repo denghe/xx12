@@ -1,0 +1,7 @@
+[5.88] buy deathray lv=1 cost=350 cash=3850 tower=(241,200)
+[6.28] buy deathray lv=2 cost=200 cash=3650 tower=(241,200)
+[6.68] buy deathray lv=3 cost=200 cash=3450 tower=(241,200)
+[7.08] buy teleport lv=1 cost=300 cash=3150 tower=(241,200)
+[7.48] buy teleport lv=2 cost=100 cash=3050 tower=(241,200)
+[7.88] buy teleport lv=3 cost=100 cash=2950 tower=(241,200)
+[21.71] teleport lv=3 nodes=33 max=18 teleported=5

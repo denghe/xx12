@@ -1,0 +1,105 @@
+[4.32] buy healing lv=1 cost=150 cash=49280 tower=(413,338)
+[4.67] buy healing lv=2 cost=150 cash=49130 tower=(413,338)
+[5.02] buy healing lv=3 cost=150 cash=48980 tower=(413,338)
+[5.37] buy holystrike lv=1 cost=220 cash=48760 tower=(413,338)
+[5.72] buy holystrike lv=2 cost=150 cash=48610 tower=(413,338)
+[6.07] buy holystrike lv=3 cost=150 cash=48460 tower=(413,338)
+[9.92] buy poison lv=1 cost=250 cash=47640 tower=(462,222)
+[10.27] buy poison lv=2 cost=250 cash=47390 tower=(462,222)
+[10.62] buy poison lv=3 cost=250 cash=47140 tower=(462,222)
+[10.97] buy thorn lv=1 cost=300 cash=46840 tower=(462,222)
+[11.32] buy thorn lv=2 cost=150 cash=46690 tower=(462,222)
+[11.67] buy thorn lv=3 cost=150 cash=46540 tower=(462,222)
+[15.52] buy sniper lv=1 cost=250 cash=45720 tower=(539,224)
+[15.87] buy sniper lv=2 cost=250 cash=45470 tower=(539,224)
+[16.22] buy sniper lv=3 cost=250 cash=45220 tower=(539,224)
+[16.57] buy shrapnel lv=1 cost=300 cash=44920 tower=(539,224)
+[16.92] buy shrapnel lv=2 cost=300 cash=44620 tower=(539,224)
+[17.27] buy shrapnel lv=3 cost=300 cash=44320 tower=(539,224)
+[20.57] sniper lv=3 chance=60 headshot=1 target=EnemySpiderSmall hp=60
+[21.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[22.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[22.20] thorn lv=3 rooted=3 max=8
+[22.20] shrapnel lv=3 bombs=6 center=(618,171)
+[22.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[22.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[23.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[23.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[24.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[24.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[24.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[25.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[25.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[26.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[26.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[27.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[27.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[28.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[28.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[28.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[29.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[29.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[30.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[30.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[30.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[31.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[31.34] thorn lv=3 rooted=8 max=8
+[31.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[31.74] holystrike lv=3 hits=1
+[32.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[32.00] shrapnel lv=3 bombs=6 center=(441,171)
+[32.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[32.80] holystrike lv=3 hits=2
+[32.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[33.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[33.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[33.97] holystrike lv=3 hits=2
+[34.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[34.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[34.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[35.17] holystrike lv=3 hits=3
+[35.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[35.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[35.87] sniper lv=3 chance=60 headshot=0 target=EnemyWhiteWolf hp=137
+[35.87] sniper body dmg=227 target=EnemyWhiteWolf hp=-90
+[36.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[36.27] holystrike lv=3 hits=2
+[36.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[36.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[37.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[37.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[38.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[38.14] holystrike lv=3 hits=2
+[38.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[38.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[39.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[39.54] holystrike lv=3 hits=2
+[39.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[40.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[40.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[40.47] thorn lv=3 rooted=8 max=8
+[40.64] holystrike lv=3 hits=2
+[40.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[41.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[41.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[41.80] shrapnel lv=3 bombs=6 center=(624,297)
+[41.94] holystrike lv=3 hits=2
+[42.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[42.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[42.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[43.00] holystrike lv=3 hits=1
+[43.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[43.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[44.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[44.10] holystrike lv=3 hits=1
+[44.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[44.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[45.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[45.44] holystrike lv=3 hits=1
+[46.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[46.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[46.80] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[46.87] holystrike lv=3 hits=5
+[47.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[47.60] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Solution>
+	<Configurations>
+		<BuildType Name="Debug"/>
+		<BuildType Name="Release"/>
+		<BuildType Name="MinSizeRel"/>
+		<BuildType Name="RelWithDebInfo"/>
+		<Platform Name="x64"/>
+	</Configurations>
+	<Project Path="xx12/box2d/src/box2d.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="2b4e424f-b175-33b4-8d24-fab9384ebeb5">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="xx12/enkiTS/enkiTS.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="d2e6a8ad-e319-37f1-8eba-76e945b64366">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="kingdomrush.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="9cd83f41-f5c0-3dd9-b7a5-57188187abd8">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+		<BuildDependency Project="xx12/box2d/src/box2d.vcxproj"/>
+		<BuildDependency Project="xx12/enkiTS/enkiTS.vcxproj"/>
+		<BuildDependency Project="xx12/zstd/build/cmake/lib/libzstd_static.vcxproj"/>
+		<BuildDependency Project="xx12/lmdb/lmdb.vcxproj"/>
+		<BuildDependency Project="xx12/ogg/ogg.vcxproj"/>
+		<BuildDependency Project="xx12/opus/opus.vcxproj"/>
+		<BuildDependency Project="xx12/opusfile.vcxproj"/>
+		<BuildDependency Project="xx12/quill/quill.vcxproj"/>
+		<BuildDependency Project="xx12/spine-runtimes-cpp-38/spine.vcxproj"/>
+		<BuildDependency Project="xx12/xx12.vcxproj"/>
+	</Project>
+	<Project Path="xx12/zstd/build/cmake/lib/libzstd_static.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="415e44a9-f444-3d7b-af2f-ba638c2696ad">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="xx12/lmdb/lmdb.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="1f7f826c-ff6a-306a-918b-b55d375d223c">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="xx12/ogg/ogg.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="201ef0e4-56da-37bc-9445-711a1d8f285a">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="xx12/opus/opus.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="0e70674b-7bf2-3944-ab0a-fcc741e8df81">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="xx12/opusfile.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="0f8f8922-e64d-3814-8882-8f60c9f6bb0b">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+		<BuildDependency Project="xx12/ogg/ogg.vcxproj"/>
+		<BuildDependency Project="xx12/opus/opus.vcxproj"/>
+	</Project>
+	<Project Path="xx12/quill/quill.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="bdbbbd3e-f12b-3e00-b3bf-723c19bb24ff">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="xx12/spine-runtimes-cpp-38/spine.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="35ec0038-96d0-3cc1-a413-1bbb226298ca">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+	</Project>
+	<Project Path="xx12/xx12.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="8c66212c-4579-3bf9-b46f-857f5fc10b4a">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+		<BuildDependency Project="xx12/box2d/src/box2d.vcxproj"/>
+		<BuildDependency Project="xx12/enkiTS/enkiTS.vcxproj"/>
+		<BuildDependency Project="xx12/zstd/build/cmake/lib/libzstd_static.vcxproj"/>
+		<BuildDependency Project="xx12/lmdb/lmdb.vcxproj"/>
+		<BuildDependency Project="xx12/ogg/ogg.vcxproj"/>
+		<BuildDependency Project="xx12/opus/opus.vcxproj"/>
+		<BuildDependency Project="xx12/opusfile.vcxproj"/>
+		<BuildDependency Project="xx12/quill/quill.vcxproj"/>
+		<BuildDependency Project="xx12/spine-runtimes-cpp-38/spine.vcxproj"/>
+	</Project>
+	<Folder Name="/CMakePredefinedTargets/">
+		<Project Path="ALL_BUILD.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="6ae951e2-3b55-3f70-9f80-583ebdc31c06" DefaultStartup="true">
+			<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+			<BuildDependency Project="kingdomrush.vcxproj"/>
+			<BuildDependency Project="xx12/opusfile.vcxproj"/>
+			<BuildDependency Project="xx12/xx12.vcxproj"/>
+		</Project>
+		<Project Path="INSTALL.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="aa4aaf8c-90cc-3621-97fd-bbed24c2f186">
+			<BuildDependency Project="ALL_BUILD.vcxproj"/>
+			<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+			<Build Solution="Debug|*" Project="false"/>
+			<Build Solution="Release|*" Project="false"/>
+			<Build Solution="MinSizeRel|*" Project="false"/>
+			<Build Solution="RelWithDebInfo|*" Project="false"/>
+		</Project>
+		<Project Path="PACKAGE.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="5f586ff2-3b93-3d57-8b20-bdcaec9b4d28">
+			<BuildDependency Project="ALL_BUILD.vcxproj"/>
+			<BuildDependency Project="ZERO_CHECK.vcxproj"/>
+			<Build Solution="Debug|*" Project="false"/>
+			<Build Solution="Release|*" Project="false"/>
+			<Build Solution="MinSizeRel|*" Project="false"/>
+			<Build Solution="RelWithDebInfo|*" Project="false"/>
+		</Project>
+		<Project Path="ZERO_CHECK.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="c0e94da8-f1f9-3453-863b-1cf3bb2aef87"/>
+	</Folder>
+</Solution>

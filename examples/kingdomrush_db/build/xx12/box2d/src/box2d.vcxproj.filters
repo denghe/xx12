@@ -1,0 +1,291 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\box2d.dir\Unity\unity_2_c.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\box2d.dir\Unity\unity_1_c.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\box2d.dir\Unity\unity_0_c.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\aabb.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\arena_allocator.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\bitset.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\body.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\broad_phase.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\chain_builder.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\constraint_graph.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact_solver.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact_solver_w4.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact_solver_w8.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\core.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\distance_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\distance.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\dynamic_tree.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\geometry.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\hull.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\id_pool.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\island.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\manifold.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\math_functions.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\motion_lock_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\motor_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\mover_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\mover.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\physics_world.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\pogo_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\prismatic_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\recording.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\replay.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\revolute_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\scheduler.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\sensor.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\shape.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\simd.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\snapshot.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\solver_set.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\solver.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\table.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\task.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\timer.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\types.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\weld_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Codes\xx12\box2d\src\wheel_joint.c">
+      <Filter>src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\aabb.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\arena_allocator.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\bitset.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\body.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\broad_phase.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\constraint_graph.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\contact_solver.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\contact_solver_wide.inl">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\contact.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\container.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\core.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\dynamic_tree.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\id_pool.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\island.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\joint.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\physics_world.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\platform.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\qsort.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\recording_ops.inl">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\recording.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\replay.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\scheduler.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\sensor.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\shape.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\simd.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\snapshot.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\solver_set.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\solver.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\table.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\task.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\verstable.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\base.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\box2d.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\collision.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\config.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\constants.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\id.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\math_functions.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\math_types.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\types.h">
+      <Filter>include\box2d</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\box2d\src\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <Natvis Include="C:\Codes\xx12\box2d\src\box2d.natvis" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{6754CE44-E2B5-3044-94C8-709D08D2A943}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include">
+      <UniqueIdentifier>{A39840B2-6467-38A6-9283-A15740EF2719}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\box2d">
+      <UniqueIdentifier>{3636D5F8-C6B8-32A9-9D3A-F340D4D39478}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{8A03E453-8DB6-31B7-BC5F-50A74B683D6B}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

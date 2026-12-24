@@ -1,0 +1,7 @@
+[5.89] buy sniper lv=1 cost=250 cash=4180 tower=(241,200)
+[6.29] buy sniper lv=2 cost=250 cash=3930 tower=(241,200)
+[6.69] buy sniper lv=3 cost=250 cash=3680 tower=(241,200)
+[7.09] buy shrapnel lv=1 cost=300 cash=3380 tower=(241,200)
+[7.49] buy shrapnel lv=2 cost=300 cash=3080 tower=(241,200)
+[16.37] sniper lv=3 chance=60 headshot=1 target=EnemyGoblin hp=20
+[19.10] shrapnel lv=2 bombs=6 center=(315,138)

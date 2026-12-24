@@ -1,0 +1,496 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="MinSizeRel|x64">
+      <Configuration>MinSizeRel</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|x64">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{9CD83F41-F5C0-3DD9-B7A5-57188187ABD8}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>x64</Platform>
+    <ProjectName>kingdomrush</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\Debug\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">kingdomrush.dir\Debug\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">kingdomrush</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\Release\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">kingdomrush.dir\Release\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">kingdomrush</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Release|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\MinSizeRel\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">kingdomrush.dir\MinSizeRel\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">kingdomrush</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">true</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\RelWithDebInfo\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">kingdomrush.dir\RelWithDebInfo\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">kingdomrush</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">true</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">true</GenerateManifest>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>Disabled</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <UseStandardPreprocessor>true</UseStandardPreprocessor>
+      <WarningLevel>Level3</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR="Debug"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_DEBUG;_WINDOWS;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR=\"Debug\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PostBuildEvent>
+      <Message>Copying Kingdom Rush assets</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E copy_directory C:/Codes/xx12/examples/kingdomrush_db/assets C:/Codes/xx12/examples/kingdomrush_db/build/Debug/assets
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PostBuildEvent>
+    <Link>
+      <AdditionalDependencies>xx12\Debug\xx12.lib;xx12\zstd\build\cmake\lib\Debug\zstd_static.lib;xx12\lmdb\Debug\lmdb.lib;xx12\Debug\opusfile.lib;xx12\ogg\Debug\ogg.lib;xx12\opus\Debug\opus.lib;xx12\box2d\src\Debug\box2dd.lib;xx12\enkiTS\Debug\enkiTS.lib;xx12\spine-runtimes-cpp-38\Debug\spine.lib;d3d12.lib;dxgi.lib;dinput8.lib;dxguid.lib;xinput.lib;imm32.lib;winmm.lib;xaudio2.lib;ole32.lib;user32.lib;gdi32.lib;dwrite.lib;windowscodecs.lib;shell32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/Codes/xx12/examples/kingdomrush_db/build/Debug/kingdomrush.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/Codes/xx12/examples/kingdomrush_db/build/Debug/kingdomrush.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <UseStandardPreprocessor>true</UseStandardPreprocessor>
+      <WarningLevel>Level3</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR="Release"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR=\"Release\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PostBuildEvent>
+      <Message>Copying Kingdom Rush assets</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E copy_directory C:/Codes/xx12/examples/kingdomrush_db/assets C:/Codes/xx12/examples/kingdomrush_db/build/Release/assets
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PostBuildEvent>
+    <Link>
+      <AdditionalDependencies>xx12\Release\xx12.lib;xx12\zstd\build\cmake\lib\Release\zstd_static.lib;xx12\lmdb\Release\lmdb.lib;xx12\Release\opusfile.lib;xx12\ogg\Release\ogg.lib;xx12\opus\Release\opus.lib;xx12\box2d\src\Release\box2d.lib;xx12\enkiTS\Release\enkiTS.lib;xx12\spine-runtimes-cpp-38\Release\spine.lib;d3d12.lib;dxgi.lib;dinput8.lib;dxguid.lib;xinput.lib;imm32.lib;winmm.lib;xaudio2.lib;ole32.lib;user32.lib;gdi32.lib;dwrite.lib;windowscodecs.lib;shell32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/Codes/xx12/examples/kingdomrush_db/build/Release/kingdomrush.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/Codes/xx12/examples/kingdomrush_db/build/Release/kingdomrush.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MinSpace</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <UseStandardPreprocessor>true</UseStandardPreprocessor>
+      <WarningLevel>Level3</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR="MinSizeRel"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR=\"MinSizeRel\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PostBuildEvent>
+      <Message>Copying Kingdom Rush assets</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E copy_directory C:/Codes/xx12/examples/kingdomrush_db/assets C:/Codes/xx12/examples/kingdomrush_db/build/MinSizeRel/assets
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PostBuildEvent>
+    <Link>
+      <AdditionalDependencies>xx12\MinSizeRel\xx12.lib;xx12\zstd\build\cmake\lib\MinSizeRel\zstd_static.lib;xx12\lmdb\MinSizeRel\lmdb.lib;xx12\MinSizeRel\opusfile.lib;xx12\ogg\MinSizeRel\ogg.lib;xx12\opus\MinSizeRel\opus.lib;xx12\box2d\src\MinSizeRel\box2d.lib;xx12\enkiTS\MinSizeRel\enkiTS.lib;xx12\spine-runtimes-cpp-38\MinSizeRel\spine.lib;d3d12.lib;dxgi.lib;dinput8.lib;dxguid.lib;xinput.lib;imm32.lib;winmm.lib;xaudio2.lib;ole32.lib;user32.lib;gdi32.lib;dwrite.lib;windowscodecs.lib;shell32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/Codes/xx12/examples/kingdomrush_db/build/MinSizeRel/kingdomrush.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/Codes/xx12/examples/kingdomrush_db/build/MinSizeRel/kingdomrush.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <UseStandardPreprocessor>true</UseStandardPreprocessor>
+      <WarningLevel>Level3</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;B2_ENABLE_ASSERT;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR="RelWithDebInfo"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;ZSTD_MULTITHREAD;B2_ENABLE_ASSERT;ENKITS_TASK_PRIORITIES_NUM=3;CMAKE_INTDIR=\"RelWithDebInfo\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\examples\kingdomrush_db\src;C:\Codes\xx12\src;C:\Codes\xx12\stb;C:\Codes\xx12\enkiTS\src;C:\Codes\xx12\lmdb;C:\Codes\xx12\zstd\lib;C:\Codes\xx12\opusfile\include;C:\Codes\xx12\DirectXMath\Inc;C:\Codes\xx12\lmdb\libraries\liblmdb;C:\Codes\xx12\opus\include;C:\Codes\xx12\ogg\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\include;C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PostBuildEvent>
+      <Message>Copying Kingdom Rush assets</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E copy_directory C:/Codes/xx12/examples/kingdomrush_db/assets C:/Codes/xx12/examples/kingdomrush_db/build/RelWithDebInfo/assets
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PostBuildEvent>
+    <Link>
+      <AdditionalDependencies>xx12\RelWithDebInfo\xx12.lib;xx12\zstd\build\cmake\lib\RelWithDebInfo\zstd_static.lib;xx12\lmdb\RelWithDebInfo\lmdb.lib;xx12\RelWithDebInfo\opusfile.lib;xx12\ogg\RelWithDebInfo\ogg.lib;xx12\opus\RelWithDebInfo\opus.lib;xx12\box2d\src\RelWithDebInfo\box2d.lib;xx12\enkiTS\RelWithDebInfo\enkiTS.lib;xx12\spine-runtimes-cpp-38\RelWithDebInfo\spine.lib;d3d12.lib;dxgi.lib;dinput8.lib;dxguid.lib;xinput.lib;imm32.lib;winmm.lib;xaudio2.lib;ole32.lib;user32.lib;gdi32.lib;dwrite.lib;windowscodecs.lib;shell32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/Codes/xx12/examples/kingdomrush_db/build/RelWithDebInfo/kingdomrush.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/Codes/xx12/examples/kingdomrush_db/build/RelWithDebInfo/kingdomrush.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\examples\kingdomrush_db\CMakeLists.txt">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Building Custom Rule C:/Codes/xx12/examples/kingdomrush_db/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Building Custom Rule C:/Codes/xx12/examples/kingdomrush_db/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Building Custom Rule C:/Codes/xx12/examples/kingdomrush_db/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Building Custom Rule C:/Codes/xx12/examples/kingdomrush_db/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\main.cpp" />
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\src\game.cpp" />
+    <ClInclude Include="C:\Codes\xx12\examples\kingdomrush_db\src\game.h" />
+    <ClInclude Include="C:\Codes\xx12\examples\kingdomrush_db\src\data_levels.h" />
+    <ClInclude Include="C:\Codes\xx12\examples\kingdomrush_db\src\data_stats.h" />
+    <ClInclude Include="C:\Codes\xx12\examples\kingdomrush_db\src\data_sprites.h" />
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\ZERO_CHECK.vcxproj">
+      <Project>{C0E94DA8-F1F9-3453-863B-1CF3BB2AEF87}</Project>
+      <Name>ZERO_CHECK</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\box2d.vcxproj">
+      <Project>{2B4E424F-B175-33B4-8D24-FAB9384EBEB5}</Project>
+      <Name>box2d</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\enkiTS\enkiTS.vcxproj">
+      <Project>{D2E6A8AD-E319-37F1-8EBA-76E945B64366}</Project>
+      <Name>enkiTS</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\lib\libzstd_static.vcxproj">
+      <Project>{415E44A9-F444-3D7B-AF2F-BA638C2696AD}</Project>
+      <Name>libzstd_static</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\lmdb\lmdb.vcxproj">
+      <Project>{1F7F826C-FF6A-306A-918B-B55D375D223C}</Project>
+      <Name>lmdb</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\ogg.vcxproj">
+      <Project>{201EF0E4-56DA-37BC-9445-711A1D8F285A}</Project>
+      <Name>ogg</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\opus\opus.vcxproj">
+      <Project>{0E70674B-7BF2-3944-AB0A-FCC741E8DF81}</Project>
+      <Name>opus</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\opusfile.vcxproj">
+      <Project>{0F8F8922-E64D-3814-8882-8F60C9F6BB0B}</Project>
+      <Name>opusfile</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\quill\quill.vcxproj">
+      <Project>{BDBBBD3E-F12B-3E00-B3BF-723C19BB24FF}</Project>
+      <Name>quill</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\spine.vcxproj">
+      <Project>{35EC0038-96D0-3CC1-A413-1BBB226298CA}</Project>
+      <Name>spine</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\xx12.vcxproj">
+      <Project>{8C66212C-4579-3BF9-B46F-857F5FC10B4A}</Project>
+      <Name>xx12</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

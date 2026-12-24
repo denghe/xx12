@@ -1,0 +1,168 @@
+[4.42] buy healing lv=1 cost=150 cash=49280 tower=(413,338)
+[4.77] buy healing lv=2 cost=150 cash=49130 tower=(413,338)
+[5.12] buy healing lv=3 cost=150 cash=48980 tower=(413,338)
+[5.47] buy holystrike lv=1 cost=220 cash=48760 tower=(413,338)
+[5.82] buy holystrike lv=2 cost=150 cash=48610 tower=(413,338)
+[6.17] buy holystrike lv=3 cost=150 cash=48460 tower=(413,338)
+[10.02] buy poison lv=1 cost=250 cash=47640 tower=(462,222)
+[10.37] buy poison lv=2 cost=250 cash=47390 tower=(462,222)
+[10.72] buy poison lv=3 cost=250 cash=47140 tower=(462,222)
+[11.07] buy thorn lv=1 cost=300 cash=46840 tower=(462,222)
+[11.42] buy thorn lv=2 cost=150 cash=46690 tower=(462,222)
+[11.77] buy thorn lv=3 cost=150 cash=46540 tower=(462,222)
+[15.62] buy sniper lv=1 cost=250 cash=45720 tower=(539,224)
+[15.97] buy sniper lv=2 cost=250 cash=45470 tower=(539,224)
+[16.32] buy sniper lv=3 cost=250 cash=45220 tower=(539,224)
+[16.67] buy shrapnel lv=1 cost=300 cash=44920 tower=(539,224)
+[17.02] buy shrapnel lv=2 cost=300 cash=44620 tower=(539,224)
+[17.37] buy shrapnel lv=3 cost=300 cash=44320 tower=(539,224)
+[20.67] sniper lv=3 chance=60 headshot=1 target=EnemySpiderSmall hp=60
+[21.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[22.10] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[22.31] thorn lv=3 rooted=4 max=8
+[22.31] shrapnel lv=3 bombs=6 center=(618,171)
+[22.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[22.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[23.30] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[23.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[24.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[24.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[24.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[25.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[25.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.90] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[27.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[27.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[28.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[28.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[28.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[29.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[29.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[30.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[30.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[30.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[31.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[31.44] thorn lv=3 rooted=8 max=8
+[31.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[32.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[32.11] shrapnel lv=3 bombs=6 center=(426,156)
+[32.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[32.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[33.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[33.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[34.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[34.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[34.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[35.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpider
+[35.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[35.97] sniper lv=3 chance=60 headshot=0 target=EnemyWolf hp=72
+[35.97] sniper body dmg=89 target=EnemyWolf hp=-17
+[36.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[36.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpider
+[36.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[37.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[37.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[38.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[38.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[38.77] holystrike lv=3 hits=3
+[38.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[39.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[39.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[39.97] holystrike lv=3 hits=1
+[40.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[40.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpider
+[40.57] thorn lv=3 rooted=8 max=8
+[40.90] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[41.01] holystrike lv=3 hits=1
+[41.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[41.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[41.91] shrapnel lv=3 bombs=6 center=(539,224)
+[42.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[42.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[42.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[43.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[43.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[44.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[44.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[44.90] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[45.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[45.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[46.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[46.27] holystrike lv=3 hits=1
+[46.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[46.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[47.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[47.41] holystrike lv=3 hits=2
+[47.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[48.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[48.47] holystrike lv=3 hits=3
+[48.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[48.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[49.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[49.71] thorn lv=3 rooted=8 max=8
+[49.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[50.04] holystrike lv=3 hits=5
+[50.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[50.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[50.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[51.07] holystrike lv=3 hits=5
+[51.27] sniper lv=3 chance=60 headshot=1 target=EnemyShadowArcher hp=59
+[51.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[51.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[52.11] holystrike lv=3 hits=4
+[52.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[52.37] shrapnel lv=3 bombs=6 center=(519,198)
+[52.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[52.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[53.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[53.41] holystrike lv=3 hits=4
+[53.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[54.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[54.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[54.91] holystrike lv=3 hits=3
+[54.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[55.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[55.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[55.94] holystrike lv=3 hits=4
+[56.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[56.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[56.90] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[57.24] holystrike lv=3 hits=2
+[57.30] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[57.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[58.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[58.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[58.84] thorn lv=3 rooted=8 max=8
+[58.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[59.07] holystrike lv=3 hits=5
+[59.30] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[59.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[60.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[60.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[60.54] holystrike lv=3 hits=6
+[60.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[61.30] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[61.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[62.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[62.18] shrapnel lv=3 bombs=6 center=(539,224)
+[62.31] holystrike lv=3 hits=2
+[62.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[62.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[63.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[63.37] holystrike lv=3 hits=3
+[63.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[64.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[64.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[64.53] holystrike lv=3 hits=2
+[64.91] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[65.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[65.71] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[65.84] holystrike lv=3 hits=2
+[66.11] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[66.51] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[66.57] sniper lv=3 chance=60 headshot=1 target=EnemyTroll hp=47
+[66.90] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[67.17] holystrike lv=3 hits=2
+[67.31] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand

@@ -1,0 +1,26 @@
+[0.00] hero spawn Gerald lvl=1 at=(672,346) hp=400 armor=30 dmg=11..18 range=130 courageLv=0 blockLv=0
+[2.28] hero select (portrait)
+[2.88] hero move to=(520,330)
+[30.47] soldier kind=6 engages EnemyGoblin hp=20 at=(416,407)
+[30.47] hero xp +39 (total 39 lvl 1) target=EnemyGoblin
+[31.47] hero xp +25 (total 64 lvl 1) target=EnemyGoblin
+[31.51] soldier kind=6 engages EnemyGoblin hp=20 at=(431,411)
+[32.47] hero xp +39 (total 103 lvl 1) target=EnemyGoblin
+[33.47] hero xp +25 (total 128 lvl 1) target=EnemyGoblin
+[33.51] soldier kind=6 engages EnemyGoblin hp=20 at=(460,422)
+[34.47] hero xp +51 (total 179 lvl 1) target=EnemyGoblin
+[35.47] hero xp +13 (total 192 lvl 1) target=EnemyGoblin
+[35.51] soldier kind=6 engages EnemyGoblin hp=20 at=(519,417)
+[36.47] hero xp +36 (total 228 lvl 1) target=EnemyGoblin
+[37.47] hero xp +28 (total 256 lvl 1) target=EnemyGoblin
+[37.51] soldier kind=6 engages EnemyGoblin hp=20 at=(543,370)
+[38.47] hero xp +39 (total 295 lvl 1) target=EnemyGoblin
+[39.47] hero level up lvl=2 xp=320 hp=420 regen=105 armor=30 dmg=12..20
+[39.47] hero xp +25 (total 320 lvl 2) target=EnemyGoblin
+[40.37] soldier kind=6 engages EnemyGoblin hp=20 at=(531,381)
+[41.34] hero xp +45 (total 365 lvl 2) target=EnemyGoblin
+[42.34] hero xp +19 (total 384 lvl 2) target=EnemyGoblin
+[42.37] soldier kind=6 engages EnemyGoblin hp=20 at=(552,382)
+[43.34] hero xp +36 (total 420 lvl 2) target=EnemyGoblin
+[44.34] hero xp +28 (total 448 lvl 2) target=EnemyGoblin
+[44.37] soldier kind=6 engages EnemyGoblin hp=20 at=(529,383)

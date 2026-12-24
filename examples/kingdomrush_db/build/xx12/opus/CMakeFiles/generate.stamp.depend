@@ -1,0 +1,21 @@
+# CMake generation dependency list for this directory.
+C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/cmake.verify_globs
+C:/Codes/xx12/opus/CMakeLists.txt
+C:/Codes/xx12/opus/cmake/CFeatureCheck.cmake
+C:/Codes/xx12/opus/cmake/OpusBuildtype.cmake
+C:/Codes/xx12/opus/cmake/OpusConfig.cmake
+C:/Codes/xx12/opus/cmake/OpusFunctions.cmake
+C:/Codes/xx12/opus/cmake/OpusPackageVersion.cmake
+C:/Codes/xx12/opus/cmake/OpusSources.cmake
+C:/Codes/xx12/opus/cmake/config.h.cmake.in
+C:/Program Files/CMake/share/cmake-4.3/Modules/CMakeDependentOption.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CMakePushCheckState.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckCCompilerFlag.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckIncludeFile.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckLibraryExists.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckSymbolExists.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FeatureSummary.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FindGit.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FindPackageHandleStandardArgs.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FindPackageMessage.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/GNUInstallDirs.cmake

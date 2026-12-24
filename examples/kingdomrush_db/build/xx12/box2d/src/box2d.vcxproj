@@ -1,0 +1,430 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="MinSizeRel|x64">
+      <Configuration>MinSizeRel</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|x64">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{2B4E424F-B175-33B4-8D24-FAB9384EBEB5}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>x64</Platform>
+    <ProjectName>box2d</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\Debug\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">box2d.dir\Debug\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">box2dd</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">.lib</TargetExt>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\Release\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">box2d.dir\Release\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">box2d</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Release|x64'">.lib</TargetExt>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\MinSizeRel\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">box2d.dir\MinSizeRel\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">box2d</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">.lib</TargetExt>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\RelWithDebInfo\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">box2d.dir\RelWithDebInfo\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">box2d</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">.lib</TargetExt>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <DisableSpecificWarnings>4820;5045;4061;4711;4710</DisableSpecificWarnings>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>Disabled</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>EnableAllWarnings</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;CMAKE_INTDIR="Debug"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_DEBUG;_WINDOWS;CMAKE_INTDIR=\"Debug\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DisableSpecificWarnings>4820;5045;4061;4711;4710</DisableSpecificWarnings>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>EnableAllWarnings</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="Release"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"Release\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DisableSpecificWarnings>4820;5045;4061;4711;4710</DisableSpecificWarnings>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MinSpace</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>EnableAllWarnings</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="MinSizeRel"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"MinSizeRel\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <DisableSpecificWarnings>4820;5045;4061;4711;4710</DisableSpecificWarnings>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>EnableAllWarnings</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;B2_ENABLE_ASSERT;CMAKE_INTDIR="RelWithDebInfo"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;B2_ENABLE_ASSERT;CMAKE_INTDIR=\"RelWithDebInfo\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\box2d\src\..\include;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src;C:\Codes\xx12\box2d\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\box2d\src\CMakeLists.txt">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Building Custom Rule C:/Codes/xx12/box2d/src/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\box2d.pc.gen;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Building Custom Rule C:/Codes/xx12/box2d/src/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\box2d.pc.gen;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Building Custom Rule C:/Codes/xx12/box2d/src/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\box2d.pc.gen;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Building Custom Rule C:/Codes/xx12/box2d/src/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\box2d.pc.gen;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <PropertyGroup>
+    <EnableUnitySupport>true</EnableUnitySupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\box2d.dir\Unity\unity_2_c.c" IncludeInUnityFile="false" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\box2d.dir\Unity\unity_1_c.c" IncludeInUnityFile="false" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\box2d.dir\Unity\unity_0_c.c" IncludeInUnityFile="false" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\aabb.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\aabb.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\arena_allocator.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\arena_allocator.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\bitset.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\bitset.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\body.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\body.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\broad_phase.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\broad_phase.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\chain_builder.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\constraint_graph.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\constraint_graph.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact_solver.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\contact_solver.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact_solver_w4.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact_solver_w8.c">
+      <EnableEnhancedInstructionSet Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+      <EnableEnhancedInstructionSet Condition="'$(Configuration)|$(Platform)'=='Release|x64'">AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+      <EnableEnhancedInstructionSet Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+      <EnableEnhancedInstructionSet Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+    </ClCompile>
+    <ClInclude Include="C:\Codes\xx12\box2d\src\contact_solver_wide.inl" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\contact.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\contact.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\container.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\core.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\core.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\distance_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\distance.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\dynamic_tree.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\dynamic_tree.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\geometry.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\hull.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\id_pool.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\id_pool.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\island.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\island.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\joint.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\manifold.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\math_functions.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\motion_lock_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\motor_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\mover_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\mover.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\physics_world.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\physics_world.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\platform.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\pogo_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\prismatic_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\qsort.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\recording_ops.inl" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\recording.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\recording.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\replay.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\replay.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\revolute_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\scheduler.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\scheduler.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\sensor.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\sensor.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\shape.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\shape.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\simd.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\simd.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\snapshot.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\snapshot.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\solver_set.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\solver_set.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\solver.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\solver.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\table.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\table.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\task.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\task.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\timer.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\types.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\src\verstable.h" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\weld_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\box2d\src\wheel_joint.c" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/CMakeFiles/box2d.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\base.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\box2d.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\collision.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\config.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\constants.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\id.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\math_functions.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\math_types.h" />
+    <ClInclude Include="C:\Codes\xx12\box2d\include\box2d\types.h" />
+    <Natvis Include="C:\Codes\xx12\box2d\src\box2d.natvis">
+    </Natvis>
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\ZERO_CHECK.vcxproj">
+      <Project>{C0E94DA8-F1F9-3453-863B-1CF3BB2AEF87}</Project>
+      <Name>ZERO_CHECK</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

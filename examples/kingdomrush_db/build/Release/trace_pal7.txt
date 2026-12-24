@@ -1,0 +1,21 @@
+[5.01] buy healing lv=1 cost=150 cash=4280 tower=(272,355)
+[5.41] buy healing lv=2 cost=150 cash=4130 tower=(272,355)
+[5.81] buy healing lv=3 cost=150 cash=3980 tower=(272,355)
+[6.21] buy holystrike lv=1 cost=220 cash=3760 tower=(272,355)
+[6.61] buy holystrike lv=2 cost=150 cash=3610 tower=(272,355)
+[7.01] buy holystrike lv=3 cost=150 cash=3460 tower=(272,355)
+[7.41] buy shield lv=1 cost=250 cash=3210 tower=(272,355)
+[16.97] holystrike lv=3 hits=1
+[18.34] holystrike lv=3 hits=2
+[19.57] holystrike lv=3 hits=9
+[21.34] holystrike lv=3 hits=10
+[22.37] holystrike lv=3 hits=5
+[24.44] holystrike lv=3 hits=4
+[25.80] holystrike lv=3 hits=6
+[26.87] holystrike lv=3 hits=4
+[28.47] holystrike lv=3 hits=6
+[29.87] holystrike lv=3 hits=7
+[30.90] holystrike lv=3 hits=5
+[32.04] holystrike lv=3 hits=0
+[33.44] holystrike lv=3 hits=2
+[34.64] holystrike lv=3 hits=4

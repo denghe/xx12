@@ -1,0 +1,226 @@
+[4.38] buy healing lv=1 cost=150 cash=49280 tower=(539,224)
+[4.73] buy healing lv=2 cost=150 cash=49130 tower=(539,224)
+[5.08] buy healing lv=3 cost=150 cash=48980 tower=(539,224)
+[5.43] buy holystrike lv=1 cost=220 cash=48760 tower=(539,224)
+[5.78] buy holystrike lv=2 cost=150 cash=48610 tower=(539,224)
+[6.13] buy holystrike lv=3 cost=150 cash=48460 tower=(539,224)
+[9.98] buy poison lv=1 cost=250 cash=47640 tower=(462,222)
+[10.33] buy poison lv=2 cost=250 cash=47390 tower=(462,222)
+[10.68] buy poison lv=3 cost=250 cash=47140 tower=(462,222)
+[14.53] buy sniper lv=1 cost=250 cash=46320 tower=(344,449)
+[14.88] buy sniper lv=2 cost=250 cash=46070 tower=(344,449)
+[15.23] buy sniper lv=3 cost=250 cash=45820 tower=(344,449)
+[15.58] buy shrapnel lv=1 cost=300 cash=45520 tower=(344,449)
+[15.93] buy shrapnel lv=2 cost=300 cash=45220 tower=(344,449)
+[16.28] buy shrapnel lv=3 cost=300 cash=44920 tower=(344,449)
+[20.13] buy overcharge lv=1 cost=250 cash=43605 tower=(336,335)
+[20.48] buy overcharge lv=2 cost=125 cash=43480 tower=(336,335)
+[20.83] buy overcharge lv=3 cost=125 cash=43355 tower=(336,335)
+[21.18] buy charged lv=1 cost=250 cash=43105 tower=(336,335)
+[21.53] buy charged lv=2 cost=250 cash=42855 tower=(336,335)
+[24.81] sniper lv=3 chance=60 headshot=1 target=EnemySpiderSmall hp=60
+[25.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.14] soldier kind=2 engages EnemyWolfSmall hp=33 at=(662,156)
+[26.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.41] soldier kind=2 engages EnemyWolfSmall hp=35 at=(642,167)
+[26.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.87] soldier kind=2 engages EnemyWolfSmall hp=21 at=(645,156)
+[27.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[27.07] soldier kind=2 engages EnemyWolfSmall hp=35 at=(630,168)
+[27.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[27.47] soldier kind=2 engages EnemyWolfSmall hp=35 at=(637,156)
+[27.47] soldier kind=2 engages EnemyWolfSmall hp=35 at=(637,168)
+[27.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[28.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[28.51] soldier kind=2 engages EnemyBrigand hp=160 at=(630,141)
+[28.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[29.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[29.14] soldier kind=2 engages EnemyWolfSmall hp=35 at=(627,168)
+[29.34] tesla chains=4/5 first=EnemySpiderSmall
+[29.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[29.74] soldier kind=2 engages EnemyWolfSmall hp=16 at=(582,171)
+[29.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[29.91] overcharge lv=3 hits=0
+[30.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[30.41] holystrike lv=3 hits=3
+[30.41] soldier kind=2 engages EnemyBrigand hp=147 at=(599,171)
+[30.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[31.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[31.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[31.47] holystrike lv=3 hits=1
+[31.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[32.17] soldier kind=2 engages EnemyBrigand hp=160 at=(565,158)
+[32.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[32.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[33.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[33.21] holystrike lv=3 hits=6
+[33.21] tesla chains=5/5 first=EnemyGargoyle
+[33.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[33.77] overcharge lv=3 hits=0
+[33.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[34.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[34.47] holystrike lv=3 hits=5
+[34.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[35.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[35.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[35.67] holystrike lv=3 hits=4
+[35.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[36.17] shrapnel lv=3 bombs=6 center=(446,473)
+[36.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[36.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[36.71] tesla chains=5/5 first=EnemyTroll
+[37.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[37.27] overcharge lv=3 hits=0
+[37.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[37.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[37.94] holystrike lv=3 hits=4
+[38.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[38.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[39.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[39.11] holystrike lv=3 hits=0
+[39.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[39.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[40.11] sniper lv=3 chance=60 headshot=1 target=EnemyWolf hp=76
+[40.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[40.21] tesla chains=5/5 first=EnemyWolf
+[40.51] holystrike lv=3 hits=2
+[40.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[40.77] overcharge lv=3 hits=0
+[41.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[41.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[41.54] soldier kind=2 engages EnemyBrigand hp=160 at=(530,156)
+[41.81] holystrike lv=3 hits=2
+[41.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[42.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpider
+[42.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[42.97] holystrike lv=3 hits=3
+[43.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[43.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolf
+[43.71] tesla chains=5/5 first=EnemyWolf
+[43.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[44.21] holystrike lv=3 hits=0
+[44.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[44.27] overcharge lv=3 hits=13
+[44.44] soldier kind=2 engages EnemyBrigand hp=160 at=(537,141)
+[44.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[45.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[45.34] holystrike lv=3 hits=3
+[45.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[45.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemySpiderSmall
+[45.97] shrapnel lv=3 bombs=6 center=(219,413)
+[46.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[46.47] holystrike lv=3 hits=2
+[46.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[47.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[47.17] soldier kind=2 engages EnemyBrigand hp=160 at=(558,156)
+[47.21] tesla chains=5/5 first=EnemyWolfSmall
+[47.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[47.77] overcharge lv=3 hits=14
+[47.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[48.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[48.27] holystrike lv=3 hits=3
+[48.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[49.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[49.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[49.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[50.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[50.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[51.27] overcharge lv=3 hits=11
+[51.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[51.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[52.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[52.27] holystrike lv=3 hits=1
+[52.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[53.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[53.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[53.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[54.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[54.21] tesla chains=5/5 first=EnemyWhiteWolf
+[54.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[54.77] overcharge lv=3 hits=10
+[54.97] holystrike lv=3 hits=7
+[55.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[55.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[55.41] sniper lv=3 chance=60 headshot=1 target=EnemyWhiteWolf hp=44
+[55.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[56.21] holystrike lv=3 hits=7
+[56.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[56.51] shrapnel lv=3 bombs=6 center=(308,384)
+[56.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[57.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[57.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[57.54] holystrike lv=3 hits=5
+[57.71] tesla chains=5/5 first=EnemyTroll
+[57.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[58.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[58.27] overcharge lv=3 hits=14
+[58.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[58.94] holystrike lv=3 hits=4
+[59.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[59.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[59.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[60.14] holystrike lv=3 hits=2
+[60.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[60.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[61.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[61.21] tesla chains=5/5 first=EnemyTrollAxeThrower
+[61.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[61.77] overcharge lv=3 hits=19
+[61.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[62.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[62.54] soldier kind=2 engages EnemyDarkKnight hp=300 at=(474,156)
+[62.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[63.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[63.40] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[63.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[64.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[64.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[64.71] tesla chains=5/5 first=EnemyWhiteWolf
+[65.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWhiteWolf
+[65.27] overcharge lv=3 hits=14
+[65.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[65.44] soldier kind=2 engages EnemyTrollAxeThrower hp=600 at=(589,171)
+[65.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[66.01] holystrike lv=3 hits=1
+[66.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[66.31] shrapnel lv=3 bombs=6 center=(272,385)
+[66.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[67.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[67.14] holystrike lv=3 hits=1
+[67.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[67.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollAxeThrower
+[68.17] soldier kind=2 engages EnemyTrollAxeThrower hp=600 at=(571,141)
+[68.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[68.21] tesla chains=5/5 first=EnemyTrollAxeThrower
+[68.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[68.71] holystrike lv=3 hits=2
+[68.77] overcharge lv=3 hits=15
+[69.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[69.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[69.77] holystrike lv=3 hits=2
+[69.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[70.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[70.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[71.01] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[71.11] holystrike lv=3 hits=2
+[71.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[71.71] tesla chains=5/5 first=EnemyGargoyle
+[71.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[72.13] holystrike lv=3 hits=1
+[72.20] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[72.27] overcharge lv=3 hits=12
+[72.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[73.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[73.23] soldier kind=2 engages EnemyDarkKnight hp=300 at=(429,158)
+[73.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[73.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[74.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[74.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[75.00] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti
+[75.21] tesla chains=5/5 first=EnemyTroll
+[75.41] poison arrow lv=3 dps=15 dur=3.00 target=EnemyShadowArcher
+[75.77] overcharge lv=3 hits=6
+[75.81] poison arrow lv=3 dps=15 dur=3.00 target=EnemyBrigand
+[76.11] shrapnel lv=3 bombs=6 center=(254,373)
+[76.21] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTroll
+[76.61] poison arrow lv=3 dps=15 dur=3.00 target=EnemyYeti

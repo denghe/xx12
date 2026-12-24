@@ -1,0 +1,16 @@
+# CMake generation dependency list for this directory.
+C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/cmake.verify_globs
+C:/Codes/xx12/ogg/CMakeLists.txt
+C:/Codes/xx12/ogg/cmake/CheckSizes.cmake
+C:/Codes/xx12/ogg/include/ogg/config_types.h.in
+C:/Codes/xx12/ogg/ogg.pc.in
+C:/Program Files/CMake/share/cmake-4.3/Modules/CMakePackageConfigHelpers.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CPack.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CPackComponent.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckIncludeFile.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckIncludeFileCXX.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckIncludeFiles.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckTypeSize.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/GNUInstallDirs.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/WriteBasicConfigVersionFile.cmake
+C:/Program Files/CMake/share/cmake-4.3/Templates/CPackConfig.cmake.in

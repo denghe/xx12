@@ -1,0 +1,23 @@
+[5.10] buy throwing lv=1 cost=200 cash=4230 tower=(272,355)
+[5.50] buy dual lv=1 cost=300 cash=3930 tower=(272,355)
+[5.90] buy nets lv=1 cost=150 cash=3780 tower=(272,355)
+[6.30] buy nets lv=2 cost=75 cash=3705 tower=(272,355)
+[6.70] buy nets lv=3 cost=75 cash=3630 tower=(272,355)
+[12.74] throwing lv=1 dmg=34 target=EnemyGoblin
+[13.97] throwing lv=1 dmg=34 target=EnemyGoblin
+[14.07] throwing lv=1 dmg=34 target=EnemyGoblin
+[15.77] throwing lv=1 dmg=34 target=EnemyShadowArcher
+[17.00] throwing lv=1 dmg=34 target=EnemyBandit
+[17.10] throwing lv=1 dmg=34 target=EnemyGoblin
+[17.90] nets lv=3 slow=75% target=EnemyGargoyle
+[18.80] throwing lv=1 dmg=34 target=EnemyGoblin
+[20.04] throwing lv=1 dmg=34 target=EnemyGoblin
+[20.14] throwing lv=1 dmg=34 target=EnemyGoblin
+[20.90] nets lv=3 slow=75% target=EnemyGargoyle
+[21.84] throwing lv=1 dmg=34 target=EnemyGoblin
+[23.07] throwing lv=1 dmg=34 target=EnemyShadowArcher
+[23.17] throwing lv=1 dmg=34 target=EnemyGoblin
+[23.90] nets lv=3 slow=75% target=EnemyGargoyle
+[24.87] throwing lv=1 dmg=34 target=EnemyBrigand
+[26.10] throwing lv=1 dmg=34 target=EnemyGoblin
+[26.20] throwing lv=1 dmg=34 target=EnemyBrigand

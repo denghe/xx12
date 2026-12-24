@@ -1,0 +1,2 @@
+[0.00] hero spawn Gerald at=(672,346) hp=400 armor=30 dmg=11..18 range=130
+[28.94] soldier kind=6 engages EnemyGoblin hp=20 at=(545,368)

@@ -1,0 +1,2 @@
+time=30.32 screen=1 level=-1140487728 phase=0 paused=0 lt=28.02 wcd=760 widx=1 nw=7 enemies=1 towers=3 waveRuntimes=7 spots=8 cash=25
+w0 started=1 spawnIdx=0 nextWait=0 nspawns=1 cnt0=2 cand0=1 counter0=1

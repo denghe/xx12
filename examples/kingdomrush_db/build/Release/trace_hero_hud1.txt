@@ -1,0 +1,5 @@
+[0.00] hero spawn Gerald lvl=1 at=(672,346) hp=400 armor=30 dmg=11..18 range=130 courageLv=0 blockLv=0
+[2.27] hero select (portrait)
+[2.87] hero move to=(520,330)
+[28.20] soldier kind=6 engages EnemyGoblin hp=20 at=(416,407)
+[28.20] hero xp +42 (total 42 lvl 1) target=EnemyGoblin

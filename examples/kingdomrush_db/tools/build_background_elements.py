@@ -1,0 +1,135 @@
+"""Build the level background-decoration layer (Kingdom Rush 1.2.141).
+
+`LevelN.as` seeds the scenery with `addBackground(new <Class>(new Point(x,y)))` calls.
+Each class is a symbol-linked sprite, so the art is exported straight from the SWF by
+symbol id (see IDS below) -- nothing is invented.
+
+Placement rule, taken from `§_-Hm§`/`BackgroundElementSheep`:
+    the symbol is added at the Point with no extra matrix, so a point in sprite-local
+    space lands on  (P + L).  The exported PNG is cropped to the symbol bounds, and
+    FFDec's frame SVG root `<g matrix(1,0,0,1,tx,ty)>` satisfies  (tx,ty) = -boundsMin,
+    hence   pngTopLeft = P - (tx,ty).
+
+Outputs
+    assets/sprites/Bg<Name>.png         one horizontal-strip atlas per element class
+    src/data_backgrounds.h              atlas table + every placement, strided per level
+
+usage: python tools/build_background_elements.py
+"""
+import glob
+import os
+import re
+
+import numpy as np
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = r"C:\Soft\krdb_export\scripts"
+FRAMES = r"C:\Soft\kr_clips\bgel"
+SVGS = r"C:\Soft\kr_clips\bgsvg"
+
+# class name (as written in LevelN.as) -> (symbol id, atlas name)
+IDS = {
+    "§_-AV§": (1665, "BgSheepBrown"),
+    "§_-5e§": (1648, "BgSheepWhite"),
+    "§_-SC§": (1816, "BgSheepGrey"),
+    "BackgroundElementFish": (1839, "BgFish"),
+    "§_-GP§": (1954, "BgBird"),
+    "§_-S7§": (2212, "BgPlant"),
+    "§_-OP§": (1842, "BgWaterfall"),
+    "§_-KV§": (1844, "BgTower"),
+    "BackgroundElementMillBig": (1804, "BgMillBig"),
+    "BackgroundElementMillSmall": (1787, "BgMillSmall"),
+}
+SKIP = {"§_-52§"}   # sprite 1840 is empty (0x0 bounds, nothing to draw)
+
+# BackgroundElementSheep does `if (Math.random() > 0.5) scaleX = -1`, so roughly half of the
+# flock faces the other way.  We bake a mirrored strip and pick it from a stable hash so the
+# field looks like the original without depending on the player's RNG.
+MIRROR = {"§_-AV§", "§_-5e§", "§_-SC§"}
+
+
+def frame_dir(sid):
+    hits = glob.glob(os.path.join(FRAMES, f"s{sid}", "*"))
+    return hits[0] if hits else None
+
+
+def svg_translate(sid, frame=1):
+    hits = glob.glob(os.path.join(SVGS, f"s{sid}", "*", f"{frame}.svg"))
+    if not hits:
+        return None
+    head = open(hits[0], encoding="utf-8").read(600)
+    m = re.search(r"matrix\(1\.0, 0\.0, 0\.0, 1\.0, (-?[\d.]+), (-?[\d.]+)\)", head)
+    return (float(m.group(1)), float(m.group(2))) if m else None
+
+
+def pack(sid, atlas_name):
+    d = frame_dir(sid)
+    files = sorted(glob.glob(os.path.join(d, "*.png")), key=lambda p: int(os.path.splitext(os.path.basename(p))[0]))
+    imgs = [Image.open(p).convert("RGBA") for p in files]
+    cw = max(i.width for i in imgs)
+    ch = max(i.height for i in imgs)
+    strip = Image.new("RGBA", (cw * len(imgs), ch), (0, 0, 0, 0))
+    for k, im in enumerate(imgs):
+        strip.paste(im, (k * cw, 0))
+    out = os.path.join(ROOT, "assets", "sprites", atlas_name + ".png")
+    strip.save(out)
+    return cw, ch, len(imgs), strip
+
+
+def placements():
+    pat = re.compile(r"addBackground\(new ([^\(]+)\(new Point\(([-\d.]+),([-\d.]+)\)")
+    per = {}
+    for f in sorted(glob.glob(os.path.join(SCRIPTS, "Level*.as"))):
+        base = os.path.basename(f)
+        m = re.fullmatch(r"Level(\d+)\.as", base)
+        if not m:
+            continue
+        lv = int(m.group(1))
+        s = open(f, encoding="utf-8", errors="ignore").read()
+        per[lv] = [(c, float(x), float(y)) for c, x, y in pat.findall(s) if c not in SKIP]
+    return per
+
+
+def main():
+    per = placements()
+    atlas_of = {}
+    lines = []
+    for cls, (sid, name) in IDS.items():
+        cw, ch, n, strip = pack(sid, name)
+        tx, ty = svg_translate(sid)
+        atlas_of[cls] = (name, -tx, -ty, -tx + cw)
+        lines.append(f'    {{"{name}", {cw}, {ch}, {n}, 1, {n}, 0.0f, 0.0f}},')
+        if cls in MIRROR:
+            strip.transpose(Image.FLIP_LEFT_RIGHT).save(
+                os.path.join(ROOT, "assets", "sprites", name + "F.png"))
+            lines.append(f'    {{"{name}F", {cw}, {ch}, {n}, 1, {n}, 0.0f, 0.0f}},')
+        print(f"{name:14s} id {sid}  {cw}x{ch} x{n}  origin {(-tx, -ty)}")
+
+    rows = []
+    for lv in sorted(per):
+        for cls, x, y in per[lv]:
+            name, ox, oy, xmax = atlas_of[cls]
+            flip = cls in MIRROR and (int(abs(x) * 13) ^ int(abs(y) * 7)) & 1
+            if flip:
+                # scaleX = -1 mirrors the art about the symbol origin, so the PNG's left edge
+                # lands at  P.x - Xmax  instead of  P.x + Xmin
+                rows.append(f'    {{{lv}, "{name}F", {x - xmax:.2f}f, {y + oy:.2f}f}},')
+            else:
+                rows.append(f'    {{{lv}, "{name}", {x + ox:.2f}f, {y + oy:.2f}f}},')
+
+    hdr = os.path.join(ROOT, "src", "data_backgrounds.h")
+    with open(hdr, "w", encoding="utf-8", newline="\n") as f:
+        f.write("// generated by tools/build_background_elements.py -- do not edit by hand\n")
+        f.write("#pragma once\n\nnamespace kr {\n\n")
+        f.write("struct BgSpriteDef { char const* name; int cellW; int cellH; int cols; int rows; int count; float anchorX; float anchorY; };\n")
+        f.write("struct BgPlacement { int level; char const* sprite; float x; float y; };\n\n")
+        f.write("// kSpriteSheets entries for these atlases still live in data_sprites.h\n")
+        f.write("inline constexpr BgSpriteDef kBgSprites[] = {\n" + "\n".join(lines) + "\n};\n\n")
+        f.write("inline constexpr BgPlacement kBgPlacements[] = {\n" + "\n".join(rows) + "\n};\n\n")
+        f.write("} // namespace kr\n")
+    print(f"wrote {hdr} with {len(rows)} placements over {len(per)} levels")
+
+
+if __name__ == "__main__":
+    main()

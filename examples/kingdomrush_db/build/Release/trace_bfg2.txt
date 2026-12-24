@@ -1,0 +1,11 @@
+[5.68] buy cluster lv=1 cost=250 cash=3685 tower=(241,200)
+[6.08] buy cluster lv=2 cost=125 cash=3560 tower=(241,200)
+[6.48] buy cluster lv=3 cost=125 cash=3435 tower=(241,200)
+[6.88] buy missile lv=1 cost=250 cash=3185 tower=(241,200)
+[7.28] buy missile lv=2 cost=125 cash=3060 tower=(241,200)
+[7.68] buy missile lv=3 cost=125 cash=2935 tower=(241,200)
+[22.81] missile lv=3 dmg=180..220
+[23.37] missile hit at=(345,141)
+[27.64] cluster lv=3 bombs=7 at=(322,135)
+[28.44] cluster open fragments=7
+[34.54] missile lv=3 dmg=180..220

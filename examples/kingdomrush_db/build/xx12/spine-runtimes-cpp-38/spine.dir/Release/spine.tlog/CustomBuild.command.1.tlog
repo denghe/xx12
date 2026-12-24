@@ -1,0 +1,10 @@
+^C:\CODES\XX12\SPINE-RUNTIMES-CPP-38\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

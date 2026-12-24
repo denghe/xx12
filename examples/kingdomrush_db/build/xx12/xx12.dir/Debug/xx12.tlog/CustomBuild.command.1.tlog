@@ -1,0 +1,210 @@
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\COMPOSITOR.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/compositor.ps.cso C:/Codes/xx12/src/shaders/compositor.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\COMPOSITOR.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/compositor.vs.cso C:/Codes/xx12/src/shaders/compositor.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\HPBAR.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/hpbar.ps.cso C:/Codes/xx12/src/shaders/hpbar.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\HPBAR.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/hpbar.vs.cso C:/Codes/xx12/src/shaders/hpbar.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\LINE.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/line.ps.cso C:/Codes/xx12/src/shaders/line.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\LINE.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/line.vs.cso C:/Codes/xx12/src/shaders/line.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\MIPMAP.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/mipmap.ps.cso C:/Codes/xx12/src/shaders/mipmap.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\NUMBERS.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/numbers.ps.cso C:/Codes/xx12/src/shaders/numbers.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\NUMBERS.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/numbers.vs.cso C:/Codes/xx12/src/shaders/numbers.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\QUAD.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad.ps.cso C:/Codes/xx12/src/shaders/quad.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\QUAD.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad.vs.cso C:/Codes/xx12/src/shaders/quad.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\QUAD_LIGHT.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad_light.ps.cso C:/Codes/xx12/src/shaders/quad_light.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\QUAD_LIGHT.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad_light.vs.cso C:/Codes/xx12/src/shaders/quad_light.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\SPINE38.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/spine38.ps.cso C:/Codes/xx12/src/shaders/spine38.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\SPINE38.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/spine38.vs.cso C:/Codes/xx12/src/shaders/spine38.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\TEXVERT.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/texvert.ps.cso C:/Codes/xx12/src/shaders/texvert.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\TEXVERT.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/texvert.vs.cso C:/Codes/xx12/src/shaders/texvert.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\TILED.PS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T ps_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/tiled.ps.cso C:/Codes/xx12/src/shaders/tiled.ps.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\TILED.VS.CSO.RULE
+setlocal
+"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe" -T vs_6_0 -E main -O3 -Qstrip_reflect -Fo C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/tiled.vs.cso C:/Codes/xx12/src/shaders/tiled.vs.hlsl
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\EXAMPLES\KINGDOMRUSH_DB\BUILD\CMAKEFILES\454908BD19B35976ECAD672413EDC7E9\PACK.H.RULE
+setlocal
+C:\Users\xx\AppData\Local\Python\pythoncore-3.14-64\python.exe C:/Codes/xx12/tools/pack_shaders.py C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/compositor.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/compositor.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/hpbar.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/hpbar.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/line.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/line.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/mipmap.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/numbers.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/numbers.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad_light.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/quad_light.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/spine38.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/spine38.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/texvert.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/texvert.vs.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/tiled.ps.cso C:/Codes/xx12/examples/kingdomrush_db/build/xx12/generated/shaders/tiled.vs.cso
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\CODES\XX12\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

@@ -1,0 +1,23 @@
+ResetLevel
+click 450,480 page=0
+NEXT -> 1
+click 450,440 page=1
+NEXT -> 2
+click 150,440 page=2
+SKIP -> -1
+ResetLevel
+ResetLevel
+click 450,480 page=0
+NEXT -> 1
+ResetLevel
+click 450,480 page=0
+NEXT -> 1
+click 450,440 page=1
+NEXT -> 2
+ResetLevel
+click 450,480 page=0
+NEXT -> 1
+click 450,440 page=1
+NEXT -> 2
+click 150,440 page=2
+SKIP -> -1

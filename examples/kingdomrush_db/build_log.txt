@@ -1,0 +1,14 @@
+MSBuild version 18.13.2-1.26607.2+b9476667e for .NET Framework
+
+  Checking File Globs
+  box2d.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\Release\box2d.lib
+  enkiTS.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\enkiTS\Release\enkiTS.lib
+  libzstd_static.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\lib\Release\zstd_static.lib
+  lmdb.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\lmdb\Release\lmdb.lib
+  ogg.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\Release\ogg.lib
+  opus.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\opus\Release\opus.lib
+  opusfile.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\Release\opusfile.lib
+  spine.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\Release\spine.lib
+  xx12.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\xx12\Release\xx12.lib
+  kingdomrush.vcxproj -> C:\Codes\xx12\examples\kingdomrush_db\build\Release\kingdomrush.exe
+  Copying Kingdom Rush assets

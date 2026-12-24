@@ -1,0 +1,9 @@
+buy poison lv=1 cost=250 cash=2180 tower=(241,200)
+buy poison lv=2 cost=250 cash=1930 tower=(241,200)
+buy thorn lv=1 cost=300 cash=1630 tower=(241,200)
+buy poison lv=3 cost=250 cash=1380 tower=(241,200)
+buy thorn lv=2 cost=150 cash=1230 tower=(241,200)
+buy thorn lv=3 cost=150 cash=1080 tower=(241,200)
+poison arrow lv=3 dps=15 dur=3.00 target=EnemyGoblin
+poison arrow lv=3 dps=15 dur=3.00 target=EnemyGoblin
+poison arrow lv=3 dps=15 dur=3.00 target=EnemyGoblin

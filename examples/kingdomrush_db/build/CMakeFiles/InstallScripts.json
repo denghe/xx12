@@ -1,0 +1,19 @@
+{
+	"InstallScripts" : 
+	[
+		"C:/Codes/xx12/examples/kingdomrush_db/build/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/DirectXMath/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/zstd/build/cmake/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/zstd/build/cmake/lib/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/lmdb/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/quill/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/ogg/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/opus/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/enkiTS/cmake_install.cmake",
+		"C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

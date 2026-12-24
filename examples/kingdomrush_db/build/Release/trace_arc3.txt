@@ -1,0 +1,4 @@
+[5.89] buy deathray lv=1 cost=350 cash=3850 tower=(241,200)
+[6.29] buy deathray lv=2 cost=200 cash=3650 tower=(241,200)
+[6.69] buy deathray lv=3 cost=200 cash=3450 tower=(241,200)
+[28.84] deathray lv=3 target=EnemyGoblin

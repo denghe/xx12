@@ -1,0 +1,134 @@
+{
+ "Goblin": {
+  "atlas": "ModalIdleGoblin",
+  "topleft": [
+   13,
+   79
+  ],
+  "size": [
+   620,
+   360
+  ],
+  "idleIdx": 33,
+  "animAtlas": "ModalAnimGoblin",
+  "cols": 6,
+  "count": 48,
+  "cell": [
+   620,
+   360
+  ],
+  "OverAtlas": "ModalBtnGoblinOver",
+  "PressAtlas": "ModalBtnGoblinPress",
+  "btnBox": [
+   402,
+   363,
+   570,
+   424
+  ],
+  "btnIdleBox": [
+   405,
+   340,
+   567,
+   418
+  ]
+ },
+ "Reinf": {
+  "atlas": "ModalIdleReinf",
+  "topleft": [
+   64,
+   88
+  ],
+  "size": [
+   587,
+   456
+  ],
+  "idleIdx": 33,
+  "animAtlas": "NotificationPowerReinforcement",
+  "cols": 16,
+  "count": 50,
+  "cell": [
+   587,
+   456
+  ],
+  "OverAtlas": "ModalBtnReinfOver",
+  "PressAtlas": "ModalBtnReinfPress",
+  "btnBox": [
+   433,
+   350,
+   586,
+   415
+  ],
+  "btnIdleBox": [
+   451,
+   352,
+   570,
+   409
+  ]
+ },
+ "Fireball": {
+  "atlas": "ModalIdleFireball",
+  "topleft": [
+   64,
+   88
+  ],
+  "size": [
+   587,
+   456
+  ],
+  "idleIdx": 33,
+  "animAtlas": "NotificationPowerFireball",
+  "cols": 16,
+  "count": 50,
+  "cell": [
+   587,
+   456
+  ],
+  "OverAtlas": "ModalBtnFireballOver",
+  "PressAtlas": "ModalBtnFireballPress",
+  "btnBox": [
+   433,
+   376,
+   579,
+   438
+  ],
+  "btnIdleBox": [
+   440,
+   377,
+   559,
+   434
+  ]
+ },
+ "Tip": {
+  "atlas": "ModalIdleTip",
+  "topleft": [
+   84,
+   31
+  ],
+  "size": [
+   545,
+   515
+  ],
+  "idleIdx": 17,
+  "animAtlas": "ModalAnimTip",
+  "cols": 5,
+  "count": 26,
+  "cell": [
+   545,
+   515
+  ],
+  "OverAtlas": "ModalBtnTipOver",
+  "PressAtlas": "ModalBtnTipPress",
+  "btnBox": [
+   410,
+   448,
+   578,
+   527
+  ],
+  "btnIdleBox": [
+   413,
+   443,
+   575,
+   521
+  ]
+ }
+}

@@ -1,0 +1,11 @@
+# CMake generation dependency list for this directory.
+C:/Codes/xx12/box2d/src/CMakeLists.txt
+C:/Codes/xx12/box2d/src/box2d.pc.in
+C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/cmake.verify_globs
+C:/Codes/xx12/examples/kingdomrush_db/build/xx12/box2d/src/box2d.pc.gen
+C:/Program Files/CMake/share/cmake-4.3/Modules/BasicConfigVersion-SameMajorVersion.cmake.in
+C:/Program Files/CMake/share/cmake-4.3/Modules/CMakePackageConfigHelpers.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/ExternalProject/shared_internal_commands.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FetchContent.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/GNUInstallDirs.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/WriteBasicConfigVersionFile.cmake

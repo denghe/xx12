@@ -1,0 +1,5341 @@
+{
+ "meta": {
+  "stage": [
+   0.0,
+   700.0,
+   0.0,
+   600.0
+  ],
+  "fps": 30.0,
+  "sprites": 951,
+  "classes": 617
+ },
+ "sprites": {
+  "_-O.preloader_play_7": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "Preloader": {
+   "frames": 10,
+   "labels": {
+    "0": "idle",
+    "1": "play"
+   }
+  },
+  "_-O.instructionsStep1ButOk_913": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.instructionsButSkip_914": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.instructionsStep3ButOk_915": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.Archer1_873": {
+   "frames": 18,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shootDown",
+    "10": "shootUp"
+   }
+  },
+  "TutorialIntro": {
+   "frames": 55,
+   "labels": {
+    "0": "in",
+    "12": "enabled",
+    "27": "enabled2",
+    "42": "enabled3"
+   }
+  },
+  "_-74": {
+   "frames": 9,
+   "labels": {}
+  },
+  "SignNewNotification": {
+   "frames": 9,
+   "labels": {}
+  },
+  "SignNewPower": {
+   "frames": 9,
+   "labels": {}
+  },
+  "SignCallNextWave": {
+   "frames": 9,
+   "labels": {}
+  },
+  "SignBuildHere": {
+   "frames": 9,
+   "labels": {}
+  },
+  "TowerSoldierPaladin": {
+   "frames": 25,
+   "labels": {
+    "0": "idle",
+    "1": "open_door",
+    "24": "door_closed"
+   }
+  },
+  "TowerSoldierBarbarian": {
+   "frames": 25,
+   "labels": {
+    "0": "idle",
+    "1": "open_door",
+    "24": "door_closed"
+   }
+  },
+  "TowerSellSmoke": {
+   "frames": 16,
+   "labels": {}
+  },
+  "TowerHolder": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "TowerBuildingCloud": {
+   "frames": 13,
+   "labels": {
+    "12": "cloudEnd"
+   }
+  },
+  "GTowerSoldierStandar3": {
+   "frames": 25,
+   "labels": {
+    "0": "idle",
+    "1": "open_door",
+    "24": "door_closed"
+   }
+  },
+  "GTowerSoldierStandar2": {
+   "frames": 25,
+   "labels": {
+    "0": "idle",
+    "1": "open_door",
+    "24": "door_closed"
+   }
+  },
+  "GTowerSoldierStandar1": {
+   "frames": 25,
+   "labels": {
+    "0": "idle",
+    "1": "door_open",
+    "24": "door_closed"
+   }
+  },
+  "_-O.MageGuy_mc_888": {
+   "frames": 31,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shoot_down",
+    "16": "shoot_up"
+   }
+  },
+  "GTowerMageStandar3": {
+   "frames": 15,
+   "labels": {
+    "0": "idle",
+    "1": "shoot"
+   }
+  },
+  "GTowerMageStandar2": {
+   "frames": 15,
+   "labels": {
+    "0": "idle",
+    "1": "shoot"
+   }
+  },
+  "GTowerMageStandar1": {
+   "frames": 15,
+   "labels": {
+    "0": "idle",
+    "1": "shoot"
+   }
+  },
+  "_-O.MageSorcererGuy_886": {
+   "frames": 93,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shoot_down",
+    "22": "shoot_up",
+    "43": "polymorph_down",
+    "68": "polymorph_up"
+   }
+  },
+  "_-p": {
+   "frames": 24,
+   "labels": {
+    "0": "idle",
+    "1": "shoot"
+   }
+  },
+  "_-O.MageArcaneGuy_mc_884": {
+   "frames": 107,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shoot_down",
+    "36": "shoot_up",
+    "69": "teleport_down",
+    "88": "teleport_up"
+   }
+  },
+  "_-Fg": {
+   "frames": 63,
+   "labels": {
+    "0": "idle",
+    "1": "shoot",
+    "39": "teleport"
+   }
+  },
+  "_-QB": {
+   "frames": 64,
+   "labels": {
+    "0": "idle",
+    "1": "shooting"
+   }
+  },
+  "GTowerEngineerStandar3": {
+   "frames": 34,
+   "labels": {
+    "0": "idle",
+    "1": "shoot"
+   }
+  },
+  "GTowerEngineerStandar2": {
+   "frames": 35,
+   "labels": {
+    "0": "idle",
+    "1": "shoot"
+   }
+  },
+  "GTowerEngineerStandar1": {
+   "frames": 35,
+   "labels": {
+    "0": "idle",
+    "1": "shoot"
+   }
+  },
+  "_-41": {
+   "frames": 77,
+   "labels": {
+    "0": "idle",
+    "1": "shoot",
+    "49": "shoot_missile"
+   }
+  },
+  "_-O.Archer_3_877": {
+   "frames": 18,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shootDown",
+    "10": "shootUp"
+   }
+  },
+  "GTowerArcherStandar3": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.Archer_2_875": {
+   "frames": 18,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shootDown",
+    "10": "shootUp"
+   }
+  },
+  "GTowerArcherStandar2": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GTowerArcherStandar1": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.ArcherRanger_871": {
+   "frames": 18,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shootDown",
+    "10": "shootUp"
+   }
+  },
+  "_-4d": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.ArcherMusketeer_869": {
+   "frames": 257,
+   "labels": {
+    "0": "idleDown",
+    "1": "idleUp",
+    "2": "shootDown",
+    "25": "shootDownEnd",
+    "26": "shootUp",
+    "49": "shootUpEnd",
+    "50": "sniperAimDown",
+    "55": "sniperAimDownEnd",
+    "56": "sniperShootDown",
+    "73": "sniperShootDownEnd",
+    "74": "sniperAimUp",
+    "79": "sniperAimUpEnd",
+    "80": "sniperShootUp",
+    "97": "sniperShootUpEnd",
+    "98": "sniperSeekDown",
+    "106": "sniperSeekDownEnd",
+    "107": "sniperSeekUp",
+    "114": "sniperSeekUpEnd",
+    "115": "sniperSeekHideDown",
+    "121": "sniperSeekHideDownEnd",
+    "122": "sniperSeekHideUp",
+    "128": "sniperSeekHideUpEnd",
+    "129": "canonFuseDown",
+    "160": "canonFuseDownEnd",
+    "161": "canonFuseUp",
+    "192": "canonFuseUpEnd",
+    "193": "canonShooterDown",
+    "224": "canonShooterDownEnd",
+    "225": "canonShooterUp",
+    "256": "canonShooterUpEnd"
+   }
+  },
+  "_-Bj": {
+   "frames": 1,
+   "labels": {}
+  },
+  "TowerArcherDruid": {
+   "frames": 41,
+   "labels": {}
+  },
+  "_-Dk": {
+   "frames": 14,
+   "labels": {}
+  },
+  "_-IK": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-1c": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-Rt": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-5U": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-OV": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-FH": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-IX": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-I-": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-AD": {
+   "frames": 3,
+   "labels": {
+    "0": "forest",
+    "1": "snow",
+    "2": "wasteland"
+   }
+  },
+  "_-9n": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-4U": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Cy": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-B4": {
+   "frames": 1,
+   "labels": {}
+  },
+  "TowerRallyFlag": {
+   "frames": 31,
+   "labels": {}
+  },
+  "_-EE": {
+   "frames": 25,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "_-Ry": {
+   "frames": 2,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "TowerMenuItem": {
+   "frames": 1,
+   "labels": {}
+  },
+  "TowerMenu": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Qw": {
+   "frames": 1,
+   "labels": {}
+  },
+  "TowerCircleNew": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Rx": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.gfx_RallyPointForbidden_837": {
+   "frames": 5,
+   "labels": {}
+  },
+  "_-8k": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "TowerRallyPoint": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "ironhide.utils.tooltip.TooltipWave": {
+   "frames": 1,
+   "labels": {}
+  },
+  "ironhide.utils.tooltip.TooltipUpgrade": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Mf": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-47": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-AU": {
+   "frames": 1,
+   "labels": {}
+  },
+  "ironhide.utils.tooltip.TooltipLevelSelect": {
+   "frames": 1,
+   "labels": {}
+  },
+  "ironhide.utils.tooltip.TooltipEncyclopedia": {
+   "frames": 1,
+   "labels": {}
+  },
+  "ironhide.utils.tooltip.TooltipBlack": {
+   "frames": 1,
+   "labels": {}
+  },
+  "ironhide.utils.tooltip.TooltipBasicMiddle": {
+   "frames": 1,
+   "labels": {}
+  },
+  "ironhide.utils.tooltip.TooltipBasic": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel19": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel18": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel17": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel16": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel15": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel14": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel13": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel12": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel11": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel10": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel9": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel8": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel7": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel6": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel5": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel4": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel3": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel2": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GLevel1": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Jv": {
+   "frames": 24,
+   "labels": {}
+  },
+  "_-5e": {
+   "frames": 27,
+   "labels": {
+    "0": "idle",
+    "1": "eating",
+    "26": "eatEnd"
+   }
+  },
+  "_-AV": {
+   "frames": 27,
+   "labels": {
+    "0": "idle",
+    "1": "eating",
+    "26": "eatEnd"
+   }
+  },
+  "BackgroundElementFrodo": {
+   "frames": 140,
+   "labels": {
+    "0": "hit",
+    "9": "hitEnd",
+    "10": "free",
+    "139": "endBreak"
+   }
+  },
+  "BackgroundElementMillSmall": {
+   "frames": 16,
+   "labels": {}
+  },
+  "BackgroundElementMillBig": {
+   "frames": 16,
+   "labels": {}
+  },
+  "_-SC": {
+   "frames": 30,
+   "labels": {
+    "0": "idle",
+    "1": "eating",
+    "29": "eatEnd"
+   }
+  },
+  "BackgroundElementFish": {
+   "frames": 23,
+   "labels": {
+    "0": "jump",
+    "22": "jumpEnd"
+   }
+  },
+  "_-52": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-OP": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-KV": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-0m": {
+   "frames": 18,
+   "labels": {}
+  },
+  "_-50": {
+   "frames": 12,
+   "labels": {}
+  },
+  "_-4Y": {
+   "frames": 24,
+   "labels": {}
+  },
+  "_-GP": {
+   "frames": 49,
+   "labels": {
+    "0": "pop",
+    "48": "popEnd"
+   }
+  },
+  "_-Ge": {
+   "frames": 12,
+   "labels": {
+    "0": "effect",
+    "11": "effectEnd"
+   }
+  },
+  "_-DS": {
+   "frames": 1,
+   "labels": {}
+  },
+  "do": {
+   "frames": 111,
+   "labels": {
+    "0": "idle",
+    "1": "ask",
+    "25": "askEnd",
+    "26": "free",
+    "110": "freeEnd"
+   }
+  },
+  "Cave3Stage18": {
+   "frames": 2,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "Cave2Stage18": {
+   "frames": 1,
+   "labels": {}
+  },
+  "Cave1Stage18": {
+   "frames": 1,
+   "labels": {}
+  },
+  "Level17WallTop": {
+   "frames": 1,
+   "labels": {}
+  },
+  "Level17WallBottom": {
+   "frames": 1,
+   "labels": {}
+  },
+  " use": {
+   "frames": 15,
+   "labels": {}
+  },
+  "false": {
+   "frames": 10,
+   "labels": {
+    "0": "idle",
+    "1": "destroy",
+    "9": "destroyEnd"
+   }
+  },
+  "_-FR": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-MH": {
+   "frames": 1,
+   "labels": {}
+  },
+  "CaveStage9": {
+   "frames": 1,
+   "labels": {}
+  },
+  "Cave2Level8": {
+   "frames": 2,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "Cave1Stage8": {
+   "frames": 1,
+   "labels": {}
+  },
+  "Cave3": {
+   "frames": 2,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "Cave2": {
+   "frames": 2,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "Cave1": {
+   "frames": 1,
+   "labels": {}
+  },
+  "CaveSarelgaz": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-0x": {
+   "frames": 16,
+   "labels": {}
+  },
+  "_-QR": {
+   "frames": 16,
+   "labels": {}
+  },
+  "_-Or": {
+   "frames": 12,
+   "labels": {}
+  },
+  "_-KC": {
+   "frames": 18,
+   "labels": {
+    "0": "idle",
+    "1": "explode",
+    "17": "explodeEnd"
+   }
+  },
+  "_-I4": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-S7": {
+   "frames": 12,
+   "labels": {}
+  },
+  "_-Ku": {
+   "frames": 12,
+   "labels": {}
+  },
+  "TMP5sbtywm23k": {
+   "frames": 225,
+   "labels": {}
+  },
+  "TMP637rtwm2ho": {
+   "frames": 128,
+   "labels": {}
+  },
+  "_-4c": {
+   "frames": 365,
+   "labels": {}
+  },
+  "TowerSoldierSasquashFrozen": {
+   "frames": 44,
+   "labels": {
+    "0": "idle",
+    "1": "free"
+   }
+  },
+  "_-OA": {
+   "frames": 1,
+   "labels": {}
+  },
+  "TowerSoldierSasquash": {
+   "frames": 1,
+   "labels": {}
+  },
+  "TowerSoldierElfDestroyed": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "TowerSoldierElf": {
+   "frames": 25,
+   "labels": {
+    "0": "idle",
+    "1": "door_open",
+    "24": "door_closed"
+   }
+  },
+  "_-23": {
+   "frames": 22,
+   "labels": {}
+  },
+  "RayTemple": {
+   "frames": 10,
+   "labels": {
+    "9": "rayEnd"
+   }
+  },
+  "TowerTempleCrosshair": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "TowerTemple": {
+   "frames": 67,
+   "labels": {
+    "0": "inactive",
+    "1": "charging",
+    "21": "readyIn",
+    "30": "readyInEnd",
+    "31": "readyIdle",
+    "50": "readyIdleEnd",
+    "51": "shoot",
+    "66": "shootEnd"
+   }
+  },
+  "_-A6": {
+   "frames": 58,
+   "labels": {
+    "0": "idleDown",
+    "1": "startChargeDown",
+    "8": "ChargingDown",
+    "23": "ChargingDownEnd",
+    "24": "endChargeDown",
+    "28": "endChargeDownEnd",
+    "29": "idleUp",
+    "30": "startChargeUp",
+    "37": "ChargingUp",
+    "52": "ChargingUpEnd",
+    "53": "endChargeUp",
+    "57": "endChargeUpEnd"
+   }
+  },
+  "SoldierSasquash": {
+   "frames": 80,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "25": "runningEnd",
+    "26": "fighting",
+    "54": "fightingEnd",
+    "55": "dead",
+    "79": "deadEnd"
+   }
+  },
+  "SoldierElf": {
+   "frames": 47,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "23": "fightingEnd",
+    "24": "arrow",
+    "38": "arrowEnd",
+    "39": "dead",
+    "46": "deadEnd"
+   }
+  },
+  "SoldierImperialGuard": {
+   "frames": 35,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "attack1",
+    "16": "attack1End",
+    "17": "attack2",
+    "27": "attack2End",
+    "28": "dead",
+    "34": "deadEnd"
+   }
+  },
+  "SoldierPaladin": {
+   "frames": 96,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "attack1",
+    "16": "attack1End",
+    "17": "attack2",
+    "27": "attack2End",
+    "28": "holyStrike",
+    "58": "holyStrikeEnd",
+    "59": "heal",
+    "88": "healEnd",
+    "89": "dead",
+    "95": "deadEnd"
+   }
+  },
+  "SoldierStandarLevel3": {
+   "frames": 24,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "dead",
+    "23": "deadEnd"
+   }
+  },
+  "SoldierStandarLevel2": {
+   "frames": 24,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "dead",
+    "23": "deadEnd"
+   }
+  },
+  "SoldierStandar": {
+   "frames": 24,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "dead",
+    "23": "deadEnd"
+   }
+  },
+  "SoldierElemental": {
+   "frames": 96,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "26": "runningEnd",
+    "27": "fighting",
+    "56": "fightingEnd",
+    "57": "dead",
+    "70": "respawning"
+   }
+  },
+  "SoldierBarbarian": {
+   "frames": 109,
+   "labels": {
+    "0": "idle",
+    "1": "idle2",
+    "2": "running",
+    "6": "runningEnd",
+    "7": "running2",
+    "11": "running2End",
+    "12": "attack",
+    "22": "attackEnd",
+    "23": "attack2",
+    "41": "attack2End",
+    "42": "hunting_nets2",
+    "55": "hunting_nets2End",
+    "56": "hunting_nets",
+    "69": "hunting_netsEnd",
+    "70": "throwing_axe2",
+    "85": "throwing_axe2End",
+    "86": "throwing_axe",
+    "101": "throwing_axeEnd",
+    "102": "dead",
+    "108": "deadEnd"
+   }
+  },
+  "DesintegrateSoldier": {
+   "frames": 17,
+   "labels": {
+    "0": "desintegrate",
+    "16": "desintegrateEnd"
+   }
+  },
+  "DebuffSoldierCourage": {
+   "frames": 28,
+   "labels": {
+    "0": "courage",
+    "27": "courageEnd"
+   }
+  },
+  "TransitionScreen": {
+   "frames": 45,
+   "labels": {}
+  },
+  "Map": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.but_social_twitter_713": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.but_social_facebook_715": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.but_iPad_718": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.but_iPhone_720": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-QD": {
+   "frames": 2,
+   "labels": {
+    "0": "idle",
+    "1": "over"
+   }
+  },
+  "_-CZ": {
+   "frames": 2,
+   "labels": {
+    "0": "idle",
+    "1": "over"
+   }
+  },
+  "MainMenu": {
+   "frames": 82,
+   "labels": {
+    "0": "in",
+    "24": "inMenu",
+    "47": "out",
+    "59": "inSave",
+    "75": "outSave"
+   }
+  },
+  "MenuCredits": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.gfx_popurri_698": {
+   "frames": 5,
+   "labels": {}
+  },
+  "_-O.popurri_shower_696": {
+   "frames": 41,
+   "labels": {}
+  },
+  "MenuVictoryIron": {
+   "frames": 69,
+   "labels": {
+    "39": "showMenu"
+   }
+  },
+  "MenuVictoryHeroic": {
+   "frames": 69,
+   "labels": {
+    "39": "showMenu"
+   }
+  },
+  "_-O.VictoryStarsAnim_699": {
+   "frames": 54,
+   "labels": {}
+  },
+  "MenuVictory": {
+   "frames": 99,
+   "labels": {
+    "69": "showMenu"
+   }
+  },
+  "_-O.OverlayUpgrades_boxStars_655": {
+   "frames": 10,
+   "labels": {
+    "0": "idle",
+    "1": "anim"
+   }
+  },
+  "_-O.but_moarstars_690": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "MenuUpgrades": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.but_twitter_big_684": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.but_facebook_big_685": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "MenuSocial": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-8G": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "hit"
+   }
+  },
+  "MenuPremiumWindow": {
+   "frames": 6,
+   "labels": {
+    "0": "sell",
+    "1": "process",
+    "2": "success",
+    "3": "fail",
+    "4": "loading",
+    "5": "promo"
+   }
+  },
+  "MenuPremium": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-64": {
+   "frames": 1,
+   "labels": {}
+  },
+  "MenuOptions": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.but_startCampaignStage_664": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "hit"
+   }
+  },
+  "_-O.but_startHeroicStage_665": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "hit"
+   }
+  },
+  "_-O.but_startIronStage_666": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "hit"
+   }
+  },
+  "_-O.levelTitle_667": {
+   "frames": 19,
+   "labels": {}
+  },
+  "_-O.levelThumb_668": {
+   "frames": 19,
+   "labels": {}
+  },
+  "LevelSelect": {
+   "frames": 1,
+   "labels": {}
+  },
+  "HeroRoomButtonEnable": {
+   "frames": 4,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press",
+    "3": "disabled"
+   }
+  },
+  "_-O.Heroroom_GlowSlow_653": {
+   "frames": 13,
+   "labels": {}
+  },
+  "_-O.Heroroom_GlowFast_577": {
+   "frames": 13,
+   "labels": {}
+  },
+  "_-Kt": {
+   "frames": 2,
+   "labels": {
+    "0": "on",
+    "1": "off"
+   }
+  },
+  "_-5A": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-4R": {
+   "frames": 9,
+   "labels": {
+    "0": "selectIdle",
+    "1": "selectOver",
+    "2": "selectPress",
+    "3": "deselectIdle",
+    "4": "deselectOver",
+    "5": "deselectPress",
+    "6": "buyIdle",
+    "7": "buyOver",
+    "8": "buyPress"
+   }
+  },
+  "_-O.Heroroom_Help_2_659": {
+   "frames": 13,
+   "labels": {
+    "0": "on",
+    "11": "onEnd",
+    "12": "off"
+   }
+  },
+  "_-7K": {
+   "frames": 2,
+   "labels": {
+    "0": "menuOff",
+    "1": "menuOn"
+   }
+  },
+  "_-O.but_back_640": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "MenuEncyclopedia": {
+   "frames": 4,
+   "labels": {
+    "0": "menu",
+    "1": "enemies",
+    "2": "towers",
+    "3": "hints"
+   }
+  },
+  "_-ST": {
+   "frames": 1,
+   "labels": {}
+  },
+  "MenuAchievements": {
+   "frames": 1,
+   "labels": {}
+  },
+  "MenuCongratz": {
+   "frames": 1,
+   "labels": {}
+  },
+  "EndCredits": {
+   "frames": 1,
+   "labels": {}
+  },
+  "EndGame": {
+   "frames": 865,
+   "labels": {}
+  },
+  "ButPage": {
+   "frames": 4,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press",
+    "3": "selected"
+   }
+  },
+  "MapBlock": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-0r": {
+   "frames": 2,
+   "labels": {
+    "0": "idle",
+    "1": "over"
+   }
+  },
+  "_-6O": {
+   "frames": 2,
+   "labels": {
+    "0": "idle",
+    "1": "over"
+   }
+  },
+  "MenuUpgradeItemBuyAnim": {
+   "frames": 26,
+   "labels": {}
+  },
+  "_-QO": {
+   "frames": 5,
+   "labels": {
+    "0": "available",
+    "1": "press",
+    "2": "over",
+    "3": "locked",
+    "4": "bought"
+   }
+  },
+  "_-Ix": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Jo": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-7O": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-BQ": {
+   "frames": 1,
+   "labels": {}
+  },
+  "LevelSelectHitArea": {
+   "frames": 1,
+   "labels": {}
+  },
+  "LevelSelectModeTooltip": {
+   "frames": 1,
+   "labels": {}
+  },
+  "LevelSelectDificulty": {
+   "frames": 2,
+   "labels": {
+    "0": "closed",
+    "1": "open"
+   }
+  },
+  "LevelSelectModeIron": {
+   "frames": 17,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "hit",
+    "3": "selected",
+    "4": "locked",
+    "5": "lockedover",
+    "6": "unlocked"
+   }
+  },
+  "LevelSelectModeHeroic": {
+   "frames": 17,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "hit",
+    "3": "selected",
+    "4": "locked",
+    "5": "lockedover",
+    "6": "unlocked"
+   }
+  },
+  "LevelSelectModeCampaign": {
+   "frames": 4,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "hit",
+    "3": "selected"
+   }
+  },
+  "MenuEncyclopediaPolaroidTower": {
+   "frames": 21,
+   "labels": {}
+  },
+  "MenuEncyclopediaPolaroidEnemy": {
+   "frames": 52,
+   "labels": {}
+  },
+  "EncyclopediaButtonTowers": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "EncyclopediaButtonTips": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "EncyclopediaButtonStrategyGuide": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "EncyclopediaButtonEnemies": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-A5": {
+   "frames": 2,
+   "labels": {}
+  },
+  "_-9-": {
+   "frames": 7,
+   "labels": {}
+  },
+  "_-O.StageFlag_Incomplete_newAnim_551": {
+   "frames": 22,
+   "labels": {}
+  },
+  "_-O.gfx_StageLocked_553": {
+   "frames": 10,
+   "labels": {}
+  },
+  "LevelThumbInCompleted": {
+   "frames": 5,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "new",
+    "3": "locked",
+    "4": "overLocked"
+   }
+  },
+  "_-O.StageFlag_Heroic_anim_533": {
+   "frames": 60,
+   "labels": {
+    "0": "new",
+    "59": "completed"
+   }
+  },
+  "_-O.StageFlag_ranking_536": {
+   "frames": 2,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "_-O.StageFlag_Completed_newAnim_538": {
+   "frames": 101,
+   "labels": {}
+  },
+  "_-O.rank1_new_541": {
+   "frames": 46,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "45": "onEnd"
+   }
+  },
+  "_-O.rank2_new_543": {
+   "frames": 57,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "56": "onEnd"
+   }
+  },
+  "_-O.rank3_new_544": {
+   "frames": 67,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "66": "onEnd"
+   }
+  },
+  "_-O.StageFlag_Completed_moreAwards_Anim_545": {
+   "frames": 116,
+   "labels": {}
+  },
+  "_-O.StageFlag_Completed_iron_Anim_546": {
+   "frames": 81,
+   "labels": {}
+  },
+  "_-O.StageFlag_Completed_iron_moreAwards_Anim_548": {
+   "frames": 68,
+   "labels": {}
+  },
+  "LevelThumbCompleted": {
+   "frames": 9,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "selected",
+    "3": "new",
+    "4": "completedAgain",
+    "5": "completedIron",
+    "6": "completedIronAgain",
+    "7": "selectedIron",
+    "8": "idleIron"
+   }
+  },
+  "import": {
+   "frames": 2,
+   "labels": {
+    "0": "trolltwo_premium",
+    "1": "trolltwo_nopremium"
+   }
+  },
+  "_-66": {
+   "frames": 2,
+   "labels": {
+    "0": "trollone_premium",
+    "1": "trollone_nopremium"
+   }
+  },
+  "SignAlertBanditLair": {
+   "frames": 2,
+   "labels": {
+    "0": "huswood_premium",
+    "1": "huswood_nopremium"
+   }
+  },
+  "for ": {
+   "frames": 2,
+   "labels": {
+    "0": "huswood_premium",
+    "1": "huswood_nopremium"
+   }
+  },
+  "SignAlertRuinsLocked": {
+   "frames": 2,
+   "labels": {
+    "0": "ruins_premium",
+    "1": "ruins_nopremium"
+   }
+  },
+  "_-JA": {
+   "frames": 2,
+   "labels": {
+    "0": "rotten_premium",
+    "1": "rotten_nopremium"
+   }
+  },
+  "SignAlertSarelgazLocked": {
+   "frames": 2,
+   "labels": {
+    "0": "sarelgaz_premium",
+    "1": "sarelgaz_nopremium"
+   }
+  },
+  "MapStarProgress": {
+   "frames": 11,
+   "labels": {
+    "0": "idle",
+    "1": "addStar"
+   }
+  },
+  "in": {
+   "frames": 250,
+   "labels": {
+    "0": "1to2",
+    "17": "1to2End",
+    "18": "2to3",
+    "33": "2to3End",
+    "34": "3to4",
+    "52": "3to4End",
+    "53": "4to5",
+    "80": "4to5End",
+    "81": "5to6",
+    "108": "5to6End",
+    "109": "6to7",
+    "145": "6to7End",
+    "146": "7to8",
+    "158": "7to8End",
+    "159": "8to9",
+    "174": "8to9End",
+    "175": "9to10",
+    "199": "9to10End",
+    "200": "10to11",
+    "224": "10to11End",
+    "225": "11to12",
+    "249": "11to12End"
+   }
+  },
+  "_-5t": {
+   "frames": 1,
+   "labels": {}
+  },
+  "ButUpgrades": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-MB": {
+   "frames": 6,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press",
+    "3": "idleActive",
+    "4": "overActive",
+    "5": "pressActive"
+   }
+  },
+  "_-Fz": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-E2": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "ButEncyclopedia": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "ButAchievements": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "SignAlertUpgrades": {
+   "frames": 9,
+   "labels": {}
+  },
+  "MapShipKraken": {
+   "frames": 255,
+   "labels": {
+    "0": "goKraken",
+    "254": "waiting"
+   }
+  },
+  "MapShip2": {
+   "frames": 256,
+   "labels": {
+    "0": "goPort",
+    "114": "onPort",
+    "115": "leavePort",
+    "255": "outside"
+   }
+  },
+  "MapShip1": {
+   "frames": 256,
+   "labels": {
+    "0": "goPort",
+    "114": "onPort",
+    "115": "leavePort",
+    "255": "outside"
+   }
+  },
+  "SaveSlotOnline": {
+   "frames": 7,
+   "labels": {
+    "0": "idleNew",
+    "1": "overNew",
+    "2": "idle",
+    "3": "over",
+    "4": "move",
+    "5": "idleConfirm",
+    "6": "loading"
+   }
+  },
+  "SaveSlotItem": {
+   "frames": 6,
+   "labels": {
+    "0": "idleNew",
+    "1": "overNew",
+    "2": "idle",
+    "3": "over",
+    "4": "move",
+    "5": "idleConfirm"
+   }
+  },
+  "SaveSlotDeleteButtonOk": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "SaveSlotDeleteButtonCancel": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "LoginWidget": {
+   "frames": 2,
+   "labels": {
+    "0": "loggedOut",
+    "1": "loggedIn"
+   }
+  },
+  "ButPremiumContentMainMenu": {
+   "frames": 6,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press",
+    "3": "idleActive",
+    "4": "overActive",
+    "5": "pressActive"
+   }
+  },
+  "SaveSlotCopy": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "ButSkipCredits": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "StaticFieldParticle": {
+   "frames": 6,
+   "labels": {}
+  },
+  "SpearDecal": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "Spear": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "RayTesla": {
+   "frames": 14,
+   "labels": {
+    "13": "teslaEnd"
+   }
+  },
+  "RayPolymorph": {
+   "frames": 11,
+   "labels": {}
+  },
+  "_-F6": {
+   "frames": 12,
+   "labels": {}
+  },
+  "RayArcaneDesintegrate": {
+   "frames": 10,
+   "labels": {}
+  },
+  "RayArcaneCommon": {
+   "frames": 6,
+   "labels": {}
+  },
+  "RaiderBallDecal": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "RaiderBall": {
+   "frames": 12,
+   "labels": {
+    "0": "idle",
+    "1": "hit"
+   }
+  },
+  "Soul": {
+   "frames": 28,
+   "labels": {
+    "0": "spawn",
+    "10": "travel",
+    "20": "travelEnd",
+    "21": "hit",
+    "27": "hitEnd"
+   }
+  },
+  "VeznanSoul": {
+   "frames": 18,
+   "labels": {
+    "0": "travel",
+    "10": "travelEnd",
+    "11": "hit",
+    "17": "hitEnd"
+   }
+  },
+  "ArrowEnemy": {
+   "frames": 12,
+   "labels": {
+    "0": "idle",
+    "1": "hit"
+   }
+  },
+  "_-LJ": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "Arrow": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "_-Cf": {
+   "frames": 1,
+   "labels": {}
+  },
+  "MissileParticleImage": {
+   "frames": 1,
+   "labels": {}
+  },
+  "MissileParticle": {
+   "frames": 1,
+   "labels": {}
+  },
+  "MissileEnemy": {
+   "frames": 46,
+   "labels": {
+    "6": "hit",
+    "27": "airHit"
+   }
+  },
+  "Missile": {
+   "frames": 46,
+   "labels": {
+    "6": "hit",
+    "27": "airHit"
+   }
+  },
+  "Bullet": {
+   "frames": 11,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "10": "hitEnd"
+   }
+  },
+  "BombZapper": {
+   "frames": 20,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "19": "hitEnd"
+   }
+  },
+  "BombShrapnel": {
+   "frames": 22,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "21": "hitEnd"
+   }
+  },
+  "_-AL": {
+   "frames": 12,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "11": "hitEnd"
+   }
+  },
+  "_-Km": {
+   "frames": 12,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "11": "hitEnd"
+   }
+  },
+  "BombCommon": {
+   "frames": 22,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "21": "hitEnd"
+   }
+  },
+  "BombFragment": {
+   "frames": 20,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "19": "hitEnd"
+   }
+  },
+  "BombDynamite": {
+   "frames": 22,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "21": "hitEnd"
+   }
+  },
+  "BombBox": {
+   "frames": 20,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "19": "hitEnd"
+   }
+  },
+  "BombBlack": {
+   "frames": 22,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "21": "hitEnd"
+   }
+  },
+  "BombBfg": {
+   "frames": 22,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "21": "hitEnd"
+   }
+  },
+  "BoltSorcerer": {
+   "frames": 17,
+   "labels": {
+    "0": "travel",
+    "7": "travelEnd",
+    "8": "hit",
+    "16": "hitEnd"
+   }
+  },
+  "BoltNecromancer": {
+   "frames": 11,
+   "labels": {
+    "0": "travel",
+    "1": "travelEnd",
+    "2": "hit",
+    "10": "hitEnd"
+   }
+  },
+  "_-Qt": {
+   "frames": 11,
+   "labels": {
+    "0": "travel",
+    "1": "travelEnd",
+    "2": "hit",
+    "10": "hitEnd"
+   }
+  },
+  "AxeParticleEnemy": {
+   "frames": 1,
+   "labels": {}
+  },
+  "AxeParticle": {
+   "frames": 1,
+   "labels": {}
+  },
+  "AxeEnemyDecal": {
+   "frames": 12,
+   "labels": {
+    "0": "idle",
+    "1": "hit"
+   }
+  },
+  "AxeEnemy": {
+   "frames": 12,
+   "labels": {
+    "0": "idle",
+    "1": "hit"
+   }
+  },
+  "AxeDecal": {
+   "frames": 1,
+   "labels": {}
+  },
+  "Axe": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "ArrowDecal": {
+   "frames": 1,
+   "labels": {}
+  },
+  "SoldierWarrior": {
+   "frames": 66,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "24": "fightingEnd",
+    "25": "respawning",
+    "43": "respawningEnd",
+    "44": "dead",
+    "65": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumYoda": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumObiWang": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumDarthVader": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumChewaka": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumRyu": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumKen": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumGuille": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumBlanka": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel4C": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel4B": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel4A": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel3C": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel3B": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel3A": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel2C": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel2B": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierReinforcementLevel2A": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumSubZero": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumScorpion": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumLiuKang": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierReinforcementPremiumGoro": {
+   "frames": 42,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "spear",
+    "32": "spearEnd",
+    "33": "dead",
+    "41": "deadEnd"
+   }
+  },
+  "SoldierMilitia": {
+   "frames": 66,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "24": "fightingEnd",
+    "25": "respawning",
+    "43": "respawningEnd",
+    "44": "dead",
+    "65": "deadEnd"
+   }
+  },
+  "SoldierKnight": {
+   "frames": 66,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "24": "fightingEnd",
+    "25": "respawning",
+    "43": "respawningEnd",
+    "44": "dead",
+    "65": "deadEnd"
+   }
+  },
+  "SoldierFarmerRingo": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierFarmerPaul": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "SoldierFarmerJohn": {
+   "frames": 32,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "respawning",
+    "22": "respawningEnd",
+    "23": "dead",
+    "31": "deadEnd"
+   }
+  },
+  "PowerPointerReinforcementStars": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "PowerPointerReinforcementStreet": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "PowerPointerReinforcementMortal": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "PowerPointerReinforcementLevel4": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "PowerPointerReinforcementLevel3": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "PowerPointerReinforcementLevel2": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "_-7U": {
+   "frames": 1,
+   "labels": {}
+  },
+  "PowerReinforcement": {
+   "frames": 36,
+   "labels": {
+    "0": "idle",
+    "1": "refresh",
+    "18": "over",
+    "19": "selected",
+    "20": "opening"
+   }
+  },
+  "PowerLightning": {
+   "frames": 36,
+   "labels": {
+    "0": "idle",
+    "1": "refresh",
+    "18": "over",
+    "19": "selected",
+    "20": "opening"
+   }
+  },
+  "PowerFireball": {
+   "frames": 36,
+   "labels": {
+    "0": "idle",
+    "1": "refresh",
+    "18": "over",
+    "19": "selected",
+    "20": "opening"
+   }
+  },
+  "PowerPointerLightning": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "PowerPointerKnight": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "PowerPointerFireball": {
+   "frames": 39,
+   "labels": {}
+  },
+  "PowerPointerFarmer": {
+   "frames": 2,
+   "labels": {
+    "0": "normal",
+    "1": "error"
+   }
+  },
+  "SpecialLightning": {
+   "frames": 11,
+   "labels": {}
+  },
+  "_-Gj": {
+   "frames": 20,
+   "labels": {}
+  },
+  "FireballParticle": {
+   "frames": 4,
+   "labels": {
+    "0": "travel",
+    "3": "end"
+   }
+  },
+  "Fireball": {
+   "frames": 25,
+   "labels": {
+    "0": "travel",
+    "5": "travelEnd",
+    "6": "hit",
+    "24": "hitEnd"
+   }
+  },
+  "Pop": {
+   "frames": 20,
+   "labels": {}
+  },
+  "_-O.notificationEnemyButOk_252": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "NotificationTipStrategyHeavyArmor": {
+   "frames": 26,
+   "labels": {
+    "0": "in",
+    "17": "idle",
+    "18": "out"
+   }
+  },
+  "NotificationTipStrategySoldier": {
+   "frames": 26,
+   "labels": {
+    "0": "in",
+    "17": "idle",
+    "18": "out"
+   }
+  },
+  "NotificationTipChallenges": {
+   "frames": 26,
+   "labels": {
+    "0": "in",
+    "17": "idle",
+    "18": "out"
+   }
+  },
+  "NotificationTipRallyPoint": {
+   "frames": 26,
+   "labels": {
+    "0": "in",
+    "17": "idle",
+    "18": "out"
+   }
+  },
+  "NotificationTipArmorMagic": {
+   "frames": 26,
+   "labels": {
+    "0": "in",
+    "17": "idle",
+    "18": "out"
+   }
+  },
+  "NotificationTipHeroes": {
+   "frames": 26,
+   "labels": {
+    "0": "in",
+    "17": "idle",
+    "18": "out"
+   }
+  },
+  "NotificationTipArmor": {
+   "frames": 26,
+   "labels": {
+    "0": "in",
+    "17": "idle",
+    "18": "out"
+   }
+  },
+  "_-O.notificationButOK_348": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "NotificationTowerEngineerTesla": {
+   "frames": 25,
+   "labels": {
+    "0": "in",
+    "12": "idle",
+    "13": "out"
+   }
+  },
+  "NotificationTowerMageSorcerer": {
+   "frames": 25,
+   "labels": {
+    "0": "in",
+    "12": "idle",
+    "13": "out"
+   }
+  },
+  "NotificationTowerArcherRanger": {
+   "frames": 25,
+   "labels": {
+    "0": "in",
+    "12": "idle",
+    "13": "out"
+   }
+  },
+  "NotificationTowerMageArcane": {
+   "frames": 25,
+   "labels": {
+    "0": "in",
+    "13": "idle",
+    "14": "out"
+   }
+  },
+  "NotificationTowerArcherMusketeer": {
+   "frames": 25,
+   "labels": {
+    "0": "in",
+    "12": "idle",
+    "13": "out"
+   }
+  },
+  "NotificationTowerSoldierBarbarian": {
+   "frames": 25,
+   "labels": {
+    "0": "in",
+    "13": "idle",
+    "14": "out"
+   }
+  },
+  "NotificationTowerLevel3": {
+   "frames": 29,
+   "labels": {
+    "0": "in",
+    "16": "idle",
+    "17": "out"
+   }
+  },
+  "NotificationTowerLevel2": {
+   "frames": 29,
+   "labels": {
+    "0": "in",
+    "16": "idle",
+    "17": "out"
+   }
+  },
+  "NotificationPowerReinforcement": {
+   "frames": 50,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationPowerFireball": {
+   "frames": 50,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationClose": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-O.gfx_notificationType_336": {
+   "frames": 4,
+   "labels": {
+    "0": "enemy",
+    "1": "tip",
+    "2": "unlock",
+    "3": "alert"
+   }
+  },
+  "_-O.notification_New_Creep_335": {
+   "frames": 22,
+   "labels": {
+    "0": "open",
+    "11": "idle",
+    "12": "over",
+    "13": "press",
+    "14": "close"
+   }
+  },
+  "NotificationSecondLevel": {
+   "frames": 1,
+   "labels": {}
+  },
+  "NotificationEnemyYeti": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyWolfSmall": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyWolf": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyWhiteWolf": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyTrollSkater": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyTroll": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyTrollChieftain": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyTrollAxeThrower": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyTrollBrute": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemySarelgazSmall": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemySpiderSmall": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemySpider": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyShaman": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyShadowArcher": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyRottenTree": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyThing": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyRottenSpider": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyZombie": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyRocketeer": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyRaider": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyPillager": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyOrcWolfRider": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyFatOrc": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyOrcArmored": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyOgre": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyNecromancer": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyMarauder": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyLavaElemental": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyGoblinZapper": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyGoblin": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyGargoyle": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyForestTroll": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyDemonWolf": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyDemonMage": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyDemonImp": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyDemon": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemySlayer": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyDarkKnight": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyBrigand": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "NotificationEnemyBandit": {
+   "frames": 48,
+   "labels": {
+    "0": "in",
+    "33": "idle",
+    "34": "out"
+   }
+  },
+  "if ": {
+   "frames": 1,
+   "labels": {}
+  },
+  "SoldierVikingAncestor": {
+   "frames": 87,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "6": "runningEnd",
+    "7": "fighting",
+    "33": "fightingEnd",
+    "34": "respawning",
+    "68": "respawningEnd",
+    "69": "dead",
+    "86": "deadEnd"
+   }
+  },
+  "SoldierHeroViking": {
+   "frames": 269,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "6": "runningEnd",
+    "7": "fighting",
+    "37": "fightingEnd",
+    "38": "fighting2",
+    "75": "fighting2End",
+    "76": "toBear",
+    "92": "toBearEnd",
+    "93": "idleBear",
+    "94": "toViking",
+    "110": "toVikingEnd",
+    "111": "fightingBear",
+    "168": "fightingBearEnd",
+    "169": "runningBear",
+    "174": "runningBearEnd",
+    "175": "horn",
+    "216": "hornEnd",
+    "217": "lvlUp",
+    "239": "lvlUpEnd",
+    "240": "respawning",
+    "259": "respawningEnd",
+    "260": "dead",
+    "268": "deadEnd"
+   }
+  },
+  "_-ER": {
+   "frames": 10,
+   "labels": {}
+  },
+  "_-B": {
+   "frames": 17,
+   "labels": {}
+  },
+  "SoldierHeroMalik": {
+   "frames": 159,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "6": "runningEnd",
+    "7": "fighting",
+    "24": "fightingEnd",
+    "25": "fighting2",
+    "41": "fighting2End",
+    "42": "fissure",
+    "76": "fissureEnd",
+    "77": "smash",
+    "105": "smashEnd",
+    "106": "lvlUp",
+    "129": "lvlUpEnd",
+    "130": "respawning",
+    "148": "respawningEnd",
+    "149": "dead",
+    "158": "deadEnd"
+   }
+  },
+  "_-4L": {
+   "frames": 30,
+   "labels": {
+    "0": "init",
+    "5": "idle",
+    "6": "goOut",
+    "29": "goOutEnd"
+   }
+  },
+  "_-BF": {
+   "frames": 18,
+   "labels": {}
+  },
+  "SoldierHeroMageIllusion": {
+   "frames": 90,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "16": "runningEnd",
+    "17": "fighting",
+    "39": "fightingEnd",
+    "40": "respawning",
+    "41": "respawningEnd",
+    "49": "respawningEndEnd",
+    "50": "range",
+    "74": "rangeEnd",
+    "75": "dead",
+    "89": "deadEnd"
+   }
+  },
+  "_-IR": {
+   "frames": 11,
+   "labels": {
+    "0": "travel",
+    "1": "travelEnd",
+    "2": "hit",
+    "10": "hitEnd"
+   }
+  },
+  "SoldierHeroMagnus": {
+   "frames": 210,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "16": "runningEnd",
+    "17": "fighting",
+    "39": "fightingEnd",
+    "40": "lvlUp",
+    "69": "lvlUpEnd",
+    "70": "respawning",
+    "92": "respawningEnd",
+    "93": "range",
+    "117": "rangeEnd",
+    "118": "thunder",
+    "157": "thunderEnd",
+    "158": "mirage",
+    "175": "mirageEnd",
+    "176": "dead",
+    "183": "deadEnd",
+    "184": "teleporthOut",
+    "198": "teleporthOutEnd",
+    "199": "teleporthIn",
+    "209": "teleporthInEnd"
+   }
+  },
+  "SoldierHeroGerald": {
+   "frames": 162,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting",
+    "16": "fightingEnd",
+    "17": "fighting2",
+    "29": "fighting2End",
+    "30": "lvlUp",
+    "56": "lvlUpEnd",
+    "57": "respawning",
+    "75": "respawningEnd",
+    "76": "block",
+    "99": "blockEnd",
+    "100": "courage",
+    "152": "courageEnd",
+    "153": "dead",
+    "161": "deadEnd"
+   }
+  },
+  "_-DP": {
+   "frames": 18,
+   "labels": {}
+  },
+  "_-5Y": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-K9": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Ni": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-FG": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-9w": {
+   "frames": 22,
+   "labels": {
+    "0": "idle",
+    "1": "hit",
+    "21": "hitEnd"
+   }
+  },
+  "_-QZ": {
+   "frames": 30,
+   "labels": {
+    "0": "init",
+    "5": "idle",
+    "6": "goOut",
+    "29": "goOutEnd"
+   }
+  },
+  "_-CF": {
+   "frames": 4,
+   "labels": {
+    "0": "travel",
+    "3": "end"
+   }
+  },
+  "SoldierHeroDenas": {
+   "frames": 240,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "fighting1",
+    "25": "fighting1End",
+    "26": "fighting2",
+    "45": "fighting2End",
+    "46": "fighting3",
+    "65": "fighting3End",
+    "66": "fighting4",
+    "85": "fighting4End",
+    "86": "buff",
+    "140": "buffEnd",
+    "141": "catapult",
+    "177": "catapultEnd",
+    "178": "dead",
+    "191": "deadEnd",
+    "192": "lvlUp",
+    "218": "lvlUpEnd",
+    "219": "respawning",
+    "239": "respawningEnd"
+   }
+  },
+  "IgnusParticleIdle": {
+   "frames": 14,
+   "labels": {
+    "0": "effect",
+    "13": "effectEnd"
+   }
+  },
+  "IgnusParticleFire": {
+   "frames": 4,
+   "labels": {
+    "0": "travel",
+    "3": "end"
+   }
+  },
+  "IgnusParticleWalking": {
+   "frames": 14,
+   "labels": {
+    "0": "effect",
+    "13": "effectEnd"
+   }
+  },
+  "_-GC": {
+   "frames": 13,
+   "labels": {
+    "0": "effect",
+    "12": "effectEnd"
+   }
+  },
+  "SoldierHeroIgnus": {
+   "frames": 129,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "12": "runningEnd",
+    "13": "fighting",
+    "33": "fightingEnd",
+    "34": "flaming",
+    "57": "flamingEnd",
+    "58": "lvlUp",
+    "81": "lvlUpEnd",
+    "82": "respawning",
+    "99": "respawningEnd",
+    "100": "surgeOfFlameStart",
+    "102": "surgeOfFlameStartEnd",
+    "103": "surgeOfFlameEnd",
+    "112": "surgeOfFlameEndEnd",
+    "113": "dead",
+    "128": "deadEnd"
+   }
+  },
+  "_-CJ": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-S2": {
+   "frames": 55,
+   "labels": {
+    "0": "in",
+    "13": "inEnd",
+    "14": "idle",
+    "30": "idleEnd",
+    "31": "out",
+    "54": "outEnd"
+   }
+  },
+  "_-Io": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-Mz": {
+   "frames": 55,
+   "labels": {
+    "0": "in",
+    "13": "inEnd",
+    "14": "idle",
+    "30": "idleEnd",
+    "31": "out",
+    "54": "outEnd"
+   }
+  },
+  "_-EO": {
+   "frames": 13,
+   "labels": {
+    "0": "effect",
+    "12": "effectEnd"
+   }
+  },
+  "_-JK": {
+   "frames": 81,
+   "labels": {
+    "0": "in",
+    "9": "inEnd",
+    "10": "idle",
+    "67": "idleEnd",
+    "68": "out",
+    "80": "outEnd"
+   }
+  },
+  "_-Ri": {
+   "frames": 76,
+   "labels": {
+    "0": "in",
+    "9": "inEnd",
+    "10": "idle",
+    "62": "idleEnd",
+    "63": "out",
+    "75": "outEnd"
+   }
+  },
+  "_-K7": {
+   "frames": 74,
+   "labels": {
+    "0": "in",
+    "9": "inEnd",
+    "10": "idle",
+    "59": "idleEnd",
+    "60": "out",
+    "73": "outEnd"
+   }
+  },
+  "_-CB": {
+   "frames": 13,
+   "labels": {
+    "0": "travel",
+    "3": "travelEnd",
+    "4": "hit",
+    "12": "hitEnd"
+   }
+  },
+  "SoldierHeroFrost": {
+   "frames": 171,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "6": "runningEnd",
+    "7": "fighting",
+    "30": "fightingEnd",
+    "31": "range",
+    "56": "rangeEnd",
+    "57": "chill",
+    "85": "chillEnd",
+    "86": "iceStorm",
+    "124": "iceStormEnd",
+    "125": "dead",
+    "132": "deadEnd",
+    "133": "respawning",
+    "151": "respawningEnd",
+    "152": "lvlUp",
+    "170": "lvlUpEnd"
+   }
+  },
+  "_-1g": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-An": {
+   "frames": 49,
+   "labels": {
+    "0": "mine",
+    "29": "mineEnd",
+    "30": "hit",
+    "48": "hitEnd"
+   }
+  },
+  "_-7Z": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-3H": {
+   "frames": 18,
+   "labels": {
+    "8": "idle",
+    "9": "end",
+    "17": "endEnd"
+   }
+  },
+  "SoldierHeroBolin": {
+   "frames": 211,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "aimLateral",
+    "14": "aimLateralEnd",
+    "15": "shootLateral",
+    "30": "shootLateralEnd",
+    "31": "aimUp",
+    "37": "aimUpEnd",
+    "38": "shootUp",
+    "53": "shootUpEnd",
+    "54": "aimDown",
+    "62": "aimDownEnd",
+    "63": "shootDown",
+    "78": "shootDownEnd",
+    "79": "reload",
+    "99": "reloadEnd",
+    "100": "lvlUp",
+    "123": "lvlUpEnd",
+    "124": "respawning",
+    "141": "respawningEnd",
+    "142": "tarbomb",
+    "167": "tarbombEnd",
+    "168": "mine",
+    "184": "mineEnd",
+    "185": "fighting",
+    "201": "fightingEnd",
+    "202": "dead",
+    "210": "deadEnd"
+   }
+  },
+  "SoldierWildCat": {
+   "frames": 64,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "10": "runningEnd",
+    "11": "fighting",
+    "26": "fightingEnd",
+    "27": "respawning",
+    "45": "respawningEnd",
+    "46": "dead",
+    "63": "deadEnd"
+   }
+  },
+  "_-6B": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "ArrowAlleriaMultishoot": {
+   "frames": 1,
+   "labels": {
+    "0": "idle"
+   }
+  },
+  "SoldierHeroAlleria": {
+   "frames": 141,
+   "labels": {
+    "0": "idle",
+    "1": "running",
+    "5": "runningEnd",
+    "6": "range",
+    "18": "rangeEnd",
+    "19": "fighting",
+    "33": "fightingEnd",
+    "34": "lvlUp",
+    "52": "lvlUpEnd",
+    "53": "respawning",
+    "67": "respawningEnd",
+    "68": "multishoot",
+    "93": "multishootEnd",
+    "94": "callofwild",
+    "132": "callofwildEnd",
+    "133": "dead",
+    "140": "deadEnd"
+   }
+  },
+  "MenuBottomTowerInfo": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.icos_shields_192": {
+   "frames": 2,
+   "labels": {}
+  },
+  "MenuBottomTowerBarracksInfo": {
+   "frames": 1,
+   "labels": {
+    "0": "armor"
+   }
+  },
+  "MenuBottomSoldierInfo": {
+   "frames": 1,
+   "labels": {
+    "0": "armor"
+   }
+  },
+  "MenuBottomPowerInfo": {
+   "frames": 1,
+   "labels": {}
+  },
+  "MenuBottomEnemyInfo": {
+   "frames": 1,
+   "labels": {
+    "0": "armor"
+   }
+  },
+  "MenuBottom": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-O.WaveFlag_ico_186": {
+   "frames": 2,
+   "labels": {
+    "0": "ground",
+    "1": "air"
+   }
+  },
+  "WaveFlag": {
+   "frames": 1,
+   "labels": {}
+  },
+  "PowerFeedback": {
+   "frames": 22,
+   "labels": {}
+  },
+  "_-O.NextWaveMoneyTextAnim_179": {
+   "frames": 41,
+   "labels": {}
+  },
+  "WaveFlagReward": {
+   "frames": 40,
+   "labels": {}
+  },
+  "LifeBarSmall": {
+   "frames": 1,
+   "labels": {}
+  },
+  "LifeBarMedium": {
+   "frames": 1,
+   "labels": {}
+  },
+  "LifeBarBig": {
+   "frames": 1,
+   "labels": {}
+  },
+  "FirstWaveSign": {
+   "frames": 9,
+   "labels": {}
+  },
+  "_-O.gfx_heartAnim_168": {
+   "frames": 15,
+   "labels": {}
+  },
+  "Hud": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-2n": {
+   "frames": 9,
+   "labels": {
+    "0": "0001",
+    "1": "0002",
+    "2": "0003",
+    "3": "0004",
+    "4": "0005",
+    "5": "0006",
+    "6": "0007",
+    "7": "0008",
+    "8": "0009"
+   }
+  },
+  "_-y": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GnomeExtraGold": {
+   "frames": 48,
+   "labels": {}
+  },
+  "_-3a": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "_-II": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "ButtonEncyclopedia": {
+   "frames": 3,
+   "labels": {
+    "0": "idle",
+    "1": "over",
+    "2": "press"
+   }
+  },
+  "AchievementItem": {
+   "frames": 46,
+   "labels": {}
+  },
+  "TowerArcherMusketeerSniperParticle": {
+   "frames": 14,
+   "labels": {}
+  },
+  "TeleportPortal": {
+   "frames": 25,
+   "labels": {
+    "24": "teleportEnd"
+   }
+  },
+  "TowerArcherMusketeerSmoke": {
+   "frames": 12,
+   "labels": {}
+  },
+  "BloodGrey": {
+   "frames": 11,
+   "labels": {}
+  },
+  "BloodGreen": {
+   "frames": 11,
+   "labels": {}
+  },
+  "Blood": {
+   "frames": 11,
+   "labels": {}
+  },
+  "HitGroundSmokeDecal": {
+   "frames": 13,
+   "labels": {}
+  },
+  "HitGroundSmoke": {
+   "frames": 15,
+   "labels": {}
+  },
+  "_-2X": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-QS": {
+   "frames": 1,
+   "labels": {}
+  },
+  "dynamic": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-OT": {
+   "frames": 55,
+   "labels": {
+    "0": "in",
+    "10": "idle",
+    "44": "idleEnd",
+    "45": "out"
+   }
+  },
+  "Decal": {
+   "frames": 3,
+   "labels": {
+    "1": "crater",
+    "2": "blood"
+   }
+  },
+  "HolyStrikeVeznan": {
+   "frames": 15,
+   "labels": {
+    "14": "HolyStrikeEnd"
+   }
+  },
+  "ScorchedEarth": {
+   "frames": 39,
+   "labels": {}
+  },
+  "HolyStrike": {
+   "frames": 12,
+   "labels": {
+    "11": "HolyStrikeEnd"
+   }
+  },
+  "TowerArcherMusketeerShrapnelSmoke": {
+   "frames": 12,
+   "labels": {}
+  },
+  "BulletSmoke": {
+   "frames": 13,
+   "labels": {
+    "12": "smokeEnd"
+   }
+  },
+  "HitGroundSmokeDecalBig": {
+   "frames": 13,
+   "labels": {}
+  },
+  "HitGroundSmokeBig": {
+   "frames": 15,
+   "labels": {}
+  },
+  "BombDecal": {
+   "frames": 1,
+   "labels": {}
+  },
+  "BloodDecalGreen": {
+   "frames": 1,
+   "labels": {}
+  },
+  "BloodDecal": {
+   "frames": 1,
+   "labels": {}
+  },
+  "SpiderEgg": {
+   "frames": 89,
+   "labels": {}
+  },
+  "SpiderEggRotten": {
+   "frames": 89,
+   "labels": {}
+  },
+  "_-O.debuff_Poison_49": {
+   "frames": 13,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "12": "onEnd"
+   }
+  },
+  "_-O.debuff_Cursed_50": {
+   "frames": 16,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "15": "onEnd"
+   }
+  },
+  "_-O.effect_Stun_51": {
+   "frames": 27,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "26": "onEnd"
+   }
+  },
+  "_-O.effect_Burn_54": {
+   "frames": 18,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "_-O.effect_TeslaHit_55": {
+   "frames": 19,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "_-O.effect_Sniper_56": {
+   "frames": 19,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "_-O.effect_HolyStrike_57": {
+   "frames": 11,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "10": "onEnd"
+   }
+  },
+  "_-O.effect_Healing_58": {
+   "frames": 27,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "EnemyYeti": {
+   "frames": 166,
+   "labels": {
+    "0": "walking",
+    "24": "walkingEnd",
+    "25": "walkingUp",
+    "48": "walkingUpEnd",
+    "49": "walkingDown",
+    "71": "walkingDownEnd",
+    "72": "idle",
+    "73": "fighting",
+    "101": "fightingEnd",
+    "102": "thorn",
+    "120": "thorEnd",
+    "121": "thornFree",
+    "124": "thorFreeEnd",
+    "126": "dead",
+    "154": "deadEnd",
+    "155": "teleport",
+    "165": "teleportEnd"
+   }
+  },
+  "EnemyWolfSmall": {
+   "frames": 97,
+   "labels": {
+    "0": "walking",
+    "9": "walkingEnd",
+    "10": "walkingUp",
+    "19": "walkingUpEnd",
+    "20": "walkingDown",
+    "29": "walkingDownEnd",
+    "30": "idle",
+    "31": "fighting",
+    "44": "fightingEnd",
+    "45": "thorn",
+    "63": "thorEnd",
+    "64": "thornFree",
+    "67": "thorFreeEnd",
+    "68": "dead",
+    "85": "deadEnd",
+    "86": "teleport",
+    "96": "teleportEnd"
+   }
+  },
+  "EnemyWolf": {
+   "frames": 97,
+   "labels": {
+    "0": "walking",
+    "9": "walkingEnd",
+    "10": "walkingUp",
+    "19": "walkingUpEnd",
+    "20": "walkingDown",
+    "29": "walkingDownEnd",
+    "30": "idle",
+    "31": "fighting",
+    "44": "fightingEnd",
+    "45": "thorn",
+    "63": "thorEnd",
+    "64": "thornFree",
+    "67": "thorFreeEnd",
+    "68": "dead",
+    "85": "deadEnd",
+    "86": "teleport",
+    "96": "teleportEnd"
+   }
+  },
+  "EnemyWhiteWolf": {
+   "frames": 97,
+   "labels": {
+    "0": "walking",
+    "9": "walkingEnd",
+    "10": "walkingUp",
+    "19": "walkingUpEnd",
+    "20": "walkingDown",
+    "29": "walkingDownEnd",
+    "30": "idle",
+    "31": "fighting",
+    "44": "fightingEnd",
+    "45": "thorn",
+    "63": "thorEnd",
+    "64": "thornFree",
+    "67": "thorFreeEnd",
+    "68": "dead",
+    "85": "deadEnd",
+    "86": "teleport",
+    "96": "teleportEnd"
+   }
+  },
+  "_-O.buff_rage_110": {
+   "frames": 29,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "28": "onEnd"
+   }
+  },
+  "EnemyTrollSkater": {
+   "frames": 154,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "98": "fightingEnd",
+    "99": "skate",
+    "104": "skateEnd",
+    "105": "skateDown",
+    "110": "skateDownEnd",
+    "111": "thorn",
+    "129": "thorEnd",
+    "130": "thornFree",
+    "134": "thorFreeEnd",
+    "135": "dead",
+    "142": "deadEnd",
+    "143": "teleport",
+    "153": "teleportEnd"
+   }
+  },
+  "EnemyTrollChieftain": {
+   "frames": 209,
+   "labels": {
+    "0": "walking",
+    "25": "walkingEnd",
+    "26": "walkingUp",
+    "51": "walkingUpEnd",
+    "52": "walkingDown",
+    "77": "walkingDownEnd",
+    "78": "idle",
+    "79": "fighting",
+    "104": "fightingEnd",
+    "105": "rage",
+    "154": "rageEnd",
+    "155": "thorn",
+    "173": "thorEnd",
+    "174": "thornFree",
+    "177": "thorFreeEnd",
+    "178": "dead",
+    "197": "deadEnd",
+    "198": "teleport",
+    "208": "teleportEnd"
+   }
+  },
+  "EnemyTrollBrute": {
+   "frames": 149,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "95": "fightingEnd",
+    "96": "thorn",
+    "114": "thorEnd",
+    "115": "thornFree",
+    "118": "thorFreeEnd",
+    "119": "dead",
+    "137": "deadEnd",
+    "138": "teleport",
+    "148": "teleportEnd"
+   }
+  },
+  "EnemyTrollBoss": {
+   "frames": 129,
+   "labels": {
+    "0": "walking",
+    "31": "walkingEnd",
+    "32": "walkingDown",
+    "63": "walkingDownEnd",
+    "64": "idle",
+    "65": "fighting",
+    "99": "fightingEnd",
+    "100": "dead",
+    "128": "deadEnd"
+   }
+  },
+  "EnemyTrollAxeThrower": {
+   "frames": 148,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "axe",
+    "81": "axeEnd",
+    "82": "fighting",
+    "96": "fightingEnd",
+    "97": "thorn",
+    "115": "thorEnd",
+    "116": "thornFree",
+    "119": "thorFreeEnd",
+    "120": "dead",
+    "136": "deadEnd",
+    "137": "teleport",
+    "147": "teleportEnd"
+   }
+  },
+  "EnemyTroll": {
+   "frames": 127,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "78": "fightingEnd",
+    "79": "thorn",
+    "97": "thorEnd",
+    "98": "thornFree",
+    "101": "thorFreeEnd",
+    "102": "dead",
+    "115": "deadEnd",
+    "116": "teleport",
+    "126": "teleportEnd"
+   }
+  },
+  "EnemySpiderTinyRotten": {
+   "frames": 95,
+   "labels": {
+    "0": "walking",
+    "8": "walkingEnd",
+    "9": "walkingUp",
+    "17": "walkingUpEnd",
+    "18": "walkingDown",
+    "26": "walkingDownEnd",
+    "27": "idle",
+    "28": "fighting",
+    "45": "fightingEnd",
+    "46": "thorn",
+    "64": "thorEnd",
+    "65": "thornFree",
+    "68": "thorFreeEnd",
+    "69": "dead",
+    "83": "deadEnd",
+    "84": "teleport",
+    "94": "teleportEnd"
+   }
+  },
+  "EnemySpiderTiny": {
+   "frames": 95,
+   "labels": {
+    "0": "walking",
+    "8": "walkingEnd",
+    "9": "walkingUp",
+    "17": "walkingUpEnd",
+    "18": "walkingDown",
+    "26": "walkingDownEnd",
+    "27": "idle",
+    "28": "fighting",
+    "45": "fightingEnd",
+    "46": "thorn",
+    "64": "thorEnd",
+    "65": "thornFree",
+    "68": "thorFreeEnd",
+    "69": "dead",
+    "83": "deadEnd",
+    "84": "teleport",
+    "94": "teleportEnd"
+   }
+  },
+  "EnemySpiderSmall": {
+   "frames": 95,
+   "labels": {
+    "0": "walking",
+    "8": "walkingEnd",
+    "9": "walkingUp",
+    "17": "walkingUpEnd",
+    "18": "walkingDown",
+    "26": "walkingDownEnd",
+    "27": "idle",
+    "28": "fighting",
+    "45": "fightingEnd",
+    "46": "thorn",
+    "64": "thorEnd",
+    "65": "thornFree",
+    "68": "thorFreeEnd",
+    "69": "dead",
+    "83": "deadEnd",
+    "84": "teleport",
+    "94": "teleportEnd"
+   }
+  },
+  "EnemySpider": {
+   "frames": 95,
+   "labels": {
+    "0": "walking",
+    "8": "walkingEnd",
+    "9": "walkingUp",
+    "17": "walkingUpEnd",
+    "18": "walkingDown",
+    "26": "walkingDownEnd",
+    "27": "idle",
+    "28": "fighting",
+    "45": "fightingEnd",
+    "46": "thorn",
+    "64": "thorEnd",
+    "65": "thornFree",
+    "68": "thorFreeEnd",
+    "69": "dead",
+    "83": "deadEnd",
+    "84": "teleport",
+    "94": "teleportEnd"
+   }
+  },
+  "EnemySkeletonBig": {
+   "frames": 156,
+   "labels": {
+    "0": "walking",
+    "15": "walkingEnd",
+    "16": "walkingUp",
+    "31": "walkingUpEnd",
+    "32": "walkingDown",
+    "47": "walkingDownEnd",
+    "48": "idle",
+    "49": "fighting",
+    "67": "fightingEnd",
+    "68": "thorn",
+    "86": "thorEnd",
+    "87": "thornFree",
+    "91": "thorFreeEnd",
+    "92": "respawning",
+    "124": "respawningEnd",
+    "125": "dead",
+    "144": "deadEnd",
+    "145": "teleport",
+    "155": "teleportEnd"
+   }
+  },
+  "EnemySkeleton": {
+   "frames": 156,
+   "labels": {
+    "0": "walking",
+    "15": "walkingEnd",
+    "16": "walkingUp",
+    "31": "walkingUpEnd",
+    "32": "walkingDown",
+    "47": "walkingDownEnd",
+    "48": "idle",
+    "49": "fighting",
+    "67": "fightingEnd",
+    "68": "thorn",
+    "86": "thorEnd",
+    "87": "thornFree",
+    "91": "thorFreeEnd",
+    "92": "respawning",
+    "124": "respawningEnd",
+    "125": "dead",
+    "144": "deadEnd",
+    "145": "teleport",
+    "155": "teleportEnd"
+   }
+  },
+  "EnemySheepGround": {
+   "frames": 71,
+   "labels": {
+    "0": "idle",
+    "1": "walking",
+    "8": "walkingEnd",
+    "9": "walkingUp",
+    "16": "walkingUpEnd",
+    "17": "walkingDown",
+    "24": "walkingDownEnd",
+    "25": "thorn",
+    "43": "thorEnd",
+    "44": "thornFree",
+    "47": "thorFreeEnd",
+    "48": "dead",
+    "59": "deadEnd",
+    "60": "teleport",
+    "70": "teleportEnd"
+   }
+  },
+  "_-O.effect_Net_75": {
+   "frames": 2,
+   "labels": {
+    "0": "off",
+    "1": "on"
+   }
+  },
+  "EnemySheepFlying": {
+   "frames": 56,
+   "labels": {
+    "0": "idle",
+    "1": "walking",
+    "10": "walkingEnd",
+    "11": "walkingUp",
+    "21": "walkingUpEnd",
+    "22": "walkingDown",
+    "32": "walkingDownEnd",
+    "33": "dead",
+    "44": "deadEnd",
+    "45": "teleport",
+    "55": "teleportEnd"
+   }
+  },
+  "EnemyShaman": {
+   "frames": 160,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "83": "healing",
+    "110": "healingEnd",
+    "111": "thorn",
+    "129": "thorEnd",
+    "130": "thornFree",
+    "133": "thorFreeEnd",
+    "134": "dead",
+    "148": "deadEnd",
+    "149": "teleport",
+    "159": "teleportEnd"
+   }
+  },
+  "EnemyShadowArcher": {
+   "frames": 129,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "74": "arrow",
+    "87": "arrowEnd",
+    "88": "thorn",
+    "106": "thorEnd",
+    "107": "thornFree",
+    "110": "thorFreeEnd",
+    "111": "dead",
+    "117": "deadEnd",
+    "118": "teleport",
+    "128": "teleportEnd"
+   }
+  },
+  "EnemySarelgazSmall": {
+   "frames": 113,
+   "labels": {
+    "0": "walking",
+    "12": "walkingEnd",
+    "13": "walkingUp",
+    "25": "walkingUpEnd",
+    "26": "walkingDown",
+    "38": "walkingDownEnd",
+    "39": "idle",
+    "40": "fighting",
+    "63": "fightingEnd",
+    "64": "thorn",
+    "82": "thorEnd",
+    "83": "thornFree",
+    "86": "thorFreeEnd",
+    "87": "dead",
+    "101": "deadEnd",
+    "102": "teleport",
+    "112": "teleportEnd"
+   }
+  },
+  "EnemyZombie": {
+   "frames": 181,
+   "labels": {
+    "0": "walking",
+    "22": "walkingEnd",
+    "23": "walkingUp",
+    "46": "walkingUpEnd",
+    "47": "walkingDown",
+    "70": "walkingDownEnd",
+    "71": "idle",
+    "72": "fighting",
+    "92": "fightingEnd",
+    "93": "thorn",
+    "110": "thorEnd",
+    "111": "thornFree",
+    "115": "thorFreeEnd",
+    "116": "respawning",
+    "148": "respawningEnd",
+    "149": "dead",
+    "169": "deadEnd",
+    "170": "teleport",
+    "180": "teleportEnd"
+   }
+  },
+  "EnemyRottenTree": {
+   "frames": 148,
+   "labels": {
+    "0": "walking",
+    "15": "walkingEnd",
+    "16": "walkingUp",
+    "31": "walkingUpEnd",
+    "32": "walkingDown",
+    "47": "walkingDownEnd",
+    "48": "idle",
+    "49": "fighting",
+    "69": "fightingEnd",
+    "70": "thorn",
+    "85": "thorEnd",
+    "86": "thornFree",
+    "90": "thorFreeEnd",
+    "91": "respawning",
+    "126": "respawningEnd",
+    "127": "dead",
+    "136": "deadEnd",
+    "137": "teleport",
+    "147": "teleportEnd"
+   }
+  },
+  "EnemyThing": {
+   "frames": 221,
+   "labels": {
+    "0": "walking",
+    "23": "walkingEnd",
+    "24": "walkingUp",
+    "47": "walkingUpEnd",
+    "48": "walkingDown",
+    "70": "walkingDownEnd",
+    "71": "idle",
+    "72": "fighting",
+    "100": "fightingEnd",
+    "101": "throwing",
+    "126": "throwingEnd",
+    "127": "thorn",
+    "145": "thorEnd",
+    "146": "thornFree",
+    "149": "thorFreeEnd",
+    "150": "respawning",
+    "182": "respawningEnd",
+    "183": "dead",
+    "209": "deadEnd",
+    "210": "teleport",
+    "220": "teleportEnd"
+   }
+  },
+  "EnemyRottenSpider": {
+   "frames": 107,
+   "labels": {
+    "0": "walking",
+    "12": "walkingEnd",
+    "13": "walkingUp",
+    "25": "walkingUpEnd",
+    "26": "walkingDown",
+    "38": "walkingDownEnd",
+    "39": "idle",
+    "40": "fighting",
+    "57": "fightingEnd",
+    "58": "thorn",
+    "76": "thorEnd",
+    "77": "thornFree",
+    "80": "thorFreeEnd",
+    "81": "dead",
+    "95": "deadEnd",
+    "96": "teleport",
+    "106": "teleportEnd"
+   }
+  },
+  "EnemyRocketeer": {
+   "frames": 78,
+   "labels": {
+    "0": "walking",
+    "7": "walkingEnd",
+    "8": "walkingFast",
+    "15": "walkingFastEnd",
+    "16": "walkingUp",
+    "23": "walkingUpEnd",
+    "24": "walkingUpFast",
+    "31": "walkingUpFastEnd",
+    "32": "walkingDown",
+    "39": "walkingDownEnd",
+    "40": "walkingDownFast",
+    "47": "walkingDownFastEnd",
+    "48": "dead",
+    "66": "deadEnd",
+    "67": "teleport",
+    "77": "teleportEnd"
+   }
+  },
+  "EnemyRaider": {
+   "frames": 161,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "85": "fightingEnd",
+    "86": "range",
+    "108": "rangeEnd",
+    "109": "thorn",
+    "126": "thorEnd",
+    "127": "thornFree",
+    "131": "thorFreeEnd",
+    "132": "dead",
+    "149": "deadEnd",
+    "150": "teleport",
+    "160": "teleportEnd"
+   }
+  },
+  "EnemyPillager": {
+   "frames": 155,
+   "labels": {
+    "0": "walking",
+    "25": "walkingEnd",
+    "26": "walkingUp",
+    "51": "walkingUpEnd",
+    "52": "walkingDown",
+    "77": "walkingDownEnd",
+    "78": "idle",
+    "79": "fighting",
+    "102": "fightingEnd",
+    "103": "thorn",
+    "121": "thorEnd",
+    "122": "thornFree",
+    "125": "thorFreeEnd",
+    "126": "dead",
+    "143": "deadEnd",
+    "144": "teleport",
+    "154": "teleportEnd"
+   }
+  },
+  "EnemyOrcWolfRider": {
+   "frames": 97,
+   "labels": {
+    "0": "walking",
+    "9": "walkingEnd",
+    "10": "walkingUp",
+    "19": "walkingUpEnd",
+    "20": "walkingDown",
+    "29": "walkingDownEnd",
+    "30": "idle",
+    "31": "fighting",
+    "44": "fightingEnd",
+    "45": "thorn",
+    "63": "thorEnd",
+    "64": "thornFree",
+    "67": "thorFreeEnd",
+    "68": "dead",
+    "85": "deadEnd",
+    "86": "teleport",
+    "96": "teleportEnd"
+   }
+  },
+  "EnemyOrcArmored": {
+   "frames": 125,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "76": "fightingEnd",
+    "77": "thorn",
+    "95": "thorEnd",
+    "96": "thornFree",
+    "99": "thorFreeEnd",
+    "100": "dead",
+    "113": "deadEnd",
+    "114": "teleport",
+    "124": "teleportEnd"
+   }
+  },
+  "EnemyFatOrc": {
+   "frames": 125,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "76": "fightingEnd",
+    "77": "thorn",
+    "95": "thorEnd",
+    "96": "thornFree",
+    "99": "thorFreeEnd",
+    "100": "dead",
+    "113": "deadEnd",
+    "114": "teleport",
+    "124": "teleportEnd"
+   }
+  },
+  "EnemyOgre": {
+   "frames": 156,
+   "labels": {
+    "0": "walking",
+    "25": "walkingEnd",
+    "26": "walkingUp",
+    "51": "walkingUpEnd",
+    "52": "walkingDown",
+    "77": "walkingDownEnd",
+    "78": "idle",
+    "79": "fighting",
+    "102": "fightingEnd",
+    "103": "thorn",
+    "121": "thorEnd",
+    "122": "thornFree",
+    "125": "thorFreeEnd",
+    "126": "dead",
+    "144": "deadEnd",
+    "145": "teleport",
+    "155": "teleportEnd"
+   }
+  },
+  "EnemyNecromancer": {
+   "frames": 211,
+   "labels": {
+    "0": "walking",
+    "23": "walkingEnd",
+    "24": "walkingUp",
+    "47": "walkingUpEnd",
+    "48": "walkingDown",
+    "69": "walkingDownEnd",
+    "70": "idle",
+    "71": "fighting",
+    "89": "fightingEnd",
+    "90": "spell",
+    "115": "spellEnd",
+    "116": "summon",
+    "161": "summonEnd",
+    "162": "thorn",
+    "180": "thorEnd",
+    "181": "thornFree",
+    "185": "thorFreeEnd",
+    "186": "dead",
+    "199": "deadEnd",
+    "200": "teleport",
+    "210": "teleportEnd"
+   }
+  },
+  "EnemyMarauder": {
+   "frames": 133,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "79": "fightingEnd",
+    "80": "thorn",
+    "98": "thorEnd",
+    "99": "thornFree",
+    "103": "thorFreeEnd",
+    "104": "dead",
+    "121": "deadEnd",
+    "122": "teleport",
+    "132": "teleportEnd"
+   }
+  },
+  "EnemyGolemHead": {
+   "frames": 112,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "idle",
+    "45": "fighting",
+    "63": "fightingEnd",
+    "64": "thorn",
+    "82": "thorEnd",
+    "83": "thornFree",
+    "87": "thorFreeEnd",
+    "88": "dead",
+    "100": "deadEnd",
+    "101": "teleport",
+    "111": "teleportEnd"
+   }
+  },
+  "EnemyGoblinZapper": {
+   "frames": 148,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "throwing",
+    "80": "throwingEnd",
+    "81": "fighting",
+    "95": "fightingEnd",
+    "96": "thorn",
+    "114": "thorEnd",
+    "115": "thornFree",
+    "118": "thorFreeEnd",
+    "119": "dead",
+    "136": "deadEnd",
+    "137": "teleport",
+    "147": "teleportEnd"
+   }
+  },
+  "EnemyGoblin": {
+   "frames": 131,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "81": "fightingEnd",
+    "82": "thorn",
+    "100": "thorEnd",
+    "101": "thornFree",
+    "104": "thorFreeEnd",
+    "105": "dead",
+    "119": "deadEnd",
+    "120": "teleport",
+    "130": "teleportEnd"
+   }
+  },
+  "EnemyGargoyle": {
+   "frames": 66,
+   "labels": {
+    "0": "walking",
+    "13": "walkingEnd",
+    "14": "walkingUp",
+    "27": "walkingUpEnd",
+    "28": "walkingDown",
+    "41": "walkingDownEnd",
+    "42": "dead",
+    "54": "deadEnd",
+    "55": "teleport",
+    "65": "teleportEnd"
+   }
+  },
+  "EnemyForestTroll": {
+   "frames": 163,
+   "labels": {
+    "0": "walking",
+    "24": "walkingEnd",
+    "25": "walkingUp",
+    "48": "walkingUpEnd",
+    "49": "walkingDown",
+    "71": "walkingDownEnd",
+    "72": "idle",
+    "73": "fighting",
+    "99": "fightingEnd",
+    "100": "thorn",
+    "118": "thorEnd",
+    "119": "thornFree",
+    "122": "thorFreeEnd",
+    "123": "dead",
+    "151": "deadEnd",
+    "152": "teleport",
+    "162": "teleportEnd"
+   }
+  },
+  "EnemyLavaElemental": {
+   "frames": 193,
+   "labels": {
+    "0": "walking",
+    "24": "walkingEnd",
+    "25": "walkingUp",
+    "48": "walkingUpEnd",
+    "49": "walkingDown",
+    "71": "walkingDownEnd",
+    "72": "idle",
+    "73": "fighting",
+    "101": "fightingEnd",
+    "102": "thorn",
+    "120": "thorEnd",
+    "121": "thornFree",
+    "125": "thorFreeEnd",
+    "126": "respawning",
+    "152": "respawningEnd",
+    "153": "dead",
+    "181": "deadEnd",
+    "182": "teleport",
+    "192": "teleportEnd"
+   }
+  },
+  "_-O.buff_shield_wolf_78": {
+   "frames": 12,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "11": "onEnd"
+   }
+  },
+  "EnemyDemonWolf": {
+   "frames": 92,
+   "labels": {
+    "0": "walking",
+    "9": "walkingEnd",
+    "10": "walkingUp",
+    "19": "walkingUpEnd",
+    "20": "walkingDown",
+    "29": "walkingDownEnd",
+    "30": "idle",
+    "31": "fighting",
+    "44": "fightingEnd",
+    "45": "thorn",
+    "63": "thorEnd",
+    "64": "thornFree",
+    "67": "thorFreeEnd",
+    "68": "dead",
+    "80": "deadEnd",
+    "81": "teleport",
+    "91": "teleportEnd"
+   }
+  },
+  "EnemyDemonMage": {
+   "frames": 159,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "85": "fightingEnd",
+    "86": "shield",
+    "110": "shieldEnd",
+    "111": "thorn",
+    "129": "thorEnd",
+    "130": "thornFree",
+    "134": "thorFreeEnd",
+    "135": "dead",
+    "147": "deadEnd",
+    "148": "teleport",
+    "158": "teleportEnd"
+   }
+  },
+  "EnemyDemonImp": {
+   "frames": 66,
+   "labels": {
+    "0": "walking",
+    "13": "walkingEnd",
+    "14": "walkingUp",
+    "27": "walkingUpEnd",
+    "28": "walkingDown",
+    "41": "walkingDownEnd",
+    "42": "dead",
+    "54": "deadEnd",
+    "55": "teleport",
+    "65": "teleportEnd"
+   }
+  },
+  "_-O.buff_shield_73": {
+   "frames": 12,
+   "labels": {
+    "0": "off",
+    "1": "on",
+    "11": "onEnd"
+   }
+  },
+  "EnemyDemon": {
+   "frames": 124,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "75": "fightingEnd",
+    "76": "thorn",
+    "94": "thorEnd",
+    "95": "thornFree",
+    "99": "thorFreeEnd",
+    "100": "dead",
+    "112": "deadEnd",
+    "113": "teleport",
+    "123": "teleportEnd"
+   }
+  },
+  "EnemySlayer": {
+   "frames": 139,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "85": "fightingEnd",
+    "86": "thorn",
+    "104": "thorEnd",
+    "105": "thornFree",
+    "109": "thorFreeEnd",
+    "110": "dead",
+    "127": "deadEnd",
+    "128": "teleport",
+    "138": "teleportEnd"
+   }
+  },
+  "EnemyDarkKnight": {
+   "frames": 121,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "77": "fightingEnd",
+    "78": "thorn",
+    "96": "thorEnd",
+    "97": "thornFree",
+    "101": "thorFreeEnd",
+    "102": "dead",
+    "109": "deadEnd",
+    "110": "teleport",
+    "120": "teleportEnd"
+   }
+  },
+  "EnemyBrigand": {
+   "frames": 123,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "78": "fightingEnd",
+    "79": "thorn",
+    "97": "thorEnd",
+    "98": "thornFree",
+    "101": "thorFreeEnd",
+    "102": "dead",
+    "111": "deadEnd",
+    "112": "teleport",
+    "122": "teleportEnd"
+   }
+  },
+  "EnemyVeznan": {
+   "frames": 581,
+   "labels": {
+    "0": "walking",
+    "27": "walkingEnd",
+    "28": "walkingDown",
+    "55": "walkingDownEnd",
+    "56": "walkingUp",
+    "83": "walkingUpEnd",
+    "84": "idle",
+    "85": "idleDown",
+    "86": "fighting",
+    "123": "fightingEnd",
+    "124": "spell",
+    "168": "spellEnd",
+    "169": "spellDown",
+    "214": "spellDownEnd",
+    "215": "rangedAttack",
+    "225": "rangedLoop",
+    "237": "rangedLoopEnd",
+    "238": "rangedRelease",
+    "240": "rangedAttackEnd",
+    "241": "toDemon",
+    "275": "toDemonEnd",
+    "276": "walkingDemon",
+    "299": "walkingDemonEnd",
+    "300": "walkingDownDemon",
+    "323": "walkingDownDemonEnd",
+    "324": "idleDemon",
+    "325": "fightingDemon",
+    "372": "fightingDemonEnd",
+    "373": "fade",
+    "409": "fadeEnd",
+    "410": "laugh",
+    "416": "laughEnd",
+    "417": "dead",
+    "565": "deathloop",
+    "571": "deathloopEnd"
+   }
+  },
+  "EnemySarelgaz": {
+   "frames": 95,
+   "labels": {
+    "0": "walking",
+    "20": "walkingEnd",
+    "21": "walkingDown",
+    "40": "walkingDownEnd",
+    "41": "idle",
+    "42": "fighting",
+    "66": "fightingEnd",
+    "67": "dead",
+    "94": "deadEnd"
+   }
+  },
+  "EnemyRottenBoss": {
+   "frames": 97,
+   "labels": {
+    "0": "walking",
+    "15": "walkingEnd",
+    "16": "walkingDown",
+    "32": "walkingDownEnd",
+    "33": "idle",
+    "34": "fighting",
+    "55": "fightingEnd",
+    "56": "bomb",
+    "85": "bombEnd",
+    "86": "dead",
+    "96": "deadEnd"
+   }
+  },
+  "EnemyJuggernaut": {
+   "frames": 152,
+   "labels": {
+    "0": "walking",
+    "23": "walkingEnd",
+    "24": "walkingUp",
+    "47": "walkingUpEnd",
+    "48": "idle",
+    "49": "fighting",
+    "76": "fightingEnd",
+    "77": "missile",
+    "125": "missileEnd",
+    "126": "dead",
+    "151": "deadEnd"
+   }
+  },
+  "EnemyYetiBoss": {
+   "frames": 236,
+   "labels": {
+    "0": "walking",
+    "31": "walkingEnd",
+    "32": "walkingDown",
+    "63": "walkingDownEnd",
+    "64": "idle",
+    "65": "fighting",
+    "105": "fightingEnd",
+    "106": "froze",
+    "134": "frozeEnd",
+    "135": "breath",
+    "164": "breathEnd",
+    "165": "preDead",
+    "210": "preDeadEnd",
+    "211": "dead",
+    "235": "deadEnd"
+   }
+  },
+  "EnemyBossGoblinChieftain": {
+   "frames": 116,
+   "labels": {
+    "0": "walking",
+    "16": "walkingEnd",
+    "17": "walkingDown",
+    "33": "walkingDownEnd",
+    "34": "idle",
+    "35": "fighting",
+    "54": "fightingEnd",
+    "55": "healing",
+    "86": "healingEnd",
+    "87": "dead",
+    "115": "deadEnd"
+   }
+  },
+  "EnemyBossBandit": {
+   "frames": 222,
+   "labels": {
+    "0": "walking",
+    "23": "walkingEnd",
+    "24": "bite",
+    "34": "Munch",
+    "45": "MunchLoopStart",
+    "51": "MunchLoopEnd",
+    "108": "biteEnd",
+    "109": "money",
+    "198": "moneyEnd",
+    "199": "dead",
+    "215": "deadEnd"
+   }
+  },
+  "EnemyBandit": {
+   "frames": 119,
+   "labels": {
+    "0": "walking",
+    "21": "walkingEnd",
+    "22": "walkingUp",
+    "43": "walkingUpEnd",
+    "44": "walkingDown",
+    "65": "walkingDownEnd",
+    "66": "idle",
+    "67": "fighting",
+    "73": "fightingEnd",
+    "74": "thorn",
+    "92": "thorEnd",
+    "93": "thornFree",
+    "97": "thorFreeEnd",
+    "98": "dead",
+    "107": "deadEnd",
+    "108": "teleport",
+    "118": "teleportEnd"
+   }
+  },
+  "EnemyPolymorphNormal": {
+   "frames": 12,
+   "labels": {
+    "0": "polymorph",
+    "11": "polymorphEnd"
+   }
+  },
+  "EnemyPolymorphBig": {
+   "frames": 12,
+   "labels": {
+    "0": "polymorph",
+    "11": "polymorphEnd"
+   }
+  },
+  "EnemyPolymorphAir": {
+   "frames": 12,
+   "labels": {
+    "0": "polymorph",
+    "11": "polymorphEnd"
+   }
+  },
+  "EnemyExplodeSpider": {
+   "frames": 12,
+   "labels": {
+    "0": "explotion",
+    "11": "explotionEnd"
+   }
+  },
+  "EnemyExplodeNormal": {
+   "frames": 12,
+   "labels": {
+    "0": "explotion",
+    "11": "explotionEnd"
+   }
+  },
+  "EnemyExplodeBig": {
+   "frames": 12,
+   "labels": {
+    "0": "explotion",
+    "11": "explotionEnd"
+   }
+  },
+  "EnemyExplodeAir": {
+   "frames": 12,
+   "labels": {
+    "0": "explotion",
+    "11": "explotionEnd"
+   }
+  },
+  "EnemyDesintegrateNormal": {
+   "frames": 17,
+   "labels": {
+    "0": "desintegrate",
+    "16": "desintegrateEnd"
+   }
+  },
+  "EnemyDesintegrateBig": {
+   "frames": 15,
+   "labels": {
+    "0": "desintegrate",
+    "14": "desintegrateEnd"
+   }
+  },
+  "EnemyDesintegrateAir": {
+   "frames": 15,
+   "labels": {
+    "0": "desintegrate",
+    "14": "desintegrateEnd"
+   }
+  },
+  "VeznanTaunt": {
+   "frames": 40,
+   "labels": {
+    "0": "intro",
+    "2": "wait",
+    "4": "wave1",
+    "5": "wavegoblin",
+    "6": "wavetroll",
+    "7": "taunts",
+    "35": "tauntdamage",
+    "39": "gofight"
+   }
+  },
+  "VeznanSoulParticle": {
+   "frames": 1,
+   "labels": {}
+  },
+  "VeznanBlock": {
+   "frames": 65,
+   "labels": {
+    "0": "start",
+    "32": "idle",
+    "39": "idleEnd",
+    "40": "hold",
+    "54": "holdEnd",
+    "55": "release",
+    "64": "releaseEnd"
+   }
+  },
+  "DemonFire": {
+   "frames": 27,
+   "labels": {}
+  },
+  "JuggernautAttackSmoke": {
+   "frames": 15,
+   "labels": {}
+  },
+  "JuggernautEgg": {
+   "frames": 20,
+   "labels": {
+    "19": "end"
+   }
+  },
+  "_-1H": {
+   "frames": 20,
+   "labels": {
+    "0": "idle",
+    "1": "airHit",
+    "19": "airHitEnd"
+   }
+  },
+  "IceBlock": {
+   "frames": 71,
+   "labels": {
+    "0": "start",
+    "24": "idle",
+    "30": "idleEnd",
+    "31": "end",
+    "70": "endEnd"
+   }
+  },
+  "VeznanExplosion": {
+   "frames": 72,
+   "labels": {}
+  },
+  "SaveSlotWarningOverride": {
+   "frames": 3,
+   "labels": {}
+  },
+  "MainMenuErrorWarning": {
+   "frames": 2,
+   "labels": {}
+  },
+  "MapErrorWarning": {
+   "frames": 2,
+   "labels": {}
+  },
+  "SoldierSelection": {
+   "frames": 1,
+   "labels": {}
+  },
+  "EnemySelection": {
+   "frames": 1,
+   "labels": {}
+  },
+  "_-BD": {
+   "frames": 1,
+   "labels": {}
+  },
+  "GameSaved": {
+   "frames": 60,
+   "labels": {}
+  },
+  "_-2Y": {
+   "frames": 1,
+   "labels": {}
+  },
+  "DefenseIndicator": {
+   "frames": 70,
+   "labels": {
+    "69": "defenseIndicatorEnd"
+   }
+  },
+  "_-Bo": {
+   "frames": 1,
+   "labels": {}
+  },
+  "NotificationButClose": {
+   "frames": 1,
+   "labels": {}
+  }
+ }
+}

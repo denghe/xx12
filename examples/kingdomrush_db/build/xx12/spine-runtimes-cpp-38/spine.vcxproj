@@ -1,0 +1,469 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="MinSizeRel|x64">
+      <Configuration>MinSizeRel</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|x64">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{35EC0038-96D0-3CC1-A413-1BBB226298CA}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>x64</Platform>
+    <ProjectName>spine</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\Debug\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">spine.dir\Debug\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">spine</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">.lib</TargetExt>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\Release\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">spine.dir\Release\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">spine</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Release|x64'">.lib</TargetExt>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\MinSizeRel\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">spine.dir\MinSizeRel\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">spine</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">.lib</TargetExt>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\RelWithDebInfo\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">spine.dir\RelWithDebInfo\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">spine</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">.lib</TargetExt>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>Disabled</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;CMAKE_INTDIR="Debug"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_DEBUG;_WINDOWS;CMAKE_INTDIR=\"Debug\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="Release"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"Release\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MinSpace</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="MinSizeRel"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"MinSizeRel\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="RelWithDebInfo"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"RelWithDebInfo\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\Codes\xx12\spine-runtimes-cpp-38\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Lib>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\spine-runtimes-cpp-38\CMakeLists.txt">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Building Custom Rule C:/Codes/xx12/spine-runtimes-cpp-38/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Building Custom Rule C:/Codes/xx12/spine-runtimes-cpp-38/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Building Custom Rule C:/Codes/xx12/spine-runtimes-cpp-38/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Building Custom Rule C:/Codes/xx12/spine-runtimes-cpp-38/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <PropertyGroup>
+    <EnableUnitySupport>true</EnableUnitySupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_3_cxx.cxx" IncludeInUnityFile="false" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_2_cxx.cxx" IncludeInUnityFile="false" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_1_cxx.cxx" IncludeInUnityFile="false" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\spine.dir\Unity\unity_0_cxx.cxx" IncludeInUnityFile="false" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Animation.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AnimationState.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AnimationStateData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Atlas.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AtlasAttachmentLoader.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Attachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AttachmentLoader.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AttachmentTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\AttachmentType.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\BlendMode.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Bone.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\BoneData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\BoundingBoxAttachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ClippingAttachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Color.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ColorTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ConstraintData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ContainerUtil.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\CurveTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Debug.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\DeformTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\DrawOrderTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Event.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\EventData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\EventTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Extension.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\HasRendererObject.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\HashMap.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\IkConstraint.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\IkConstraintData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\IkConstraintTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Json.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\LinkedMesh.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MathUtil.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MeshAttachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MixBlend.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\MixDirection.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathAttachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraint.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintMixTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintPositionTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PathConstraintSpacingTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PointAttachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Pool.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\PositionMode.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RTTI.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RegionAttachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RotateMode.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\RotateTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ScaleTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\ShearTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Skeleton.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonBinary.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonBounds.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonClipping.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SkeletonJson.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Skin.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Slot.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SlotData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SpacingMode.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SpineObject.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\SpineString.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TextureLoader.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Timeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TimelineType.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformConstraint.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformConstraintData.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformConstraintTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TransformMode.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TranslateTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Triangulator.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\TwoColorTimeline.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Updatable.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Vector.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\VertexAttachment.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\VertexEffect.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\Vertices.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\dll.h" />
+    <ClInclude Include="C:\Codes\xx12\spine-runtimes-cpp-38\include\spine\spine.h" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Animation.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AnimationState.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AnimationStateData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Atlas.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AtlasAttachmentLoader.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Attachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AttachmentLoader.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\AttachmentTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Bone.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\BoneData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\BoundingBoxAttachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ClippingAttachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ColorTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ConstraintData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\CurveTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\DeformTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\DrawOrderTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Event.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\EventData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\EventTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Extension.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\IkConstraint.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\IkConstraintData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\IkConstraintTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Json.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\LinkedMesh.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\MathUtil.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\MeshAttachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathAttachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraint.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintMixTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintPositionTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PathConstraintSpacingTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\PointAttachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\RTTI.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\RegionAttachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\RotateTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ScaleTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\ShearTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Skeleton.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonBinary.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonBounds.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonClipping.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SkeletonJson.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Skin.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Slot.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SlotData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\SpineObject.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TextureLoader.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Timeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TransformConstraint.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TransformConstraintData.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TransformConstraintTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TranslateTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Triangulator.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\TwoColorTimeline.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\Updatable.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\VertexAttachment.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+    <ClCompile Include="C:\Codes\xx12\spine-runtimes-cpp-38\src\spine\VertexEffect.cpp" IncludeInUnityFile="true" CustomUnityFile="true" UnityFilesDirectory="C:/Codes/xx12/examples/kingdomrush_db/build/xx12/spine-runtimes-cpp-38/CMakeFiles/spine.dir/Unity" />
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <ProjectReference Include="C:\Codes\xx12\examples\kingdomrush_db\build\ZERO_CHECK.vcxproj">
+      <Project>{C0E94DA8-F1F9-3453-863B-1CF3BB2AEF87}</Project>
+      <Name>ZERO_CHECK</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

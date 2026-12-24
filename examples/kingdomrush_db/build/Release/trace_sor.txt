@@ -1,0 +1,4 @@
+[5.91] buy polymorph lv=1 cost=300 cash=3900 tower=(241,200)
+[6.31] buy polymorph lv=2 cost=150 cash=3750 tower=(241,200)
+[6.71] buy polymorph lv=3 cost=150 cash=3600 tower=(241,200)
+[27.50] polymorph lv=3

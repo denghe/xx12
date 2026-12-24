@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\79fb226242ea0d2c6309582bf87041e7\Experimental.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Codes\xx12\DirectXMath\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\Codes\xx12\examples\kingdomrush_db\build\xx12\DirectXMath\CMakeFiles\Experimental" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{B8850E8E-9A76-32D1-8CA8-556B882ACB9A}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

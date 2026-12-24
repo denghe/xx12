@@ -1,0 +1,5 @@
+[5.89] buy elemental lv=1 cost=350 cash=3850 tower=(241,200)
+[6.29] buy elemental lv=2 cost=150 cash=3700 tower=(241,200)
+[6.69] buy elemental lv=3 cost=150 cash=3550 tower=(241,200)
+[20.04] elemental area hits=0 dmg=70..110
+[22.04] elemental area hits=4 dmg=70..110

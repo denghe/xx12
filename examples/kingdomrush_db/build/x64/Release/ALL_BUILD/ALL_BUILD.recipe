@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <ProjectOutputs>
+    <ProjectOutput>
+      <FullPath>C:\Codes\xx12\examples\kingdomrush_db\build\x64\Release\ZERO_CHECK</FullPath>
+    </ProjectOutput>
+    <ProjectOutput>
+      <FullPath>C:\Codes\xx12\examples\kingdomrush_db\build\xx12\quill\x64\Release\quill</FullPath>
+    </ProjectOutput>
+    <ProjectOutput>
+      <FullPath>C:\Codes\xx12\examples\kingdomrush_db\build\Release\kingdomrush.exe</FullPath>
+    </ProjectOutput>
+    <ProjectOutput>
+      <FullPath>C:\Codes\xx12\examples\kingdomrush_db\build\x64\Release\ALL_BUILD</FullPath>
+    </ProjectOutput>
+  </ProjectOutputs>
+  <ContentFiles />
+  <SatelliteDlls />
+  <NonRecipeFileRefs />
+</Project>

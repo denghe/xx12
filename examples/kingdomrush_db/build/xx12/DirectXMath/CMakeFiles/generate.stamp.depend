@@ -1,0 +1,14 @@
+# CMake generation dependency list for this directory.
+C:/Codes/xx12/DirectXMath/CMakeLists.txt
+C:/Codes/xx12/DirectXMath/build/DirectXMath-config.cmake.in
+C:/Codes/xx12/DirectXMath/build/DirectXMath.pc.in
+C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/cmake.verify_globs
+C:/Program Files/CMake/share/cmake-4.3/Modules/BasicConfigVersion-AnyNewerVersion.cmake.in
+C:/Program Files/CMake/share/cmake-4.3/Modules/CMakePackageConfigHelpers.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CTest.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CTestTargets.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CTestUseLaunchers.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/DartConfiguration.tcl.in
+C:/Program Files/CMake/share/cmake-4.3/Modules/GNUInstallDirs.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/WriteBasicConfigVersionFile.cmake
+C:/Program Files/CMake/share/cmake-4.3/Templates/CTestScript.cmake.in

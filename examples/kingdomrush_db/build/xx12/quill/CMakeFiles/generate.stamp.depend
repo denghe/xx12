@@ -1,0 +1,11 @@
+# CMake generation dependency list for this directory.
+C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/cmake.verify_globs
+C:/Codes/xx12/quill/CMakeLists.txt
+C:/Codes/xx12/quill/cmake/QuillUtils.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckCSourceCompiles.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckCXXSourceCompiles.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckIncludeFile.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/CheckLibraryExists.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FindPackageHandleStandardArgs.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FindPackageMessage.cmake
+C:/Program Files/CMake/share/cmake-4.3/Modules/FindThreads.cmake

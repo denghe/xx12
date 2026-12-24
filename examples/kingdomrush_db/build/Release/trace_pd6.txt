@@ -1,0 +1,42 @@
+[4.37] buy healing lv=1 cost=150 cash=49280 tower=(322,166)
+[4.72] buy healing lv=2 cost=150 cash=49130 tower=(322,166)
+[5.07] buy healing lv=3 cost=150 cash=48980 tower=(322,166)
+[5.42] buy holystrike lv=1 cost=220 cash=48760 tower=(322,166)
+[5.77] buy holystrike lv=2 cost=150 cash=48610 tower=(322,166)
+[6.12] buy holystrike lv=3 cost=150 cash=48460 tower=(322,166)
+[9.97] buy poison lv=1 cost=250 cash=47640 tower=(392,139)
+[10.32] buy poison lv=2 cost=250 cash=47390 tower=(392,139)
+[10.67] buy poison lv=3 cost=250 cash=47140 tower=(392,139)
+[14.52] buy sniper lv=1 cost=250 cash=46320 tower=(519,224)
+[14.87] buy sniper lv=2 cost=250 cash=46070 tower=(519,224)
+[15.22] buy sniper lv=3 cost=250 cash=45820 tower=(519,224)
+[15.57] buy shrapnel lv=1 cost=300 cash=45520 tower=(519,224)
+[15.92] buy shrapnel lv=2 cost=300 cash=45220 tower=(519,224)
+[16.27] buy shrapnel lv=3 cost=300 cash=44920 tower=(519,224)
+[20.12] buy overcharge lv=1 cost=250 cash=43605 tower=(422,281)
+[20.47] buy overcharge lv=2 cost=125 cash=43480 tower=(422,281)
+[20.82] buy overcharge lv=3 cost=125 cash=43355 tower=(422,281)
+[21.17] buy charged lv=1 cost=250 cash=43105 tower=(422,281)
+[21.53] buy charged lv=2 cost=250 cash=42855 tower=(422,281)
+[23.27] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[23.67] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[23.84] tesla chains=2/5 first=EnemyWolfSmall
+[24.07] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[24.41] overcharge lv=3 hits=0
+[24.47] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[24.87] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollSkater
+[25.11] shrapnel lv=3 bombs=6 center=(578,176)
+[25.67] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.07] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[26.47] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[26.87] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollSkater
+[27.27] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[27.34] tesla chains=5/5 first=EnemyWolfSmall
+[27.67] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[27.91] overcharge lv=3 hits=0
+[28.01] soldier kind=2 engages EnemyTrollSkater hp=290 at=(250,143)
+[28.07] poison arrow lv=3 dps=15 dur=3.00 target=EnemyGargoyle
+[28.27] holystrike lv=3 hits=1
+[28.47] poison arrow lv=3 dps=15 dur=3.00 target=EnemyTrollSkater
+[28.87] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall
+[29.27] poison arrow lv=3 dps=15 dur=3.00 target=EnemyWolfSmall

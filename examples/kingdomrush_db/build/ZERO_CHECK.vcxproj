@@ -1,0 +1,232 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ResolveNugetPackages>false</ResolveNugetPackages>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="MinSizeRel|x64">
+      <Configuration>MinSizeRel</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|x64">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{C0E94DA8-F1F9-3453-863B-1CF3BB2AEF87}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>x64</Platform>
+    <ProjectName>ZERO_CHECK</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Midl>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PreBuildEvent>
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message>Checking File Globs</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/VerifyGlobs.cmake
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PreBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Midl>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PreBuildEvent>
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message>Checking File Globs</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/VerifyGlobs.cmake
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PreBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">
+    <Midl>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PreBuildEvent>
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message>Checking File Globs</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/VerifyGlobs.cmake
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PreBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">
+    <Midl>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <PreBuildEvent>
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message>Checking File Globs</Message>
+      <Command>setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Codes/xx12/examples/kingdomrush_db/build/CMakeFiles/VerifyGlobs.cmake
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+    </PreBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\8faa237928f0e743484e7ae00b760e71\generate.stamp.rule">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</BuildInParallel>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Checking Build System</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12_kingdomrush.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\CMakeLists.txt;C:\Codes\xx12\DirectXMath\CMakeLists.txt;C:\Codes\xx12\DirectXMath\build\DirectXMath-config.cmake.in;C:\Codes\xx12\DirectXMath\build\DirectXMath.pc.in;C:\Codes\xx12\box2d\CMakeLists.txt;C:\Codes\xx12\box2d\src\CMakeLists.txt;C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\enkiTS\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\lmdb\CMakeLists.txt;C:\Codes\xx12\ogg\CMakeLists.txt;C:\Codes\xx12\ogg\cmake\CheckSizes.cmake;C:\Codes\xx12\ogg\include\ogg\config_types.h.in;C:\Codes\xx12\ogg\ogg.pc.in;C:\Codes\xx12\opus\CMakeLists.txt;C:\Codes\xx12\opus\cmake\CFeatureCheck.cmake;C:\Codes\xx12\opus\cmake\OpusBuildtype.cmake;C:\Codes\xx12\opus\cmake\OpusConfig.cmake;C:\Codes\xx12\opus\cmake\OpusFunctions.cmake;C:\Codes\xx12\opus\cmake\OpusPackageVersion.cmake;C:\Codes\xx12\opus\cmake\OpusSources.cmake;C:\Codes\xx12\opus\cmake\config.h.cmake.in;C:\Codes\xx12\quill\CMakeLists.txt;C:\Codes\xx12\quill\cmake\QuillUtils.cmake;C:\Codes\xx12\spine-runtimes-cpp-38\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeModules\AddZstdCompilationFlags.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\GetZstdLibraryVersion.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\JoinPaths.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdBuild.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdDependencies.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdOptions.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdPackage.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdVersion.cmake;C:\Codes\xx12\zstd\build\cmake\lib\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\zstdConfig.cmake.in;C:\Codes\xx12\zstd\lib\libzstd.pc.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-AnyNewerVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCheckCompilerFlagCommonPatterns.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeDependentOption.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePushCheckState.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPack.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPackComponent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTest.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestTargets.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestUseLaunchers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFileCXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLibraryExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckSymbolExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckTypeSize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\DartConfiguration.tcl.in;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FeatureSummary.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindGit.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageHandleStandardArgs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageMessage.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython\Support.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython3.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindThreads.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckFlagCommonConfig.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Templates\CPackConfig.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Templates\CTestScript.cmake.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\DirectXMath\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\lib\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\lmdb\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\quill\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\opus\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\enkiTS\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</BuildInParallel>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Checking Build System</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12_kingdomrush.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\CMakeLists.txt;C:\Codes\xx12\DirectXMath\CMakeLists.txt;C:\Codes\xx12\DirectXMath\build\DirectXMath-config.cmake.in;C:\Codes\xx12\DirectXMath\build\DirectXMath.pc.in;C:\Codes\xx12\box2d\CMakeLists.txt;C:\Codes\xx12\box2d\src\CMakeLists.txt;C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\enkiTS\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\lmdb\CMakeLists.txt;C:\Codes\xx12\ogg\CMakeLists.txt;C:\Codes\xx12\ogg\cmake\CheckSizes.cmake;C:\Codes\xx12\ogg\include\ogg\config_types.h.in;C:\Codes\xx12\ogg\ogg.pc.in;C:\Codes\xx12\opus\CMakeLists.txt;C:\Codes\xx12\opus\cmake\CFeatureCheck.cmake;C:\Codes\xx12\opus\cmake\OpusBuildtype.cmake;C:\Codes\xx12\opus\cmake\OpusConfig.cmake;C:\Codes\xx12\opus\cmake\OpusFunctions.cmake;C:\Codes\xx12\opus\cmake\OpusPackageVersion.cmake;C:\Codes\xx12\opus\cmake\OpusSources.cmake;C:\Codes\xx12\opus\cmake\config.h.cmake.in;C:\Codes\xx12\quill\CMakeLists.txt;C:\Codes\xx12\quill\cmake\QuillUtils.cmake;C:\Codes\xx12\spine-runtimes-cpp-38\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeModules\AddZstdCompilationFlags.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\GetZstdLibraryVersion.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\JoinPaths.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdBuild.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdDependencies.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdOptions.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdPackage.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdVersion.cmake;C:\Codes\xx12\zstd\build\cmake\lib\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\zstdConfig.cmake.in;C:\Codes\xx12\zstd\lib\libzstd.pc.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-AnyNewerVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCheckCompilerFlagCommonPatterns.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeDependentOption.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePushCheckState.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPack.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPackComponent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTest.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestTargets.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestUseLaunchers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFileCXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLibraryExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckSymbolExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckTypeSize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\DartConfiguration.tcl.in;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FeatureSummary.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindGit.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageHandleStandardArgs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageMessage.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython\Support.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython3.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindThreads.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckFlagCommonConfig.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Templates\CPackConfig.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Templates\CTestScript.cmake.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\DirectXMath\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\lib\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\lmdb\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\quill\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\opus\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\enkiTS\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">true</BuildInParallel>
+      <Message Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Checking Build System</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12_kingdomrush.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\CMakeLists.txt;C:\Codes\xx12\DirectXMath\CMakeLists.txt;C:\Codes\xx12\DirectXMath\build\DirectXMath-config.cmake.in;C:\Codes\xx12\DirectXMath\build\DirectXMath.pc.in;C:\Codes\xx12\box2d\CMakeLists.txt;C:\Codes\xx12\box2d\src\CMakeLists.txt;C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\enkiTS\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\lmdb\CMakeLists.txt;C:\Codes\xx12\ogg\CMakeLists.txt;C:\Codes\xx12\ogg\cmake\CheckSizes.cmake;C:\Codes\xx12\ogg\include\ogg\config_types.h.in;C:\Codes\xx12\ogg\ogg.pc.in;C:\Codes\xx12\opus\CMakeLists.txt;C:\Codes\xx12\opus\cmake\CFeatureCheck.cmake;C:\Codes\xx12\opus\cmake\OpusBuildtype.cmake;C:\Codes\xx12\opus\cmake\OpusConfig.cmake;C:\Codes\xx12\opus\cmake\OpusFunctions.cmake;C:\Codes\xx12\opus\cmake\OpusPackageVersion.cmake;C:\Codes\xx12\opus\cmake\OpusSources.cmake;C:\Codes\xx12\opus\cmake\config.h.cmake.in;C:\Codes\xx12\quill\CMakeLists.txt;C:\Codes\xx12\quill\cmake\QuillUtils.cmake;C:\Codes\xx12\spine-runtimes-cpp-38\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeModules\AddZstdCompilationFlags.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\GetZstdLibraryVersion.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\JoinPaths.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdBuild.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdDependencies.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdOptions.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdPackage.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdVersion.cmake;C:\Codes\xx12\zstd\build\cmake\lib\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\zstdConfig.cmake.in;C:\Codes\xx12\zstd\lib\libzstd.pc.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-AnyNewerVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCheckCompilerFlagCommonPatterns.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeDependentOption.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePushCheckState.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPack.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPackComponent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTest.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestTargets.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestUseLaunchers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFileCXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLibraryExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckSymbolExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckTypeSize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\DartConfiguration.tcl.in;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FeatureSummary.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindGit.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageHandleStandardArgs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageMessage.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython\Support.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython3.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindThreads.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckFlagCommonConfig.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Templates\CPackConfig.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Templates\CTestScript.cmake.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\DirectXMath\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\lib\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\lmdb\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\quill\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\opus\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\enkiTS\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkObjects>
+      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">true</BuildInParallel>
+      <Message Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Checking Build System</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Codes/xx12/examples/kingdomrush_db -BC:/Codes/xx12/examples/kingdomrush_db/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Codes/xx12/examples/kingdomrush_db/build/xx12_kingdomrush.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\CMakeLists.txt;C:\Codes\xx12\DirectXMath\CMakeLists.txt;C:\Codes\xx12\DirectXMath\build\DirectXMath-config.cmake.in;C:\Codes\xx12\DirectXMath\build\DirectXMath.pc.in;C:\Codes\xx12\box2d\CMakeLists.txt;C:\Codes\xx12\box2d\src\CMakeLists.txt;C:\Codes\xx12\box2d\src\box2d.pc.in;C:\Codes\xx12\enkiTS\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\CMakeLists.txt;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\4.3.2\CMakeSystem.cmake;C:\Codes\xx12\lmdb\CMakeLists.txt;C:\Codes\xx12\ogg\CMakeLists.txt;C:\Codes\xx12\ogg\cmake\CheckSizes.cmake;C:\Codes\xx12\ogg\include\ogg\config_types.h.in;C:\Codes\xx12\ogg\ogg.pc.in;C:\Codes\xx12\opus\CMakeLists.txt;C:\Codes\xx12\opus\cmake\CFeatureCheck.cmake;C:\Codes\xx12\opus\cmake\OpusBuildtype.cmake;C:\Codes\xx12\opus\cmake\OpusConfig.cmake;C:\Codes\xx12\opus\cmake\OpusFunctions.cmake;C:\Codes\xx12\opus\cmake\OpusPackageVersion.cmake;C:\Codes\xx12\opus\cmake\OpusSources.cmake;C:\Codes\xx12\opus\cmake\config.h.cmake.in;C:\Codes\xx12\quill\CMakeLists.txt;C:\Codes\xx12\quill\cmake\QuillUtils.cmake;C:\Codes\xx12\spine-runtimes-cpp-38\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\CMakeModules\AddZstdCompilationFlags.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\GetZstdLibraryVersion.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\JoinPaths.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdBuild.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdDependencies.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdOptions.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdPackage.cmake;C:\Codes\xx12\zstd\build\cmake\CMakeModules\ZstdVersion.cmake;C:\Codes\xx12\zstd\build\cmake\lib\CMakeLists.txt;C:\Codes\xx12\zstd\build\cmake\zstdConfig.cmake.in;C:\Codes\xx12\zstd\lib\libzstd.pc.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-AnyNewerVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\BasicConfigVersion-SameMajorVersion.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCheckCompilerFlagCommonPatterns.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeDependentOption.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePackageConfigHelpers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakePushCheckState.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPack.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CPackComponent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTest.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestTargets.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CTestUseLaunchers.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckCXXSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFileCXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckIncludeFiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLibraryExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckSymbolExists.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\CheckTypeSize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\DartConfiguration.tcl.in;C:\Program Files\CMake\share\cmake-4.3\Modules\ExternalProject\shared_internal_commands.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FeatureSummary.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FetchContent.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindGit.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageHandleStandardArgs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPackageMessage.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython\Support.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindPython3.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\FindThreads.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\GNUInstallDirs.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckCompilerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckFlagCommonConfig.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckLinkerFlag.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Internal\CheckSourceCompiles.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Linker\MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-C.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\Windows.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;C:\Program Files\CMake\share\cmake-4.3\Modules\WriteBasicConfigVersionFile.cmake;C:\Program Files\CMake\share\cmake-4.3\Templates\CPackConfig.cmake.in;C:\Program Files\CMake\share\cmake-4.3\Templates\CTestScript.cmake.in;C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\cmake.verify_globs;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\Codes\xx12\examples\kingdomrush_db\build\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\DirectXMath\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\zstd\build\cmake\lib\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\lmdb\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\quill\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\ogg\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\opus\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\box2d\src\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\enkiTS\CMakeFiles\generate.stamp;C:\Codes\xx12\examples\kingdomrush_db\build\xx12\spine-runtimes-cpp-38\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

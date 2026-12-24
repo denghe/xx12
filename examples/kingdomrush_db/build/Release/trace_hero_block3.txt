@@ -1,0 +1,16 @@
+[0.00] hero spawn Gerald lvl=4 at=(672,346) hp=460 armor=40 dmg=15..25 range=130 courageLv=1 blockLv=1
+[2.49] hero select at=(672,346)
+[3.09] hero move to=(520,330)
+[30.47] soldier kind=6 engages EnemyGoblin hp=20 at=(416,407)
+[30.47] hero xp +54 (total 54 lvl 4) target=EnemyGoblin
+[31.47] hero xp +10 (total 64 lvl 4) target=EnemyGoblin
+[31.50] soldier kind=6 engages EnemyGoblin hp=20 at=(431,411)
+[32.47] hero xp +51 (total 115 lvl 4) target=EnemyGoblin
+[33.47] hero xp +13 (total 128 lvl 4) target=EnemyGoblin
+[33.50] soldier kind=6 engages EnemyGoblin hp=20 at=(460,422)
+[34.47] hero xp +64 (total 192 lvl 4) target=EnemyGoblin
+[34.50] soldier kind=6 engages EnemyGoblin hp=20 at=(488,435)
+[34.53] hero block lv=1 chance=20 hit=2 xp=292
+[34.63] hero block counter lv=1 pct=100 dmg=2 target=EnemyGoblin
+[36.23] hero xp +58 (total 350 lvl 4) target=EnemyGoblin
+[36.27] soldier kind=6 engages EnemyGoblin hp=20 at=(512,402)

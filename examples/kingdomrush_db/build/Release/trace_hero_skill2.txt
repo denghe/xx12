@@ -1,0 +1,37 @@
+[0.00] hero spawn Gerald at=(672,346) hp=400 armor=30 dmg=11..18 range=130
+[4.18] hero select at=(672,346)
+[4.58] hero move to=(480,370)
+[29.77] soldier kind=2 engages EnemyGoblin hp=20 at=(344,406)
+[30.67] soldier kind=6 engages EnemyGoblin hp=20 at=(355,404)
+[30.67] hero xp +36 (total 36 lvl 1) target=EnemyGoblin
+[31.67] hero xp +28 (total 64 lvl 1) target=EnemyGoblin
+[31.67] soldier kind=2 engages EnemyGoblin hp=20 at=(357,404)
+[31.81] soldier kind=2 engages EnemyGoblin hp=20 at=(348,421)
+[32.47] soldier kind=6 engages EnemyGoblin hp=20 at=(367,433)
+[32.64] soldier kind=2 engages EnemyGoblin hp=20 at=(373,432)
+[32.67] hero xp +45 (total 109 lvl 1) target=EnemyGoblin
+[33.67] hero xp +19 (total 128 lvl 1) target=EnemyGoblin
+[33.71] soldier kind=6 engages EnemyGoblin hp=20 at=(390,403)
+[33.71] soldier kind=2 engages EnemyGoblin hp=20 at=(397,419)
+[34.67] hero xp +33 (total 161 lvl 1) target=EnemyGoblin
+[34.67] soldier kind=2 engages EnemyGoblin hp=20 at=(415,422)
+[34.81] soldier kind=2 engages EnemyGoblin hp=20 at=(412,437)
+[35.67] hero xp +31 (total 192 lvl 1) target=EnemyGoblin
+[35.71] soldier kind=6 engages EnemyGoblin hp=20 at=(448,418)
+[36.67] hero xp +51 (total 243 lvl 1) target=EnemyGoblin
+[36.71] soldier kind=2 engages EnemyGoblin hp=20 at=(473,423)
+[37.67] hero xp +13 (total 256 lvl 1) target=EnemyGoblin
+[37.67] soldier kind=2 engages EnemyGoblin hp=20 at=(484,436)
+[37.71] soldier kind=6 engages EnemyGoblin hp=20 at=(480,422)
+[37.81] soldier kind=2 engages EnemyGoblin hp=20 at=(465,438)
+[38.67] hero level up lvl=2 xp=304 hp=420 regen=105 armor=30 dmg=12..20
+[38.67] hero xp +48 (total 304 lvl 2) target=EnemyGoblin
+[38.71] soldier kind=2 engages EnemyGoblin hp=20 at=(448,418)
+[39.57] hero courage start lv=1 xp=354
+[40.11] hero courage lv=1 buffed=3 +heal15% +armor5 +dmg2
+[40.67] soldier kind=2 engages EnemyGoblin hp=20 at=(484,436)
+[40.71] soldier kind=2 engages EnemyGoblin hp=20 at=(461,437)
+[40.81] soldier kind=2 engages EnemyGoblin hp=20 at=(453,436)
+[42.27] hero xp +16 (total 370 lvl 2) target=EnemyGoblin
+[42.31] soldier kind=6 engages EnemyGoblin hp=20 at=(523,412)
+[42.81] soldier kind=2 engages EnemyGoblin hp=20 at=(445,449)

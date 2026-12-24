@@ -1,0 +1,14 @@
+[5.89] buy throwing lv=1 cost=200 cash=4230 tower=(241,200)
+[6.29] buy throwing lv=2 cost=100 cash=4130 tower=(241,200)
+[6.69] buy throwing lv=3 cost=100 cash=4030 tower=(241,200)
+[7.09] buy dual lv=1 cost=300 cash=3730 tower=(241,200)
+[7.49] buy dual lv=2 cost=100 cash=3630 tower=(241,200)
+[7.89] buy dual lv=3 cost=100 cash=3530 tower=(241,200)
+[8.29] buy nets lv=1 cost=150 cash=3380 tower=(241,200)
+[8.69] buy nets lv=2 cost=75 cash=3305 tower=(241,200)
+[9.10] buy nets lv=3 cost=75 cash=3230 tower=(241,200)
+[20.74] throwing lv=3 dmg=54 target=EnemyGoblin
+[21.00] throwing lv=3 dmg=54 target=EnemyGoblin
+[22.57] throwing lv=3 dmg=54 target=EnemyGoblin
+[23.77] throwing lv=3 dmg=54 target=EnemyGoblin
+[24.04] throwing lv=3 dmg=54 target=EnemyGoblin
