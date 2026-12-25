@@ -1,0 +1,208 @@
+#include "view.h"
+#include "xx_gamebase.h"
+#include "xx_rnd.h"
+#include <fstream>
+
+namespace terra_star {
+namespace {
+
+using namespace terra;
+using xx::RGBA8;
+constexpr int S = Universe::side, T = Universe::tile, N = Universe::cols;
+
+// Tileable dust clouds and pinprick stars at screen scale. The stars stay
+// visible through both mined cells and the gaps between overview pages.
+xx::Texture Starfield() {
+    constexpr int w = 2048, h = 1024;
+    xx::Rnd rnd;
+    rnd.SetSeed(5403);
+    std::vector<RGBA8> pixels(w*h);
+    std::vector<float> values(256*256);
+    for (auto& v : values) v = rnd.Next(-1.f,1.f);
+    auto noise = [&](float x, float y, int n) {
+        x *= n*2; y *= n;
+        int i = int(std::floor(x)), j = int(std::floor(y));
+        auto smooth = [](float t) { return t*t*(3-2*t); };
+        float u = smooth(x-i), v = smooth(y-j);
+        auto at = [&](int a, int b) { return values[(b & (n-1))*256 + (a & (2*n-1))]; };
+        float a = at(i,j), b = at(i,j+1);
+        a += u*(at(i+1,j)-a);
+        b += u*(at(i+1,j+1)-b);
+        return a + (b-a)*v;
+    };
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        float u = float(x)/w, v = float(y)/h;
+        float a = noise(u,v,4), b = noise(u,v,8);
+        float crease = 1 - std::abs(noise(u+.03f*b,v+.09f*a,2) + .25f*b + .08f*noise(u,v,32));
+        float gas = std::max(0.f, .36f + .36f*a + .21f*b + .12f*noise(u,v,16) + .06f*noise(u,v,64));
+        float light = std::max(0.f, crease) * gas * (.85f + rnd.Next(.23f));
+        float blue = .5f + .5f*noise(u+.3f,v+.5f,4);
+        pixels[y*w+x] = {uint8_t(3+light*(39-32*blue)), uint8_t(6+light*(8+36*blue)), uint8_t(17+light*65), 255};
+    }
+    for (int i = 0; i < 5600; ++i) {
+        int x = rnd.Next(w), y = rnd.Next(h);
+        float bright = rnd.Next<float>();
+        int size = i < 42 ? 10 : i < 410 ? 2 : 0;
+        float heat = rnd.Next<float>();
+        for (int j = -size; j <= size; ++j) for (int k = -size; k <= size; ++k) {
+            int d = j*j + k*k;
+            float glow = (size == 10 ? 300.f : 54.f) / (1 + d);
+            if (size == 10 && (!j || !k)) glow += 110.f / (1 + d*.2f);
+            if (!d) glow = size ? 160 + 130*bright : 20 + 115*bright*bright;
+            auto& p = pixels[((y+j)&(h-1))*w+((x+k)&(w-1))];
+            p.r = uint8_t(std::min(255.f,p.r+glow*(.55f+.6f*heat)));
+            p.g = uint8_t(std::min(255.f,p.g+glow*.83f));
+            p.b = uint8_t(std::min(255.f,p.b+glow*(1.3f-.6f*heat)));
+        }
+    }
+    auto sky = xx::LoadTexture(pixels.data(), w, h, xx::TextureFormat::RGBA8);
+    sky.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
+    return sky;
+}
+
+constexpr auto colors = [] {
+    std::array<RGBA8, materialCount> palette{};
+    for (int i = 1; i < materialCount; ++i) {
+        auto& m = materials[i];
+        uint32_t c = (m.pattern == Pattern::Rock || m.pattern == Pattern::Bands) ? m.base : m.accent;
+        palette[i] = {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c), 255};
+    }
+    return palette;
+}();
+
+} // namespace
+
+void View::LoadAssets() {
+    std::wstring exe(32768, L'\0');
+    auto n = GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size()));
+    if (!n || n >= exe.size()) throw std::runtime_error("Cannot locate Terra Star executable");
+    exe.resize(n);
+    std::ifstream file(std::filesystem::path(exe).parent_path() / "terra_star.bc6h", std::ios::binary);
+    auto header = assetHeader;
+    if (!file.read(reinterpret_cast<char*>(header.data()), sizeof(header)) || header != assetHeader)
+        throw std::runtime_error("Missing or incompatible terra_star.bc6h");
+    std::vector<char> blocks;
+    atlas.texture.Init(atlasWidth, atlasHeight, DXGI_FORMAT_BC6H_UF16, false, 1, {}, levels);
+    atlas.size = {atlasWidth,atlasHeight};
+    atlas.SetParm(xx::TextureFilter::Linear);
+    for (int l = 0; l < levels; ++l) {
+        int w = atlasWidth >> l, h = atlasHeight >> l;
+        blocks.resize(w*h);
+        if (!file.read(blocks.data(), blocks.size())) throw std::runtime_error("Truncated terra_star.bc6h");
+        atlas.texture.Upload(blocks.data(), w*4, l);
+    }
+    // Ignore the landscape trailer from the shared mineral baker.
+    stars = Starfield();
+    tiles.resize(S*S);
+}
+
+void View::Reset() {
+    maps.clear();
+    visible.clear();
+    for (auto& page : overview) page = {};
+}
+
+void View::RefreshPage(Universe& world, int px, int py) {
+    auto& page = overview[py*pages + px];
+    for (int cy = 0; cy < pageChunks; ++cy) for (int cx = 0; cx < pageChunks; ++cx) {
+        auto& c = world.chunks[(py*pageChunks+cy)*N + px*pageChunks+cx];
+        if (!c.overviewDirty) continue;
+        c.overviewDirty = false;
+        if (!c.cells && !c.revision) continue;
+        if (page.pixels.empty()) page.pixels.resize(pageSize*pageSize, RGBA8{0,0,0,0});
+        for (int y = 0; y < S; y += step) for (int x = 0; x < S; x += step) {
+            unsigned r{}, g{}, b{}, a{};
+            if (c.cells) {
+                for (int j = 0; j < step; ++j) for (int i = 0; i < step; ++i) {
+                    auto id = (*c.cells)[(y+j)*S+x+i];
+                    if (id == vacuum) continue;
+                    auto color = colors[id];
+                    r += color.r; g += color.g; b += color.b; a += 255;
+                }
+            }
+            // Divide by the whole footprint, including vacuum (premultiplied alpha).
+            constexpr int n = step*step;
+            page.pixels[(cy*S+y)/step * pageSize + (cx*S+x)/step] = {
+                uint8_t(r/n), uint8_t(g/n), uint8_t(b/n), uint8_t(a/n)};
+        }
+        page.upload = true;
+    }
+}
+
+void View::BuildOverview(Universe& world) {
+    for (int y = 0; y < pages; ++y) for (int x = 0; x < pages; ++x) RefreshPage(world, x, y);
+}
+
+void View::Update(Universe& world, xx::Camera const& camera) {
+    auto from = camera.original + camera.offset, to = camera.original - camera.offset;
+    skyScale = xx::GameBase::instance->windowSize / stars.size;
+    skyOffset = (camera.original / T - Universe::width*.5f) * .00012f + .15f;
+    int x0 = std::max(0, int(from.x/(T*S))), y0 = std::max(0, int(from.y/(T*S)));
+    int x1 = std::min(N, int(std::ceil(to.x/(T*S)))), y1 = std::min(N, int(std::ceil(to.y/(T*S))));
+    visible.clear();
+    showOverview = camera.scale*T < .55f || (x1-x0)*(y1-y0) > 128;
+    if (showOverview) {
+        overviewScale = step * T * camera.scale;
+        for (int py = y0/pageChunks; py*pageChunks < y1; ++py) {
+            for (int px = x0/pageChunks; px*pageChunks < x1; ++px) {
+                RefreshPage(world, px, py);
+                int id = py*pages + px;
+                auto& p = overview[id];
+                if (p.pixels.empty()) continue;
+                if (p.upload) {
+                    if (!p.texture.texture) {
+                        p.texture = xx::LoadTexture(p.pixels.data(), pageSize, pageSize, xx::TextureFormat::RGBA8);
+                        p.texture.SetParm(xx::TextureFilter::Linear);
+                    } else p.texture.texture.Upload(p.pixels.data(), pageSize*4);
+                    p.upload = false;
+                }
+                xx::XY origin{float(px*pageChunks*S*T), float(py*pageChunks*S*T)};
+                visible.push_back({id, camera.ToScreenPos(origin)});
+            }
+        }
+        return;
+    }
+    constexpr float ratio = float(tilePixels)/T;
+    tileScale = camera.scale / ratio;
+    mipLevel = std::clamp(std::round(-std::log2(tileScale)), 0.f, float(levels-1));
+    std::erase_if(maps, [&](auto& entry) {
+        int x = entry.first % N, y = entry.first / N;
+        return x < x0-1 || x > x1 || y < y0-1 || y > y1 || !world.chunks[entry.first].cells;
+    });
+    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+        int id = y*N+x;
+        auto& c = world.chunks[id];
+        if (!c.cells) continue;
+        auto& map = maps[id];
+        if (!map.texture || c.renderDirty) {
+            for (int j = 0; j < S; ++j) for (int i = 0; i < S; ++i)
+                tiles[j*S+i] = world.TileIndex(x*S+i, y*S+j);
+            if (!map.texture) map = xx::LoadTiledTextureEx(tiles.data(), S, S);
+            else map.texture.Upload(tiles.data(), S*sizeof(uint16_t));
+            c.renderDirty = false;
+        }
+        xx::XY center{(x+.5f)*S*T, (y+.5f)*S*T};
+        visible.push_back({id, (center-from)*ratio});
+    }
+}
+
+void View::Draw() {
+    auto& game = *xx::GameBase::instance;
+    auto& q = game.Quad();
+    q.DrawEx(&stars, stars.Rect(), {}, 0, skyScale, skyScale, skyOffset);
+    if (showOverview) {
+        for (auto& v : visible) {
+            auto& tex = overview[v.id].texture;
+            q.Draw(&tex, tex.Rect(), v.pos, 0, overviewScale);
+        }
+    } else if (!visible.empty()) {
+        auto& shader = game.TiledEx();
+        for (auto& v : visible) {
+            auto item = shader.Alloc(&atlas, &maps.at(v.id));
+            item->Fill(v.pos, tileScale, tilePixels);
+            item->mipLevel = mipLevel;
+        }
+    }
+}
+
+} // namespace terra_star

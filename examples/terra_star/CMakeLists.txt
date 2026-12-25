@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.25)
+
+if(NOT TARGET xx12::xx12)
+    project(xx12_terra_star LANGUAGES CXX)
+    set(XX12_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(XX12_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../.. xx12)
+endif()
+
+# The two games use the same mineral IDs and BC6H tiles. A standalone build
+# needs only the baker's sources, never an installed copy of Terra.
+if(NOT TARGET terra_atlas)
+    add_executable(terra_atlas ../terra/atlas.cpp ../terra/bc6h.h ../terra/materials.h)
+    target_compile_features(terra_atlas PRIVATE cxx_std_23)
+    target_compile_options(terra_atlas PRIVATE /utf-8)
+endif()
+
+set(star_output "${CMAKE_CURRENT_BINARY_DIR}")
+if(CMAKE_CONFIGURATION_TYPES)
+    set(star_output "${star_output}/$<CONFIG>")
+endif()
+set(star_assets "${star_output}/terra_star.bc6h")
+add_custom_command(OUTPUT "${star_assets}"
+    COMMAND terra_atlas "${star_assets}"
+    DEPENDS terra_atlas
+    COMMENT "Baking Terra Star mineral tiles" VERBATIM)
+add_executable(terra_star WIN32 main.cpp universe.h universe.cpp storage.h storage.cpp view.h view.cpp "${star_assets}")
+set_target_properties(terra_star PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${star_output}")
+target_link_libraries(terra_star PRIVATE xx12::xx12)
+target_compile_features(terra_star PRIVATE cxx_std_23)
+target_compile_options(terra_star PRIVATE /utf-8)
