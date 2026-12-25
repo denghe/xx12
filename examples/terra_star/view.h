@@ -21,6 +21,7 @@ struct View {
     std::vector<Visible> visible;
     std::vector<uint16_t> tiles;
     xx::Texture atlas, stars, noise;
+    std::array<xx::RGBA8, terra::materialCount> overviewColors{};
     xx::DX12Pipeline boundary;
     struct SkyParams {
         xx::XY start, end; // projected world bounds, in pixels

@@ -56,17 +56,6 @@ struct Noise {
     }
 };
 
-// Emphasize deposits on the overview using the offline baker's palette.
-constexpr auto palette = [] {
-    std::array<RGBA8, cellCount> colors{};
-    for (int i = 0; i < cellCount; ++i) {
-        auto& m = materials[MaterialId(Cell(i))];
-        auto c = m.pattern == Pattern::Rock || m.pattern == Pattern::Bands || i == Sky ? m.base : m.accent;
-        colors[i] = {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c), 255};
-    }
-    return colors;
-}();
-
 } // namespace
 
 void Terrain::Generate() {
@@ -215,6 +204,8 @@ void TerrainView::LoadAssets() {
         }
     };
     load(atlas, atlasWidth, atlasHeight, levels);
+    if (!file.read(reinterpret_cast<char*>(overviewColors.data()), sizeof(overviewColors)))
+        throw std::runtime_error("Terra: truncated overview palette");
     load(sky, skyWidth, skyHeight, 1);
     sky.SetParm(xx::TextureFilter::Linear, xx::TextureFilter::Linear, xx::TextureWrap::Repeat, xx::TextureWrap::Clamp);
     tiles.resize(Terrain::side * Terrain::side);
@@ -232,7 +223,7 @@ void TerrainView::BuildOverview(Terrain& world) {
             for (int x = 0; x < side && ox + x < W; x += step) {
                 unsigned r{}, g{}, b{};
                 for (int dy = 0; dy < step; ++dy) for (int dx = 0; dx < step; ++dx) {
-                    auto c = palette[chunk.cells[(y + dy) * side + x + dx]];
+                    auto c = overviewColors[chunk.cells[(y + dy) * side + x + dx]];
                     r += c.r; g += c.g; b += c.b;
                 }
                 constexpr int count = step * step;

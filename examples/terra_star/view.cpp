@@ -62,16 +62,6 @@ xx::Texture Starfield() {
     return sky;
 }
 
-constexpr auto colors = [] {
-    std::array<RGBA8, materialCount> palette{};
-    for (int i = 1; i < materialCount; ++i) {
-        auto& m = materials[i];
-        uint32_t c = (m.pattern == Pattern::Rock || m.pattern == Pattern::Bands) ? m.base : m.accent;
-        palette[i] = {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c), 255};
-    }
-    return palette;
-}();
-
 } // namespace
 
 void View::LoadAssets() {
@@ -93,6 +83,8 @@ void View::LoadAssets() {
         if (!file.read(blocks.data(), blocks.size())) throw std::runtime_error("Truncated terra_star.bc6h");
         atlas.texture.Upload(blocks.data(), w*4, l);
     }
+    if (!file.read(reinterpret_cast<char*>(overviewColors.data()), sizeof(overviewColors)))
+        throw std::runtime_error("Truncated terra_star.bc6h palette");
     // Ignore the landscape trailer from the shared mineral baker.
     stars = Starfield();
     xx::Rnd rnd;
@@ -128,7 +120,7 @@ void View::RefreshPage(Universe& world, int px, int py) {
                 for (int j = 0; j < step; ++j) for (int i = 0; i < step; ++i) {
                     auto id = (*c.cells)[(y+j)*S+x+i];
                     if (id == vacuum) continue;
-                    auto color = colors[id];
+                    auto color = overviewColors[id];
                     r += color.r; g += color.g; b += color.b; a += 255;
                 }
             }

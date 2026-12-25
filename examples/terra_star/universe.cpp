@@ -1,7 +1,8 @@
 #include "universe.h"
 #include "xx_rnd.h"
-#include <atomic>
-#include <future>
+#include <TaskScheduler.h>
+#include <cassert>
+#include <exception>
 #include <thread>
 
 namespace terra_star {
@@ -19,23 +20,75 @@ uint32_t Mix(uint32_t v) {
     return v ^ (v >> 16);
 }
 
-// Value noise in world coordinates, independent of chunk and worker order.
-float Noise(uint32_t seed, float x, float y) {
-    int i = int(std::floor(x)), j = int(std::floor(y));
-    auto sample = [seed](int a, int b) {
-        return Mix(seed ^ (a * 0x9e3779b9u + b * 0x85ebca6bu)) * (2.f / 4294967296.f) - 1.f;
-    };
-    auto smooth = [](float t) { return t * t * (3 - 2 * t); };
-    float u = smooth(x - i), v = smooth(y - j);
-    float a = sample(i, j), b = sample(i, j + 1);
-    a += u * (sample(i + 1, j) - a);
-    b += u * (sample(i + 1, j + 1) - b);
+float Sample(uint32_t seed, int x, int y) {
+    return Mix(seed ^ (x * 0x9e3779b9u + y * 0x85ebca6bu)) * (2.f / 4294967296.f) - 1.f;
+}
+
+float Smooth(float t) { return t * t * (3 - 2 * t); }
+
+float Interpolate(float a, float b, float c, float d, float u, float v) {
+    a += u * (c - a);
+    b += u * (d - b);
     return a + (b - a) * v;
 }
 
+// Small rocks cover too few cells to amortize building a grid.
+float Noise(uint32_t seed, float x, float y) {
+    int i = int(std::floor(x)), j = int(std::floor(y));
+    return Interpolate(Sample(seed,i,j), Sample(seed,i,j+1), Sample(seed,i+1,j), Sample(seed,i+1,j+1),
+                       Smooth(x-i), Smooth(y-j));
+}
+
+// Cache only the lattice covering one planet/chunk intersection. The finest
+// spacing is 7 cells; allow for an unaligned start and the far interpolation tap.
+struct NoiseGrid {
+    static constexpr int stride = (S + 6) / 7 + 2;
+    struct Axis { int index; float weight; } xs[S], ys[S];
+    float samples[stride][stride];
+
+    static int PrepareAxis(Axis* axis, int start, int length, auto coordinate) {
+        int base = int(std::floor(coordinate(start)));
+        for (int i = 0; i < length; ++i) {
+            float value = coordinate(start + i);
+            int index = int(std::floor(value));
+            axis[i] = {index - base, Smooth(value - index)};
+        }
+        assert(axis[length-1].index + 1 < stride);
+        return base;
+    }
+
+    void Prepare(uint32_t seed, int x, int y, int w, int h, auto fx, auto fy) {
+        int ix = PrepareAxis(xs, x, w, fx), iy = PrepareAxis(ys, y, h, fy);
+        for (int j = 0; j <= ys[h-1].index + 1; ++j)
+            for (int i = 0; i <= xs[w-1].index + 1; ++i)
+                samples[j][i] = Sample(seed, ix+i, iy+j);
+    }
+
+    float At(int x, int y) const {
+        auto [i,u] = xs[x];
+        auto [j,v] = ys[y];
+        return Interpolate(samples[j][i], samples[j+1][i], samples[j][i+1], samples[j+1][i+1], u, v);
+    }
+};
+
+struct PlanetNoise {
+    NoiseGrid folds, grain, detail, vein;
+
+    void Prepare(Body const& b, int x, int y, int w, int h) {
+        // Keep the original world-coordinate arithmetic, including division order.
+        folds.Prepare(b.seed, x, y, w, h,
+            [&](int i) { return 4 + (i-b.x+.5f)*3/b.radius; },
+            [&](int j) { return 4 + (j-b.y+.5f)*3/b.radius; });
+        grain.Prepare(b.seed+1, x, y, w, h, [](int i) { return i/8.f; }, [](int j) { return j/7.f; });
+        detail.Prepare(b.seed+2, x, y, w, h, [](int i) { return i/29.f; }, [](int j) { return j/24.f; });
+        vein.Prepare(b.seed+3, x, y, w, h, [](int i) { return i/13.f; }, [](int j) { return j/15.f; });
+    }
+};
+
 // Reserve enough space for the roughest possible silhouette, then use the
 // same spatial index to clip bodies to their destination chunks.
-constexpr int Extent(int r) { return r + (r < 70 ? r / 3 : r / 20) + 2; }
+constexpr int planetRadius = 70;
+constexpr int Extent(int r) { return r + (r < planetRadius ? r / 3 : r / 20) + 2; }
 constexpr int largestPlanet = 2179;
 static_assert(DigCircle::maxRadius >= Extent(largestPlanet));
 
@@ -132,13 +185,13 @@ constexpr Geology geology[]{
 };
 static_assert(std::size(geology) == std::size(Body::names));
 
-Cell Mineral(Body const& b, int x, int y) {
+Cell Mineral(Body const& b, int x, int y, PlanetNoise const& noise, int i, int j) {
     float dx = x - b.x + .5f, dy = y - b.y + .5f, r = float(b.radius);
     float d = std::sqrt(dx*dx + dy*dy) / r;
-    bool rock = b.radius < 70;
+    bool rock = b.radius < planetRadius;
     if (d > (rock ? 1.32f : 1.05f)) return vacuum;
-    float folds = Noise(b.seed, 4 + dx*3/r, 4 + dy*3/r);
-    float grain = Noise(b.seed+1, x/8.f, y/7.f);
+    float folds = rock ? Noise(b.seed, 4 + dx*3/r, 4 + dy*3/r) : noise.folds.At(i,j);
+    float grain = rock ? Noise(b.seed+1, x/8.f, y/7.f) : noise.grain.At(i,j);
     float depth = 1 - d + (rock ? .25f : .027f)*folds + (rock ? .07f : .009f)*grain;
     if (depth <= 0) return vacuum;
     auto& g = geology[b.type];
@@ -146,7 +199,7 @@ Cell Mineral(Body const& b, int x, int y) {
         if (grain > .43f) return Cell(g.gem);
         return Cell(folds > .22f ? g.metal : depth > .32f ? g.mantle : g.rock);
     }
-    float detail = Noise(b.seed+2, x/29.f, y/24.f);
+    float detail = noise.detail.At(i,j);
     float t = depth + .055f*folds + .024f*detail + .009f*grain;
     if (depth < .014f) return Cell(g.crust);
     if (t > .875f) return Cell(grain > .32f ? g.crystal : g.core);
@@ -155,7 +208,7 @@ Cell Mineral(Body const& b, int x, int y) {
         (depth > .095f && t < .76f && detail + .36f*grain < -.77f)) return b.Interior();
     float band = t * (b.radius > 500 ? 15.f : 6.f);
     int layer = int(band);
-    float vein = Noise(b.seed+3, x/13.f, y/15.f) + .36f*grain;
+    float vein = noise.vein.At(i,j) + .36f*grain;
     if (std::abs(vein) < .074f || grain > .84f) {
         if (detail > .48f) {
             uint32_t hash = Mix(b.seed ^ (x/8 * 3127 + y/8));
@@ -197,10 +250,14 @@ void Universe::Generate(uint64_t worldSeed, LoadProgress& progress) {
     Layout layout(seed, bodies);
     layout.Plan();
     IndexGiants();
-    std::atomic<int> next{};
-    auto worker = [&] {
+    enki::TaskScheduler scheduler;
+    scheduler.Initialize(std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
+    std::vector<std::exception_ptr> errors(scheduler.GetNumTaskThreads());
+    enki::TaskSet fill(count, [&](enki::TaskSetPartition range, uint32_t thread) {
+        if (errors[thread]) return;
         Cells scratch;
-        for (int id; (id = next++) < count; progress.Advance()) {
+        PlanetNoise noise;
+        for (auto id = range.start; id < range.end; ++id, progress.Advance()) {
             auto& chunk = chunks[id];
             chunk = {};
             if (layout.bins[id].empty()) continue;
@@ -209,23 +266,31 @@ void Universe::Generate(uint64_t worldSeed, LoadProgress& progress) {
             for (int n : layout.bins[id]) {
                 auto& b = bodies[n];
                 int e = Extent(b.radius);
-                for (int y = std::max(oy, b.y-e); y < std::min(oy+S, b.y+e+1); ++y) {
-                    for (int x = std::max(ox, b.x-e); x < std::min(ox+S, b.x+e+1); ++x) {
-                        auto cell = Mineral(b, x, y);
+                int x0 = std::max(ox, b.x-e), x1 = std::min(ox+S, b.x+e+1);
+                int y0 = std::max(oy, b.y-e), y1 = std::min(oy+S, b.y+e+1);
+                if (b.radius >= planetRadius) noise.Prepare(b, x0, y0, x1-x0, y1-y0);
+                for (int y = y0; y < y1; ++y) {
+                    for (int x = x0; x < x1; ++x) {
+                        auto cell = Mineral(b, x, y, noise, x-x0, y-y0);
                         if (cell == vacuum) continue;
                         scratch[Index(x, y)] = cell;
                         ++chunk.occupied;
                     }
                 }
             }
-            if (chunk.occupied) chunk.cells = std::make_unique<Cells>(scratch);
+            if (chunk.occupied) {
+                try { chunk.cells = std::make_unique<Cells>(scratch); }
+                catch (...) {
+                    // Do not unwind through the scheduler. Report on the loader after joining.
+                    errors[thread] = std::current_exception();
+                    return;
+                }
+            }
         }
-    };
-    std::vector<std::future<void>> workers;
-    auto threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-    for (unsigned i = 1; i < threads; ++i) workers.push_back(std::async(std::launch::async, worker));
-    worker();
-    for (auto& job : workers) job.get();
+    });
+    scheduler.AddTaskSetToPipe(&fill);
+    scheduler.WaitforTask(&fill);
+    for (auto& error : errors) if (error) std::rethrow_exception(error);
 }
 
 void Universe::DigRow(int y, int x0, int x1) {

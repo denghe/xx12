@@ -11,6 +11,8 @@ namespace {
 
 // Fixed seed, independent of world generation and save games.
 uint32_t state = 12497;
+std::array<Pixel, materialCount> overviewTotals{};
+std::array<uint32_t, materialCount> overviewSamples{};
 int Random(int n) {
     state ^= state << 13;
     state ^= state >> 17;
@@ -176,6 +178,12 @@ void BakeAtlas(std::ofstream& file) {
     for (int id = Cave; id < materialCount; ++id) for (int v = 0; v < variants; ++v) {
         Tile base;
         base.Paint(id);
+        for (auto p : base.pixels) {
+            overviewTotals[id].r += p.r;
+            overviewTotals[id].g += p.g;
+            overviewTotals[id].b += p.b;
+        }
+        overviewSamples[id] += uint32_t(std::size(base.pixels));
         for (int mask = 0; mask < 16; ++mask) {
             Tile tile = base;
             tile.Rim(mask, id == Surface);
@@ -193,6 +201,25 @@ void BakeAtlas(std::ofstream& file) {
         }
     }
     for (auto& data : atlas) file.write(reinterpret_cast<char*>(data.data()), data.size()*sizeof(Block));
+}
+
+void BakeOverviewPalette(std::ofstream& file) {
+    std::array<uint8_t, overviewPaletteBytes> palette{};
+    auto sky = materials[Sky].base;
+    palette[Sky * 4 + 0] = uint8_t(sky >> 16);
+    palette[Sky * 4 + 1] = uint8_t(sky >> 8);
+    palette[Sky * 4 + 2] = uint8_t(sky);
+    palette[Sky * 4 + 3] = 255;
+    for (int id = Cave; id < materialCount; ++id) {
+        auto average = [id](int Pixel::*channel) {
+            return std::clamp(overviewTotals[id].*channel / int(overviewSamples[id]), 0, 255);
+        };
+        palette[id * 4 + 0] = uint8_t(average(&Pixel::r));
+        palette[id * 4 + 1] = uint8_t(average(&Pixel::g));
+        palette[id * 4 + 2] = uint8_t(average(&Pixel::b));
+        palette[id * 4 + 3] = 255;
+    }
+    file.write(reinterpret_cast<char const*>(palette.data()), palette.size());
 }
 
 void BakeSky(std::ofstream& file) {
@@ -230,6 +257,7 @@ int wmain(int argc, wchar_t** argv) try {
     out.open(temp, std::ios::binary);
     out.write(reinterpret_cast<char const*>(assetHeader.data()), sizeof(assetHeader));
     BakeAtlas(out);
+    BakeOverviewPalette(out);
     BakeSky(out);
     out.close();
     std::filesystem::rename(temp, path);

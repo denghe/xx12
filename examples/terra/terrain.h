@@ -45,6 +45,7 @@ struct TerrainView {
     std::vector<uint16_t> tiles;
     std::vector<xx::RGBA8> overviewPixels;
     xx::Texture sky, atlas, overview;
+    std::array<xx::RGBA8, materialCount> overviewColors{};
     xx::XY origin{}, skyScale{}, skyTiling{};
     float scale{}, atlasScale{}, mipLevel{};
 

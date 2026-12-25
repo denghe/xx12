@@ -86,10 +86,12 @@ constexpr Cell MaterialId(Cell c) { return c < materialCount ? c : Dirt; }
 constexpr int variants = 8, atlasCols = 16 * variants;
 static_assert(materialCount <= cellCount && cellCount * atlasCols <= 65536);
 
-// File order: header, tightly packed BC6H atlas levels (64 down to 4), BC6H sky.
+// File order: header, tightly packed BC6H atlas levels (64 down to 4),
+// one RGBA8 average color per material, then the BC6H sky.
 constexpr int tilePixels = 64, levels = 5, skyWidth = 2048, skyHeight = 184;
 constexpr int atlasWidth = atlasCols * tilePixels, atlasHeight = materialCount * tilePixels;
-constexpr std::array<uint32_t, 8> assetHeader{0x41525254, 1, atlasWidth, atlasHeight, tilePixels, levels, skyWidth, skyHeight};
+constexpr int overviewPaletteBytes = materialCount * 4;
+constexpr std::array<uint32_t, 8> assetHeader{0x41525254, 2, atlasWidth, atlasHeight, tilePixels, levels, skyWidth, skyHeight};
 constexpr char assetName[] = "terra.bc6h";
 
 } // namespace terra
