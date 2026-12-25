@@ -19,9 +19,9 @@ class Storage {
     void Finish(Universe& world);
 
 public:
-    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed);
+    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress);
     void Save(Universe& world, bool wait);
-    void Rebuild(Universe& world, uint64_t seed);
+    void Rebuild(Universe& world, uint64_t seed, LoadProgress& progress);
 };
 
 } // namespace terra_star

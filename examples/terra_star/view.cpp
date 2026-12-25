@@ -141,8 +141,13 @@ void View::RefreshPage(Universe& world, int px, int py) {
     }
 }
 
-void View::BuildOverview(Universe& world) {
-    for (int y = 0; y < pages; ++y) for (int x = 0; x < pages; ++x) RefreshPage(world, x, y);
+void View::BuildOverview(Universe& world, LoadProgress& progress) {
+    progress.Begin(LoadProgress::Overview, pages * pages);
+    for (int y = 0; y < pages; ++y) for (int x = 0; x < pages; ++x) {
+        RefreshPage(world, x, y);
+        progress.Advance();
+    }
+    progress.Begin(LoadProgress::Complete);
 }
 
 void View::Update(Universe& world, xx::Camera const& camera) {

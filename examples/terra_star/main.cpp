@@ -11,6 +11,65 @@ using namespace xx::literals;
 constexpr int W = Universe::width, T = Universe::tile;
 constexpr float extent = W * T;
 
+struct LoadingBar {
+    static constexpr std::string_view steps[]{"打开存档", "等待保存", "读取区块", "生成地形",
+                                              "压缩区块", "写入区块", "提交存档", "绘制星图", "完成"};
+    static_assert(std::size(steps) == LoadProgress::Complete + 1);
+    xx::BMText heading, percentage, step, elapsed;
+    xx::XY center, track, left, fill, tip, skyScale;
+    xx::RGBA8 accent;
+    LoadProgress::Status shown{};
+    std::chrono::steady_clock::time_point startTime;
+    float unit{};
+    int seconds{};
+
+    void Layout(xx::XY window, xx::Texture const& stars, bool rebuilding, auto const& font) {
+        center = window * .5f;
+        skyScale = window / stars.size;
+        unit = std::min({window.x / 720.f, window.y / 240.f, std::max(1.f, window.y / 720.f)});
+        track = xx::XY{600, 24} * unit;
+        left = center - xx::XY{296 * unit, 0};
+        accent = rebuilding ? 0xffbc57_rgb : 0x54e5ff_rgb;
+        heading.SetEx(font, rebuilding ? "正在重建星域" : "正在加载星域",
+                      center - xx::XY{300, 50} * unit, 34 * unit, 0xf1f8ff_rgb, {0,.5f});
+        seconds = -1;
+        shown.percent = -1;
+    }
+
+    void Update(LoadProgress::Status status) {
+        auto duration = std::chrono::steady_clock::now() - startTime;
+        int now = int(std::chrono::duration_cast<std::chrono::seconds>(duration).count());
+        if (seconds != now) {
+            seconds = now;
+            elapsed.SetEx(heading.bmf, std::format("已用时 {} 秒", seconds),
+                          center + xx::XY{300, 42} * unit, 19 * unit, 0xa1bed7_rgb, {1,.5f});
+        }
+        if (status == shown) return;
+        if (status.stage != shown.stage || shown.percent < 0)
+            step.SetEx(heading.bmf, steps[status.stage], center + xx::XY{-300, 42} * unit,
+                       21 * unit, 0xc7e1f5_rgb, {0,.5f});
+        shown = status;
+        percentage.SetEx(heading.bmf, std::format("{}%", status.percent), center + xx::XY{300,-50} * unit,
+                         38 * unit, accent, {1,.5f});
+        fill = xx::XY{592 * status.percent / 100.f, 16} * unit;
+        tip = left + xx::XY{fill.x - std::min(fill.x,fill.y) * .5f, 0};
+    }
+
+    void Draw(xx::Shader_Quad& q, xx::Texture& stars) const {
+        q.DrawEx(&stars, stars.Rect(), {}, 0, skyScale, skyScale, {}, 0, .65f);
+        q.DrawRoundRect(center, track, 12 * unit, 0x132940_rgb, unit, 0x416382_rgb);
+        if (fill.x > 0) {
+            q.DrawRoundRect(left, fill, 8 * unit, accent, 0, {}, {0,.5f});
+            q.DrawGlow(tip, 36 * unit, accent, 3.f, 0.f, .65f);
+            q.DrawGlow(tip, 11 * unit, 0xffffff_rgb, 1.5f);
+        }
+        heading.DrawCached();
+        percentage.DrawCached();
+        step.DrawCached();
+        elapsed.DrawCached();
+    }
+};
+
 struct BrushSize {
     int radius = 1, direction{}, startRadius{};
     double pressedAt{};
@@ -39,6 +98,8 @@ struct Game final : xx::GameBase {
     Storage storage;
     View view;
     std::filesystem::path worldDir;
+    LoadProgress progress;
+    LoadingBar loadingBar;
     std::future<void> loading;
     xx::Camera camera;
     xx::XY previousMouse{}, brushCenter{}, labelSize{};
@@ -57,6 +118,8 @@ struct Game final : xx::GameBase {
         clearColor = 0x040918_rgb;
         outputConfig.vsync = true;
         sysFontChars = U"真空外虚地表星图超大星体起点挖掘正在加载重建星域无法打开存档保存失败请检查磁盘目录和版本素材缺失或损坏可挖至半径单格最";
+        sysFontChars += U"已用时秒";
+        for (auto step : LoadingBar::steps) sysFontChars += xx::StringU8ToU32(step);
         for (char32_t c = 32; c < 127; ++c) sysFontChars += c;
         for (auto& m : terra::materials) sysFontChars += xx::StringU8ToU32(m.name);
         for (auto name : Body::names) sysFontChars += xx::StringU8ToU32(name);
@@ -65,9 +128,8 @@ struct Game final : xx::GameBase {
     void UpdateLabel() {
         std::string text;
         if (failed && !view.stars.texture) text = "terra_star.bc6h 素材缺失或损坏";
-        else if (rebuilding) text = failed ? "重建星域失败" : "正在重建星域...";
+        else if (rebuilding) text = "重建星域失败";
         else if (failed) text = ready ? "保存失败 / 请检查磁盘和目录" : "无法打开星域 / 请检查存档和版本";
-        else if (!ready) text = "正在加载星域...";
         else {
             auto material = outside ? "域外虚空" : hovered == vacuum ? "真空"
                           : hovered == terra::Cave ? "地表" : terra::materials[hovered].name;
@@ -92,11 +154,14 @@ struct Game final : xx::GameBase {
         hovered = vacuum;
         hoveredGiant = -1;
         view.Reset();
-        UpdateLabel();
+        progress.Begin(rebuild ? LoadProgress::Waiting : LoadProgress::Opening);
+        loadingBar.startTime = std::chrono::steady_clock::now();
+        loadingBar.Layout(windowSize, view.stars, rebuilding, uiDefaults.font);
+        loadingBar.Update(progress.Get());
         loading = std::async(std::launch::async, [this, rebuild] {
-            if (rebuild) storage.Rebuild(world, uint64_t(xx::NowEpoch10m()));
-            else storage.Open(worldDir, world, 2026);
-            view.BuildOverview(world);
+            if (rebuild) storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress);
+            else storage.Open(worldDir, world, 2026, progress);
+            view.BuildOverview(world, progress);
         });
     }
 
@@ -150,7 +215,10 @@ struct Game final : xx::GameBase {
 
     void OnResize(bool) override {
         if (ready) SetView(camera.original, fitChart ? 0.f : camera.logicScale);
-        if (uiDefaults.font) UpdateLabel();
+        if (loading.valid()) {
+            loadingBar.Layout(windowSize, view.stars, rebuilding, uiDefaults.font);
+            loadingBar.Update(progress.Get());
+        } else if (uiDefaults.font && (ready || failed)) UpdateLabel();
     }
 
     void OnMouseWheel(double, double steps) override {
@@ -204,7 +272,11 @@ struct Game final : xx::GameBase {
             return;
         }
         if (!ready) {
-            if (!loading.valid() || loading.wait_for(0s) != std::future_status::ready) return;
+            if (!loading.valid()) return;
+            bool finished = loading.wait_for(0s) == std::future_status::ready;
+            bool wasComplete = loadingBar.shown.stage == LoadProgress::Complete;
+            loadingBar.Update(progress.Get());
+            if (!finished || (!wasComplete && loadingBar.shown.stage == LoadProgress::Complete)) return;
             started = time;
             try { loading.get(); }
             catch (std::exception const& e) {
@@ -247,6 +319,10 @@ struct Game final : xx::GameBase {
     }
 
     void Draw() override {
+        if (!ready && !failed) {
+            loadingBar.Draw(Quad(), view.stars);
+            return;
+        }
         if (ready) view.Draw();
         auto& q = Quad();
         if (showBrush) {

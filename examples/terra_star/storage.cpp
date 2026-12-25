@@ -35,7 +35,7 @@ struct Transaction {
     };
 
     // Absence of the Terra Star header is only valid in a completely empty DB.
-    bool Read(Universe& world) {
+    bool Read(Universe& world, LoadProgress& progress) {
         MDB_val data{};
         int result = mdb_get(txn.get(), db, &header, &data);
         if (result == MDB_NOTFOUND) {
@@ -60,7 +60,8 @@ struct Transaction {
                 throw std::runtime_error("Invalid body in star catalogue");
         }
         world.IndexGiants();
-        for (uint32_t id = 0; id < Universe::count; ++id) {
+        progress.Begin(LoadProgress::Reading, Universe::count);
+        for (uint32_t id = 0; id < Universe::count; ++id, progress.Advance()) {
             MDB_val key{sizeof(id), &id};
             auto& chunk = world.chunks[id];
             chunk = {};
@@ -81,7 +82,8 @@ struct Transaction {
 
     // One scratch buffer per worker. Retain only the compressed bytes while
     // the transaction owner waits to write the results in stable key order.
-    void Write(std::vector<Input> const& input) {
+    void Write(std::vector<Input> const& input, LoadProgress* progress = nullptr) {
+        if (progress) progress->Begin(LoadProgress::Compressing, int(input.size()));
         std::vector<std::vector<uint8_t>> bytes(input.size());
         std::atomic<size_t> next{};
         auto worker = [&] {
@@ -92,6 +94,7 @@ struct Transaction {
                 auto n = ZSTD_compress(scratch.data(), scratch.size(), cells->data(), cells->size(), 1);
                 if (ZSTD_isError(n)) throw std::runtime_error(ZSTD_getErrorName(n));
                 bytes[i].assign(scratch.data(), scratch.data()+n);
+                if (progress) progress->Advance();
             }
         };
         auto threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
@@ -100,6 +103,7 @@ struct Transaction {
             jobs.push_back(std::async(std::launch::async, worker));
         worker();
         for (auto& job : jobs) job.get();
+        if (progress) progress->Begin(LoadProgress::Writing, int(input.size()));
         for (size_t i = 0; i < input.size(); ++i) {
             auto id = input[i].id;
             MDB_val key{sizeof(id), &id};
@@ -110,10 +114,11 @@ struct Transaction {
                 MDB_val value{bytes[i].size(), bytes[i].data()};
                 Check(mdb_put(txn.get(), db, &key, &value, 0));
             }
+            if (progress) progress->Advance();
         }
     }
 
-    void WriteWorld(Universe const& world) {
+    void CommitWorld(Universe const& world, LoadProgress& progress) {
         WorldInfo info;
         info.seed = world.seed;
         info.bodies = world.bodies.size();
@@ -125,13 +130,15 @@ struct Transaction {
         std::vector<Input> input;
         for (uint32_t id = 0; id < Universe::count; ++id)
             if (auto cells = world.chunks[id].cells.get()) input.push_back({id, cells});
-        Write(input);
+        Write(input, &progress);
+        progress.Begin(LoadProgress::Committing);
+        Commit();
     }
 };
 
 } // namespace
 
-void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed) {
+void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress) {
     directory = fs::absolute(dir).lexically_normal();
     if (!directory.has_filename()) directory = directory.parent_path();
     fs::create_directories(directory);
@@ -142,10 +149,9 @@ void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed) {
     auto path = directory.u8string();
     Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), 0, 0664));
     Transaction tx(handle);
-    if (!tx.Read(world)) {
-        world.Generate(initialSeed);
-        tx.WriteWorld(world);
-        tx.Commit();
+    if (!tx.Read(world, progress)) {
+        world.Generate(initialSeed, progress);
+        tx.CommitWorld(world, progress);
     }
 }
 
@@ -176,27 +182,13 @@ void Storage::Save(Universe& world, bool wait) {
     if (wait) Finish(world);
 }
 
-void Storage::Rebuild(Universe& world, uint64_t seed) {
+void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress) {
     Finish(world);
     Universe replacement;
-    replacement.Generate(seed);
-    // Keep the last committed snapshot. Never recursively delete a sibling of
-    // a user-supplied --world directory, or rename the live database away.
-    auto backup = directory;
-    backup += ".backup";
-    auto marker = backup / ".terra_star";
-    if (fs::create_directory(backup)) fs::create_directory(marker);
-    if (!fs::is_directory(marker)) throw std::runtime_error("Backup directory belongs to another application");
-    auto temp = marker / "data.mdb";
-    fs::remove(temp);
-    auto path = marker.u8string();
-    Check(mdb_env_copy2(env.get(), reinterpret_cast<char const*>(path.c_str()), MDB_CP_COMPACT));
-    fs::rename(temp, backup / "data.mdb");
-
+    replacement.Generate(seed, progress);
     Transaction tx(env.get());
     Check(mdb_drop(tx.txn.get(), tx.db, 0));
-    tx.WriteWorld(replacement);
-    tx.Commit();
+    tx.CommitWorld(replacement, progress);
     world = std::move(replacement);
 }
 

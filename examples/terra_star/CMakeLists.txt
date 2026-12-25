@@ -25,7 +25,7 @@ add_custom_command(OUTPUT "${star_assets}"
     COMMAND terra_atlas "${star_assets}"
     DEPENDS terra_atlas
     COMMENT "Baking Terra Star mineral tiles" VERBATIM)
-add_executable(terra_star WIN32 main.cpp universe.h universe.cpp storage.h storage.cpp view.h view.cpp "${star_assets}")
+add_executable(terra_star WIN32 main.cpp progress.h universe.h universe.cpp storage.h storage.cpp view.h view.cpp "${star_assets}")
 set_target_properties(terra_star PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${star_output}")
 target_link_libraries(terra_star PRIVATE xx12::xx12)
 target_compile_features(terra_star PRIVATE cxx_std_23)

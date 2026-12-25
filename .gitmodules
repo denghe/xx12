@@ -30,4 +30,4 @@
 	url = https://github.com/denghe/spine-runtimes-cpp-38.git
 [submodule "quill"]
 	path = quill
-	url = https://github.com/odygrd/quill
+	url = https://github.com/denghe/quill.git

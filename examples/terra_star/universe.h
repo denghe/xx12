@@ -1,5 +1,6 @@
 #pragma once
 #include "../terra/materials.h"
+#include "progress.h"
 #include <memory>
 #include <vector>
 
@@ -46,7 +47,7 @@ struct Universe {
         auto& cells = chunks[Id(x, y)].cells;
         return cells ? (*cells)[Index(x, y)] : vacuum;
     }
-    void Generate(uint64_t worldSeed);
+    void Generate(uint64_t worldSeed, LoadProgress& progress);
     void IndexGiants();
     Body const* GiantAt(int x, int y) const;
     void Dig(DigCircle brush, DigCircle const* previous = nullptr);

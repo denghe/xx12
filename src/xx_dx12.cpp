@@ -142,6 +142,10 @@ namespace {
 
         void Init() {
             if (lock != INVALID_HANDLE_VALUE || GetEnvironmentVariableW(variable, nullptr, 0)) return;
+            // AMD_SHADER_DISK_CACHE_PATH only exists in the native Windows AMD driver. Under
+            // Wine/Proton (e.g. Steam Deck) vkd3d-proton owns shader caching, so leave the
+            // prefix alone instead of creating per-instance cache directories there.
+            if (auto nt = GetModuleHandleW(L"ntdll.dll"); nt && GetProcAddress(nt, "wine_get_version")) return;
             try {
                 std::wstring buf(32768, L'\0');
                 auto n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));

@@ -34,7 +34,7 @@ struct View {
 
     void LoadAssets();
     void Reset();
-    void BuildOverview(Universe& world);
+    void BuildOverview(Universe& world, LoadProgress& progress);
     void Update(Universe& world, xx::Camera const& camera);
     void Draw();
 private:

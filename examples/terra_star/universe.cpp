@@ -190,7 +190,8 @@ Body const* Universe::GiantAt(int x, int y) const {
     return nullptr;
 }
 
-void Universe::Generate(uint64_t worldSeed) {
+void Universe::Generate(uint64_t worldSeed, LoadProgress& progress) {
+    progress.Begin(LoadProgress::Generating, count);
     seed = worldSeed;
     bodies.clear();
     Layout layout(seed, bodies);
@@ -199,7 +200,7 @@ void Universe::Generate(uint64_t worldSeed) {
     std::atomic<int> next{};
     auto worker = [&] {
         Cells scratch;
-        for (int id; (id = next++) < count;) {
+        for (int id; (id = next++) < count; progress.Advance()) {
             auto& chunk = chunks[id];
             chunk = {};
             if (layout.bins[id].empty()) continue;
