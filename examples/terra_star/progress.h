@@ -1,5 +1,9 @@
 #pragma once
+#include <algorithm>
 #include <atomic>
+#include <future>
+#include <thread>
+#include <vector>
 
 namespace terra_star {
 
@@ -30,6 +34,34 @@ struct LoadProgress {
         auto old = Get();
         while (percent > old.percent &&
                !status.compare_exchange_weak(old, {old.stage, percent}, std::memory_order_relaxed)) {}
+    }
+
+    // The loader participates, and the last async futures also join on error.
+    // No work may outlive the stage or the data borrowed by its callback.
+    void RunParallel(Stage stage, int units, auto&& process) {
+        Begin(stage, std::max(1, units));
+        if (!units) {
+            Advance();
+            return;
+        }
+        std::atomic<int> next{};
+        auto worker = [&] {
+            try {
+                for (int i; (i = next.fetch_add(1, std::memory_order_relaxed)) < units;) {
+                    process(i);
+                    Advance();
+                }
+            } catch (...) {
+                next.store(units, std::memory_order_relaxed);
+                throw;
+            }
+        };
+        auto threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        std::vector<std::future<void>> jobs;
+        for (unsigned i = 1; i < threads && i < unsigned(units); ++i)
+            jobs.push_back(std::async(std::launch::async, worker));
+        worker();
+        for (auto& job : jobs) job.get();
     }
 
 private:

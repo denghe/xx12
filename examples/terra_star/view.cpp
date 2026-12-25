@@ -142,11 +142,10 @@ void View::RefreshPage(Universe& world, int px, int py) {
 }
 
 void View::BuildOverview(Universe& world, LoadProgress& progress) {
-    progress.Begin(LoadProgress::Overview, pages * pages);
-    for (int y = 0; y < pages; ++y) for (int x = 0; x < pages; ++x) {
-        RefreshPage(world, x, y);
-        progress.Advance();
-    }
+    // Each page owns a disjoint set of chunks. Texture uploads stay in Update.
+    progress.RunParallel(LoadProgress::Overview, pages * pages, [&](int i) {
+        RefreshPage(world, i % pages, i / pages);
+    });
     progress.Begin(LoadProgress::Complete);
 }
 

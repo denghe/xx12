@@ -60,21 +60,32 @@ struct Transaction {
                 throw std::runtime_error("Invalid body in star catalogue");
         }
         world.IndexGiants();
-        progress.Begin(LoadProgress::Reading, Universe::count);
-        for (uint32_t id = 0; id < Universe::count; ++id, progress.Advance()) {
+        // Only the transaction owner calls LMDB. The mapped bytes stay valid
+        // until all workers return, before this transaction is released.
+        struct CompressedChunk { uint32_t id; MDB_val data; };
+        std::vector<CompressedChunk> input;
+        input.reserve(Universe::count);
+        for (uint32_t id = 0; id < Universe::count; ++id) {
             MDB_val key{sizeof(id), &id};
-            auto& chunk = world.chunks[id];
-            chunk = {};
+            world.chunks[id] = {};
             int rc = mdb_get(txn.get(), db, &key, &data);
             if (rc == MDB_NOTFOUND) continue;
             Check(rc);
-            auto& cells = *(chunk.cells = std::make_unique_for_overwrite<Cells>());
-            auto n = ZSTD_decompress(cells.data(), cells.size(), data.mv_data, data.mv_size);
-            if (n != cells.size() || *std::max_element(cells.begin(), cells.end()) >= terra::materialCount)
-                throw std::runtime_error("Invalid star terrain chunk");
-            chunk.occupied = uint32_t(cells.size() - std::count(cells.begin(), cells.end(), vacuum));
-            if (!chunk.occupied) chunk.cells.reset();
+            input.push_back({id, data});
         }
+        progress.RunParallel(LoadProgress::Reading, int(input.size()), [&](int i) {
+            auto const& in = input[i];
+            auto& chunk = world.chunks[in.id];
+            auto& cells = *(chunk.cells = std::make_unique_for_overwrite<Cells>());
+            auto n = ZSTD_decompress(cells.data(), cells.size(), in.data.mv_data, in.data.mv_size);
+            // MSVC's STL vectorizes these scans for bytes, but not for Cell enums.
+            auto first = reinterpret_cast<unsigned char const*>(cells.data());
+            auto last = first + cells.size();
+            if (n != cells.size() || *std::max_element(first, last) >= terra::materialCount)
+                throw std::runtime_error("Invalid star terrain chunk");
+            chunk.occupied = uint32_t(cells.size() - std::count(first, last, static_cast<unsigned char>(vacuum)));
+            if (!chunk.occupied) chunk.cells.reset();
+        });
         return true;
     }
 
