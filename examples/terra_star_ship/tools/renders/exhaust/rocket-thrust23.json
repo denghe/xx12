@@ -1,0 +1,43 @@
+{
+  "source": "rocket-thrust-board.png",
+  "sourceCell": {
+    "row": 2,
+    "column": 3
+  },
+  "frameSize": [
+    448,
+    224
+  ],
+  "pivot": [
+    426,
+    112
+  ],
+  "columns": 4,
+  "rows": 6,
+  "frameMs": 40,
+  "file": "rocket-thrust23.png",
+  "mounts": {
+    "07": [
+      [
+        22,
+        184,
+        0.78,
+        0
+      ]
+    ],
+    "14": [
+      [
+        24,
+        147,
+        0.62,
+        0
+      ],
+      [
+        24,
+        221,
+        0.62,
+        5
+      ]
+    ]
+  }
+}

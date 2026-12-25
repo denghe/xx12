@@ -1,0 +1,53 @@
+{
+  "frameSize": [
+    384,
+    160
+  ],
+  "pivot": [
+    360,
+    80
+  ],
+  "columns": 4,
+  "rows": 6,
+  "frameMs": 40,
+  "files": [
+    "K-exhaust.png",
+    "I-afterfire.png",
+    "H-burble.png",
+    "J-wideopen.png"
+  ],
+  "mountFields": [
+    "x",
+    "y",
+    "scale",
+    "phaseFrames"
+  ],
+  "shipSize": [
+    704,
+    368
+  ],
+  "mounts": {
+    "07": [
+      [
+        22,
+        184,
+        1.0,
+        0
+      ]
+    ],
+    "14": [
+      [
+        24,
+        147,
+        0.75,
+        0
+      ],
+      [
+        24,
+        221,
+        0.75,
+        5
+      ]
+    ]
+  }
+}

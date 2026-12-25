@@ -1,0 +1,41 @@
+{
+  "layer": "particles",
+  "base": "rocket-thrust23",
+  "frameSize": [
+    448,
+    224
+  ],
+  "pivot": [
+    426,
+    112
+  ],
+  "columns": 4,
+  "rows": 6,
+  "frameMs": 40,
+  "file": "rocket-thrust23-particles.png",
+  "reference": "bandicam 2026-12-26 02-24-32-983.mp4",
+  "mounts": {
+    "07": [
+      [
+        22,
+        184,
+        0.78,
+        0
+      ]
+    ],
+    "14": [
+      [
+        24,
+        147,
+        0.62,
+        0
+      ],
+      [
+        24,
+        221,
+        0.62,
+        5
+      ]
+    ]
+  }
+}

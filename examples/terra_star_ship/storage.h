@@ -1,0 +1,27 @@
+#pragma once
+#include "universe.h"
+#include <filesystem>
+#include <future>
+#include <lmdb.h>
+
+namespace terra_star {
+
+class Storage {
+    struct Snapshot {
+        uint32_t id;
+        uint64_t revision;
+        std::unique_ptr<Universe::Cells> cells;
+    };
+    std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env{nullptr, mdb_env_close};
+    std::filesystem::path directory;
+    std::vector<Snapshot> pending;
+    std::future<void> writer;
+    void Finish(Universe& world);
+
+public:
+    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress);
+    void Save(Universe& world, bool wait);
+    void Rebuild(Universe& world, uint64_t seed, LoadProgress& progress);
+};
+
+} // namespace terra_star
