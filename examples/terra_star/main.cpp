@@ -47,7 +47,7 @@ struct Game final : xx::GameBase {
     float ringRadius{}, ringInner{}, outlineInner{};
     xx::BMText label, shortcuts;
     float runSeconds{}, started{}, nextSave{};
-    bool ready{}, rebuilding{}, failed{}, dragging{}, digging{}, showBrush{};
+    bool ready{}, rebuilding{}, failed{}, fitChart{}, dragging{}, digging{}, showBrush{}, outside{};
     int nextGiant = 0, hoveredGiant = -1;
     Cell hovered = vacuum;
 
@@ -56,7 +56,7 @@ struct Game final : xx::GameBase {
         designSize = windowSize = {1280,720};
         clearColor = 0x040918_rgb;
         outputConfig.vsync = true;
-        sysFontChars = U"真空地表星图超大星体起点挖掘正在加载重建星域无法打开存档保存失败请检查磁盘目录和版本素材缺失或损坏可挖至半径单格最";
+        sysFontChars = U"真空外虚地表星图超大星体起点挖掘正在加载重建星域无法打开存档保存失败请检查磁盘目录和版本素材缺失或损坏可挖至半径单格最";
         for (char32_t c = 32; c < 127; ++c) sysFontChars += c;
         for (auto& m : terra::materials) sysFontChars += xx::StringU8ToU32(m.name);
         for (auto name : Body::names) sysFontChars += xx::StringU8ToU32(name);
@@ -69,7 +69,8 @@ struct Game final : xx::GameBase {
         else if (failed) text = ready ? "保存失败 / 请检查磁盘和目录" : "无法打开星域 / 请检查存档和版本";
         else if (!ready) text = "正在加载星域...";
         else {
-            auto material = hovered == vacuum ? "真空" : hovered == terra::Cave ? "地表" : terra::materials[hovered].name;
+            auto material = outside ? "域外虚空" : hovered == vacuum ? "真空"
+                          : hovered == terra::Cave ? "地表" : terra::materials[hovered].name;
             text = brushSize.radius ? std::format("挖掘   半径 {} 格", brushSize.radius) : "挖掘   单格";
             if (brushSize.radius == DigCircle::maxRadius) text += " (最大)";
             text += std::format("    /    {}", material);
@@ -84,7 +85,7 @@ struct Game final : xx::GameBase {
     }
 
     void Load(bool rebuild) {
-        ready = failed = dragging = digging = showBrush = false;
+        ready = failed = dragging = digging = showBrush = outside = false;
         brushSize.Update(0, time);
         rebuilding = rebuild;
         nextGiant = 0;
@@ -112,15 +113,20 @@ struct Game final : xx::GameBase {
     }
 
     float LimitZoom(float zoom) const {
-        float fit = std::min(size.x,size.y) / extent;
+        float fit = .9f * std::min(size.x,size.y) / extent; // 5% margin on each side of the short axis
         return std::clamp(zoom, fit, std::max(5.f,fit));
     }
 
     void SetView(xx::XY center, float zoom) {
         camera.Init(scale, LimitZoom(zoom));
+        fitChart = zoom <= LimitZoom(0);
         auto half = windowSize * (.5f * camera._1_scale);
         auto limit = [](float pos, float h) {
-            return h >= extent*.5f ? extent*.5f : std::clamp(pos,h,extent-h);
+            // Expose up to 18% of the viewport beyond an edge. Ease back to
+            // the center as the whole axis fits, including on wide windows.
+            float room = std::max(0.f, extent*.5f-h);
+            float travel = room + std::min(room, h*.36f);
+            return std::clamp(pos, extent*.5f-travel, extent*.5f+travel);
         };
         camera.offset = -half;
         camera.SetOriginal({limit(center.x, half.x), limit(center.y, half.y)});
@@ -143,7 +149,7 @@ struct Game final : xx::GameBase {
     }
 
     void OnResize(bool) override {
-        if (ready) SetView(camera.original, camera.logicScale);
+        if (ready) SetView(camera.original, fitChart ? 0.f : camera.logicScale);
         if (uiDefaults.font) UpdateLabel();
     }
 
@@ -156,11 +162,14 @@ struct Game final : xx::GameBase {
 
     void Brush(bool enabled) {
         auto p = camera.ToLogicPos(mousePos) / T;
-        showBrush = enabled && p.x >= 0 && p.x < W && p.y >= 0 && p.y < W
-                    && mousePos.x >= 0 && mousePos.y >= 0 && mousePos.x < windowSize.x && mousePos.y < windowSize.y;
+        bool inWindow = mousePos.x >= 0 && mousePos.y >= 0 && mousePos.x < windowSize.x && mousePos.y < windowSize.y;
+        bool beyond = inWindow && (p.x < 0 || p.x >= W || p.y < 0 || p.y >= W);
+        bool crossed = outside != beyond;
+        outside = beyond;
+        showBrush = enabled && inWindow && !outside;
         if (!showBrush) {
             digging = false;
-            if (hovered != vacuum) { hovered = vacuum; hoveredGiant = -1; UpdateLabel(); }
+            if (crossed || hovered != vacuum) { hovered = vacuum; hoveredGiant = -1; UpdateLabel(); }
             return;
         }
         DigCircle circle{int(p.x),int(p.y),brushSize.radius};
@@ -177,7 +186,7 @@ struct Game final : xx::GameBase {
         auto kind = world.Get(circle.x,circle.y);
         auto body = kind == vacuum ? nullptr : world.GiantAt(circle.x,circle.y);
         int type = body ? body->type : -1;
-        if (hovered != kind || type != hoveredGiant) {
+        if (crossed || hovered != kind || type != hoveredGiant) {
             hovered = kind;
             hoveredGiant = type;
             UpdateLabel();

@@ -1,6 +1,8 @@
 #include "view.h"
 #include "xx_gamebase.h"
 #include "xx_rnd.h"
+#include "boundary.vs.h"
+#include "boundary.ps.h"
 #include <fstream>
 
 namespace terra_star {
@@ -93,6 +95,16 @@ void View::LoadAssets() {
     }
     // Ignore the landscape trailer from the shared mineral baker.
     stars = Starfield();
+    xx::Rnd rnd;
+    rnd.SetSeed(7462);
+    std::vector<RGBA8> samples(256*256);
+    rnd.NextBytes(samples.data(), samples.size()*sizeof(RGBA8));
+    noise = xx::LoadTexture(samples.data(), 256, 256, xx::TextureFormat::RGBA8);
+    noise.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
+    boundary.Init(boundary_vs, boundary_ps, {
+        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        xx::DX12Binding::Texture(0), xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(0)
+    });
     tiles.resize(S*S);
 }
 
@@ -135,8 +147,20 @@ void View::BuildOverview(Universe& world) {
 
 void View::Update(Universe& world, xx::Camera const& camera) {
     auto from = camera.original + camera.offset, to = camera.original - camera.offset;
-    skyScale = xx::GameBase::instance->windowSize / stars.size;
-    skyOffset = (camera.original / T - Universe::width*.5f) * .00012f + .15f;
+    auto& game = *xx::GameBase::instance;
+    constexpr float width = Universe::width, depth = 4096;
+    skyScale = game.windowSize / stars.size;
+    sky.offset = (camera.original / T - width*.5f) * .00012f + .15f;
+    showBoundary = from.x < depth*T || from.y < depth*T || to.x > (width-depth)*T || to.y > (width-depth)*T;
+    if (showBoundary) {
+        sky.start = camera.ToScreenPos({});
+        sky.end = camera.ToScreenPos(width*T);
+        sky.invTextureSize = xx::XY{1,1} / stars.size;
+        sky.cellsPerPixel = camera._1_scale / T;
+        sky.width = width;
+        sky.depth = depth;
+        sky.time = game.time;
+    }
     int x0 = std::max(0, int(from.x/(T*S))), y0 = std::max(0, int(from.y/(T*S)));
     int x1 = std::min(N, int(std::ceil(to.x/(T*S)))), y1 = std::min(N, int(std::ceil(to.y/(T*S))));
     visible.clear();
@@ -188,9 +212,20 @@ void View::Update(Universe& world, xx::Camera const& camera) {
 
 void View::Draw() {
     auto& game = *xx::GameBase::instance;
-    auto& q = game.Quad();
-    q.DrawEx(&stars, stars.Rect(), {}, 0, skyScale, skyScale, skyOffset);
+    if (showBoundary) {
+        game.ShaderEnd();
+        boundary.Bind();
+        boundary.SetConstants(0, &sky, sizeof(sky), false, true);
+        xx::DXBindTexture(0, stars);
+        xx::DXBindTexture(1, noise);
+        boundary.Draw(3);
+        ++game.drawCall;
+        game.drawVerts += 3;
+    } else {
+        game.Quad().DrawEx(&stars, stars.Rect(), {}, 0, skyScale, skyScale, sky.offset);
+    }
     if (showOverview) {
+        auto& q = game.Quad();
         for (auto& v : visible) {
             auto& tex = overview[v.id].texture;
             q.Draw(&tex, tex.Rect(), v.pos, 0, overviewScale);

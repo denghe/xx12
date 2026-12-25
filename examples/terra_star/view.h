@@ -20,10 +20,17 @@ struct View {
     std::unordered_map<int, xx::TiledTexture> maps;
     std::vector<Visible> visible;
     std::vector<uint16_t> tiles;
-    xx::Texture atlas, stars;
-    xx::XY skyScale{}, skyOffset{};
+    xx::Texture atlas, stars, noise;
+    xx::DX12Pipeline boundary;
+    struct SkyParams {
+        xx::XY start, end; // projected world bounds, in pixels
+        xx::XY offset, invTextureSize;
+        float cellsPerPixel, width, depth, time;
+    } sky{};
+    static_assert(sizeof(SkyParams) == 48);
+    xx::XY skyScale{};
     float tileScale{}, mipLevel{}, overviewScale{};
-    bool showOverview{};
+    bool showOverview{}, showBoundary{};
 
     void LoadAssets();
     void Reset();

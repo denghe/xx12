@@ -5,6 +5,7 @@ if(NOT TARGET xx12::xx12)
     set(XX12_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(XX12_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../.. xx12)
+    get_directory_property(XX12_DXC_EXECUTABLE DIRECTORY ../.. DEFINITION XX12_DXC_EXECUTABLE)
 endif()
 
 # The two games use the same mineral IDs and BC6H tiles. A standalone build
@@ -29,3 +30,17 @@ set_target_properties(terra_star PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${star_out
 target_link_libraries(terra_star PRIVATE xx12::xx12)
 target_compile_features(terra_star PRIVATE cxx_std_23)
 target_compile_options(terra_star PRIVATE /utf-8)
+
+# Keep the background shader local to this example and embed it in the executable.
+set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${shader_dir}")
+target_include_directories(terra_star PRIVATE "${shader_dir}")
+foreach(stage IN ITEMS vs ps)
+    set(header "${shader_dir}/boundary.${stage}.h")
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/boundary.hlsl")
+    add_custom_command(OUTPUT "${header}"
+        COMMAND "${XX12_DXC_EXECUTABLE}" -T ${stage}_6_0 -E ${stage} -O3 -Qstrip_reflect
+                -Fh "${header}" -Vn "boundary_${stage}" "${input}"
+        DEPENDS "${input}" VERBATIM)
+    target_sources(terra_star PRIVATE "${header}")
+endforeach()
