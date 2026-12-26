@@ -303,8 +303,7 @@ bool SceneMining::BeginFrame() {
 
 void SceneMining::Tick() {
     ++miningTicks;
-    auto target = usePointer && (room || !fitChart) ? pointer->Target(world,camera) : std::nullopt;
-    if (target && camera.ToScreenPos(ship.position*T).IsOutOfEdge(game.windowSize)) target.reset();
+    auto target = usePointer && (room || !fitChart) ? pointer->Target(camera) : std::nullopt;
     auto drive = fly ? Ship::DriveInput(game,target) : Ship::Input{};
     if (tracking != drive.target.has_value()) {
         tracking = drive.target.has_value();

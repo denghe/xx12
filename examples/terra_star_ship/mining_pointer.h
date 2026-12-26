@@ -41,12 +41,11 @@ struct MiningPointer final : xx::MouseEventHandlerNode {
         lastDig.reset();
     }
 
-    std::optional<xx::XYd> Target(Universe const& world, MiningCamera const& camera) const {
+    std::optional<xx::XYd> Target(MiningCamera const& camera) const {
         if (!following || Shift() || !Available()) return {};
-        // The logical camera excludes the shake from drill impacts.
-        auto p = camera.AimPoint(xx::GameBase::instance->mousePos) / Universe::tile;
-        if (p.IsOutOfEdge(world.size)) return {};
-        return xx::XYd(p);
+        // The margin inside the window is a steering input. Only the brush
+        // requires a real cell under the cursor.
+        return xx::XYd(camera.AimPoint(xx::GameBase::instance->mousePos) / Universe::tile);
     }
 
     void TickBrush(Universe& world, xx::Camera const& camera, int radius, BrokenTiles* broken = nullptr) {

@@ -128,7 +128,7 @@ void PointerControls() {
     auto release = [&] { game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT); };
     BrokenTiles cuts;
     auto tick = [&] { pointer->TickBrush(world,camera,0,&cuts); };
-    auto input = [&] { return Ship::DriveInput(game,pointer->Target(world,camera)); };
+    auto input = [&] { return Ship::DriveInput(game,pointer->Target(camera)); };
     auto& shift = game.keyboard[GLFW_KEY_LEFT_SHIFT];
     for (int x=132; x<=138; ++x) Put(world,x,126);
     Check(!input().target && !pointer->Shift(), "no follow or brush before a click");
@@ -210,7 +210,7 @@ void PointerControls() {
     camera.Init(1,2,{22*Universe::tile,8*Universe::tile});
     camera.offset = game.windowSize * (-.5f*camera._1_scale);
     game.HandleMouseMove({768,296});
-    Check(pointer->Target(room,camera).has_value(), "the room margin still accepts steering");
+    Check(pointer->Target(camera)==xx::XYd{26,6}, "the room margin still accepts steering");
     shift.Press();
     press();
     release();
@@ -218,7 +218,7 @@ void PointerControls() {
     shift.Release();
     Check(room.Get(25,6)==terra::Dirt, "brush centered outside the room cannot remove edge tiles");
     game.HandleMouseMove({736,296});
-    Check(pointer->Target(room,camera)==xx::XYd{25,6}, "last room column can be targeted");
+    Check(pointer->Target(camera)==xx::XYd{25,6}, "last room column can be targeted");
     game.focused = false;
     Check(!input().target, "focus loss pauses tracking");
     std::puts("PASS pointer: left toggles, Shift-only preview, short clicks, dragging, focus and modal isolation");
@@ -340,7 +340,7 @@ void MouseAlongEdge() {
     // The screenshot has a one-cell opening in the ceiling at column 22.
     // The cursor is above the room, to the left of the material panel.
     Universe room({26,12});
-    auto input = [&] { return Ship::DriveInput(game,pointer->Target(room,camera)); };
+    auto input = [&] { return Ship::DriveInput(game,pointer->Target(camera)); };
     for (int damage : {10,1}) {
         room.FillRoom(terra::Dirt);
         auto clear = [&](int y,int x0,int x1) {
@@ -358,20 +358,40 @@ void MouseAlongEdge() {
         s.heading = -73*pi/180;
         s.tuning.drill.damage = float(damage);
         game.HandleMouseMove({137,42});
-        auto drive = input();
-        Check(drive.target.has_value(),"cursor above the map keeps drill following active");
+        auto target = input().target;
+        Check(target && target->y < 0,"cursor above the map keeps drill following active");
         int firstLeft = 0;
         for (int tick=1; tick<=(damage==10 ? 6 : 55)*SimulationClock::hz; ++tick) {
             s.Tick(room,input(),false);
             if (s.position.x < 21 && !firstLeft) firstLeft = tick;
         }
         auto tip = s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*Ship::tipReach;
-        std::printf("margin damage %d: left after %.2fs, tip %.4f,%.4f, ship %.4f,%.4f, heading %.1f\n",
-                    damage,firstLeft*SimulationClock::step,tip.x,tip.y,s.position.x,s.position.y,s.heading*180/pi);
-        Check(firstLeft>0 && std::abs(tip.x-(137.-16)/48)<.03 && tip.y>=0 && tip.y<1 && !s.forwardSpeed && !s.drilling,
+        Check(firstLeft>0 && firstLeft<=(damage==10 ? 2 : 6)*SimulationClock::hz &&
+              std::abs(tip.x-(137.-16)/48)<.021 && tip.y>=0 && tip.y<1 && !s.forwardSpeed && !s.drilling,
               "the drill travels left along the ceiling and stops under the cursor");
         for (int x=4; x<=16; ++x) Check(room.Get(x,0)==vacuum,"the route follows the top row");
     }
+    // Start with the tip touching each boundary, pointing outwards. Changing
+    // only the cursor's position along the margin should steer in either direction.
+    room.Dig({13,6,DigCircle::maxRadius});
+    for (bool vertical : {false,true}) for (bool farEdge : {false,true}) for (int sign : {-1,1}) {
+        auto point = [=](double along, double gap) {
+            if (farEdge) gap = (vertical ? 26 : 12)-gap;
+            return vertical ? xx::XYd{gap,along} : xx::XYd{along,gap};
+        };
+        Ship ship;
+        double middle = vertical ? 6 : 13;
+        ship.position = point(middle,Ship::tipReach);
+        ship.heading = vertical ? (farEdge ? 0 : pi) : (farEdge ? pi/2 : -pi/2);
+        game.HandleMouseMove(camera.ToScreenPos(point(middle+sign*5,-.25)*Universe::tile));
+        for (int i=0; i<3*SimulationClock::hz; ++i) ship.Tick(room,input(),false);
+        auto tip = ship.position + xx::XYd{std::cos(ship.heading),std::sin(ship.heading)}*Ship::tipReach;
+        auto error = tip - point(middle+sign*5,0);
+        if (vertical) std::swap(error.x,error.y);
+        Check(std::abs(error.x)<.021 && std::abs(error.y)<1 && !ship.drilling && !ship.forwardSpeed,
+              "both directions along every margin lead to a reachable point on the edge");
+    }
+    std::puts("PASS mouse follow: top-left margin, one-hit and timed drilling, both directions on all four edges");
 }
 
 void MouseBackOut() {

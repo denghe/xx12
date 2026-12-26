@@ -60,13 +60,13 @@ constexpr Station profile[]{
     {201, 88}, {238, 86}, {293, 120}, {309, 144}, {682, 0}
 };
 constexpr size_t wingAft = 4, wingFore = 5; // x=76 and 141 in the silhouette
+constexpr double cellsPerPixel = double(lengthInCells) / shipLength;
 struct Section { XYd left, right; };
 using Footprint = std::array<Section, std::size(profile)>;
 
 XYd Direction(double angle) { return {std::cos(angle), std::sin(angle)}; }
 
 Footprint MakeFootprint(XYd center, XYd forward) {
-    constexpr double cellsPerPixel = double(lengthInCells) / shipLength;
     Footprint shape;
     for (size_t i = 0; i < shape.size(); ++i) {
         auto [x, radius] = profile[i];
@@ -388,10 +388,28 @@ Ship::Motion Ship::ResolveInput(Universe const& world, Input const& input) const
         return {input.throttle, turn, speed, drive};
     }
 
-    // Once aligned, only travel the distance beyond the tip's radius.
-    auto delta = *input.target - FollowPosition();
-    double distance = std::hypot(delta.x,delta.y);
     constexpr double tolerance = .02;
+    auto target = *input.target;
+    bool outsideX = target.x < 0 || target.x >= world.size.x;
+    bool outsideY = target.y < 0 || target.y >= world.size.y;
+    if (outsideX || outsideY) {
+        // Leave enough clearance for the widest part of the drill to run
+        // parallel to a wall, including at a corner.
+        constexpr double inset = profile[std::size(profile)-2].radius * cellsPerPixel + tolerance;
+        target.x = std::clamp(target.x,inset,world.size.x-inset);
+        target.y = std::clamp(target.y,inset,world.size.y-inset);
+    }
+    auto delta = target - FollowPosition();
+    // Aim a few cells ahead along the wall. This brings the drill onto
+    // the outer row early, then follows it all the way to the cursor.
+    auto along = [](double tangent,double normal) {
+        double reach = std::max(3*tipReach,2*std::abs(normal));
+        return std::clamp(tangent,-reach,reach);
+    };
+    if (outsideY && !outsideX) delta.x = along(delta.x,delta.y);
+    if (outsideX && !outsideY) delta.y = along(delta.y,delta.x);
+    // Once aligned, only travel the distance beyond the tip's radius.
+    double distance = std::hypot(delta.x,delta.y);
     if (distance < tolerance) return {.limit = 0};
     double error = std::remainder(std::atan2(delta.y,delta.x) - heading, 2*pi);
     if (std::abs(error) > pi/2) return TurnAround(world,delta,error);
