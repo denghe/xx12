@@ -1,7 +1,14 @@
 #pragma once
-#include "hud.h"
+
+#include <memory>
 
 namespace cake {
+
+struct FrameChanges;
+struct Hud;
+struct SceneAssets;
+struct Simulation;
+
 class Renderer {
     struct Impl;
     std::unique_ptr<Impl> impl;
@@ -9,9 +16,10 @@ class Renderer {
   public:
     Renderer();
     ~Renderer();
-    void init(Set& set);
-    void resize(int width, int height);
-    void update(Simulation& sim, bool changed);
-    void draw(Hud const& hud) const;
+    void Init(SceneAssets& assets);
+    void Resize(int width, int height);
+    void Update(Simulation const& sim, FrameChanges changes);
+    void Draw(Hud const& hud) const;
 };
+
 } // namespace cake

@@ -305,7 +305,7 @@ inline constexpr int8_t triTable[] = {
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 };
 
-inline constexpr Vec icosahedron[] = {
+inline constexpr Vec3d icosahedron[] = {
     {-0.850650787, 0, 0.525731087},
     {0, 0.525731087, 0.850650787},
     {-0.525731087, 0.850650787, 0},
@@ -327,7 +327,7 @@ inline constexpr int icosahedronIndices[] = {
     7, 0, 8, 8, 5, 9, 9, 4, 10, 10, 3, 6,
 };
 
-inline constexpr Vec dodecahedron[] = {
+inline constexpr Vec3d dodecahedron[] = {
     {0, 0.356822103, 0.934172332},
     {0.577350259, 0.577350259, 0.577350259},
     {-0.577350259, 0.577350259, 0.577350259},

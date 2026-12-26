@@ -7,9 +7,14 @@ if(NOT TARGET xx12::xx12)
     get_directory_property(XX12_DXC_EXECUTABLE DIRECTORY ../.. DEFINITION XX12_DXC_EXECUTABLE)
 endif()
 
+set(cake3d_simulation_sources
+    geometry.cpp geometry.h tables.h volume.cpp volume.h
+    simulation.cpp simulation.h simulation_spoon.cpp volume_worker.h
+)
 add_executable(cake3d WIN32
-    main.cpp geometry.cpp geometry.h tables.h volume.cpp volume.h
-    simulation.cpp simulation.h renderer.cpp renderer.h hud.cpp hud.h
+    main.cpp game.h game.cpp game_input.cpp
+    renderer.cpp renderer.h hud.cpp hud.h
+    ${cake3d_simulation_sources}
 )
 target_link_libraries(cake3d PRIVATE xx12::xx12 d2d1)
 target_compile_features(cake3d PRIVATE cxx_std_23)
@@ -40,7 +45,10 @@ cake_shader(screen ScreenVS ScreenVS vs)
 cake_shader(screen PostPS PostPS ps)
 cake_shader(screen OverlayPS OverlayPS ps)
 
-add_executable(cake3d_tests EXCLUDE_FROM_ALL tests.cpp geometry.cpp volume.cpp simulation.cpp)
+add_executable(cake3d_tests EXCLUDE_FROM_ALL
+    tests.cpp tests.h simulation_tests.cpp
+    ${cake3d_simulation_sources}
+)
 target_include_directories(cake3d_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
 target_link_libraries(cake3d_tests PRIVATE DirectXMath)
 target_compile_features(cake3d_tests PRIVATE cxx_std_23)
