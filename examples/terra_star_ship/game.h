@@ -14,6 +14,7 @@ struct Game final : xx::GameBaseEx {
     std::filesystem::path settingsPath;
     float runSeconds{};
     bool failed{};
+    bool trackingMouseLeave{};
 
     void Init() override;
     void GfxInit() override;

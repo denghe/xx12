@@ -1,5 +1,10 @@
 #pragma once
 #include "game.h"
+#include "mining_camera.h"
+#include "mining_pointer.h"
+#include "mining_shake.h"
+#include "tile_debris.h"
+#include "xx_ui_dropdownlist.h"
 
 namespace terra_star {
 
@@ -25,7 +30,23 @@ struct BrushSize {
     void Update(int dir, double now);
 };
 
-struct SceneMining final : GameScene {
+struct TestRoom {
+    explicit TestRoom(xx::XY window);
+    Universe world;
+    xx::Shared<xx::DropDownList> materials;
+    xx::Shared<xx::Label> current;
+    xx::Node* panel{};
+    xx::XY borderOrigin{}, borderSize{};
+
+    void BuildControls(Game& game, xx::Node& root, std::function<void()> submit);
+    void Fill();
+    bool UsingControls(xx::XY mouse) const;
+    void ScrollList(double steps);
+    float FitZoom(Game const& game) const;
+};
+
+struct SceneMining : GameScene {
+    SceneMining() = default;
     void Init();
     void OnEscape() override;
     void OnMouseWheel(double, double steps) override;
@@ -35,36 +56,48 @@ struct SceneMining final : GameScene {
     void PrepareFrame(double fraction) override;
     void DrawContent() override;
 
+protected:
+    explicit SceneMining(std::in_place_t) : room(std::in_place, game.windowSize) {}
+
 private:
+    std::optional<TestRoom> room;
     WorldSession& session = game.session;
-    Universe& world = session.world;
+    Universe& world = room ? room->world : session.world;
     View& view = session.view;
     Ship ship;
     LoadingBar loadingBar;
-    xx::Camera camera;
-    xx::XY previousMouse{}, brushCenter{}, drive{};
+    MiningCamera camera;
+    MiningShake shake;
+    TileDebris debris;
+    xx::XY previousMouse{}, brushCenter{};
     BrushSize brushSize;
-    DigCircle lastDig{};
+    xx::Shared<MiningPointer> pointer;
     xx::Shared<xx::Label> label, shortcuts;
     xx::XY labelPos{}, labelSize{}, shortcutPos{}, shortcutSize{};
     uint64_t miningTicks{};
     float ringRadius{}, ringInner{}, outlineInner{}, started{}, nextSave{};
-    bool followShip{}, fitChart{}, dragging{}, digging{}, showBrush{}, outside{};
-    bool fly{}, drill{}, brushArmed{};
+    bool followShip{}, fitChart{}, dragging{}, showBrush{}, outside{};
+    bool fly{}, usePointer{}, drill{}, tracking{};
     int resizeBrush{}, displayedRadius{}, nextGiant{}, hoveredGiant = -1;
     Cell hovered = vacuum;
     uint16_t hoveredHealth{};
 
     void Load(bool rebuild);
+    bool Ready() const { return room || session.ready; }
+    bool Loading() const { return !room && session.Loading(); }
     void StartFlight();
     bool Save(bool wait);
     void UpdateLabel();
     float LimitZoom(float zoom) const;
     void SetView(xx::XY center, float zoom, bool follow = false);
+    void ShowMap();
     void Home();
     void Giant();
-    void TickBrush();
     void PrepareBrush(xx::Camera const& renderCamera);
+};
+
+struct SceneTestRoom final : SceneMining {
+    SceneTestRoom() : SceneMining(std::in_place) {}
 };
 
 } // namespace terra_star

@@ -6,15 +6,15 @@ namespace terra_star {
 
 void Game::Init() {
     using namespace xx::literals;
-    title = std::format("Terra Star Ship  |  {} × {} 格  |  WASD/方向键/手柄驾驶 · 空格或手柄 A 钻进 · Esc 返回上一级",
-                        Universe::width, Universe::width);
+    title = "Terra Star Ship  |  W/S 进退 · A/D 转向 · 左键切换钻尖跟随 · Shift + 左键挖掘 · 空格钻进 · Home 镜头对准飞船 · Esc 返回";
     designSize = windowSize = {1280,720};
     minSize = {720,540};
     clearColor = 0x040918_rgb;
     outputConfig.vsync = true;
     sysFontChars = U"真空外虚地表星图超大星体起点挖掘正在加载重建星域无法打开存档保存失败请检查磁盘目录和版本素材缺失或损坏可挖至半径单格最飞船移动钻进空格已用时秒方向键左摇杆";
     sysFontChars += U"开始采矿调节退出返回菜单与实时预览速度每秒伤害预计钻穿耗时参数已保存未修改还原默认取消确定上次设置";
-    sysFontChars += U"将替换当前的全部进度此操作不可撤销继续请检查文件权限，。？";
+    sysFontChars += U"将替换当前的全部进度此操作不可撤销继续请检查文件权限，。？退转尖跟随手柄切驾驶";
+    sysFontChars += U"测试房填充地块提交镜头对准全览×▼";
     for (auto step : LoadingBar::steps) sysFontChars += xx::StringU8ToU32(step);
     for (auto& def : settings) {
         sysFontChars += xx::StringU8ToU32(def.group);
@@ -26,6 +26,18 @@ void Game::Init() {
 }
 
 void Game::GfxInit() {
+    // Without capture the last move can be right on the edge, which would
+    // otherwise keep steering the ship after the cursor leaves the window.
+    wnd->SetNativeMessageHook([this](void* handle, unsigned msg, uintptr_t, intptr_t) -> intptr_t {
+        if (msg == WM_MOUSEMOVE && !trackingMouseLeave) {
+            TRACKMOUSEEVENT event{sizeof(event), TME_LEAVE, static_cast<HWND>(handle)};
+            trackingMouseLeave = TrackMouseEvent(&event) != FALSE;
+        } else if (msg == WM_MOUSELEAVE) {
+            trackingMouseLeave = false;
+            if (!mouse[GLFW_MOUSE_BUTTON_LEFT] && !mouse[GLFW_MOUSE_BUTTON_RIGHT]) HandleMouseMove({-1,-1});
+        }
+        return 0;
+    });
     theme.Init(*this);
     try {
         session.view.LoadAssets();
@@ -46,6 +58,7 @@ void Game::OnFocus(bool focused) { if (scene) scene->OnFocus(focused); }
 void Game::OnMouseWheel(double x, double y) { if (scene) scene->OnMouseWheel(x,y); }
 
 void Game::OnExit() {
+    wnd->SetNativeMessageHook({});
     scene.Reset();
     try {
         if (session.Finish(true)) {

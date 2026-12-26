@@ -34,7 +34,7 @@ struct View {
     static_assert(sizeof(SkyParams) == 48);
     xx::XY skyScale{};
     float tileScale{}, mipLevel{}, overviewScale{};
-    bool showOverview{}, showBoundary{};
+    bool showOverview{}, showBoundary{}, showRoom{};
 
     void LoadAssets();
     void Reset();

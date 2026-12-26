@@ -149,12 +149,18 @@ void View::BuildOverview(Universe& world, LoadProgress& progress) {
 }
 
 void View::Update(Universe& world, xx::Camera const& camera) {
+    // The two scenes share the atlas, but chunk zero represents different
+    // terrain. Leave the saved world's background overview build alone.
+    if (showRoom != world.IsRoom()) {
+        showRoom = world.IsRoom();
+        maps.clear();
+    }
     auto from = camera.original + camera.offset, to = camera.original - camera.offset;
     auto& game = *xx::GameBase::instance;
     constexpr float width = Universe::width, depth = 4096;
     skyScale = game.windowSize / stars.size;
     sky.offset = (camera.original / T - width*.5f) * .00012f + .15f;
-    showBoundary = from.x < depth*T || from.y < depth*T || to.x > (width-depth)*T || to.y > (width-depth)*T;
+    showBoundary = !showRoom && (from.x < depth*T || from.y < depth*T || to.x > (width-depth)*T || to.y > (width-depth)*T);
     if (showBoundary) {
         sky.start = camera.ToScreenPos({});
         sky.end = camera.ToScreenPos(width*T);
@@ -165,9 +171,10 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         sky.time = game.time;
     }
     int x0 = std::max(0, int(from.x/(T*S))), y0 = std::max(0, int(from.y/(T*S)));
-    int x1 = std::min(N, int(std::ceil(to.x/(T*S)))), y1 = std::min(N, int(std::ceil(to.y/(T*S))));
+    int x1 = std::min((world.size.x+S-1)/S, int(std::ceil(to.x/(T*S))));
+    int y1 = std::min((world.size.y+S-1)/S, int(std::ceil(to.y/(T*S))));
     visible.clear();
-    showOverview = camera.scale*T < .55f || (x1-x0)*(y1-y0) > 128;
+    showOverview = !showRoom && (camera.scale*T < .55f || (x1-x0)*(y1-y0) > 128);
     if (showOverview) {
         overviewScale = step * T * camera.scale;
         for (int py = y0/pageChunks; py*pageChunks < y1; ++py) {
@@ -201,14 +208,16 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         auto& c = world.chunks[id];
         if (!c.cells) continue;
         auto& map = maps[id];
-        if (!map.texture || c.renderDirty) {
-            for (int j = 0; j < S; ++j) for (int i = 0; i < S; ++i)
-                tiles[j*S+i] = world.TileIndex(x*S+i, y*S+j);
-            if (!map.texture) map = xx::LoadTiledTextureEx(tiles.data(), S, S);
-            else map.texture.Upload(tiles.data(), S*sizeof(uint16_t));
+        int w = std::min(S,world.size.x-x*S), h = std::min(S,world.size.y-y*S);
+        bool resize = !map.texture || map.mapSize != xx::XYi{w,h};
+        if (resize || c.renderDirty) {
+            for (int j = 0; j < h; ++j) for (int i = 0; i < w; ++i)
+                tiles[j*w+i] = world.TileIndex(x*S+i, y*S+j);
+            if (resize) map = xx::LoadTiledTextureEx(tiles.data(), w, h);
+            else map.texture.Upload(tiles.data(), w*sizeof(uint16_t));
             c.renderDirty = false;
         }
-        xx::XY center{(x+.5f)*S*T, (y+.5f)*S*T};
+        xx::XY center{(x*S+w*.5f)*T, (y*S+h*.5f)*T};
         visible.push_back({id, (center-from)*ratio});
     }
 }

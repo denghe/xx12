@@ -1,0 +1,75 @@
+#pragma once
+#include "mining_camera.h"
+#include "xx_console.h"
+#include <optional>
+#include <vector>
+
+namespace terra_star {
+
+// Receive presses through the scene's UI root so a short click between
+// simulation ticks still counts, and menu/dialog clicks stay with their UI.
+struct MiningPointer final : xx::MouseEventHandlerNode {
+    xx::Weak<xx::Node> controls;
+    bool following{}, brushDown{};
+    std::vector<xx::XY> brushPresses;
+    std::optional<DigCircle> lastDig;
+
+    static bool Shift() {
+        auto const& keys = xx::GameBase::instance->keyboard;
+        return keys[GLFW_KEY_LEFT_SHIFT] || keys[GLFW_KEY_RIGHT_SHIFT];
+    }
+
+    static bool Available() {
+        auto const& game = *xx::GameBase::instance;
+        return game.focused && !game.mouse[GLFW_MOUSE_BUTTON_RIGHT] &&
+               !(game.console && game.console->visible) && !game.mousePos.IsOutOfEdge(game.windowSize);
+    }
+
+    int32_t OnMouseDown(int32_t button) override {
+        if (button != GLFW_MOUSE_BUTTON_LEFT || !Available()) return 0;
+        if (controls && controls->PosInArea(xx::GameBase::instance->mousePos)) return 1;
+        lastDig.reset();
+        brushDown = Shift();
+        if (brushDown) brushPresses.push_back(xx::GameBase::instance->mousePos);
+        else following = !following;
+        return 1;
+    }
+
+    void CancelStroke() {
+        brushDown = false;
+        brushPresses.clear();
+        lastDig.reset();
+    }
+
+    std::optional<xx::XYd> Target(Universe const& world, MiningCamera const& camera) const {
+        if (!following || Shift() || !Available()) return {};
+        // The logical camera excludes the shake from drill impacts.
+        auto p = camera.AimPoint(xx::GameBase::instance->mousePos) / Universe::tile;
+        if (p.IsOutOfEdge(world.size)) return {};
+        return xx::XYd(p);
+    }
+
+    void TickBrush(Universe& world, xx::Camera const& camera, int radius, BrokenTiles* broken = nullptr) {
+        if (!brushDown && brushPresses.empty()) return;
+        if (!Available()) return CancelStroke();
+        auto dig = [&](xx::XY screen) {
+            auto p = camera.ToLogicPos(screen) / Universe::tile;
+            if (p.IsOutOfEdge(world.size)) return lastDig.reset();
+            DigCircle circle{int(p.x),int(p.y),radius};
+            world.Dig(circle,lastDig ? &*lastDig : nullptr,broken);
+            lastDig = circle;
+        };
+        // A slow frame may contain several complete clicks. Each starts a
+        // new stroke; never sweep the brush between separate presses.
+        for (auto screen : brushPresses) {
+            lastDig.reset();
+            dig(screen);
+        }
+        brushPresses.clear();
+        auto const& game = *xx::GameBase::instance;
+        if (!brushDown || !Shift() || !game.mouse[GLFW_MOUSE_BUTTON_LEFT]) return CancelStroke();
+        if (lastDig) dig(game.mousePos);
+    }
+};
+
+} // namespace terra_star

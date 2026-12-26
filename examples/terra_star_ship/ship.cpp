@@ -1,5 +1,4 @@
 #include "ship.h"
-#include "xx_gamepad.h"
 
 #include <cmath>
 #include <numbers>
@@ -9,6 +8,7 @@ namespace {
 
 using namespace xx;
 constexpr double pi = std::numbers::pi;
+constexpr double maxTurn = Ship::turnDegreesPerSecond * pi / 180. * SimulationClock::step;
 constexpr int frameWidth = 704, frameHeight = 368, columns = 4, rows = 6;
 // DrawOutline expands the inset rectangle back to the full frame before anchoring.
 constexpr int outline = 6, inset = outline + 1;
@@ -16,34 +16,36 @@ constexpr int spriteWidth = frameWidth - 2 * inset, spriteHeight = frameHeight -
 // The stern and tip are at x=14 and x=682. Place them 1 cell behind and
 // 1.5 cells ahead of the ship's logical center, respectively.
 constexpr int stern = 14, shipLength = 682 - stern;
-constexpr float lengthInCells = 2.5f;
+constexpr float lengthInCells = 1.f + Ship::tipReach;
 constexpr float pivotX = (stern + shipLength / lengthInCells) / frameWidth;
 
 } // namespace
 
-xx::XY Ship::DriveInput(xx::GameBase const& game) {
+Ship::Input Ship::DriveInput(xx::GameBase const& game, std::optional<xx::XYd> target) {
     auto const& buttons = game.joy.btns;
     auto held = [&](int key, int arrow, int dpad) {
         return game.keyboard[key] || game.keyboard[arrow] || buttons[dpad];
     };
-    xx::XY digital{
-        held(GLFW_KEY_D, GLFW_KEY_RIGHT, GLFW_GAMEPAD_BUTTON_DPAD_RIGHT)
-            - held(GLFW_KEY_A, GLFW_KEY_LEFT, GLFW_GAMEPAD_BUTTON_DPAD_LEFT),
-        held(GLFW_KEY_S, GLFW_KEY_DOWN, GLFW_GAMEPAD_BUTTON_DPAD_DOWN)
-            - held(GLFW_KEY_W, GLFW_KEY_UP, GLFW_GAMEPAD_BUTTON_DPAD_UP)
-    };
-    if (!digital.IsZeroSimple()) return digital;
-
-    // GameBase's combined axes have a per-axis dead zone. Read the cached
-    // pair from one pad so a shallow heading keeps its small component.
-    xx::XY stick{};
-    for (int i = 0; i < game.joys.len; ++i) {
-        xx::GamepadState pad;
-        if (!xx::GamepadGetState(game.joys[i].jid, pad)) continue;
-        xx::XY v{pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X], pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y]};
-        if (v.Mag2() > stick.Mag2()) stick = v;
+    bool forward = held(GLFW_KEY_W, GLFW_KEY_UP, GLFW_GAMEPAD_BUTTON_DPAD_UP);
+    bool reverse = held(GLFW_KEY_S, GLFW_KEY_DOWN, GLFW_GAMEPAD_BUTTON_DPAD_DOWN);
+    bool left = held(GLFW_KEY_A, GLFW_KEY_LEFT, GLFW_GAMEPAD_BUTTON_DPAD_LEFT);
+    bool right = held(GLFW_KEY_D, GLFW_KEY_RIGHT, GLFW_GAMEPAD_BUTTON_DPAD_RIGHT);
+    // A released trigger is -1. Combining by absolute magnitude would let
+    // a second, idle controller mask a partly depressed trigger.
+    float x = 0, lt = -1, rt = -1;
+    for (auto const& pad : game.joys) {
+        float axis = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+        if (std::abs(axis) > std::abs(x)) x = axis;
+        lt = std::max(lt,pad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER]);
+        rt = std::max(rt,pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER]);
     }
-    return Ship::StickInput(stick);
+    constexpr float deadZone = .16f;
+    if (forward || reverse || left || right || lt > -1 || rt > -1 || std::abs(x) > deadZone) {
+        double steer = std::copysign(std::max(0.f,std::abs(x)-deadZone)/(1-deadZone),x);
+        return {forward || reverse ? forward-reverse : (lt-rt)*.5,
+                left || right ? right-left : steer};
+    }
+    return {.target=target};
 }
 
 namespace {
@@ -52,9 +54,12 @@ namespace {
 // nozzle, fins and collar separate from the narrowing cutting cone.
 struct Station { double x, radius; };
 constexpr Station profile[]{
-    {14, 36}, {46, 49}, {74, 71}, {76, 143}, {141, 143},
+    // Round the nozzle lip inside its one-cell turning radius. A square lip
+    // would lock the ship against a flat wall after backing up to it.
+    {14, 0}, {17, 36}, {46, 49}, {74, 71}, {76, 143}, {141, 143},
     {201, 88}, {238, 86}, {293, 120}, {309, 144}, {682, 0}
 };
+constexpr size_t wingAft = 4, wingFore = 5; // x=76 and 141 in the silhouette
 struct Section { XYd left, right; };
 using Footprint = std::array<Section, std::size(profile)>;
 
@@ -83,10 +88,10 @@ bool BlockedSection(Universe const& world, std::array<XYd, 8> const& points) {
         bottom = std::max(bottom, p.y);
     }
     constexpr double eps = 1e-8; // permit tangential movement along a face
-    if (top < -eps || bottom > Universe::width + eps) return true;
+    if (top < -eps || bottom > world.size.y + eps) return true;
     int endY = int(std::ceil(bottom - eps));
     for (int y = int(std::floor(top + eps)); y < endY; ++y) {
-        double lo = Universe::width, hi = 0;
+        double lo = world.size.x, hi = 0;
         auto include = [&](double x) { lo = std::min(lo, x); hi = std::max(hi, x); };
         for (size_t i = 0; i < points.size(); ++i) {
             auto a = points[i];
@@ -99,7 +104,7 @@ bool BlockedSection(Universe const& world, std::array<XYd, 8> const& points) {
                 }
             }
         }
-        if (lo < -eps || hi > Universe::width + eps) return true;
+        if (lo < -eps || hi > world.size.x + eps) return true;
         int endX = int(std::ceil(hi - eps));
         for (int x = int(std::floor(lo + eps)); x < endX; ++x)
             if (!terra::Empty(world.Get(x, y))) return true;
@@ -107,18 +112,69 @@ bool BlockedSection(Universe const& world, std::array<XYd, 8> const& points) {
     return false;
 }
 
-bool Blocked(Universe const& world, Footprint const& from, Footprint const& to) {
+bool Blocked(Universe const& world, Footprint const& from, Footprint const& to, size_t firstStation = 0) {
     // Test the cutting cone first: it is usually the only obstruction.
-    for (size_t i = from.size()-1; i > 0; --i) {
+    for (size_t i = from.size()-1; i > firstStation; --i) {
         if (BlockedSection(world, {from[i-1].left, from[i-1].right, from[i].left, from[i].right,
                                    to[i-1].left, to[i-1].right, to[i].left, to[i].right})) return true;
     }
     return false;
 }
 
-// Clip both cutting edges (tip first) against each nearby cell. The small
-// tolerance includes the last safe pose returned by sweep bisection.
+// Include the last safe pose returned by sweep bisection.
 constexpr double contactSlop = .00001;
+
+bool CanSlide(XYd move) {
+    return std::abs(move.x) > contactSlop && std::abs(move.y) > contactSlop;
+}
+
+// The steering motor drives the wing into the wall at omega cross r.
+// Cancel the inward component at the fastest closing point. At a tile
+// corner the wing itself supplies the contact normal.
+XYd WingReaction(Universe const& world, Footprint const& shape, XYd center, XYd velocity, double omega) {
+    XYd reaction{};
+    double fastest = 0;
+    auto solid = [&](int x, int y) {
+        return x < 0 || y < 0 || x >= world.size.x || y >= world.size.y || !terra::Empty(world.Get(x,y));
+    };
+    auto contact = [&](XYd p, XYd normal) {
+        auto r = p - center;
+        auto v = velocity + XYd{-omega*r.y,omega*r.x};
+        double closing = -(v.x*normal.x + v.y*normal.y);
+        if (closing > fastest) {
+            fastest = closing;
+            reaction = normal*closing;
+        }
+    };
+    for (size_t i : {wingAft,wingFore}) {
+        for (auto p : {shape[i].left,shape[i].right}) {
+            int x = int(std::round(p.x)), y = int(std::round(p.y));
+            for (int side : {-1,1}) {
+                if (std::abs(p.x-x) < contactSlop && solid(x-(side>0),int(std::floor(p.y)))) contact(p,{side,0});
+                if (std::abs(p.y-y) < contactSlop && solid(int(std::floor(p.x)),y-(side>0))) contact(p,{0,side});
+            }
+        }
+    }
+    auto corner = [&](XYd a, XYd b) {
+        // Each wing segment is shorter than a cell. Only the grid vertex
+        // nearest its midpoint can be touching the interior of the edge.
+        auto mid = (a+b)*.5;
+        XYd p{std::round(mid.x),std::round(mid.y)};
+        auto edge = b-a, d = p-a;
+        double along = d.x*edge.x + d.y*edge.y;
+        if (along <= 0 || along >= edge.x*edge.x + edge.y*edge.y) return;
+        auto n = XYd{-edge.y,edge.x} / std::hypot(edge.x,edge.y);
+        if (std::abs(d.x*n.x + d.y*n.y) < contactSlop && solid(int(p.x)-(n.x>0),int(p.y)-(n.y>0)))
+            contact(p,n);
+    };
+    for (size_t i = wingAft; i <= wingFore+1; ++i) {
+        corner(shape[i-1].left, shape[i].left);
+        corner(shape[i].right, shape[i-1].right);
+    }
+    return reaction;
+}
+
+// Clip a cutting edge (tip first) against a nearby cell.
 bool Touches(XYd tip, XYd base, int x, int y, XYd& point) {
     double enter = 0, exit = 1;
     auto clip = [&](double origin, double d, double lo) {
@@ -141,8 +197,8 @@ void DrillContacts(Universe const& world, Footprint const& shape, F&& contact) {
     auto [a,b] = shape[shape.size()-2];
     int x0 = std::max(0, int(std::floor(std::min({a.x,b.x,tip.x}) - contactSlop)));
     int y0 = std::max(0, int(std::floor(std::min({a.y,b.y,tip.y}) - contactSlop)));
-    int x1 = std::min(Universe::width-1, int(std::floor(std::max({a.x,b.x,tip.x}) + contactSlop)));
-    int y1 = std::min(Universe::width-1, int(std::floor(std::max({a.y,b.y,tip.y}) + contactSlop)));
+    int x1 = std::min(world.size.x-1, int(std::floor(std::max({a.x,b.x,tip.x}) + contactSlop)));
+    int y1 = std::min(world.size.y-1, int(std::floor(std::max({a.y,b.y,tip.y}) + contactSlop)));
     for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
         if (terra::Empty(world.Get(x,y))) continue;
         XYd point;
@@ -156,6 +212,26 @@ void DrillContacts(Universe const& world, Footprint const& shape, F&& contact) {
         XYd normal = verticalFace ? XYd{std::copysign(1., offset.x),0} : XYd{0,std::copysign(1.,offset.y)};
         contact(x,y,point,normal);
     }
+}
+
+// Direction along a single contacting blade, toward the tip. A head-on
+// hit or opposing contacts have no single edge to follow.
+XYd ContactEdge(Universe const& world, Footprint const& shape) {
+    auto tip = shape.back().left;
+    XYd edge{};
+    bool blocked = false;
+    DrillContacts(world, shape, [&](int, int, XYd point, XYd) {
+        if (point == tip || !edge.IsZeroSimple()) blocked = true;
+        edge = tip - point;
+    });
+    return blocked ? XYd{} : edge;
+}
+
+XYd BladeSlide(Universe const& world, Footprint const& shape, XYd remaining) {
+    auto edge = ContactEdge(world, shape);
+    if (edge.IsZeroSimple()) return {};
+    double along = remaining.x*edge.x + remaining.y*edge.y;
+    return edge * (std::max(0., along) / (edge.x*edge.x + edge.y*edge.y));
 }
 
 } // namespace
@@ -181,11 +257,13 @@ void Ship::Reset() {
     position = {Universe::width * .5f, Universe::width * .5f};
     heading = 0;
     forwardSpeed = 0;
+    wingVelocity = {};
     exhaust = {};
     drilling = false;
+    rebound = {};
     previous = {position, heading};
     drillFrame = frameAdvance = 0;
-    spinTicks = hitPhase = sparkPhase = 0;
+    spinTicks = hitPhase = sparkPhase = slideTicks = 0;
     sparkSeed = 0x6d2b79f5u;
     sparks.clear();
     sparkDraws.clear();
@@ -197,13 +275,12 @@ void Ship::Reset() {
 
 void Ship::Spawn(Universe& world) {
     Reset();
-    // Home is inside the central planet, also in pre-collision saves.
     // Leave pivot room and place the tip flush against the right wall.
-    constexpr int center = Universe::width / 2;
-    for (int y = center-2; y < center+2; ++y)
-        for (int x = center-2; x < center+2; ++x)
+    int cx = world.size.x / 2, cy = world.size.y / 2;
+    for (int y = cy-2; y < cy+2; ++y)
+        for (int x = cx-2; x < cx+2; ++x)
             world.Dig({x,y,0});
-    position.x += .5;
+    position = {cx+.5, double(cy)};
     previous.position = position;
 }
 
@@ -250,121 +327,304 @@ void Ship::TickSparks() {
     std::erase_if(sparks, [](auto const& s) { return s.life <= 0; });
 }
 
-xx::XY Ship::StickInput(xx::XY stick) {
-    constexpr float deadZone = .16f;
-    float length = stick.Mag();
-    if (length <= deadZone) return {};
-    float throttle = (std::min(length, 1.f) - deadZone) / (1.f - deadZone);
-    return stick * (throttle / length);
-}
-
 Ship::Pose Ship::Interpolate(double fraction) const {
     return {previous.position + (position-previous.position)*fraction,
             previous.heading + std::remainder(heading-previous.heading, 2*pi)*fraction};
 }
 
-void Ship::Tick(Universe& world, xx::XY input, bool drill, bool enabled) {
+Ship::Motion Ship::TurnAround(Universe const& world, xx::XYd delta, double error) const {
+    auto axis = Direction(heading);
+    auto start = MakeFootprint(position,axis);
+    // Preview the whole swing, including the peaks of the tip's arc at
+    // each axis crossing. Tick still sweeps the actual motion in detail.
+    constexpr double stride = pi/12;
+    auto blocked = [&](double arc, size_t firstStation = 0) {
+        auto from = start;
+        int sign = arc>0 ? 1 : -1;
+        int index = int(std::floor(sign*heading/stride))+1;
+        double end = sign*(heading+arc);
+        for (;; ++index) {
+            double angle = std::min(index*stride,end);
+            auto to = MakeFootprint(position,Direction(sign*angle));
+            if (Blocked(world,from,to,firstStation)) return true;
+            if (angle == end) return false;
+            from = to;
+        }
+    };
+    double turn = std::copysign(maxTurn,error);
+    if (!blocked(error)) return {0,turn,0};
+
+    // Ignore tiny gaps opened by a moving wing. Reversing into those gaps
+    // pins the stern again before the drill has room to swing around.
+    constexpr double room = tipReach - 1.; // difference between drill and stern reach
+    auto clear = [&](XYd move) { return !Blocked(world,start,MakeFootprint(position+move,axis)); };
+    if (clear(axis*-room)) return {-1,0,reverseSpeed};
+
+    // Only slide along a face if the first reverse step can move along it
+    // and the slide takes us closer to the cursor.
+    constexpr double step = SimulationClock::step;
+    auto back = axis*(-.5*acceleration*step*step);
+    if (CanSlide(back) && ((back.x*delta.x > 0 && clear({std::copysign(room,back.x),0})) ||
+                           (back.y*delta.y > 0 && clear({0,std::copysign(room,back.y)})))) {
+        double reverseTurn = error - std::copysign(pi,error);
+        return {-1,std::clamp(reverseTurn,-maxTurn,maxTurn),reverseSpeed};
+    }
+
+    // For a near tie, prefer the side that avoids cutting while facing
+    // away from the cursor. End both probes perpendicular to the target
+    // so steering doesn't move the cutoff and flip the choice each tick.
+    if (std::abs(error) > pi-stride) {
+        double quarter = std::copysign(pi/2,error);
+        constexpr size_t collar = std::size(profile)-2;
+        if (blocked(error-quarter,collar) && !blocked(error-3*quarter,collar)) turn = -turn;
+    }
+    return {.turn=turn, .limit=0, .advanceIfBlocked=clear(axis*.1)};
+}
+
+Ship::Motion Ship::ResolveInput(Universe const& world, Input const& input) const {
+    if (!input.target) {
+        double turn = input.steering * maxTurn;
+        auto drive = input.throttle > 0 ? Direction(heading+turn)*input.throttle : xx::XYd{};
+        return {input.throttle, turn, speed, drive};
+    }
+
+    // Once aligned, only travel the distance beyond the tip's radius.
+    auto delta = *input.target - FollowPosition();
+    double distance = std::hypot(delta.x,delta.y);
+    constexpr double tolerance = .02;
+    if (distance < tolerance) return {.limit = 0};
+    double error = std::remainder(std::atan2(delta.y,delta.x) - heading, 2*pi);
+    if (std::abs(error) > pi/2) return TurnAround(world,delta,error);
+    double turn = std::clamp(error,-maxTurn,maxTurn);
+    double gap = distance - tipReach;
+    if (std::abs(gap) <= tolerance) return {0,turn,0};
+    // Turn first for large changes of bearing. Cap speed by remaining
+    // distance even when arriving at full speed or moving the mouse back.
+    double alignment = std::max(0., 2.*std::cos(error)-1.);
+    double limit = alignment * std::min(gap > 0 ? double(speed) : 3., damping*std::abs(gap));
+    double thrust = limit > 0 ? std::copysign(1.,gap) : 0.;
+    return {thrust,turn,limit,delta*(std::max(0.,thrust)/distance)};
+}
+
+Ship::Impact Ship::Tick(Universe& world, Input const& input, bool drill, bool enabled, BrokenTiles* broken) {
+    Impact impact;
     previous = {position, heading};
     movedThisTick = false;
-    contacts.clear();
     TickRotation();
     TickSparks();
     if (!enabled) {
         forwardSpeed = 0;
-        input = {};
+        wingVelocity = {};
         drill = false;
     }
-    float throttle = std::min(1.f, input.Mag());
     exhaust.power = 0;
-    drilling = throttle > 0 || forwardSpeed > 0 || drill;
+    auto [throttle,turn,limit,drive,advanceIfBlocked] = enabled ? ResolveInput(world,input) : Motion{};
+    bool backing = throttle < 0 || (!throttle && forwardSpeed < 0);
+    drilling = drill || (!backing && (throttle || turn || forwardSpeed));
     if (!drilling) {
-        hitPhase = sparkPhase = 0;
-        return;
+        hitPhase = sparkPhase = slideTicks = 0;
+        contacts.clear();
     }
+    if (!drilling && !turn && !throttle && !forwardSpeed && !rebound.duration && wingVelocity.IsZeroSimple()) return impact;
 
-    constexpr double turnRate = turnDegreesPerSecond * pi / 180.;
-    double target = throttle ? std::atan2(double(input.y), double(input.x)) : heading;
     constexpr double step = SimulationClock::step;
+    constexpr int hz = SimulationClock::hz;
+    int rate = std::clamp(int(tuning.drill.hitsPerSecond), 0, hz);
+    auto damage = uint16_t(std::clamp(int(tuning.drill.damage), 1, 65535));
     static const double decay = std::exp(-damping * step);
     auto shape = MakeFootprint(position, Direction(heading));
+    auto strike = [&](int x, int y, xx::XYd point, xx::XYd normal) {
+        impact.hit = true;
+        if (!world.Damage(x,y,damage,broken)) return false;
+        impact.destroyed = true;
+        SpawnSpark(point,normal,true);
+        return true;
+    };
+    // Only an advancing cutting edge gets an immediate first strike. A
+    // harder tile already being drilled still owes its final timed hit.
+    auto advancing = [&] { return rate && drilling && !backing && (throttle > 0 || forwardSpeed > 0); };
+    auto shatter = [&](int x, int y, xx::XYd point, xx::XYd normal) {
+        if (world.GetHealth(x,y) > damage) return false;
+        if (Universe::MaxHealth(world.Get(x,y)) > damage &&
+            std::any_of(contacts.begin(),contacts.end(),[&](auto const& c) { return c.x==x && c.y==y; })) return false;
+        return strike(x,y,point,normal);
+    };
     // Each trial sweeps the complete hull from the last valid pose. Stop
     // within contactSlop, even when a fast step would pass through a corner.
     auto sweep = [&](xx::XYd move, double turn) {
         if (move.IsZeroSimple() && !turn) return 1.;
         auto pose = [&](double t) { return MakeFootprint(position + move*t, Direction(heading + turn*t)); };
-        auto next = pose(1);
-        double fraction = 1.;
-        if (Blocked(world, shape, next)) {
-            fraction = 0;
-            double hi = 1;
-            double extent = std::abs(move.x) + std::abs(move.y) + 1.5*std::abs(turn);
-            while ((hi-fraction)*extent > contactSlop*.5) {
-                double mid = (hi+fraction)*.5;
-                if (Blocked(world, shape, pose(mid))) hi = mid;
-                else fraction = mid;
+        // For a turn, the convex hull of the two poses can span empty
+        // space between the old tip and the new collar. Refine suspect
+        // intervals in travel order. Only rotations need to retry beyond
+        // a blocked interval; translation sweeps are exact.
+        double extent = std::abs(move.x) + std::abs(move.y) + tipReach*std::abs(turn);
+        double fraction = 0, hi = 1;
+        while (fraction < 1.) {
+            auto next = pose(hi);
+            if (Blocked(world, shape, next)) {
+                if ((hi-fraction)*extent > contactSlop*.5) {
+                    hi = (hi+fraction)*.5;
+                    continue;
+                }
+                if (!turn || Blocked(world, next, next)) {
+                    // Only cut from the last valid pose, never from a probe.
+                    // Re-sweep the unspent movement against the remaining hull contacts.
+                    if (!advancing()) break;
+                    bool opened = false;
+                    DrillContacts(world,shape,[&](int x, int y, xx::XYd point, xx::XYd normal) {
+                        opened |= shatter(x,y,point,normal);
+                    });
+                    if (!opened) break;
+                    hi = 1.;
+                    continue;
+                }
             }
-            if (!fraction) return 0.;
-            next = pose(fraction);
+            shape = next;
+            double stride = hi-fraction;
+            fraction = hi;
+            hi = std::min(1., fraction + (turn ? 2*stride : stride));
         }
         position += move*fraction;
         heading = std::remainder(heading + turn*fraction, 2*pi);
-        shape = next;
         return fraction;
     };
-    if (throttle || forwardSpeed) {
-        double error = std::remainder(target - heading, 2*pi);
-        double turn = std::clamp(error, -turnRate * step, turnRate * step);
-        turn *= sweep({}, turn);
-        // Travel along the turning arc. Brake on sharp turns and pivot in
-        // place while the requested direction is behind the craft.
-        double alignment = std::max(0., std::cos(error - turn * .5));
-        double limit = speed * alignment * alignment;
-        double desired = limit * throttle;
-        double before = std::min(forwardSpeed, limit);
+    // While scraping, steer along the available face even if the drill has
+    // blocked rotation. The other axis is still swept against the whole hull.
+    auto scrape = [&](xx::XYd normal) {
+        forwardSpeed = 0;
+        auto tangent = xx::XYd{normal.x ? 0. : drive.x, normal.y ? 0. : drive.y};
+        double travel = sweep(tangent * (scrapeSpeed * step), 0);
+        exhaust.power = float((std::abs(tangent.x)+std::abs(tangent.y)) * scrapeSpeed * travel / speed);
+    };
+    if (!wingVelocity.IsZeroSimple()) {
+        static const double drag = std::exp(-wingDrag * step);
+        wingVelocity *= drag;
+        if (std::abs(wingVelocity.x)+std::abs(wingVelocity.y) < .01) wingVelocity = {};
+    }
+    bool oblique = std::abs(drive.x) > 1e-6 && std::abs(drive.y) > 1e-6;
+    if (backing) rebound = {}; // reverse immediately from the current gap
+    if (rebound.duration) {
+        auto n = rebound.normal;
+        bool pressing = oblique && drive.x*n.x + drive.y*n.y < 0;
+        // A short out-and-back arc, finished before the next possible hit.
+        // Use the actual swept distance in case the stern also touches rock.
+        double t = pressing ? double(++rebound.elapsed)/rebound.duration : 1.;
+        auto delta = n * (4*t*(1-t)*reboundHeight) - rebound.offset;
+        rebound.offset += delta * sweep(delta, 0);
+        if (t < 1.) {
+            scrape(n);
+            movedThisTick = position != previous.position;
+            hitPhase += rate;
+            return impact; // preserve cadence and bars, no damage across the gap
+        }
+        rebound = {};
+    }
+    xx::XYd pressure{};
+    // Move the hull and rotate it together: applying the sideways
+    // momentum first can pin the drill before the wing reaches the wall.
+    double left = 1. - sweep(wingVelocity*step, turn);
+    // The contact can switch from one end of the wing to the other
+    // within this tick. Spend only the time not already swept.
+    for (int i = 0; i < 2 && left > 0 && turn; ++i) {
+        auto reaction = WingReaction(world, shape, position, wingVelocity, turn*hz);
+        if (reaction.IsZeroSimple()) break;
+        wingVelocity += reaction * (1. + wingRestitution);
+        left *= 1. - sweep(wingVelocity*(left*step), turn*left);
+    }
+    if (left > 0) wingVelocity = {}; // opposed by another obstacle
+    turn *= 1.-left;
+    // Give the wings a chance to turn the hull first. Stop nudging as soon
+    // as the full steering step succeeds, even if the turn is not finished.
+    if (advanceIfBlocked && left > 0 && !backing) {
+        throttle = 1;
+        limit = scrapeSpeed;
+    }
+    if (oblique) {
+        DrillContacts(world, shape, [&](int x, int y, xx::XYd point, xx::XYd n) {
+            if (advancing() && shatter(x,y,point,n)) return; // skip scraping soft walls
+            if (point != shape.back().left) return; // blade contacts follow the cone below
+            if (drive.x*n.x < 0) pressure.x = n.x;
+            if (drive.y*n.y < 0) pressure.y = n.y;
+        });
+    }
+    // A fast glancing impact carries momentum briefly. With sustained input
+    // let drag take over so sliding cannot accelerate to cruise speed.
+    bool pressing = !pressure.IsZeroSimple();
+    constexpr int glideTicks = hz / 6;
+    if (!pressing || forwardSpeed <= scrapeSpeed) slideTicks = 0;
+    else if (slideTicks < glideTicks) ++slideTicks;
+    bool scraping = pressing && forwardSpeed <= scrapeSpeed;
+    if (scraping) {
+        scrape(pressure);
+    } else if (throttle || forwardSpeed) {
+        // Travel along the turning arc. Cancel opposing thrust on a change
+        // of direction; apply the same acceleration and drag in either gear.
+        double sign = backing ? -1. : 1.;
+        if (backing) limit = std::min(limit,reverseSpeed);
+        double desired = limit * std::abs(throttle);
+        if (slideTicks) desired = slideTicks < glideTicks ? std::min(desired, forwardSpeed) : 0.;
+        double before = std::clamp(sign * forwardSpeed, 0., limit);
+        double after;
         if (before <= desired) {
-            forwardSpeed = std::min(desired, before + acceleration * step);
+            after = std::min(desired, before + acceleration * step);
         } else {
             // Exponential drag plus a small constant resistance gives a
             // finite stop instead of creeping indefinitely at low speed.
             constexpr double friction = 1.;
-            forwardSpeed = desired + std::max(0., (before - desired + friction) * decay - friction);
+            after = desired + std::max(0., (before - desired + friction) * decay - friction);
         }
-        auto move = Direction(heading - turn*.5) * ((before + forwardSpeed) * .5 * step);
+        forwardSpeed = sign * after;
+        auto move = Direction(heading - turn*.5) * (sign * (before + after) * .5 * step);
         auto fraction = sweep(move, 0);
-        double travelSpeed = forwardSpeed;
+        double travelSpeed = after;
         if (fraction < 1.) {
             // Keep tangential travel along a wall. A head-on hit consumes
             // momentum, so drilling through never launches the ship.
             auto remaining = move * (1.-fraction);
-            xx::XYd slide{};
-            if (std::abs(move.x) > contactSlop && std::abs(move.y) > contactSlop) {
+            auto slide = backing ? xx::XYd{} : BladeSlide(world, shape, remaining);
+            bool onBlade = !slide.IsZeroSimple();
+            if (onBlade) {
+                double travel = sweep(slide, 0);
+                slide *= travel;
+            } else if (CanSlide(move)) {
                 slide.x = remaining.x * sweep({remaining.x,0}, 0);
                 slide.y = remaining.y * sweep({0,remaining.y}, 0);
             }
             double distance = std::hypot(slide.x, slide.y);
             if (distance < contactSlop) forwardSpeed = travelSpeed = 0;
             else travelSpeed *= distance / std::hypot(remaining.x, remaining.y);
+            if (onBlade) forwardSpeed = travelSpeed;
+            impact.speedLost = after - travelSpeed;
         }
-        exhaust.power = float(travelSpeed / speed);
+        if (!backing) exhaust.power = float(travelSpeed / speed);
     }
     movedThisTick = position != previous.position;
+    if (!drilling) return impact;
 
+    // Keep last tick's contacts until the final pose has been checked: a
+    // step can end exactly flush without ever failing a collision probe.
+    auto previousCount = contacts.size();
     // Integer phases preserve the cadence even for rates that don't divide 120.
-    constexpr int hz = SimulationClock::hz;
-    hitPhase += std::clamp(int(tuning.drill.hitsPerSecond), 0, hz);
+    hitPhase += rate;
     sparkPhase += 30;
     bool hit = hitPhase >= hz, emit = sparkPhase >= hz;
-    auto damage = uint16_t(std::clamp(int(tuning.drill.damage), 1, 65535));
     DrillContacts(world, shape, [&](int x, int y, xx::XYd point, xx::XYd normal) {
-        bool destroyed = hit && world.Damage(x,y,damage);
-        if (!destroyed) contacts.push_back({x,y,point});
-        if (emit || destroyed) SpawnSpark(point,normal,destroyed);
+        if (hit ? strike(x,y,point,normal) : advancing() && shatter(x,y,point,normal)) return;
+        contacts.push_back({x,y,point});
+        if (emit) SpawnSpark(point,normal,false);
     });
+    contacts.erase(contacts.begin(),contacts.begin()+previousCount);
     if (contacts.empty()) hitPhase = sparkPhase = 0;
     else {
         if (hit) hitPhase -= hz;
         if (emit) sparkPhase -= hz;
+        if (hit && scraping) {
+            rebound.normal = pressure / std::hypot(pressure.x,pressure.y);
+            rebound.duration = std::min(8, hz/rate - 1);
+        }
     }
+    return impact;
 }
 
 void Ship::PrepareDraw(Universe const& world, xx::Camera const& camera, Pose pose, double fraction) {

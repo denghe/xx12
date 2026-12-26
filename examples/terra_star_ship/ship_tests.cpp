@@ -1,4 +1,7 @@
-#include "ship.h"
+#include "mining_shake.h"
+#include "mining_pointer.h"
+#include "mining_camera.h"
+#include "tile_debris.h"
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -27,7 +30,7 @@ struct TestShip : Ship {
         ticks = 0;
     }
 
-    void Advance(Universe& world, xx::XY input, bool drill, double elapsed) {
+    void Advance(Universe& world, Input const& input, bool drill, double elapsed) {
         movedThisFrame = false;
         for (int n = clock.Advance(elapsed); n > 0; --n) {
             Tick(world,input,drill);
@@ -38,33 +41,21 @@ struct TestShip : Ship {
 };
 
 void Steering(Universe& world) {
-    Check(Ship::StickInput({.10f, .10f}).IsZeroSimple(), "radial dead zone");
-    auto half = Ship::StickInput({.58f, 0});
-    Check(std::abs(half.Mag() - .5f) < 1e-5f, "analog throttle");
     TestShip s;
     s.Reset();
-    for (int i = 0; i < 240; ++i) s.Advance(world, half, false, 1.f/120);
-    auto start = s.position;
-    for (int i = 0; i < 120; ++i) s.Advance(world, half, false, 1.f/120);
-    Check(std::abs(s.position.x - start.x - Ship::speed*.5) < .001, "subcell speed");
-    auto shallow = Ship::StickInput({.95f, -.03f});
-    s.Advance(world, shallow, false, .05f);
-    Check(std::abs(s.heading - std::atan2(-.03, .95)) < 1e-6, "shallow stick direction");
-    s.Reset();
-    start = s.position;
     for (int i = 0; i < 6; ++i) {
-        s.Advance(world, {-1, 0}, false, .05f);
+        s.Advance(world, {0, 1}, false, .05f);
         Check(std::abs(std::abs(s.heading) - (i+1)*pi/12) < 1e-6, "angular speed limit");
-        Check(!s.movedThisFrame && s.position == start, "reverse without sliding");
     }
     s.heading = pi - .04;
-    s.Advance(world, {-1, -.1f}, false, .05f);
-    Check(std::abs(s.heading - std::atan2(-.1, -1.)) < 1e-6, "short turn across angle wrap");
+    s.Advance(world, {0,1}, false, .05f);
+    Check(std::abs(s.heading - (-pi-.04+pi/12)) < 1e-6, "continuous turn across angle wrap");
     for (int fps : {20, 60, 120}) {
         s.Reset();
-        for (int i = 0; i < fps*2; ++i) s.Advance(world, {1, -1}, false, 1.f/fps);
+        s.heading = -pi/4;
+        for (int i = 0; i < fps*2; ++i) s.Advance(world, {1,0}, false, 1.f/fps);
         auto before = s.position;
-        for (int i = 0; i < fps; ++i) s.Advance(world, {1, -1}, false, 1.f/fps);
+        for (int i = 0; i < fps; ++i) s.Advance(world, {1,0}, false, 1.f/fps);
         auto d = s.position - before;
         Check(std::abs(d.x + d.y) < .001 && std::abs(std::hypot(d.x,d.y) - Ship::speed) < .001,
               "normalized diagonal motion");
@@ -117,6 +108,697 @@ void Put(Universe& world, int x, int y, terra::Cell kind = terra::Dirt) {
     ++c.occupied;
 }
 
+void PointerControls() {
+    Universe world;
+    xx::GameBase game;
+    game.focused = true;
+    game.windowSize = {1280,720};
+    game.uiGrid.Init(64,128);
+    MiningCamera camera;
+    camera.Init(1.5f,2.f,xx::XY{128,128}*Universe::tile);
+    camera.offset = game.windowSize * (-.5f*camera._1_scale);
+    game.HandleMouseMove({832,264});
+    auto root = xx::MakeShared<xx::Node>();
+    root->InitRoot(1);
+    auto pointer = root->Make<MiningPointer>();
+    pointer->InitDerived<MiningPointer>(0,{}, {0,1});
+    pointer->size = game.windowSize/1.5f;
+    root->Resize({0,game.windowSize.y},1.5f);
+    auto press = [&] { game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT); };
+    auto release = [&] { game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT); };
+    BrokenTiles cuts;
+    auto tick = [&] { pointer->TickBrush(world,camera,0,&cuts); };
+    auto input = [&] { return Ship::DriveInput(game,pointer->Target(world,camera)); };
+    auto& shift = game.keyboard[GLFW_KEY_LEFT_SHIFT];
+    for (int x=132; x<=138; ++x) Put(world,x,126);
+    Check(!input().target && !pointer->Shift(), "no follow or brush before a click");
+    press();
+    for (int i=0; i<60; ++i) {
+        tick();
+        Check(input().target==xx::XYd{132,126} && world.GetHealth(132,126)==10,
+              "holding one left press toggles only once and cannot dig");
+    }
+    release();
+    game.HandleMouseMove({880,264});
+    Check(input().target==xx::XYd{133,126}, "released click tracks the moving cursor through scaled camera");
+    shift.Press();
+    tick();
+    Check(!input().target && pointer->Shift() && world.GetHealth(133,126)==10, "Shift previews without digging");
+    press();
+    tick();
+    game.HandleMouseMove({1024,264});
+    tick();
+    for (int x=133; x<=136; ++x) Check(world.Get(x,126)==vacuum, "Shift + left sweeps the brush path");
+    Check(cuts.count==4 && cuts.tiles[0].x==133 && cuts.tiles[3].x==136, "each erased tile bursts only once per brush sweep");
+    shift.Release();
+    game.HandleMouseMove({1072,264});
+    tick();
+    Check(input().target==xx::XYd{137,126} && !pointer->lastDig && world.GetHealth(137,126)==10,
+          "releasing Shift first ends the stroke and restores follow without a toggle");
+    release();
+    press();
+    release();
+    tick();
+    Check(!input().target && !pointer->following && world.GetHealth(137,126)==10,
+          "second plain click switches off even between ticks");
+    auto& rightShift = game.keyboard[GLFW_KEY_RIGHT_SHIFT];
+    rightShift.Press();
+    press();
+    release();
+    rightShift.Release();
+    game.HandleMouseMove({1120,264});
+    tick();
+    Check(!pointer->following && world.Get(137,126)==vacuum && world.GetHealth(138,126)==10,
+          "short right-Shift click digs only the pressed cell with following off");
+    for (int x=139; x<=141; ++x) Put(world,x,126);
+    shift.Press();
+    for (float x : {1168.f,1264.f}) {
+        game.HandleMouseMove({x,264});
+        press();
+        release();
+    }
+    shift.Release();
+    tick();
+    Check(world.Get(139,126)==vacuum && world.GetHealth(140,126)==10 && world.Get(141,126)==vacuum,
+          "two quick brush clicks keep both dabs without sweeping across the gap");
+    game.HandleMouseMove({1120,264});
+    auto modal = xx::MakeShared<xx::Node>();
+    modal->InitRoot(1);
+    game.PushUIModal(modal);
+    press();
+    game.RemoveUIModal(modal.pointer);
+    release();
+    Check(!pointer->following, "modal click cannot start tracking");
+    game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_RIGHT);
+    press();
+    release();
+    game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_RIGHT);
+    Check(!pointer->following, "no toggle while panning");
+    press();
+    shift.Press();
+    tick();
+    Check(pointer->following && !input().target && world.GetHealth(138,126)==10,
+          "adding Shift to an old left press does not turn it into a stroke");
+    release();
+    shift.Release();
+    game.HandleMouseMove({-1,-1});
+    Check(!input().target && pointer->following, "leaving the window pauses tracking without toggling it off");
+    game.HandleMouseMove({832,264});
+    Check(input().target==xx::XYd{132,126}, "tracking resumes when the cursor returns");
+    Universe room({26,12});
+    room.FillRoom(terra::Dirt);
+    camera.Init(1,2,{22*Universe::tile,8*Universe::tile});
+    camera.offset = game.windowSize * (-.5f*camera._1_scale);
+    game.HandleMouseMove({768,296});
+    Check(pointer->Target(room,camera).has_value(), "the room margin still accepts steering");
+    shift.Press();
+    press();
+    release();
+    pointer->TickBrush(room,camera,5);
+    shift.Release();
+    Check(room.Get(25,6)==terra::Dirt, "brush centered outside the room cannot remove edge tiles");
+    game.HandleMouseMove({736,296});
+    Check(pointer->Target(room,camera)==xx::XYd{25,6}, "last room column can be targeted");
+    game.focused = false;
+    Check(!input().target, "focus loss pauses tracking");
+    std::puts("PASS pointer: left toggles, Shift-only preview, short clicks, dragging, focus and modal isolation");
+}
+
+void Driving() {
+    Universe world;
+    xx::GameBase game;
+    auto input = [&] { return Ship::DriveInput(game,xx::XYd{132,126}); };
+    auto& k = game.keyboard;
+    k[GLFW_KEY_W].Press();
+    k[GLFW_KEY_A].Press();
+    Check(input().throttle==1 && input().steering==-1 && !input().target, "W+A takes both axes from the cursor");
+    k[GLFW_KEY_S].Press();
+    k[GLFW_KEY_D].Press();
+    Check(!input().throttle && !input().steering && !input().target, "opposing keys cancel independently");
+    k[GLFW_KEY_W].Release();
+    k[GLFW_KEY_A].Release();
+    Check(input().throttle==-1 && input().steering==1, "S+D backs up and steers right");
+    k[GLFW_KEY_S].Release();
+    k[GLFW_KEY_D].Release();
+    Check(input().target.has_value(), "releasing manual control resumes tracking");
+    k[GLFW_KEY_UP].Press();
+    game.joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT].Press();
+    Check(input().throttle==1 && input().steering==1, "arrows and d-pad use local controls");
+
+    for (int fps : {10,60,120,144,240}) {
+        TestShip s;
+        s.position = {128,128};
+        s.heading = -pi/3;
+        auto start = s.position;
+        for (int i=0; i<fps; ++i) s.Advance(world,{1,0},false,1./fps);
+        Check(s.heading==-pi/3 && std::abs(s.position.x-start.x-2.25) < 1e-8 && s.position.y<125,
+              "W accelerates along the current heading");
+        for (int i=0; i<3*fps; ++i) s.Advance(world,{-1,0},false,1./fps);
+        Check(s.heading==-pi/3 && s.forwardSpeed==-Ship::reverseSpeed && s.position.x<start.x &&
+              s.position.y>start.y && !s.exhaust.power && !s.drilling, "S keeps reversing beyond two seconds");
+        for (double side : {-1.,1.}) {
+            s.Reset();
+            start = s.position;
+            for (int i=0; i<fps; ++i) s.Advance(world,{0,side},false,1./fps);
+            Check(s.position==start && std::abs(s.heading+side*pi/3)<1e-8 && !s.exhaust.power,
+                  "A/D rotate continuously in place without thrust");
+            for (double sign : {1.,-1.}) {
+                s.Reset();
+                s.Advance(world,{sign,side},false,.2);
+                Check(std::abs(s.heading-side*pi/3)<1e-8 && sign*(s.position.x-start.x)>.1 &&
+                      side*sign*(s.position.y-start.y)>.05 && std::abs(s.forwardSpeed-sign*1.8)<1e-8,
+                      "steer through a forward or reverse arc at full throttle");
+            }
+        }
+    }
+    std::puts("PASS driving: independent W/S and A/D, reverse arcs, arrows, d-pad and manual override at 10-240 fps");
+}
+
+void MouseFollow() {
+    Universe world;
+    auto tip = [](Ship const& s) { return s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*Ship::tipReach; };
+    auto distance = [&](Ship const& s, xx::XYd p) { auto d = tip(s)-p; return std::hypot(d.x,d.y); };
+    for (int fps : {10,60,120,144,240}) {
+        TestShip s;
+        s.position = {128,128};
+        for (xx::XYd target : {xx::XYd{135,128}, {129,117}, {125,123}, {133,132}}) {
+            for (int i=0; i<fps*3; ++i) s.Advance(world,{.target=target},false,1./fps);
+            Check(distance(s,target)<=.021 && !s.forwardSpeed && !s.movedThisFrame && !s.drilling,
+                  "tip settles on each mouse target without orbiting");
+        }
+    }
+    Ship s;
+    s.position = {128,128};
+    auto start = s.position;
+    xx::XYd behind{120,128};
+    for (int i=0; i<36; ++i) s.Tick(world,{.target=behind},false);
+    Check(std::abs(std::abs(s.heading)-pi/2)<1e-8 && s.position==start && !s.forwardSpeed,
+          "target behind turns the bow first without reversing");
+    for (int i=0; i<360; ++i) s.Tick(world,{.target=behind},false);
+    Check(distance(s,behind)<=.021, "turnaround leads with the drill");
+    s.Reset();
+    s.position = start;
+    s.forwardSpeed = Ship::speed;
+    xx::XYd close{129.8,128};
+    for (int i=0; i<120; ++i) {
+        s.Tick(world,{.target=close},false);
+        Check(tip(s).x<=close.x && s.forwardSpeed>=0, "brake before the drill overshoots a close target");
+    }
+    Check(distance(s,close)<=.021 && !s.forwardSpeed, "steady arrival from full speed");
+    close.x -= .6;
+    for (int i=0; i<120; ++i) s.Tick(world,{.target=close},false);
+    Check(distance(s,close)<=.021 && !s.heading && !s.forwardSpeed, "small pullback keeps the drill facing the cursor");
+    auto center = s.position;
+    s.Tick(world,{.target=center},false);
+    Check(s.position==center && !s.heading, "no steering singularity at the ship center");
+    s.heading = pi-.01;
+    s.Tick(world,{.target=xx::XYd{120,127.5}},false);
+    Check(s.heading < -3., "mouse aims across the angle wrap by the short turn");
+
+    s.Reset();
+    s.position = {128.5,128.5};
+    Put(world,130,128);
+    xx::XYd rock{131.5,128.5};
+    for (int i=0; i<120; ++i) {
+        s.Tick(world,{.target=rock},false);
+        Check(tip(s).x==130 && world.GetHealth(130,128)==10-(i+1)/12, "tracking drills through the obstacle at normal cadence");
+    }
+    for (int i=0; i<240; ++i) s.Tick(world,{.target=rock},false);
+    Check(distance(s,rock)<=.021 && !s.forwardSpeed, "resume tracking after drilling through");
+    std::puts("PASS mouse follow: tip arrival, rear target, braking, fine reverse and drilling at 10-240 fps");
+}
+
+void MouseAlongEdge() {
+    xx::GameBase game;
+    game.focused = true;
+    game.windowSize = {1280,720};
+    MiningCamera camera;
+    camera.Init(1,3,xx::XY{13,6}*Universe::tile);
+    camera.offset = game.windowSize * (-.5f*camera._1_scale);
+    auto pointer = xx::MakeShared<MiningPointer>();
+    pointer->following = true;
+    // The screenshot has a one-cell opening in the ceiling at column 22.
+    // The cursor is above the room, to the left of the material panel.
+    Universe room({26,12});
+    auto input = [&] { return Ship::DriveInput(game,pointer->Target(room,camera)); };
+    for (int damage : {10,1}) {
+        room.FillRoom(terra::Dirt);
+        auto clear = [&](int y,int x0,int x1) {
+            for (int x=x0; x<=x1; ++x) room.Dig({x,y,0});
+        };
+        clear(0,22,22);
+        clear(1,5,15);
+        clear(1,21,22);
+        clear(2,4,19);
+        clear(2,21,22);
+        clear(3,3,22);
+        clear(4,3,22);
+        Ship s;
+        s.position = {(1090.-16)/48,(157.-72)/48};
+        s.heading = -73*pi/180;
+        s.tuning.drill.damage = float(damage);
+        game.HandleMouseMove({137,42});
+        auto drive = input();
+        Check(drive.target.has_value(),"cursor above the map keeps drill following active");
+        int firstLeft = 0;
+        for (int tick=1; tick<=(damage==10 ? 6 : 55)*SimulationClock::hz; ++tick) {
+            s.Tick(room,input(),false);
+            if (s.position.x < 21 && !firstLeft) firstLeft = tick;
+        }
+        auto tip = s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*Ship::tipReach;
+        std::printf("margin damage %d: left after %.2fs, tip %.4f,%.4f, ship %.4f,%.4f, heading %.1f\n",
+                    damage,firstLeft*SimulationClock::step,tip.x,tip.y,s.position.x,s.position.y,s.heading*180/pi);
+        Check(firstLeft>0 && std::abs(tip.x-(137.-16)/48)<.03 && tip.y>=0 && tip.y<1 && !s.forwardSpeed && !s.drilling,
+              "the drill travels left along the ceiling and stops under the cursor");
+        for (int x=4; x<=16; ++x) Check(room.Get(x,0)==vacuum,"the route follows the top row");
+    }
+}
+
+void MouseBackOut() {
+    // The corner is (809,487) in the reference view, at 141 pixels per cell.
+    // The tip rests on the right wall and the lower blade rests on the floor.
+    constexpr double angle = 19*pi/180;
+    const xx::XYd axis{std::cos(angle),std::sin(angle)};
+    double tipGap = (144*axis.x - 373*axis.y)*2.5/668;
+    for (int side : {1,-1}) for (int fps : {10,60,120,144,240}) {
+        Universe world;
+        auto row = [side](int y) { return side==1 ? y : 2*130-1-y; };
+        auto rock = [&](int x, int y) { Put(world,x,row(y),terra::Cell(terra::firstCrystal)); };
+        for (int x=125; x<=130; ++x) rock(x,130);
+        for (int x=128; x<=130; ++x) rock(x,127);
+        rock(127,126);
+        rock(130,129);
+        rock(130,128);
+        rock(124,129);
+        TestShip s;
+        s.heading = side*angle;
+        xx::XYd forward{axis.x,side*axis.y};
+        s.position = xx::XYd{130,130-side*tipGap} - forward*Ship::tipReach;
+        auto start = s.position;
+        xx::XYd mouse{130+(221.-809)/141,130+side*(201.-487)/141};
+        // Pull the pointer away just before the next hit would land.
+        for (int i=0; i<11; ++i) s.Tick(world,{1,0},false);
+        Check(s.drilling && s.position==start, "drill starts pinned between both faces");
+        double reversed = 0;
+        for (int i=1; i<=3*fps; ++i) {
+            s.Advance(world,{.target=mouse},false,1./fps);
+            if (!s.ticks) continue;
+            if (s.heading==side*angle) reversed = (start.x-s.position.x)/axis.x;
+            if (s.ticks<=60) {
+                Check(s.forwardSpeed<0 && s.heading==side*angle && s.position.x<start.x &&
+                      side*(s.position.y-start.y)<0 && !s.drilling && !s.exhaust.power,
+                      "rear cursor backs straight out of the crystal corner without drilling");
+            }
+            Check(world.GetHealth(130,row(129))==50 && world.GetHealth(128,row(130))==50 &&
+                  world.GetHealth(128,row(127))==50, "withdrawal leaves the wall, floor and ceiling intact");
+        }
+        auto miss = s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*Ship::tipReach - mouse;
+        Check(std::hypot(miss.x,miss.y)<=.021 && !s.forwardSpeed && !s.drilling,
+              "once clear the drill turns and settles on the rear cursor");
+        if (side==1 && fps==120) std::printf("corner: backed %.3f cells, tip error %.4f cells\n",reversed,std::hypot(miss.x,miss.y));
+    }
+    Universe world;
+    Put(world,126,128);
+    Ship s;
+    s.position = {128,128.5};
+    s.Tick(world,{.target=xx::XYd{124,128.5}},false);
+    Check(s.heading!=0 && !s.forwardSpeed && world.GetHealth(126,128)==10,
+          "a wall flush with the stern leaves steering available instead of holding reverse");
+    std::puts("PASS mouse follow: reverse out of mirrored mineral corners, then align the drill at 10-240 fps");
+}
+
+void MouseUnderLedge() {
+    // The ledge corner is at (926,565), 141 pixels per cell. The nozzle
+    // lip is flush with its underside, with the drill in the gap below.
+    Universe world;
+    auto rock = [&](int x, int y) { Put(world,128+x,128+y,terra::Cell(terra::firstCrystal)); };
+    for (int y=-4; y<=2; ++y) {
+        constexpr int first[]{-2,-2,-1,0,2,3,2};
+        for (int x=first[y+4]; x<=4; ++x) rock(x,y);
+    }
+    rock(-4,1);
+    for (int x=-4; x<0; ++x) rock(x,2);
+    for (int x=-3; x<=2; ++x) rock(x,3);
+    int slowest = 0;
+    for (double angle : {66.,67.,68.,68.5,69.,70.,71.}) for (int x : {292,312,328,347,365}) for (int y : {143,165,189}) {
+        Ship s;
+        s.heading = angle*pi/180;
+        double clearance = (1.-3*2.5/668)*std::sin(s.heading) + 36*2.5/668*std::cos(s.heading);
+        s.position = {128+(995.-926)/141,128+clearance};
+        auto start = s.position;
+        xx::XYd mouse{128+(x-926.)/141,128+(y-565.)/141};
+        // Speed can briefly reach zero when switching from reverse to a turn.
+        // Check that the tip reaches the target and stays there.
+        int lastMotion = 0;
+        for (int tick=1; tick<=5*SimulationClock::hz; ++tick) {
+            double before = s.heading;
+            auto impact = s.Tick(world,{.target=mouse},false);
+            Check(!impact.hit, "escape from the ledge without cutting the crystals");
+            if (tick==1) Check(s.forwardSpeed<0 && s.position.x<start.x && !s.drilling,
+                               "reverse along the ceiling on the first tick even with the nozzle blocked");
+            if (s.movedThisTick || s.heading!=before) lastMotion = tick;
+        }
+        slowest = std::max(slowest,lastMotion);
+        auto miss = s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*Ship::tipReach - mouse;
+        Check(std::hypot(miss.x,miss.y)<=.021 && !s.forwardSpeed && !s.drilling,
+              "a stern pressed against the stepped ceiling can escape and reach the cursor");
+    }
+    std::printf("PASS stepped ledge: 105 mouse/heading combinations, slowest arrival %.3fs\n",slowest*SimulationClock::step);
+}
+
+void MouseInNotch() {
+    // Inside corner at (527,878) in the mining view, 141 pixels per cell.
+    Universe world;
+    int tested = 0;
+    auto run = [&](int side, double angle, int mx, int my, double gap, bool reversing = false) {
+        ++tested;
+        world.chunks[0] = {};
+        auto rowY = [side](int y) { return side==1 ? 128+y : 127-y; };
+        auto row = [&](int y, int a, int b) {
+            for (int x=a; x<=b; ++x) Put(world,128+x,rowY(y),terra::Cell(terra::firstCrystal));
+        };
+        row(-7,-4,0);
+        for (int y=-6; y<=-5; ++y) row(y,-4,1);
+        for (int y=-4; y<=-3; ++y) row(y,-4,2);
+        row(-2,-3,3);
+        row(-1,-2,3);
+        row(0,0,3);
+        row(1,1,2);
+        row(2,1,1);
+        row(2,-4,-3);
+        row(3,-4,0);
+        // The right fin reaches one face. Either the other fin or the lip
+        // of the nozzle can be the first point to meet the second face.
+        Ship s;
+        s.heading = side*angle*pi/180;
+        constexpr double aft = 1.-(76-14)*2.5/668, width = 143*2.5/668;
+        double c = std::cos(s.heading), d = side*std::sin(s.heading);
+        double ceiling = std::max(aft*d-width*c,(1.-3*2.5/668)*d-36*2.5/668*c);
+        s.position = {128+aft*c-width*d-gap,128+side*(ceiling+(reversing ? 0 : gap))};
+        if (reversing) s.forwardSpeed = -1.35;
+        auto start = s.position;
+        xx::XYd mouse{128+(mx-527.)/141,128+side*(my-878.)/141};
+        // Use normal crystal health and damage for the pictured position.
+        // Run the surrounding cases with the lab's fastest drill settings.
+        bool sample = angle==119 && mx==953 && my==164 && gap==0 && side==1;
+        if (!sample) s.tuning.drill = {50,10,30};
+        int first = 0, last = 0;
+        for (int tick=1; tick<=(sample ? 60 : 9)*SimulationClock::hz; ++tick) {
+            auto impact = s.Tick(world,{.target=mouse},false);
+            if (impact.hit && !first) {
+                first = tick;
+                if (sample) {
+                    double moved = std::hypot(s.position.x-start.x,s.position.y-start.y);
+                    Check(moved>0 && moved<.15 && world.GetHealth(128,128)==49,
+                          "small forward correction frees the stern and hits the right crystal at normal damage");
+                }
+            }
+            if (s.movedThisTick || s.drilling) last = tick;
+        }
+        auto miss = s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*Ship::tipReach - mouse;
+        double error = std::hypot(miss.x,miss.y);
+        Check(first>0 && first<=SimulationClock::hz, "pinned stern turns and starts cutting within one second");
+        Check(world.GetHealth(125,rowY(2))==50, "the crystal behind the desired path stays intact");
+        Check(error<=.021 && !s.forwardSpeed && !s.drilling, "drill through the ridge and settle on the cursor");
+        if (sample) std::printf("notch: first hit %.3fs, stopped %.3fs, tip error %.4f cells\n",
+                                first*SimulationClock::step,last*SimulationClock::step,error);
+    };
+    for (int side : {1,-1}) {
+        for (double a : {116.,118.,118.8381,119.,120.,121.,123.}) for (int x : {918,953,991})
+            for (int y : {130,164,196}) for (double gap : {0.,.005,.05}) run(side,a,x,y,gap);
+        // A moving pose from the old repeating reverse/turn cycle.
+        run(side,123.33,953,164,.05,true);
+    }
+    std::printf("PASS mouse follow: %d mirrored crystal notch approaches and arrivals\n",tested);
+}
+
+void GamepadDriving() {
+    Universe world;
+    xx::GameBase game;
+    game.joys.Emplace().ClearValues(); // second controller at rest
+    game.joys.Emplace().ClearValues();
+    auto& axes = game.joys[1].axes;
+    auto& x = axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+    auto& y = axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+    auto& lt = axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER];
+    auto& rt = axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER];
+    std::optional<xx::XYd> target;
+    auto input = [&] { return Ship::DriveInput(game,target); };
+    for (float side : {-1.f,1.f}) {
+        y = side;
+        x = .15f;
+        Check(!input().throttle && !input().steering, "ignore vertical stick travel and horizontal drift");
+        x = side;
+        Check(!input().throttle && input().steering==side, "full left/right stick matches A/D without thrust");
+        x = side*.58f;
+        Check(std::abs(input().steering-side*.5) < 1e-6, "horizontal deflection scales steering alone");
+    }
+    target = xx::XYd{132,126};
+    x = 0;
+    Check(input().target.has_value(), "vertical stick motion does not interrupt tracking");
+    lt = rt = 1;
+    Check(!input().target && !input().throttle, "equal trigger pressure cancels and takes manual control");
+    rt = 0;
+    Check(input().throttle==.5, "subtract partial RT from LT");
+    lt = -1;
+    Check(input().throttle==-.5, "half RT reverses even with another controller idle");
+    x = -1;
+    game.keyboard[GLFW_KEY_W].Press();
+    Check(input().steering==-1 && input().throttle==1, "keyboard throttle can combine with stick steering");
+    game.keyboard[GLFW_KEY_W].Release();
+    game.joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT].Press();
+    Check(input().steering==1 && input().throttle==-.5, "d-pad steering can combine with RT");
+    game.joy.btns[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT].Release();
+    rt = -1;
+    Check(!input().target, "stick takes steering from mouse");
+    x = 0;
+    Check(input().target.has_value(), "releasing the controller restores tracking");
+    target.reset();
+
+    for (int fps : {10, 60, 120, 144, 240}) {
+        TestShip s;
+        s.Reset();
+        lt = 0;
+        rt = -1;
+        x = 0;
+        for (int i = 0; i < fps*2; ++i) s.Advance(world,input(),false,1./fps);
+        auto start = s.position;
+        for (int i = 0; i < fps; ++i) s.Advance(world,input(),false,1./fps);
+        Check(std::abs(s.position.x-start.x-Ship::speed*.5)<1e-6 && !s.heading, "half LT cruises at half speed");
+        lt = -1;
+        rt = 1;
+        for (int i = 0; i < fps*3; ++i) s.Advance(world,input(),false,1./fps);
+        Check(s.forwardSpeed==-Ship::reverseSpeed && !s.heading && !s.exhaust.power && s.position.x<start.x,
+              "holding RT keeps reversing without a turnaround");
+        for (double sign : {-1.,1.}) {
+            s.Reset();
+            x = float(sign);
+            lt = float(sign);
+            rt = -lt;
+            Check(input().throttle==sign && input().steering==sign, "trigger and stick independent at full travel");
+            for (int i = 0; i < fps; ++i) s.Advance(world,input(),false,1./fps);
+            Check(std::abs(s.heading+sign*pi/3)<1e-8 && std::abs(s.forwardSpeed-sign*9)<1e-8,
+                  "steer continuously under forward or reverse thrust");
+        }
+    }
+
+    TestShip s;
+    s.Reset();
+    x = 0;
+    lt = -1;
+    rt = 1;
+    auto back = input();
+    s.heading = pi/4;
+    auto start = s.position;
+    for (int i = 0; i < 200; ++i) s.Tick(world,back,false);
+    Check(s.heading == pi/4 && s.position.x < start.x && s.position.x == s.position.y, "reverse relative to heading");
+    rt = -1;
+    s.Tick(world,input(),false);
+    Check(s.forwardSpeed < 0 && s.forwardSpeed > -Ship::reverseSpeed && !s.drilling, "reverse coasts after release");
+    rt = 0;
+    for (int i = 0; i < 100; ++i) s.Tick(world,input(),false);
+    Check(s.heading == pi/4 && std::abs(s.forwardSpeed + .5*Ship::reverseSpeed) < .05,
+          "partial RT backs straight at half reverse speed");
+    rt = -1;
+    for (int i = 0; i < 120; ++i) s.Tick(world, {}, false);
+    Check(!s.forwardSpeed && !s.movedThisTick, "reverse comes to rest");
+    s.Tick(world, back, false);
+    s.Tick(world, back, false, false);
+    Check(!s.forwardSpeed && !s.movedThisTick, "disabled controls stop reverse");
+
+    s.Reset();
+    Put(world,126,128);
+    s.position = {128.5,128.5};
+    for (int i = 0; i < 360; ++i) s.Tick(world, back, false);
+    Check(s.position.x >= 128.-1e-8 && s.position.x < 128.00001 && !s.forwardSpeed && !s.heading &&
+          world.GetHealth(126,128) == 10, "stern stops at wall without mining");
+    std::puts("PASS gamepad: horizontal steering only, LT/RT, mixed inputs, sustained reverse and wall at 10-240 fps");
+}
+
+void CameraLook() {
+    Universe world;
+    Ship s;
+    s.Reset();
+    MiningCamera camera;
+    constexpr int T = Universe::tile;
+    auto point = [&] { return xx::XY(s.FollowPosition() * T); };
+    auto screen = [&] { return camera.ToScreenPos(point()); };
+    for (auto window : {xx::XY{1280,720}, xx::XY{720,540}, xx::XY{2560,1080}}) {
+        auto center = window * .5f;
+        camera.Init(window.y/720, 3);
+        camera.offset = -center * camera._1_scale;
+        for (int fps : {10,60,120,144,240}) {
+            SimulationClock clock;
+            auto move = [&](xx::XY mouse) {
+                for (int i=0; i<fps; ++i)
+                    for (int n=clock.Advance(1./fps); n>0; --n) camera.Tick(s,world,window,mouse,true,false);
+            };
+            camera.Place(point(),s,center);
+            move(center.AddX(1));
+            Check(screen().x<center.x && screen().x>center.x-1, "one pixel of mouse motion starts scouting");
+            move(center.AddX(15));
+            Check(screen().x<center.x-2 && screen().x>center.x-5, "motion inside the hull has a gentle response");
+            move(center);
+            Check(screen()==center, "exact center removes the offset");
+            auto offset = [&](float distance) {
+                move(center.AddX(center.x * distance));
+                return (center.x - screen().x) / center.x;
+            };
+            auto inner = offset(.25f), middleLead = offset(.5f), outer = offset(.75f);
+            Check(inner>.06f && inner<.09f && middleLead>.18f && middleLead<.25f,
+                  "scouting responds early and stays proportional through the middle");
+            Check(outer>middleLead && .64f-outer < 1.5f*(middleLead-inner),
+                  "outer quarter avoids a sudden increase in camera travel");
+            for (auto dir : {xx::XY{1,0},{0,-1},{-1,1},{-1,0},{0,1},{1,1}}) {
+                auto mouse = center + dir*(center-1);
+                move(mouse);
+                auto expected = center - (mouse-center)*.64f;
+                Check((screen()-expected).Mag()<.7f, "idle camera reveals the opposite side at every edge and corner");
+            }
+            auto start = screen();
+            camera.Tick(s,world,window,start,true,false);
+            auto middle = camera.Interpolate(.5).ToScreenPos(point());
+            Check(start.x<middle.x && middle.x<screen().x && screen().x<center.x,
+                  "camera eases back from an edge and interpolates between simulation ticks");
+            move(start);
+            Check(screen()==center, "returning the pointer to the displaced hull recenters without overshooting");
+        }
+    }
+
+    xx::XY window{1280,720}, center = window*.5f, edge{1279,360};
+    camera.Init(1,3);
+    camera.offset = -center * camera._1_scale;
+    camera.Place(point(),s,center);
+    for (int i=0; i<120; ++i) {
+        s.Tick(world,{1,0},false);
+        camera.Tick(s,world,window,edge,true,false);
+    }
+    Check(screen().x>230 && screen().x<232 && s.forwardSpeed>0, "manual flight keeps the forward scouting area");
+    auto before = camera.original;
+    camera.Tick(s,world,window,center,false,false);
+    Check(camera.original==before, "brush and UI cannot pull the camera back");
+    auto pos = s.position;
+    auto speed = s.forwardSpeed;
+    camera.Place(point(),s,edge);
+    camera.Tick(s,world,window,edge,true,false);
+    Check(screen()==center && camera.Interpolate(0).original==point() && s.position==pos && s.forwardSpeed==speed,
+          "camera reset centers immediately and waits for a fresh mouse move without stopping the ship");
+    s.Reset();
+    camera.Place(point(),s,center);
+    auto mouse = center.AddX(300);
+    auto goal = camera.ToLogicPos(mouse);
+    for (int i=0; i<360; ++i) {
+        s.Tick(world,{.target=xx::XYd(camera.AimPoint(mouse)/T)},false);
+        camera.Tick(s,world,window,mouse,true,true);
+        Check(camera.AimPoint(mouse)==goal, "camera movement preserves the selected world point");
+    }
+    Check(std::abs((s.position.x+Ship::tipReach)*T-goal.x)<.021*T && !s.forwardSpeed && screen().x<center.x-100,
+          "drill stops on target while the camera looks ahead");
+    Check(camera.AimPoint(mouse.AddX(1))==camera.ToLogicPos(mouse.AddX(1)), "one pixel retargets the drill");
+    for (int i=0; i<360; ++i) {
+        s.Tick(world,{.target=xx::XYd(camera.AimPoint(edge)/T)},false);
+        camera.Tick(s,world,window,edge,true,true);
+    }
+    Check(screen().x>230 && screen().x<232 && s.forwardSpeed==Ship::speed, "edge aiming scouts ahead during continuous travel");
+
+    // The downward-facing ship has stopped with its tip under the cursor,
+    // just inside the continuous travel strip. Only the camera should move.
+    s.Reset();
+    s.heading = pi*.5;
+    window = {2000,1128};
+    center = window*.5f;
+    mouse = {1100,914};
+    camera.Init(1,75.f/T);
+    camera.offset = -center * camera._1_scale;
+    auto tip = point().AddY(Ship::tipReach*T);
+    camera.Place(tip-(mouse-center)*camera._1_scale,s,mouse);
+    auto start = s.position;
+    for (int i=0; i<240; ++i) {
+        s.Tick(world,{.target=xx::XYd(camera.AimPoint(mouse)/T)},false);
+        camera.Tick(s,world,window,mouse,true,true);
+    }
+    Check(screen().y<center.y && screen().y>center.y-90 && s.position==start && !s.forwardSpeed,
+          "looking down frees the forward view without pulling the ship past the tip");
+    camera.Place(point(),s,center);
+    for (int i=0; i<120; ++i) camera.Tick(s,world,window,center.AddY(1),true,true);
+    Check(screen().y<center.y && screen().y>center.y-1, "follow mode also responds one pixel below center");
+    window = {1280,720};
+    center = window*.5f;
+    Universe room({26,12});
+    s.Spawn(room);
+    camera.Init(1,5);
+    camera.offset = -center * camera._1_scale;
+    camera.Place(point(),s,center);
+    for (int i=0; i<120; ++i) camera.Tick(s,room,window,window-1,true,false);
+    Check(screen().x<center.x && screen().y<center.y && (camera.ToScreenPos(xx::XY(room.size)*T)-window).Mag()<.01f,
+          "zoomed room stops scrolling when the far corner is visible");
+    std::puts("PASS camera: scouting, center, edge travel, drill arrival, manual drive, room limits and interpolation at 10-240 fps");
+}
+
+void Shake() {
+    Universe world;
+    Put(world,130,128);
+    Ship s;
+    s.position = {128.5,128.5};
+    MiningShake shake;
+    xx::Camera camera, chart;
+    auto center = xx::XY(s.position * Universe::tile);
+    camera.Init(1, 3, center);
+    camera.offset = {-200,-120};
+    chart.Init(1, .01f, center);
+    auto cell = camera.ToLogicPos({120,90});
+    float tap{}, burst{};
+    for (int tick = 1; tick <= 160; ++tick) {
+        auto impact = s.Tick(world, {}, true);
+        Check(impact.hit == (tick <= 120 && tick%12 == 0) && impact.destroyed == (tick == 120),
+              "pulse only on damage or destruction, never on idle contact or empty space");
+        shake.Tick(impact, tick);
+        auto frame = shake.ForRendering(camera, .5);
+        float pixels = (frame.ToScreenPos(center)-camera.ToScreenPos(center)).Mag();
+        if (tick < 12 || tick >= 144) Check(!pixels, "camera is still before impact and returns to rest");
+        if (tick < 120) tap = std::max(tap, pixels);
+        else burst = std::max(burst, pixels);
+        Check(shake.ForRendering(chart,1).original == center && camera.ToLogicPos({120,90}) == cell &&
+              camera.original == center && s.position == xx::XYd{128.5,128.5}, "chart, brush and hull unaffected by shake");
+    }
+    Check(tap > 0 && tap <= 1.26f && burst > 0 && burst <= 3.51f, "bounded drill taps and break pulse");
+
+    Put(world,126,128);
+    s.position = {128,128.5};
+    s.forwardSpeed = -Ship::reverseSpeed;
+    float bump{};
+    for (int tick = 161; tick <= 220; ++tick) {
+        auto impact = s.Tick(world, {-1,0}, false);
+        Check(!impact.hit && (impact.speedLost >= 3.) == (tick == 161), "one stern impact without damage");
+        shake.Tick(impact, tick);
+        float pixels = (shake.ForRendering(camera,1).original-center).Mag() * camera.scale;
+        bump = std::max(bump, pixels);
+        if (tick > 190) Check(!pixels, "holding against a wall does not keep the camera shaking");
+    }
+    Check(bump > 0 && bump <= 3.01f, "bounded rear collision pulse");
+    std::puts("PASS camera shake: impacts, bounded pulses, decay, stable brush and star chart");
+}
+
 void Mining(Universe& world) {
     for (int fps : {10, 20, 60, 144, 240}) {
         double dt = 1./fps;
@@ -146,6 +828,136 @@ void Mining(Universe& world) {
     }
 }
 
+void Breakthrough() {
+    for (int fps : {10,60,120,144,240}) {
+        Universe room({128,32});
+        room.FillRoom(terra::Dirt);
+        TestShip s;
+        s.Spawn(room);
+        s.tuning.drill = {50,10,10};
+        double start = s.position.x;
+        for (int i=0; i<fps*3; ++i) s.Advance(room,{1,0},false,1./fps);
+        Check(std::abs(s.position.x-start-36)<1e-6 && s.forwardSpeed==Ship::speed && s.exhaust.power==1,
+              "two seconds to cruise, then full speed through consecutive one-hit tiles");
+        for (int x=66; x<102; ++x) {
+            Check(room.Get(x,15)==vacuum && room.Get(x,16)==vacuum && room.GetHealth(x,14)==10 && room.GetHealth(x,17)==10,
+                  "the tip opens both sides of the seam and leaves neighboring rows alone");
+        }
+    }
+    for (double angle : {pi/9, pi/4, pi/2, -pi/5, -pi*3/4}) {
+        Universe room({96,96});
+        room.FillRoom(terra::Dirt);
+        Ship ship;
+        ship.Spawn(room);
+        ship.heading = angle;
+        ship.forwardSpeed = Ship::speed;
+        ship.tuning.drill = {50,10,1};
+        auto expected = ship.position + xx::XYd{std::cos(angle),std::sin(angle)} * Ship::speed;
+        for (int i=0; i<120; ++i) ship.Tick(room,{1,0},false);
+        Check(std::hypot(ship.position.x-expected.x,ship.position.y-expected.y)<1e-6 && ship.forwardSpeed==Ship::speed,
+              "one-shot tiles at the tip and flanks do not deflect diagonal travel");
+    }
+    Universe world;
+    Ship s;
+    s.position = {128.45,128};
+    s.forwardSpeed = Ship::speed;
+    s.tuning.drill = {50,10,10};
+    Put(world,130,127,terra::Gold);
+    Put(world,130,128);
+    Put(world,131,128,Cell(terra::firstRock));
+    BrokenTiles broken;
+    auto impact = s.Tick(world,{.target=xx::XYd{150,128}},false,true,&broken);
+    Check(impact.hit && impact.destroyed && !impact.speedLost && std::abs(s.position.x-128.6)<1e-7 &&
+          s.forwardSpeed==Ship::speed && broken.count==2 && broken.tiles[0].sprite/terra::atlasCols==terra::Gold &&
+          broken.tiles[1].sprite/terra::atlasCols==terra::Dirt, "a seam bursts into both materials and spends the rest of the step");
+    for (int i=0; i<6; ++i) s.Tick(world,{1,0},false);
+    impact = s.Tick(world,{1,0},false);
+    Check(!s.forwardSpeed && std::abs(s.position.x-129.5)<1e-5 && world.GetHealth(131,128)==20,
+          "hard rock immediately after soft ground still stops the hull");
+    for (int i=0; i<21; ++i) s.Tick(world,{1,0},false);
+    Check(world.GetHealth(131,128)==10,"the final blow of a multi-hit cut still waits for its cadence");
+    for (int i=0; i<2; ++i) s.Tick(world,{1,0},false,true,&broken);
+    Check(world.Get(131,128)==vacuum && broken.count==3, "normal timed destruction emits exactly one burst");
+
+    s.Reset();
+    s.position = {128.5,128};
+    s.forwardSpeed = Ship::speed;
+    Put(world,130,127);
+    Put(world,130,128,Cell(terra::firstRock));
+    impact = s.Tick(world,{1,0},false);
+    Check(impact.destroyed && impact.speedLost==Ship::speed && !s.forwardSpeed && s.position.x==128.5 &&
+          world.Get(130,127)==vacuum && world.GetHealth(130,128)==20,"mixed seam keeps the hard contact solid");
+    world.Damage(130,128,15);
+    s.Reset();
+    s.position = {128.5,128};
+    s.forwardSpeed = Ship::speed;
+    impact = s.Tick(world,{1,0},false);
+    Check(impact.destroyed && !impact.speedLost && s.forwardSpeed==Ship::speed, "a new approach can shatter weakened rock");
+    s.Reset();
+    s.position = {128,128.5};
+    Put(world,126,128);
+    s.forwardSpeed = -Ship::reverseSpeed;
+    impact = s.Tick(world,{-1,0},false);
+    Check(!impact.hit && !s.forwardSpeed && world.GetHealth(126,128)==10,"a one-hit tile still blocks the stern");
+    s.position = {10,1.5};
+    s.heading = -pi/2;
+    s.forwardSpeed = Ship::speed;
+    impact = s.Tick(world,{1,0},false);
+    Check(!impact.hit && !s.forwardSpeed && s.position.y==1.5,"a strong drill cannot cut the boundary");
+    Universe exact;
+    Put(exact,130,128,Cell(terra::firstRock));
+    exact.Damage(130,128,10);
+    s.Reset();
+    s.position = {128.35,128.5};
+    s.forwardSpeed = Ship::speed;
+    impact = s.Tick(exact,{1,0},false);
+    Check(impact.destroyed && !impact.speedLost && std::abs(s.position.x-128.5)<1e-7,
+          "a step ending exactly flush with weakened rock still makes a first strike");
+    std::puts("PASS breakthrough: 36 cells in 3s from rest, seams, residual motion, hard stops and timed finishes");
+}
+
+void Debris() {
+    Universe room({26,12});
+    room.FillRoom(Cell(48));
+    Ship s;
+    s.Spawn(room);
+    s.tuning.drill = {50,10,10};
+    BrokenTiles broken;
+    auto sprite = room.TileIndex(15,5);
+    for (int i=0; i<59; ++i) s.Tick(room,{},true,true,&broken);
+    Check(!broken.count && room.GetHealth(15,5)==10,"a nonlethal hit produces no debris");
+    s.Tick(room,{},true,true,&broken);
+    Check(broken.count==2 && broken.tiles[0].sprite==sprite, "destruction retains the tile texture before removal");
+    TileDebris debris;
+    xx::Camera camera;
+    camera.Init(1,3);
+    debris.Tick(broken);
+    debris.Prepare(camera,0);
+    Check(debris.bursts.size()==2 && debris.faces.size()==48 && debris.flashes.size()==2,
+          "each broken tile splits into eight textured triangles with a brief flash");
+    float area = 0;
+    for (int i=0; i<24; i+=3) {
+        auto a = debris.faces[i+1].pos-debris.faces[i].pos, b = debris.faces[i+2].pos-debris.faces[i].pos;
+        area += (a.x*b.y-a.y*b.x)*.5f;
+    }
+    Check(std::abs(area-48*48)<.01f,"unscattered shards cover one whole tile");
+    auto first=debris.faces.front();
+    for (int i=0; i<20; ++i) debris.Tick({});
+    debris.Prepare(camera,.5);
+    Check(debris.flashes.empty() && debris.faces.front().pos!=first.pos && debris.faces.front().uv==first.uv &&
+          debris.faces.front().color.a<first.color.a, "shards scatter and fade while keeping their own texture");
+    camera.Init(1,.01f);
+    debris.Prepare(camera,0);
+    Check(debris.faces.empty() && debris.facets.empty() && debris.shadows.empty(),"star chart suppresses subpixel debris");
+    room.Dig({13,6,DigCircle::maxRadius},nullptr,&broken);
+    Check(broken.count==broken.tiles.size() && !room.chunks[0].cells,"effect budget never limits brush edits");
+    for (int i=0; i<20; ++i) debris.Tick(broken);
+    Check(debris.bursts.size()==TileDebris::maxBursts, "rapid large strokes have bounded debris");
+    for (int i=0; i<60; ++i) debris.Tick({});
+    Check(debris.bursts.empty(), "debris expires even with no rendering");
+    std::puts("PASS debris: texture, coverage, scatter, fade, brush budget and logic-only expiry");
+}
+
 void Collision(Universe& world) {
     TestShip s;
     auto& chunk = world.chunks[0];
@@ -169,7 +981,7 @@ void Collision(Universe& world) {
     s.Reset();
     s.position = {128.51,128.5};
     s.heading = -pi/24;
-    s.Advance(world,{-1,1},false,.05f);
+    s.Advance(world,{0,1},false,.05f);
     Check(!s.movedThisFrame && s.heading < 0 && s.heading > -pi/24, "rotation stops at intermediate impact");
     s.Advance(world,{},true,.05f);
     Check(world.GetHealth(130,128) < 10, "rotating cutting edge makes contact");
@@ -178,11 +990,11 @@ void Collision(Universe& world) {
     Put(world,127,127);
     s.Reset();
     s.position = {128.5,128.6};
-    s.Advance(world,{-1,1},false,.2f);
-    Check(s.heading > 0 && s.heading < .15 && !s.movedThisFrame, "tail fin blocks turn");
+    s.Advance(world,{0,1},false,.2f);
+    Check(s.heading > .8 && s.position.y > 128.8 && s.movedThisFrame, "turning against a ceiling pushes the fin and ship down");
     Check(world.GetHealth(127,127) == 10, "hull cannot mine");
-    s.Advance(world,{1,0},false,.15f);
-    Check(!s.heading && s.position.x > 128.5, "turn away from hull contact");
+    s.Advance(world,{1,-1},false,.2f);
+    Check(std::abs(s.heading)<1e-8 && s.position.x > 128.5, "turn away from hull contact");
 
     chunk = {};
     for (int y = 126; y <= 135; ++y) Put(world,130,y);
@@ -190,7 +1002,7 @@ void Collision(Universe& world) {
     s.position = {128.5,128.5};
     s.heading = pi/4;
     s.forwardSpeed = Ship::speed;
-    s.Advance(world,{1,1},false,.15f);
+    s.Advance(world,{1,0},false,.15f);
     Check(std::abs(s.position.x+1.5/std::sqrt(2.)-130.) < .00001 && s.position.y > 130.3, "slide along wall");
     Check(std::abs(s.exhaust.power-.7071f) < .001f, "slide speed scales exhaust");
 
@@ -199,8 +1011,292 @@ void Collision(Universe& world) {
     s.position = {1.5, 1.5};
     s.heading = -3*pi/4;
     s.forwardSpeed = Ship::speed;
-    s.Advance(world, {-1, -1}, false, .2f);
+    s.Advance(world, {1,0}, false, .2f);
     Check(std::abs(s.position.x-1.5/std::sqrt(2.)) < .00001 && !s.forwardSpeed, "solid world boundary");
+}
+
+void WingSteering() {
+    // As in the mining view: the left wing is flush with the rock below
+    // the collar, and the drill has a little room before the next crystal.
+    constexpr double aft = 1.-(76-14)*2.5/668, fore = 1.-(141-14)*2.5/668;
+    constexpr double width = 143*2.5/668;
+    constexpr double angle = -4*pi/180;
+    auto reach = [&](double angle) {
+        return width*std::cos(angle) + std::max(aft*std::sin(angle),fore*std::sin(angle));
+    };
+    for (int side : {1,-1}) for (int fps : {10,60,120,144,240}) {
+        Universe world;
+        int rock = side == 1 ? 127 : 128, crystal = side == 1 ? 129 : 126;
+        Put(world,rock,128,terra::Cell(48));
+        Put(world,crystal,126,terra::Cell(48));
+        Put(world,side == 1 ? 128 : 127,125,terra::Cell(48));
+        TestShip s;
+        s.heading = -pi/2 + side*angle;
+        s.position = {128+side*reach(angle),127.74};
+        auto start = s.position;
+        for (int i=1; i<=fps/5; ++i) {
+            s.Advance(world,{0,double(side)},false,1./fps);
+            if (!s.ticks) continue;
+            double turned = side*(s.heading+pi/2);
+            Check(turned > angle && side*(s.position.x-start.x)>0, "steer away from a pinned wing on the first tick");
+            double gap = side*(s.position.x-128)-reach(turned);
+            Check(gap >= -1e-7 && gap < .005, "wing follows the wall without penetrating or jumping away");
+            // The blade can hit the lower corner of the crystal before the tip reaches its face.
+            double c = std::cos(turned), d = std::sin(turned), slope = 144./373;
+            double blade = side*(s.position.x-128)+1.5*d+(slope*c-d)*(1.5*c-(s.position.y-127))/(c+slope*d);
+            Check(blade <= 1.+1e-7, "blade stays outside the opposite crystal");
+            if (s.ticks <= 4) Check(std::abs(turned-angle-s.ticks*pi/72) < 1e-8, "full steering rate while braced");
+        }
+        Check(side*(s.heading+pi/2) > .11 && side*(s.position.x-start.x) > .12,
+              "body shifts as the ship turns toward the crystal");
+        Check(world.GetHealth(rock,128)==50 && world.GetHealth(crystal,126)<50,
+              "only the drill damages terrain while the wing braces");
+    }
+
+    Universe wall, empty;
+    Put(wall,127,128);
+    Ship s;
+    s.heading = -pi/2 + angle;
+    s.position = {128+reach(angle),127.74};
+    auto start = s.position;
+    auto unbraced = s;
+    unbraced.Tick(empty,{0,1},false);
+    s.Tick(wall,{0,1},false);
+    double kick = s.position.x-start.x;
+    Check(unbraced.position == start && unbraced.heading == s.heading && kick > .02 && kick < .03 && !s.forwardSpeed,
+          "only the wall supplies lateral momentum during a turn without thrust");
+    for (int i=0; i<60; ++i) {
+        double x = s.position.x;
+        s.Tick(wall,{},false);
+        double dx = s.position.x-x;
+        Check(dx >= 0 && dx <= kick && !s.drilling && !s.exhaust.power, "wing impulse decays on release");
+        if (!i) Check(dx > .015 && s.movedThisTick, "sideways momentum survives release");
+        kick = dx;
+    }
+    Check(!s.movedThisTick && s.position.x-start.x < .2 && s.position.y == start.y && wall.GetHealth(127,128)==10,
+          "wing rebound comes to rest without drift or mining");
+
+    // As the ship passes vertical, the aft end replaces the forward end
+    // as the point pressing against the wall, sometimes in the same tick.
+    for (double tilt : {-2.,-1.,-.5,0.}) {
+        s.Reset();
+        double a = tilt*pi/180;
+        s.heading = -pi/2+a;
+        s.position = {128+reach(a),127.74};
+        s.Tick(wall,{0,1},false);
+        Check(std::abs(s.heading+pi/2-a-pi/72) < 1e-8 && s.position.x >= 128+reach(a+pi/72)-1e-7,
+              "transfer pressure between wing ends without interrupting the turn");
+        auto p = s.position;
+        s.Tick(wall,{0,1},false,false);
+        s.Tick(wall,{},false);
+        Check(s.position == p, "disabling flight clears the wing impulse");
+    }
+
+    // The tile's top-right corner can also press halfway along the wing.
+    for (int side : {1,-1}) {
+        Universe corner;
+        Put(corner,side == 1 ? 127 : 128,128);
+        s.Reset();
+        s.heading = -pi/2 + side*angle;
+        double mid = (aft+fore)*.5;
+        s.position = {128+side*(width*std::cos(angle)+mid*std::sin(angle)),
+                      128+width*std::sin(angle)-mid*std::cos(angle)};
+        double x = s.position.x;
+        s.Tick(corner,{0,double(side)},false);
+        Check(side*(s.position.x-x) > .025 && std::abs(side*(s.heading+pi/2)-angle-pi/72) < 1e-8,
+              "a tile corner pushing the middle of a wing also drives the turn");
+    }
+    std::puts("PASS wing steering: mirrored turns, wing impulse, release and opposite crystal at 10-240 fps");
+}
+
+void BladeSlide() {
+    // A corner one cell behind the tip touches the sloping edge of Miner 07.
+    constexpr double slope = 144./373, radius = 144.*2.5/668;
+    for (int side : {1,-1}) for (int fps : {10,60,120,144,240}) {
+        Universe world;
+        int x = side == 1 ? 128 : 127;
+        Put(world,x,127,terra::Cell(48));
+        TestShip s;
+        s.heading = -pi/2;
+        s.position = {128-side*slope,128.5};
+        auto start = s.position;
+        for (int i = 1; i <= fps; ++i) {
+            s.Advance(world,{1,0},false,1./fps);
+            double forward = start.y-s.position.y, clearance = side*(128-s.position.x);
+            Check(clearance >= std::min(radius, (1+forward)*slope)-1e-6, "blade never crosses the corner");
+            if (i == fps/5) {
+                Check(forward > .05 && clearance > slope+.015, "forward alone slides away from a single blade contact");
+                Check(s.heading == -pi/2 && s.exhaust.power && world.GetHealth(x,127) < 50,
+                      "slide keeps heading, thrust and contact damage");
+            }
+        }
+        Check(s.position.y < 127.5 && std::abs(side*(128-s.position.x)-radius) < .03,
+              "straight flight resumes once the collar clears the corner");
+    }
+
+    // Approach at full speed, with the upper blade hitting partway through a tick.
+    Universe corner;
+    Put(corner,128,127,terra::Cell(48));
+    Ship fast;
+    fast.position = {127.45,128+slope};
+    fast.forwardSpeed = Ship::speed;
+    fast.Tick(corner,{1,0},false);
+    Check(fast.position.x > 127.55 && fast.position.y > 128+slope && fast.forwardSpeed < Ship::speed,
+          "high speed impact redirects only the remaining travel along the upper blade");
+    for (int i=0; i<24; ++i) fast.Tick(corner,{1,0},false);
+    Check(fast.position.x > 129 && fast.position.y >= 128+radius-1e-6 && fast.position.y < 128+radius+.05,
+          "horizontal slide clears the tile and resumes forward flight");
+
+    // The left fin has less room than the blade needs to clear the right tile.
+    Universe narrow;
+    Put(narrow,128,127);
+    Put(narrow,126,129);
+    Ship wedged;
+    wedged.heading = -pi/2;
+    wedged.position = {128-slope,128.5};
+    for (int i=0; i<60; ++i) wedged.Tick(narrow,{1,0},false);
+    Check(std::abs(wedged.position.x-(127+143.*2.5/668)) < 1e-5 && !wedged.forwardSpeed &&
+          narrow.GetHealth(128,127) == 5 && narrow.GetHealth(126,129) == 10,
+          "opposite fin stops the slide while the blade keeps cutting");
+
+    Universe slot;
+    Put(slot,126,127);
+    Put(slot,128,127);
+    Ship s;
+    s.heading = -pi/2;
+    s.position = {127.5,129.5-.5/slope};
+    auto start = s.position;
+    for (int i=0; i<24; ++i) s.Tick(slot,{1,0},false);
+    Check(s.position == start && slot.GetHealth(126,127)==8 && slot.GetHealth(128,127)==8,
+          "opposing blade contacts drill without choosing a side or squeezing through");
+    std::puts("PASS blade slide: forward-only, mirrored corners, clearance and narrow slot at 10-240 fps");
+}
+
+void CornerSteering() {
+    // A corner touches the blade 0.78 cells behind the tip. The second
+    // tile leaves space to turn up. Repeat with the whole scene mirrored.
+    for (int side : {1,-1}) {
+        Universe world;
+        int x = side == 1 ? 127 : 128;
+        Put(world,x,128,terra::Cell(48));
+        Put(world,side == 1 ? 129 : 126,126,terra::Cell(48));
+        double angle = -pi/2 - side*36*pi/180;
+        xx::XYd forward{std::cos(angle), std::sin(angle)};
+        auto start = xx::XYd{128,128} - forward*.72 - xx::XYd{forward.y,-forward.x}*(side*.78*144/373);
+        TestShip s;
+        auto place = [&] {
+            s.Reset();
+            s.position = start;
+            s.heading = angle;
+        };
+        place();
+        for (int i=1; i<=15; ++i) {
+            s.Tick(world,{1,double(side)},false);
+            double turned = i*2.5*pi/180;
+            Check(std::abs(s.heading-angle-side*turned) < 1e-8, "steer away from the blade at full turn rate");
+        }
+        Check(s.position.y < start.y && world.GetHealth(x,128)==50, "turn up without mining into the corner");
+
+        for (int fps : {10,60,120,144,240}) {
+            place();
+            for (int frame=0; frame<3*fps; ++frame) {
+                s.Advance(world,{-1,0},false,1./fps);
+                if (!s.ticks) continue;
+                Check(s.position.y > start.y && side*(s.position.x-start.x) > 0 && s.forwardSpeed < 0 &&
+                      !s.drilling && s.heading == angle, "back straight away from a trapped blade and keep reversing");
+            }
+            Check(s.forwardSpeed==-Ship::reverseSpeed, "sustained reverse clears the corner at full reverse speed");
+        }
+        place();
+        s.forwardSpeed = 1.;
+        s.Tick(world,{-1,0},false);
+        Check(s.position.y > start.y && s.forwardSpeed < 0, "reverse immediately from a moving blade contact");
+        s.Tick(world,{},false);
+        s.Tick(world,{0,-double(side)},false);
+        Check(side*(s.heading-angle) < 0, "release restores normal steering in open space");
+    }
+    std::puts("PASS corner steering: turn away, immediate reverse, hold and release on both blades at 10-240 fps");
+}
+
+void WallScrape() {
+    constexpr double angle = 132.5*pi/180;
+    constexpr Ship::Input downLeft{1,1}; // pushes toward 135 degrees, blocked by the wall
+    auto tip = [](Ship const& s) { return s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*1.5; };
+    auto onWall = [&](double y) {
+        TestShip s;
+        s.heading = angle;
+        s.position = xx::XYd{128,y} - xx::XYd{std::cos(angle),std::sin(angle)}*1.5;
+        return s;
+    };
+    for (int fps : {10,60,120,144,240}) {
+        // Tip on the left wall, just above a ledge. Turning farther left
+        // would drive the cutting cone into the wall.
+        Universe world;
+        for (int y = 126; y <= 130; ++y) Put(world,127,y,terra::Cell(48));
+        Put(world,128,130,terra::Cell(48));
+        auto s = onWall(129.8);
+        for (int i = 0; i < fps; ++i) {
+            s.Advance(world, downLeft, false, 1./fps);
+            auto p = tip(s);
+            Check(p.x >= 128-1e-7 && p.y <= 130+1e-7, "scraping stays outside both faces");
+            if (s.ticks == 24) Check(p.y > 129.87 && p.y < 129.96, "blocked rotation still gives a slow slide");
+        }
+        auto p = tip(s);
+        Check(std::abs(p.x-128)<1e-5 && std::abs(p.y-130)<1e-5, "slide reaches corner at all frame rates");
+        Check(world.GetHealth(127,129)==40 && world.GetHealth(128,130)<50, "wall and floor take contact damage");
+        for (int i=1; i<=12; ++i) {
+            auto impact = s.Tick(world,downLeft,false);
+            auto q = tip(s);
+            double gap = std::hypot(q.x-p.x,q.y-p.y);
+            Check(q.x >= 128-1e-7 && q.y <= 130+1e-7 && gap <= .04, "bounded corner recoil");
+            if (i == 4) Check(gap > .025 && q.x > 128 && q.y < 130, "drill briefly lifts from both faces");
+            Check(impact.hit == (i==12) && (!impact.hit || gap<1e-5), "damage only after the drill returns");
+        }
+    }
+    for (int rate : {1,7,10,23,30}) {
+        Universe world;
+        Put(world,127,128,terra::Cell(48));
+        auto s = onWall(128.1);
+        s.tuning.drill.hitsPerSecond = float(rate);
+        double maxGap = 0;
+        for (int i=1; i<=132; ++i) {
+            auto impact = s.Tick(world,downLeft,false);
+            auto p = tip(s);
+            Check(std::abs(s.FollowPosition().x - (128-1.5*std::cos(angle))) < 1e-5, "recoil does not move camera target");
+            Check(!impact.hit || p.x < 128.00001, "no hits in mid-air");
+            Check(world.GetHealth(127,128)==50-i*rate/120, "recoil preserves uneven hit intervals");
+            maxGap = std::max(maxGap,p.x-128);
+        }
+        Check(maxGap > .025 && maxGap <= .036 && tip(s).y > 128.65 && tip(s).y < 128.8,
+              "steady tangential travel during short rebounds");
+    }
+    Universe wall;
+    for (int y = 126; y < 140; ++y) Put(wall,127,y,terra::Cell(48));
+    auto fast = onWall(128.1);
+    fast.forwardSpeed = Ship::speed;
+    for (int i=0; i<120; ++i) fast.Tick(wall,downLeft,false);
+    auto from = tip(fast);
+    for (int i=0; i<60; ++i) fast.Tick(wall,downLeft,false);
+    Check(from.y > 129 && tip(fast).y-from.y > .25 && tip(fast).y-from.y < .3,
+          "fast glancing impact slows to controlled scraping");
+
+    auto partial = onWall(128.1);
+    for (int i=0; i<16; ++i) partial.Tick(wall,{.5,0},false);
+    auto lifted = tip(partial);
+    auto travel = .5*Ship::scrapeSpeed*std::sin(angle)*16/120;
+    Check(lifted.x > 128.03 && std::abs(lifted.y-128.1-travel) < 1e-5, "analog scrape speed");
+    partial.Tick(wall,{-1,0},false);
+    Check(partial.forwardSpeed < 0 && tip(partial).x > lifted.x && partial.FollowPosition() == partial.position,
+          "reverse immediately from mid-bounce");
+    auto release = onWall(128.1);
+    for (int i=0; i<16; ++i) release.Tick(wall,downLeft,false);
+    release.Tick(wall,{},false);
+    Check(!release.drilling && !release.exhaust.power && release.FollowPosition()==release.position,
+          "release cancels contact movement");
+    auto resting = release.position;
+    for (int i=0; i<24; ++i) release.Tick(wall,{},false);
+    Check(release.position==resting, "no drift after release");
+    std::puts("PASS scrape: angled wall, corner, short recoil, steady camera and 1-30 hits/s at 10-240 fps");
 }
 
 void Health() {
@@ -233,9 +1329,47 @@ void Spawn() {
     s.Advance(world,{},true,.1f);
     Check(world.GetHealth(c+2,c-1) == 9 && world.GetHealth(c+2,c) == 9, "spawn tip at two-tile seam");
     s.Advance(world,{-1,0},false,.2f);
-    Check(std::abs(s.heading) > .99, "spawn leaves room to pivot");
+    Check(!s.heading && s.position.x < c+.5, "back away from the spawn wall");
+    for (int i = 0; i < 12; ++i) s.Advance(world,{-1,0},false,.2);
+    Check(!s.heading && std::abs(s.position.x-(c-1)) < .00001 && !s.forwardSpeed &&
+          world.GetHealth(c-3,c) == 10, "holding reverse in spawn does not turn or cut the rear wall");
     s.Spawn(world);
-    Check(world.GetHealth(c+2,c) == 9, "Home preserves wall damage");
+    Check(world.GetHealth(c+2,c) == 9, "respawn preserves wall damage");
+}
+
+void RoomTerrain() {
+    Universe room({26,12});
+    Ship s;
+    Check(room.chunks.size()==1 && room.IsRoom(), "room has an independent single chunk");
+    for (int id=terra::Surface; id<terra::materialCount; ++id) {
+        auto kind = Cell(id);
+        room.FillRoom(kind);
+        s.Spawn(room);
+        Check(s.position==xx::XYd{13.5,6} && s.Interpolate(0).position==s.position && !s.heading,
+              "room spawn and first rendered pose agree");
+        for (int y=0; y<room.size.y; ++y) for (int x=0; x<room.size.x; ++x) {
+            Cell expected = x>=11 && x<15 && y>=4 && y<8 ? vacuum : kind;
+            Check(room.Get(x,y)==expected && room.GetHealth(x,y)==Universe::MaxHealth(expected),
+                  "refill restores every tile at full health except the launch area");
+        }
+        for (int i=0; i<12; ++i) s.Tick(room,{},true);
+        Check(room.GetHealth(15,6)==Universe::MaxHealth(kind)-1, "room uses regular drill damage");
+        room.Dig({0,0,2});
+        Check(room.Get(0,0)==vacuum && room.Get(3,0)==kind, "room brush clips at the corner");
+    }
+    room.Dig({13,6,DigCircle::maxRadius});
+    Check(!room.chunks[0].cells && !room.chunks[0].health, "large brush can clear a whole room");
+    for (double angle : {0.,pi*.5,pi,-pi*.5}) {
+        s.Spawn(room);
+        s.heading = angle;
+        for (int i=0; i<300; ++i) s.Tick(room,{1,0},false);
+        auto tip = s.position + xx::XYd{std::cos(angle),std::sin(angle)}*Ship::tipReach;
+        double gap = std::min({tip.x,tip.y,room.size.x-tip.x,room.size.y-tip.y});
+        Check(gap>=-1e-7 && gap<1e-5 && !s.forwardSpeed, "all four room edges stop a moving ship");
+    }
+    room.FillRoom(terra::Dirt);
+    Check(room.chunks[0].occupied==26*12 && room.GetHealth(25,11)==10, "submit restores a completely cleared room");
+    std::puts("PASS test room: all solid materials, HP reset, drill, brush, spawn and four boundaries");
 }
 
 void Tunnel() {
@@ -249,9 +1383,10 @@ void Tunnel() {
         for (int y=126; y<130; ++y) for (int x=126; x<130; ++x) world.Dig({x,y,0});
         TestShip s;
         s.position = {128.5,128};
+        Ship::Input follow{.target=s.position+xx::XYd(input)*40};
         s.tuning.drill = {50,10,30};
         for (int i=0; i<240; ++i) {
-            s.Advance(world,input,false,1.f/60);
+            s.Advance(world,follow,false,1.f/60);
             Check(terra::Empty(world.Get(int(s.position.x),int(s.position.y))), "tunnel stays open under hull");
         }
         double progress = (s.position.x-128.5)*input.x + (s.position.y-128)*input.y;
@@ -316,7 +1451,7 @@ void FixedStep() {
     Ship s;
     s.position = {128,128};
     s.heading = pi-.01;
-    s.Tick(world,{-1,-.1f},false);
+    s.Tick(world,{1,1},false);
     auto pose = s.Interpolate(.5);
     Check(pose.heading > pi && std::abs(pose.position.x-(128+s.position.x)*.5) < 1e-10,
           "interpolate position and short turn through angle wrap");
@@ -330,7 +1465,7 @@ void FixedStep() {
     a.position = b.position = {128.5,128.5};
     a.tuning.drill = b.tuning.drill = {92,2,7};
     for (int second=0; second<3; ++second) {
-        xx::XY input = second < 2 ? xx::XY{1,0} : xx::XY{1,1};
+        Ship::Input input{1.,second < 2 ? 0. : 1.};
         for (int ms : {1,3,4,9,16,20,37,60,75,100,125,150,180,220}) {
             int before = a.ticks;
             a.Advance(world,input,false,ms*.001);
@@ -351,10 +1486,27 @@ int main() {
     Universe world;
     Steering(world);
     Acceleration(world);
+    Driving();
+    PointerControls();
+    MouseFollow();
+    MouseAlongEdge();
+    MouseBackOut();
+    MouseUnderLedge();
+    MouseInNotch();
+    GamepadDriving();
+    CameraLook();
+    Shake();
     Mining(world);
+    Breakthrough();
+    Debris();
     Collision(world);
+    WingSteering();
+    BladeSlide();
+    CornerSteering();
+    WallScrape();
     Health();
     Spawn();
+    RoomTerrain();
     Tunnel();
     FixedStep();
     Settings();

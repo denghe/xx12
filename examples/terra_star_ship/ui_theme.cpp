@@ -35,6 +35,9 @@ void Theme::Init(xx::GameBase& game) {
     };
     primary = defaults.labelButton;
     primary.background = xx::MakeRoundedS9(32, 8, 1.5f, 0x004660_rgb, 0x38d8ff_rgb);
+    defaults.dropDownList.paddings = defaults.dropDownListItem.paddings = {5,10,5,10};
+    defaults.dropDownListItem.markerColor = {0,0,0,0};
+    defaults.dropDownListItem.selectedMarkerColor = cyan;
     defaults.slider.background = xx::MakeRoundedS9(24, 7, 0, 0x091a2b_rgb, {});
     defaults.slider.onStateChanged = [](xx::Slider& slider, xx::UIState state) {
         bool hover = state == xx::UIState::Highlight;

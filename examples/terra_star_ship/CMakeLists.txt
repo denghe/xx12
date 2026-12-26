@@ -28,7 +28,8 @@ add_custom_command(OUTPUT "${star_assets}"
 set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/miner07-blender.png")
 add_executable(terra_star_ship WIN32
     main.cpp game.h game.cpp simulation_clock.h
-    scene_menu.h scene_menu.cpp scene_ship_lab.h scene_ship_lab.cpp scene_mining.h scene_mining.cpp
+    scene_menu.h scene_menu.cpp scene_ship_lab.h scene_ship_lab.cpp scene_mining.h scene_mining.cpp scene_test_room.cpp
+    mining_shake.h mining_pointer.h mining_camera.h tile_debris.h tile_debris.cpp
     ui_theme.h ui_theme.cpp ui_slider_row.h ui_dialog.h ui_dialog.cpp settings.h settings.cpp
     world_session.h world_session.cpp progress.h universe.h universe.cpp storage.h storage.cpp
     view.h view.cpp ship.h ship.cpp resources.rc "${star_assets}")
@@ -37,7 +38,7 @@ target_link_libraries(terra_star_ship PRIVATE xx12::xx12)
 target_compile_features(terra_star_ship PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship PRIVATE /utf-8)
 
-add_executable(terra_star_ship_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp universe.cpp settings.cpp)
+add_executable(terra_star_ship_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp universe.cpp settings.cpp tile_debris.cpp)
 target_link_libraries(terra_star_ship_tests PRIVATE xx12::xx12)
 target_compile_features(terra_star_ship_tests PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship_tests PRIVATE /utf-8)

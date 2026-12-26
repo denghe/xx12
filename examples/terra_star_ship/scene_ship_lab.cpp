@@ -64,7 +64,7 @@ void SceneShipLab::BuildPreview() {
     auto& controls = preview->Make<xx::Node>()->Init(2, {-198,0});
     speedRow.Init(controls, 453, "预览速度", previewSpeed, {0,100,1}, game.uiDefaults.slider, {}, "%");
     auto& stats = game.theme.Panel(*preview, {0,590}, {476,166});
-    Theme::Label(stats, {24,33}, "预计钻穿耗时", 19, Theme::text);
+    Theme::Label(stats, {24,33}, "原地钻进预计耗时", 19, Theme::text);
     dps = Theme::Label(stats, {452,33}, "", 18, Theme::gold, {1,.5f});
     for (size_t i = 0; i < times.size(); ++i) {
         float x = 62.f + i*88.f;

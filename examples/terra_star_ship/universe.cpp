@@ -223,6 +223,20 @@ Cell Mineral(Body const& b, int x, int y, PlanetNoise const& noise, int i, int j
 
 } // namespace
 
+Universe::Universe(Size room) : size(room), chunks(1) {
+    assert(room.x >= 6 && room.x <= side && room.y >= 6 && room.y <= side);
+}
+
+void Universe::FillRoom(Cell material) {
+    assert(IsRoom() && !terra::Empty(material) && material < terra::materialCount);
+    auto& chunk = chunks.front();
+    chunk = {};
+    chunk.cells = std::make_unique<Cells>();
+    for (int y = 0; y < size.y; ++y)
+        std::fill_n(chunk.cells->data() + Index(0,y), size.x, material);
+    chunk.occupied = size.x * size.y;
+}
+
 void Universe::IndexGiants() {
     giants.clear();
     for (int i = 0; i < int(bodies.size()); ++i)
@@ -293,8 +307,8 @@ void Universe::Generate(uint64_t worldSeed, LoadProgress& progress) {
     for (auto& error : errors) if (error) std::rethrow_exception(error);
 }
 
-void Universe::DigRow(int y, int x0, int x1) {
-    int x = std::max(0, x0), end = std::min(W, x1);
+void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken) {
+    int x = std::max(0, x0), end = std::min(size.x, x1);
     if (x >= end) return;
     auto cut = [&](int until, Cell floor) {
         while (x < until) {
@@ -309,6 +323,9 @@ void Universe::DigRow(int y, int x0, int x1) {
             int changed = 0;
             for (int i = 0; i < n; ++i) {
                 if (terra::Empty(p[i])) continue;
+                if (broken && broken->count < broken->tiles.size()) {
+                    broken->tiles[broken->count++] = {first+i, y, TileIndex(first+i,y)};
+                }
                 p[i] = floor;
                 if (c.health) (*c.health)[Index(first+i,y)] = 0;
                 ++changed;
@@ -321,9 +338,9 @@ void Universe::DigRow(int y, int x0, int x1) {
             c.revision += changed;
             c.renderDirty = c.overviewDirty = true;
             if (left && first) chunks[id-1].renderDirty = true;
-            if (right && x < W) chunks[id+1].renderDirty = true;
+            if (right && x < size.x) chunks[id+1].renderDirty = true;
             if (y && y % S == 0) chunks[id-cols].renderDirty = true;
-            if (y+1 < W && (y+1) % S == 0) chunks[id+cols].renderDirty = true;
+            if (y+1 < size.y && (y+1) % S == 0) chunks[id+cols].renderDirty = true;
         }
     };
     // The giant circles are disjoint. Split the row at their boundaries so
@@ -341,13 +358,13 @@ void Universe::DigRow(int y, int x0, int x1) {
     cut(end, vacuum);
 }
 
-bool Universe::Damage(int x, int y, uint16_t amount) {
-    if (unsigned(x) >= width || unsigned(y) >= width || !amount) return false;
+bool Universe::Damage(int x, int y, uint16_t amount, BrokenTiles* broken) {
+    if (x < 0 || x >= size.x || y < 0 || y >= size.y || !amount) return false;
     auto health = GetHealth(x, y);
     if (!health) return false;
     if (amount >= health) {
         // Share the brush's exposed ground, chunk lifetime and neighbor invalidation rules.
-        DigRow(y, x, x+1);
+        DigRow(y, x, x+1, broken);
         return true;
     }
     auto& c = chunks[Id(x, y)];
@@ -361,7 +378,7 @@ bool Universe::Damage(int x, int y, uint16_t amount) {
     return false;
 }
 
-void Universe::Dig(DigCircle brush, DigCircle const* previous) {
+void Universe::Dig(DigCircle brush, DigCircle const* previous, BrokenTiles* broken) {
     if (previous && previous->x == brush.x && previous->y == brush.y && previous->radius >= brush.radius) return;
 
     // Sweep one disk along the pointer path. Each row of this shape is a
@@ -374,7 +391,7 @@ void Universe::Dig(DigCircle brush, DigCircle const* previous) {
     double radius = std::max(.5, double(r)); // keep a single-cell stroke connected
     double tangentY = dy ? radius * dx / length : 0;
     auto halfWidth = [](int radius, int offset) { return int(std::sqrt(radius*radius - offset*offset)); };
-    int end = std::min(W, b.y+r+1);
+    int end = std::min(size.y, b.y+r+1);
     for (int y = std::max(0,a.y-r); y < end; ++y) {
         int x0, x1;
         if (!dy) {
@@ -395,10 +412,10 @@ void Universe::Dig(DigCircle brush, DigCircle const* previous) {
         // Only the newly covered area can contain diggable cells.
         if (previous && std::abs(y-previous->y) <= previous->radius) {
             int old = halfWidth(previous->radius, y-previous->y);
-            DigRow(y, x0, std::min(x1,previous->x-old));
+            DigRow(y, x0, std::min(x1,previous->x-old), broken);
             x0 = std::max(x0,previous->x+old+1);
         }
-        DigRow(y,x0,x1);
+        DigRow(y,x0,x1,broken);
     }
 }
 
@@ -408,9 +425,9 @@ uint16_t Universe::TileIndex(int x, int y) const {
     int edges = 0;
     if (!terra::Empty(cell)) {
         if (!y || terra::Empty(Get(x,y-1))) edges |= Top;
-        if (y+1 == W || terra::Empty(Get(x,y+1))) edges |= Bottom;
+        if (y+1 == size.y || terra::Empty(Get(x,y+1))) edges |= Bottom;
         if (!x || terra::Empty(Get(x-1,y))) edges |= Left;
-        if (x+1 == W || terra::Empty(Get(x+1,y))) edges |= Right;
+        if (x+1 == size.x || terra::Empty(Get(x+1,y))) edges |= Right;
     }
     // The last cell of a 65536-square world has index UINT32_MAX.
     uint32_t index = uint32_t(y) * W + x;
