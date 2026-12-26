@@ -1,5 +1,6 @@
 #pragma once
 #include "volume.h"
+#include "xx_fixed_clock.h"
 #include <future>
 #include <memory>
 #include <string_view>
@@ -31,7 +32,7 @@ struct Action {
 };
 
 struct Simulation {
-    static constexpr double updateInterval = 1. / 120;
+    static constexpr double updateInterval = xx::FixedClock<120>::step;
 
     explicit Simulation(Mesh const& spoonMesh);
     ~Simulation();
@@ -92,7 +93,7 @@ struct Simulation {
     Vec dest, pv;
     double cVel{}, sVel{}, wVel{}, shakeTime{}, accumulator{}, settling{}, phaseTime{}, servo{}, dirtyFor{},
         viewChange{};
-    double pendingTime{};
+    xx::FixedClock<120> clock;
     bool held{};
     std::optional<Vec> hover;
     std::optional<Pose> aim;

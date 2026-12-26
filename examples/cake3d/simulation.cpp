@@ -405,6 +405,7 @@ void Simulation::reset() {
     pos = {};
     vel = {};
     shear = sVel = warp = wVel = cVel = compression = shakeTime = accumulator = 0;
+    clock.Reset();
     pressure = ripple = settling = 0;
     settle = 1;
     jiggle = {};
@@ -591,13 +592,10 @@ void Simulation::observe() {
 }
 
 bool Simulation::tick(double dt) {
-    pendingTime += max(0., dt);
     bool changed = false;
-    // Avoid losing a tick when frame deltas sum to a tick boundary with rounding error.
-    while (pendingTime + 1e-12 >= updateInterval) {
-        pendingTime -= updateInterval;
+    int ticks = clock.Advance(dt);
+    while (ticks-- > 0)
         changed |= update();
-    }
     return changed;
 }
 

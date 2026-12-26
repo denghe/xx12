@@ -1,4 +1,5 @@
 #include "simulation.h"
+#include "xx_math3d.h"
 #include <thread>
 #include <cstdio>
 #include <stdexcept>
@@ -168,10 +169,34 @@ void check(cake::Mesh const& mesh, size_t vertices, size_t faces, double light) 
     for (auto id : mesh.indices)
         if (id >= vertices) throw std::runtime_error("invalid triangle");
 }
+
+void math3d() {
+    using namespace DirectX;
+    using namespace xx;
+
+    FixedClock<120> clock;
+    require(clock.Advance(1. / 240) == 0 && clock.Advance(1. / 240) == 1, "fixed clock remainder");
+    clock.Reset();
+    require(clock.Advance(5., .25) == 30 && clock.fraction == 0, "fixed clock catch-up limit");
+
+    auto rotation = StoreFloat4(XMQuaternionRotationAxis(XMVectorSet(0, 1, 0, 0), XM_PIDIV2));
+    Transform3f transform{{10, 2, -4}, rotation, {1, 1, 1}};
+    auto point = transform.ApplyPoint({0, 0, 1});
+    require(std::abs(point.x - 11) < 1e-5f && std::abs(point.y - 2) < 1e-5f &&
+                std::abs(point.z + 4) < 1e-5f,
+            "DirectXMath transform convention");
+
+    std::array<Float3, 2> points{{{-2, 1, 3}, {4, -5, 6}}};
+    auto box = Aabb3f::FromPoints(points);
+    float distance{};
+    require(box.Intersects({{0, 0, -10}, {0, 0, 1}}, &distance) && std::abs(distance - 13) < 1e-5f,
+            "DirectXMath bounding box ray");
+}
 } // namespace
 
 // Reference values from initKernel() in the supplied cake3d.html.
 int main() try {
+    math3d();
     cake::Set set;
     if (set.sugar.vertices.size() != 646 * 60 || set.needles.vertices.size() != 651604 ||
         set.glows.vertices.size() != 172 * 4)
@@ -197,6 +222,14 @@ int main() try {
     cut = model.carve({-.95, .45, 1.18}, {-.8, 0, .6}).value();
     check(cut.remaining, 105282, 210560, .34165985653);
     check(cut.piece, 9784, 19564, .45239187342);
+    // A rejected scoop must not alter the volume used by a later scoop.
+    model.reset();
+    require(model.carve({.83, 1.55, .5}, {.8, 0, .6}).has_value(), "first scoop after reset");
+    require(!model.carve({.83, 1.55, .5}, {.8, 0, .6}), "repeat scoop should fail");
+    auto retry = model.carve({-.95, .45, 1.18}, {-.8, 0, .6}).value();
+    require(retry.remaining.indices == cut.remaining.indices && retry.piece.indices == cut.piece.indices,
+            "rejected scoop changed subsequent geometry");
+    check(retry.remaining, 105282, 210560, .34165985653);
     model.reset();
     cut = model.carve({-.174, 1.6, -.195}, {.8, 0, .6}).value();
     check(cut.remaining, 102298, 204592, .33631790041);

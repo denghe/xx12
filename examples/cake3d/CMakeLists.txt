@@ -41,6 +41,8 @@ cake_shader(screen PostPS PostPS ps)
 cake_shader(screen OverlayPS OverlayPS ps)
 
 add_executable(cake3d_tests EXCLUDE_FROM_ALL tests.cpp geometry.cpp volume.cpp simulation.cpp)
+target_include_directories(cake3d_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
+target_link_libraries(cake3d_tests PRIVATE DirectXMath)
 target_compile_features(cake3d_tests PRIVATE cxx_std_23)
 if(MSVC)
     target_compile_options(cake3d_tests PRIVATE /utf-8 /EHsc /permissive-)

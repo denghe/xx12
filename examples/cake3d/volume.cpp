@@ -219,6 +219,7 @@ Mesh Volume::meshField(std::vector<float> const& f) {
                 }
             }
     }
+    mesh.buildPickBounds();
     return mesh;
 }
 
@@ -239,6 +240,9 @@ std::optional<Cut> Volume::carve(Vec p, Vec along) {
     auto last = [](double v) { return min(nx - 2, int(ceil((v + .74 - x0) / step))); };
     int i0 = first(cx, x0), i1 = last(cx), j0 = first(cy, y0), k0 = first(cz, x0), k1 = last(cz);
     double open = smooth(.62, 1.02, cy);
+    // Keep the volume unchanged until the cut has passed the minimum-size test.
+    // This also preserves the worker's state when a repeated scoop is rejected.
+    edits.clear();
     int amount = 0;
     for (int k = k0; k <= k1; ++k)
         for (int i = i0; i <= i1; ++i) {
@@ -256,12 +260,14 @@ std::optional<Cut> Volume::carve(Vec p, Vec along) {
                 if (cutter > .14) continue;
                 double prev = solid[q];
                 scratch[q] = float(roundMax(prev, cutter, .027));
-                solid[q] = float(roundMax(prev, -cutter, .032));
+                float next = float(roundMax(prev, -cutter, .032));
+                if (next != solid[q]) edits.push_back({q, next});
                 if (scratch[q] < 0) ++amount;
             }
         }
     if (amount < 15) return {};
     Mesh piece = meshField(scratch);
+    for (auto [index, value] : edits) solid[index] = value;
     return Cut{meshField(solid), std::move(piece)};
 }
 } // namespace cake

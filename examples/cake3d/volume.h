@@ -13,6 +13,11 @@ class Volume {
     static constexpr int nx = 187, ny = 89, stride = nx * ny, count = stride * nx;
     static constexpr int g = 3, gn = 1 + (nx - 1) / g, gy = 1 + (ny - 1) / g, gs = gn * gy, nc = gs * gn;
     std::vector<float> mold, film, solid, scratch;
+    struct Edit {
+        int index;
+        float value;
+    };
+    std::vector<Edit> edits;
     std::vector<float> flux, incident, weight;
     std::vector<int> interior, edgeCache;
     std::vector<uint8_t> inside;

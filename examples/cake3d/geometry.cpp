@@ -18,27 +18,59 @@ Vec Mesh::pivot() const {
     return {(lo.x + hi.x) * .5, lo.y, (lo.z + hi.z) * .5};
 }
 
+void Mesh::buildPickBounds() {
+    using namespace DirectX;
+    pickBounds.resize((indices.size() + pickBatchIndices - 1) / pickBatchIndices);
+    for (size_t start = 0; start < indices.size(); start += pickBatchIndices) {
+        auto load = [&](size_t index) {
+            auto const& p = vertices[indices[index]].p;
+            return XMVectorSet(p.x, p.y, p.z, 0);
+        };
+        auto lo = load(start), hi = lo;
+        auto end = min(start + pickBatchIndices, indices.size());
+        for (size_t i = start + 1; i < end; ++i) {
+            auto p = load(i);
+            lo = XMVectorMin(lo, p);
+            hi = XMVectorMax(hi, p);
+        }
+        // The exact picker keeps double precision. A small float-space margin
+        // prevents a boundary triangle from being rejected by the broad phase.
+        auto pad = XMVectorReplicate(.00002f);
+        BoundingBox::CreateFromPoints(pickBounds[start / pickBatchIndices], XMVectorSubtract(lo, pad),
+                                      XMVectorAdd(hi, pad));
+    }
+}
+
 // As in the page's Raycaster, pick the undeformed triangles, including both sides.
 std::optional<Hit> Ray::intersect(Mesh const& mesh, Transform local) const {
     Vec o = local.r.inverse(origin - local.p), d = local.r.inverse(dir);
+    auto originFloat = DirectX::XMVectorSet(float(o.x), float(o.y), float(o.z), 0);
+    auto directionFloat = DirectX::XMVector3Normalize(DirectX::XMVectorSet(float(d.x), float(d.y), float(d.z), 0));
     double nearest = std::numeric_limits<double>::infinity();
     Vec normal{};
     auto vertex = [&](size_t i) -> Vec { return mesh.vertices[mesh.indices[i]].p; };
-    for (size_t i = 0; i < mesh.indices.size(); i += 3) {
-        Vec a = vertex(i), b = vertex(i + 1) - a, c = vertex(i + 2) - a;
-        Vec h = d.cross(c);
-        double det = b.dot(h);
-        if (abs(det) < 1e-13) continue;
-        Vec t = o - a;
-        double u = t.dot(h) / det;
-        if (u < 0 || u > 1) continue;
-        Vec q = t.cross(b);
-        double v = d.dot(q) / det;
-        if (v < 0 || u + v > 1) continue;
-        double distance = c.dot(q) / det;
-        if (distance >= 0 && distance < nearest) {
-            nearest = distance;
-            normal = b.cross(c);
+    for (size_t start = 0; start < mesh.indices.size(); start += Mesh::pickBatchIndices) {
+        float distanceToBox{};
+        if (!mesh.pickBounds.empty() &&
+            !mesh.pickBounds[start / Mesh::pickBatchIndices].Intersects(originFloat, directionFloat, distanceToBox))
+            continue;
+        auto end = min(start + Mesh::pickBatchIndices, mesh.indices.size());
+        for (size_t i = start; i < end; i += 3) {
+            Vec a = vertex(i), b = vertex(i + 1) - a, c = vertex(i + 2) - a;
+            Vec h = d.cross(c);
+            double det = b.dot(h);
+            if (abs(det) < 1e-13) continue;
+            Vec t = o - a;
+            double u = t.dot(h) / det;
+            if (u < 0 || u > 1) continue;
+            Vec q = t.cross(b);
+            double v = d.dot(q) / det;
+            if (v < 0 || u + v > 1) continue;
+            double distance = c.dot(q) / det;
+            if (distance >= 0 && distance < nearest) {
+                nearest = distance;
+                normal = b.cross(c);
+            }
         }
     }
     if (!std::isfinite(nearest)) return {};
@@ -501,6 +533,7 @@ Set::Set() {
         b = uint8_t(rng() * 256);
     china(*this);
     makeSpoon(spoon);
+    spoon.buildPickBounds();
     garnish(*this, rng);
     table(*this);
     dressSet(*this, rng);

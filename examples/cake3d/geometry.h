@@ -1,4 +1,5 @@
 #pragma once
+#include <DirectXCollision.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -84,6 +85,15 @@ struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     Vec pivot() const;
+
+    // The boxes follow index order so the exact triangle traversal keeps its
+    // original tie-breaking behavior after the broad phase is added.
+    void buildPickBounds();
+
+  private:
+    friend struct Ray;
+    static constexpr size_t pickBatchIndices = 256 * 3;
+    std::vector<DirectX::BoundingBox> pickBounds;
 };
 struct Hit {
     Vec p, n;
