@@ -23,7 +23,9 @@ class VolumeWorker {
         for (;;) {
             std::unique_lock lock(mutex);
             wake.wait(lock, stop, [&] { return !queue.empty(); });
-            if (stop.stop_requested()) return;
+            if (stop.stop_requested()) {
+                return;
+            }
             auto job = std::move(queue.front());
             queue.pop_front();
             lock.unlock();
@@ -31,7 +33,8 @@ class VolumeWorker {
         }
     }};
 
-    template <class F> auto Submit(F fn) {
+    template<class F>
+    auto Submit(F fn) {
         std::packaged_task task(std::move(fn));
         auto future = task.get_future();
         {
@@ -50,11 +53,13 @@ class VolumeWorker {
         return job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
 
-  public:
+public:
     VolumeWorker() : loading(Submit([](Volume& volume) { return volume.Initial(); })) {}
 
     bool TryTakeInitial(Mesh& mesh) {
-        if (!Ready(loading)) return false;
+        if (!Ready(loading)) {
+            return false;
+        }
         mesh = loading.get();
         return true;
     }
@@ -65,7 +70,9 @@ class VolumeWorker {
 
     // False means pending; a completed empty result is a rejected cut.
     bool TryTakeCut(std::optional<Cut>& result) {
-        if (!Ready(cutting)) return false;
+        if (!Ready(cutting)) {
+            return false;
+        }
         result = cutting.get();
         return true;
     }

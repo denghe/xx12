@@ -1,673 +1,919 @@
 // Scene passes. The C++ matrices are DirectXMath row matrices, loaded here as columns.
 cbuffer Scene : register(b0) {
-    float4x4 viewProjection, shadeMatrix, mirrorMatrix;
+    float4x4 viewProjection, shadowMatrix, mirrorMatrix;
     float3 cameraPosition;
-    float capture;
-    float3 root;
+    uint environmentPass;
+    float3 trayPosition;
     float now;
-    float3 bowlPos;
+    float3 bowlPosition;
     float ripple;
     float3 handleAxis;
     float settle;
-    float3 fruit;
+    float3 garnishPosition;
     float focus;
     float4 sway[9];
     float4 press;
     float3 push;
-    float mainPass;
-    float4 pieceJiggle;
+    uint mainPass;
+    float4 biteJiggle;
     float3 pivot;
     float warp;
     float2 viewportBottomLeft;
 };
+
 cbuffer Object : register(b1) {
     float4x4 modelMatrix;
-    float piece, hasFruit, type, pad;
+    uint isBite, hasGarnish, garnishKind, padding;
 };
+
+// GarnishKind in renderer.cpp.
+static const uint garnishBerry = 0;
+static const uint garnishMint = 1;
+static const uint garnishCalyx = 2;
+static const uint garnishSugar = 3;
+static const uint garnishGold = 4;
+
 struct Vertex {
     float3 position : POSITION;
     float3 normal : NORMAL;
     float2 uv : TEXCOORD0;
     float3 color : COLOR0;
 };
+
 struct Pixel {
     float4 clip : SV_Position;
-    float3 P : TEXCOORD0;
-    float3 N : TEXCOORD1;
-    float3 R0 : TEXCOORD2;
-    float2 tex : TEXCOORD3;
+    float3 worldPos : TEXCOORD0;
+    float3 worldNormal : TEXCOORD1;
+    // Rest position for rigid and deformable meshes. GarnishVS supplies per-material coordinates.
+    float3 materialPos : TEXCOORD2;
+    float2 uv : TEXCOORD3;
     float3 color : COLOR0;
 };
 
-float3 moveGel(float3 p) {
-    float4 jiggle = piece > .5 ? pieceJiggle : float4(0, 0, warp, 0);
+float3 DeformPudding(float3 position) {
+    float4 jiggle = isBite != 0 ? biteJiggle : float4(0, 0, warp, 0);
     // Gravity-driven relaxation of the two longest rivulets along the mold.
-    float drop1 = length((p.xz - float2(.192, 1.481)) * float2(1.9, .68));
-    float drop2 = length((p.xz - float2(-1.26, .942)) * float2(.91, .86));
-    float weight = smoothstep(.10, .52, p.y) * (1. - smoothstep(.67, 1.41, p.y));
-    float dy =
-        settle * weight * (.157 * (1. - smoothstep(.14, .54, drop1)) + .082 * (1. - smoothstep(.14, .51, drop2)));
-    p.y += dy;
-    p.xz *= 1. - dy * .105;
-    if (piece > .5) {
-        float3 q = p - pivot;
-        return p + float3(jiggle.x, jiggle.y, jiggle.z) * q.y + float3(q.x, -2. * q.y, q.z) * jiggle.w;
+    float drop1 = length((position.xz - float2(0.192, 1.481)) * float2(1.9, 0.68));
+    float drop2 = length((position.xz - float2(-1.26, 0.942)) * float2(0.91, 0.86));
+    float weight = smoothstep(0.10, 0.52, position.y) * (1.0 - smoothstep(0.67, 1.41, position.y));
+    float dropOffset =
+        settle * weight
+        * (0.157 * (1.0 - smoothstep(0.14, 0.54, drop1)) + 0.082 * (1.0 - smoothstep(0.14, 0.51, drop2)));
+    position.y += dropOffset;
+    position.xz *= 1.0 - dropOffset * 0.105;
+    if (isBite != 0) {
+        float3 relativeToPivot = position - pivot;
+        return position + float3(jiggle.x, jiggle.y, jiggle.z) * relativeToPivot.y
+               + float3(relativeToPivot.x, -2.0 * relativeToPivot.y, relativeToPivot.z) * jiggle.w;
     }
-    float h = clamp(p.y / 1.6, 0., 1.);
-    float k = h * 7.999;
-    int i = int(k);
-    float4 w = lerp(sway[i], sway[i + 1], frac(k));
-    float2 a = w.xz;
-    float e = w.w;
-    float2 shear = float2(p.x * e + p.z * jiggle.z, -p.z * e + p.x * jiggle.z) * h;
-    float3 q = p + float3(a.x + shear.x, p.y * w.y, a.y + shear.y);
-    q.xz -= p.xz * w.y * .43;
-    q.y -= (dot(p.xz, a) * .176 + dot(a, a) * .19) * h;
-    float3 d = p - press.xyz;
-    float d2 = dot(d, d * float3(1., .82, 1.));
-    float stress = exp(-d2 * 4.5) * smoothstep(0., .32, h);
-    q += press.w * stress * (push + float3(d.x, .28 * d.y, d.z) * 1.02);
-    return q;
+
+    // Interpolate between the nine simulated layers before applying local spoon pressure.
+    float heightRatio = clamp(position.y / 1.6, 0.0, 1.0);
+    float layerIndex = heightRatio * 7.999;
+    int i = int(layerIndex);
+    float4 layer = lerp(sway[i], sway[i + 1], frac(layerIndex));
+    float2 offset = layer.xz;
+    float shearAmount = layer.w;
+    float2 shear =
+        float2(position.x * shearAmount + position.z * jiggle.z, -position.z * shearAmount + position.x * jiggle.z)
+        * heightRatio;
+    float3 deformed = position + float3(offset.x + shear.x, position.y * layer.y, offset.y + shear.y);
+    deformed.xz -= position.xz * layer.y * 0.43;
+    deformed.y -= (dot(position.xz, offset) * 0.176 + dot(offset, offset) * 0.19) * heightRatio;
+
+    float3 pressDelta = position - press.xyz;
+    float distanceSquared = dot(pressDelta, pressDelta * float3(1.0, 0.82, 1.0));
+    float stress = exp(-distanceSquared * 4.5) * smoothstep(0.0, 0.32, heightRatio);
+    deformed += press.w * stress * (push + float3(pressDelta.x, 0.28 * pressDelta.y, pressDelta.z) * 1.02);
+    return deformed;
 }
 
-Pixel project(Vertex v, float3 p, float3 n) {
+Pixel ProjectVertex(Vertex vertex, float3 localPos, float3 localNormal) {
     Pixel output;
-    output.R0 = v.position;
-    output.tex = v.uv;
-    output.color = v.color;
-    float4 wp = mul(modelMatrix, float4(p, 1));
-    output.P = wp.xyz;
-    output.N = normalize(mul((float3x3)modelMatrix, n));
-    output.clip = mul(viewProjection, wp);
-    return output;
-}
-Pixel MeshVS(Vertex v) {
-    return project(v, v.position, v.normal);
-}
-
-Pixel FoodVS(Vertex v) {
-    float3 n = v.normal;
-    float3 ta = normalize(cross(n, abs(n.y) > .84 ? float3(1, 0, 0) : float3(0, 1, 0)));
-    float3 tb = cross(n, ta);
-    float d = .012;
-    float3 nx = moveGel(v.position + ta * d) - moveGel(v.position - ta * d);
-    float3 ny = moveGel(v.position + tb * d) - moveGel(v.position - tb * d);
-    return project(v, moveGel(v.position), normalize(cross(nx, ny)));
-}
-
-Pixel FruitVS(Vertex v) {
-    Pixel output = MeshVS(v);
-    if (type < .5)
-        output.R0 = v.normal / float3(1, .963, 1);
-    else if (type > 2.5)
-        output.R0 = v.color;
+    output.materialPos = vertex.position;
+    output.uv = vertex.uv;
+    output.color = vertex.color;
+    float4 worldPos = mul(modelMatrix, float4(localPos, 1));
+    output.worldPos = worldPos.xyz;
+    output.worldNormal = normalize(mul((float3x3)modelMatrix, localNormal));
+    output.clip = mul(viewProjection, worldPos);
     return output;
 }
 
-Pixel GlowVS(Vertex v) {
-    Pixel o = (Pixel)0;
-    o.clip = mul(viewProjection, float4(v.position, 1));
-    float r = v.normal.x;
-    float k = 1. - focus / max(.1, o.clip.w);
-    float size = r * (.093 + .19 * min(1., abs(k) * 2.07));
-    if (capture > .5)
-        size = r * .105;
-    else if (o.clip.w < focus + 1.12)
-        size = 0.;
-    o.tex = v.uv * 2. - 1.;
-    o.color = .39 + .72 * r;
+Pixel MeshVS(Vertex vertex) {
+    return ProjectVertex(vertex, vertex.position, vertex.normal);
+}
+
+Pixel PuddingVS(Vertex vertex) {
+    float3 normal = vertex.normal;
+    float3 tangent = normalize(cross(normal, abs(normal.y) > 0.84 ? float3(1, 0, 0) : float3(0, 1, 0)));
+    float3 bitangent = cross(normal, tangent);
+    float offset = 0.012;
+    float3 tangentDelta =
+        DeformPudding(vertex.position + tangent * offset) - DeformPudding(vertex.position - tangent * offset);
+    float3 bitangentDelta =
+        DeformPudding(vertex.position + bitangent * offset) - DeformPudding(vertex.position - bitangent * offset);
+    return ProjectVertex(vertex, DeformPudding(vertex.position), normalize(cross(tangentDelta, bitangentDelta)));
+}
+
+Pixel GarnishVS(Vertex vertex) {
+    Pixel output = MeshVS(vertex);
+    // Unit sphere coordinates on berries; unscaled polyhedron coordinates on sugar and gold.
+    if (garnishKind == garnishBerry) {
+        output.materialPos = vertex.normal / float3(1, 0.963, 1);
+    } else if (garnishKind == garnishSugar || garnishKind == garnishGold) {
+        output.materialPos = vertex.color;
+    }
+    return output;
+}
+
+Pixel GlowVS(Vertex vertex) {
+    Pixel output = (Pixel)0;
+    output.clip = mul(viewProjection, float4(vertex.position, 1));
+    float radius = vertex.normal.x;
+    float defocus = 1.0 - focus / max(0.1, output.clip.w);
+    float size = radius * (0.093 + 0.19 * min(1.0, abs(defocus) * 2.07));
+    if (environmentPass != 0) {
+        size = radius * 0.105;
+    } else if (output.clip.w < focus + 1.12) {
+        size = 0.0;
+    }
+    output.uv = vertex.uv * 2.0 - 1.0;
+    output.color = 0.39 + 0.72 * radius;
     float2 scale = float2(length(viewProjection[0].xyz), length(viewProjection[1].xyz));
-    o.clip.xy += (v.uv - .5) * size * 3.85 * scale;
-    return o;
+    output.clip.xy += (vertex.uv - 0.5) * size * 3.85 * scale;
+    return output;
 }
 
 Texture2D noiseMap : register(t0);
 Texture2D shadowMap : register(t1);
-Texture2D room : register(t2);
-Texture2D reflected : register(t3);
-Texture2D silverRoom : register(t4);
+Texture2D roomAtlas : register(t2);
+Texture2D mirrorTexture : register(t3);
+Texture2D spoonAtlas : register(t4);
 SamplerState wrapSampler : register(s0);
 SamplerState pointSampler : register(s1);
 SamplerState linearSampler : register(s2);
 
 // The 64 slices are stacked with one wrapped row on either side for bilinear Y filtering.
-float3 rand3(float3 p) {
-    float z = p.z - .5;
-    float2 uv = float2(p.x / 64., (frac(p.y / 64.) * 64. + 1. + 66. * floor(z)) / (64. * 66.));
+float3 Noise3(float3 p) {
+    float z = p.z - 0.5;
+    float2 uv = float2(p.x / 64.0, (frac(p.y / 64.0) * 64.0 + 1.0 + 66.0 * floor(z)) / (64.0 * 66.0));
     float3 a = noiseMap.SampleLevel(wrapSampler, uv, 0).rgb;
-    float3 b = noiseMap.SampleLevel(wrapSampler, uv + float2(0, 1. / 64.), 0).rgb;
+    float3 b = noiseMap.SampleLevel(wrapSampler, uv + float2(0, 1.0 / 64.0), 0).rgb;
     return lerp(a, b, frac(z));
 }
 
 // 3x2 cube atlas (+X,-X,+Y,-Y,+Z,-Z) with per-face mip footprints.
-float3 cube(Texture2D atlas, float3 d, float lod) {
-    float3 a = abs(d);
+float3 SampleCubeAtlas(Texture2D atlas, float3 direction, float lod) {
+    float3 magnitude = abs(direction);
     float2 uv;
     uint face;
-    if (a.x >= max(a.y, a.z)) {
-        face = d.x > 0 ? 0 : 1;
-        uv = float2(sign(d.x) * d.z, -d.y) / a.x;
-    } else if (a.y >= a.z) {
-        face = d.y > 0 ? 2 : 3;
-        uv = float2(-d.x, sign(d.y) * d.z) / a.y;
+    if (magnitude.x >= max(magnitude.y, magnitude.z)) {
+        face = direction.x > 0 ? 0 : 1;
+        uv = float2(sign(direction.x) * direction.z, -direction.y) / magnitude.x;
+    } else if (magnitude.y >= magnitude.z) {
+        face = direction.y > 0 ? 2 : 3;
+        uv = float2(-direction.x, sign(direction.y) * direction.z) / magnitude.y;
     } else {
-        face = d.z > 0 ? 4 : 5;
-        uv = float2(-sign(d.z) * d.x, -d.y) / a.z;
+        face = direction.z > 0 ? 4 : 5;
+        uv = float2(-sign(direction.z) * direction.x, -direction.y) / magnitude.z;
     }
-    float margin = exp2(ceil(lod)) / 512.;
-    uv = clamp(.5 + .5 * uv, margin, 1. - margin);
+    float margin = exp2(ceil(lod)) / 512.0;
+    uv = clamp(0.5 + 0.5 * uv, margin, 1.0 - margin);
     return atlas.SampleLevel(linearSampler, (uv + float2(face % 3, face / 3)) / float2(3, 2), lod).rgb;
 }
 
 // Alpha holds eye-space depth in the main HDR pass and opacity in reflection passes.
 // Derive distance from the interpolated world position, also used for foliage clipping.
-float eyeDepth(float3 p) {
-    return dot(viewProjection[3], float4(p, 1.));
+float EyeDepth(float3 worldPos) {
+    return dot(viewProjection[3], float4(worldPos, 1.0));
 }
-float4 surface(float3 c, float depth) {
-    return float4(c, mainPass > .5 ? depth : 1.);
+
+float4 SurfaceColor(float3 color, float depth) {
+    return float4(color, mainPass != 0 ? depth : 1.0);
 }
+
 float ShadowPS(Pixel input) : SV_Target {
     return input.clip.z;
 }
 
 static const float PI = 3.14159265;
-static const float3 up = float3(0, 1, 0), key = float3(-.7400, .604, -.296), rim = float3(.673, .469, -.572);
-float sat(float x) {
-    return clamp(x, 0., 1.);
+static const float3 worldUp = float3(0, 1, 0);
+static const float3 keyLight = float3(-0.7400, 0.604, -0.296);
+static const float3 rimLight = float3(0.673, 0.469, -0.572);
+
+float Clamp01(float x) {
+    return clamp(x, 0.0, 1.0);
 }
-float sq(float x) {
+
+float Square(float x) {
     return x * x;
 }
-float fifth(float a) {
+
+float Pow5(float a) {
     float x = a * a;
     return x * x * a;
 }
-float hash(float2 p) {
-    float3 h = frac(p.xyx * float3(.1031, .1030, .0973));
+
+float Hash(float2 p) {
+    float3 h = frac(p.xyx * float3(0.1031, 0.1030, 0.0973));
     h += dot(h, h.yzx + 33.33);
     return frac((h.x + h.y) * h.z);
 }
 
-float val(float3 p) {
-    return rand3(p).x;
+float Noise(float3 p) {
+    return Noise3(p).x;
 }
-float fbm(float3 p) {
-    return .52 * val(p) + .27 * val(p * 2.31) + .144 * val(p * 4.91) + .066 * val(p * 11.2);
+
+float FractalNoise(float3 p) {
+    return 0.52 * Noise(p) + 0.27 * Noise(p * 2.31) + 0.144 * Noise(p * 4.91) + 0.066 * Noise(p * 11.2);
 }
-float pits(float3 q, float f, float width, float gate) {
-    float3 a = q * f;
-    float3 id = floor(a);
-    float3 h = rand3(id + .5);
-    float3 p = frac(a) - .5 - (h - .5) * .39;
-    float d = length(p);
-    float sz = width * (.5 + .5 * h.z);
-    return (1. - smoothstep(sz * .32, sz, d)) * smoothstep(gate, gate + .113, h.x);
+
+float Pits(float3 position, float frequency, float width, float gate) {
+    float3 scaled = position * frequency;
+    float3 id = floor(scaled);
+    float3 noise = Noise3(id + 0.5);
+    float3 offset = frac(scaled) - 0.5 - (noise - 0.5) * 0.39;
+    float distanceToCenter = length(offset);
+    float radius = width * (0.5 + 0.5 * noise.z);
+    return (1.0 - smoothstep(radius * 0.32, radius, distanceToCenter)) * smoothstep(gate, gate + 0.113, noise.x);
 }
-float3 boxLights(float3 p, float3 r, float blur) {
-    float t = (-4.9 - p.z) / min(-.0001, r.z);
-    float3 hit = p + t * r;
-    float2 u = hit.xy;
-    float a = u.y - 3.33 + .19 * u.x;
-    float card = (1. - smoothstep(.23 - blur, .23 + blur, abs(a))) *
-                 (1. - smoothstep(1.38 - blur, 1.38 + blur, abs(u.x + 2.05)));
-    float glint = (1. - smoothstep(.041 - blur * .32, .041 + blur * .32, abs(a - .291))) *
-                  (1. - smoothstep(.72 - blur, .72 + blur, abs(u.x + 1.54)));
-    float3 c = float3(1.18, 1.25, 1.34) * card + float3(1.76, 1.72, 1.58) * glint;
-    if (r.z >= -.04) c = (0.).xxx;
-    float y = (p.y - 1.) * .055;
-    float strip = (1. - smoothstep(.042 - blur * .09, .042 + blur * .09, abs(r.z + .296 - y))) *
-                  smoothstep(-.17, .05, r.y) * (1. - smoothstep(.44, .57, r.y));
-    float strip2 = (1. - smoothstep(.018 - blur * .07, .018 + blur * .07, abs(r.z - .014 - y))) *
-                   smoothstep(-.22, -.07, r.y) * (1. - smoothstep(.53, .68, r.y));
-    c += float3(4.2, 4.3, 4.41) * (strip + strip2 * .79) * smoothstep(.02, .41, -r.x);
-    float glow = exp(-sq((r.z - .014 - y) * 6.2) - sq((r.y - .122) * 3.6)) * smoothstep(.12, .94, -r.x);
-    c += float3(1.01, 1.02, 1.05) * glow;
-    float g = exp(-sq((r.z - .16) * 42.) - sq((r.y - .164) * 4.6)) * smoothstep(.29, .96, r.x);
-    return c + float3(4., 2.9, 1.28) * g;
+
+// Studio lighting and soft shadows.
+float3 BoxLights(float3 worldPos, float3 reflectionDir, float blur) {
+    float distanceToCard = (-4.9 - worldPos.z) / min(-0.0001, reflectionDir.z);
+    float3 hit = worldPos + distanceToCard * reflectionDir;
+    float2 cardPos = hit.xy;
+    float cardOffset = cardPos.y - 3.33 + 0.19 * cardPos.x;
+    float card = (1.0 - smoothstep(0.23 - blur, 0.23 + blur, abs(cardOffset)))
+                 * (1.0 - smoothstep(1.38 - blur, 1.38 + blur, abs(cardPos.x + 2.05)));
+    float glint = (1.0 - smoothstep(0.041 - blur * 0.32, 0.041 + blur * 0.32, abs(cardOffset - 0.291)))
+                  * (1.0 - smoothstep(0.72 - blur, 0.72 + blur, abs(cardPos.x + 1.54)));
+    float3 color = float3(1.18, 1.25, 1.34) * card + float3(1.76, 1.72, 1.58) * glint;
+    if (reflectionDir.z >= -0.04) {
+        color = (0.0).xxx;
+    }
+    float stripOffset = (worldPos.y - 1.0) * 0.055;
+    float strip =
+        (1.0 - smoothstep(0.042 - blur * 0.09, 0.042 + blur * 0.09, abs(reflectionDir.z + 0.296 - stripOffset)))
+        * smoothstep(-0.17, 0.05, reflectionDir.y) * (1.0 - smoothstep(0.44, 0.57, reflectionDir.y));
+    float strip2 =
+        (1.0 - smoothstep(0.018 - blur * 0.07, 0.018 + blur * 0.07, abs(reflectionDir.z - 0.014 - stripOffset)))
+        * smoothstep(-0.22, -0.07, reflectionDir.y) * (1.0 - smoothstep(0.53, 0.68, reflectionDir.y));
+    color += float3(4.2, 4.3, 4.41) * (strip + strip2 * 0.79) * smoothstep(0.02, 0.41, -reflectionDir.x);
+    float glow =
+        exp(-Square((reflectionDir.z - 0.014 - stripOffset) * 6.2) - Square((reflectionDir.y - 0.122) * 3.6))
+        * smoothstep(0.12, 0.94, -reflectionDir.x);
+    color += float3(1.01, 1.02, 1.05) * glow;
+    float warmGlint = exp(-Square((reflectionDir.z - 0.16) * 42.0) - Square((reflectionDir.y - 0.164) * 4.6))
+                      * smoothstep(0.29, 0.96, reflectionDir.x);
+    return color + float3(4.0, 2.9, 1.28) * warmGlint;
 }
-float len2(float3 x) {
-    return dot(x, x);
-}
-float len2(float2 x) {
+
+float LengthSquared(float3 x) {
     return dot(x, x);
 }
 
-float3 detail(float3 n, float3 p, float freq, float amp) {
-    return normalize(n + (rand3(p * freq) - .5) * amp);
+float LengthSquared(float2 x) {
+    return dot(x, x);
 }
-float3 perturb(float3 P, float3 n, float height) {
-    float3 dx = ddx(P), dy = ddy(P);
-    float3 a = cross(dy, n), b = cross(n, dx);
-    float det = dot(dx, a);
-    float3 grad = (a * ddx(height) + b * ddy(height));
-    return normalize(abs(det) * n - sign(det) * grad);
+
+float3 DetailNormal(float3 normal, float3 position, float frequency, float amplitude) {
+    return normalize(normal + (Noise3(position * frequency) - 0.5) * amplitude);
 }
-float shadowAt(float2 pixel, float3 p, float3 normal) {
-    float4 q = mul(shadeMatrix, float4(p + normal * .005, 1.));
-    float3 sc = q.xyz / q.w * float3(.5, -.5, 1) + float3(.5, .5, 0);
-    if (any(abs(sc.xy - .5) > .499) || sc.z < 0. || sc.z > 1.) return 1.;
-    float z = sc.z - .0006;
-    float blocker = 0., cnt = .00001;
-    // gl_FragCoord is relative to a single face and starts at its bottom left.
+
+float3 PerturbNormal(float3 worldPos, float3 normal, float height) {
+    float3 dx = ddx(worldPos);
+    float3 dy = ddy(worldPos);
+    float3 tangentX = cross(dy, normal);
+    float3 tangentY = cross(normal, dx);
+    float determinant = dot(dx, tangentX);
+    float3 gradient = tangentX * ddx(height) + tangentY * ddy(height);
+    return normalize(abs(determinant) * normal - sign(determinant) * gradient);
+}
+
+float ShadowAt(float2 pixel, float3 worldPos, float3 normal) {
+    float4 clipPos = mul(shadowMatrix, float4(worldPos + normal * 0.005, 1.0));
+    float3 shadowCoord = clipPos.xyz / clipPos.w * float3(0.5, -0.5, 1) + float3(0.5, 0.5, 0);
+    if (any(abs(shadowCoord.xy - 0.5) > 0.499) || shadowCoord.z < 0.0 || shadowCoord.z > 1.0) {
+        return 1.0;
+    }
+    float receiverDepth = shadowCoord.z - 0.0006;
+    float blocker = 0.0;
+    float blockerCount = 0.00001;
+    // Seed the spiral relative to the bottom left of each cube face.
     // Sample the same spiral in the Y-down shadow texture.
-    float2 frag = (pixel - viewportBottomLeft) * float2(1, -1);
-    float a = hash(frag) * 6.283;
-    float2 v = float2(cos(a), -sin(a));
+    float2 fragCoord = (pixel - viewportBottomLeft) * float2(1, -1);
+    float angle = Hash(fragCoord) * 6.283;
+    float2 direction = float2(cos(angle), -sin(angle));
 
     for (int i = 0; i < 10; i++) {
-        v = -.73737 * v + .67549 * float2(v.y, -v.x);
-        float d = shadowMap.SampleLevel(pointSampler, sc.xy + .031 * v * sqrt(float(i) * .1), 0.).r;
-        float b = step(d + .0003, z);
-        cnt += b;
-        blocker += (z - d) * b;
+        direction = -0.73737 * direction + 0.67549 * float2(direction.y, -direction.x);
+        float sampleDepth =
+            shadowMap.SampleLevel(pointSampler, shadowCoord.xy + 0.031 * direction * sqrt(float(i) * 0.1), 0.0).r;
+        float blocked = step(sampleDepth + 0.0003, receiverDepth);
+        blockerCount += blocked;
+        blocker += (receiverDepth - sampleDepth) * blocked;
     }
-    float rad = clamp(1.25 * (blocker / cnt), .0015, .077);
-    float occ = 0.;
+
+    // The blocker distance determines the penumbra for the second sweep.
+    float filterRadius = clamp(1.25 * (blocker / blockerCount), 0.0015, 0.077);
+    float occlusion = 0.0;
     for (int i = 0; i < 22; i++) {
-        v = -.73737 * v + .67549 * float2(v.y, -v.x);
-        float2 du = rad * v * sqrt((float(i) + .5) / 22.);
-        float d = shadowMap.SampleLevel(pointSampler, sc.xy + du, 0.).r;
-        occ += smoothstep(.0001, .002, z - d - length(du) * .33);
+        direction = -0.73737 * direction + 0.67549 * float2(direction.y, -direction.x);
+        float2 offset = filterRadius * direction * sqrt((float(i) + 0.5) / 22.0);
+        float sampleDepth = shadowMap.SampleLevel(pointSampler, shadowCoord.xy + offset, 0.0).r;
+        occlusion += smoothstep(0.0001, 0.002, receiverDepth - sampleDepth - length(offset) * 0.33);
     }
-    return 1. - occ / 22.;
+    return 1.0 - occlusion / 22.0;
 }
-float fres(float cosi, float f0) {
-    return f0 + (1. - f0) * fifth(1. - sat(cosi));
+
+float Fresnel(float cosi, float f0) {
+    return f0 + (1.0 - f0) * Pow5(1.0 - Clamp01(cosi));
 }
+
 // Trowbridge-Reitz microfacets, correlated Smith masking and Fresnel.
-float brdf(float3 n, float3 v, float3 l, float r, float f0) {
-    float3 h = normalize(v + l);
-    float nl = sat(dot(n, l)), nv = max(.05, dot(n, v)), nh = sat(dot(n, h));
-    float a = r * r;
-    float a2 = a * a;
-    float D = a2 / (PI * sq(nh * nh * (a2 - 1.) + 1.));
-    float vis = .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2) + .000001);
-    return nl * fres(dot(v, h), f0) * vis * D;
+float SpecularBRDF(float3 normal, float3 viewDir, float3 lightDir, float roughness, float f0) {
+    float3 halfDir = normalize(viewDir + lightDir);
+    float nDotLight = Clamp01(dot(normal, lightDir));
+    float nDotView = max(0.05, dot(normal, viewDir));
+    float nDotHalf = Clamp01(dot(normal, halfDir));
+    float alpha = roughness * roughness;
+    float alphaSquared = alpha * alpha;
+    float distribution = alphaSquared / (PI * Square(nDotHalf * nDotHalf * (alphaSquared - 1.0) + 1.0));
+    float visibility =
+        0.5
+        / (nDotLight * sqrt(nDotView * nDotView * (1.0 - alphaSquared) + alphaSquared)
+           + nDotView * sqrt(nDotLight * nDotLight * (1.0 - alphaSquared) + alphaSquared) + 0.000001);
+    return nDotLight * Fresnel(dot(viewDir, halfDir), f0) * visibility * distribution;
 }
-float panel(float2 p, float2 s, float w) {
-    float2 c = abs(p) - s;
-    return 1. - smoothstep(-w, w, max(c.x, c.y));
+
+float Panel(float2 position, float2 halfSize, float softness) {
+    float2 edge = abs(position) - halfSize;
+    return 1.0 - smoothstep(-softness, softness, max(edge.x, edge.y));
 }
-float3 studio(float3 d) {
-    float y = d.y;
-    float3 c = lerp(float3(.034, .016, .009), float3(.265, .189, .122), smoothstep(.04, .75, y));
-    c += float3(.11, .135, .16) * smoothstep(.24, .73, d.z);
-    float x = max(.05, -d.x);
-    float2 uv = d.zy / x;
+
+float3 Studio(float3 direction) {
+    float y = direction.y;
+    float3 color = lerp(float3(0.034, 0.016, 0.009), float3(0.265, 0.189, 0.122), smoothstep(0.04, 0.75, y));
+    color += float3(0.11, 0.135, 0.16) * smoothstep(0.24, 0.73, direction.z);
+    float x = max(0.05, -direction.x);
+    float2 uv = direction.zy / x;
     // Daylight panes, black flags and the linen bounce card.
-    if (d.x < 0.) {
-        float2 cc = uv - float2(-.38, .71);
-        float2 bars = abs(frac((cc + float2(.7, .595)) / float2(.465, .59)) - .5) * 2.;
-        float frame = .36 + .64 * (1. - smoothstep(.90, .995, max(bars.x, bars.y)));
-        c += float3(4.2, 4.5, 4.9) * panel(cc, float2(.7, .595), .023) * frame;
-        c += float3(5.5, 5.6, 5.9) * panel(uv - float2(.76, .57), float2(.08, .42), .018);
+    if (direction.x < 0.0) {
+        float2 paneCenter = uv - float2(-0.38, 0.71);
+        float2 bars = abs(frac((paneCenter + float2(0.7, 0.595)) / float2(0.465, 0.59)) - 0.5) * 2.0;
+        float frame = 0.36 + 0.64 * (1.0 - smoothstep(0.90, 0.995, max(bars.x, bars.y)));
+        color += float3(4.2, 4.5, 4.9) * Panel(paneCenter, float2(0.7, 0.595), 0.023) * frame;
+        color += float3(5.5, 5.6, 5.9) * Panel(uv - float2(0.76, 0.57), float2(0.08, 0.42), 0.018);
     }
-    if (d.x > 0.) {
-        float2 u = d.zy / d.x;
-        c += float3(.95, .81, .68) * panel(u - float2(.96, .57), float2(.54, .48), .075);
-        c += float3(5.2, 3.55, 2.1) * panel(u - float2(-.92, .61), float2(.14, .5), .055);
-        c += float3(.66, .65, .61) * panel(u - float2(-.39, .94), float2(.18, .65), .14);
+    if (direction.x > 0.0) {
+        float2 u = direction.zy / direction.x;
+        color += float3(0.95, 0.81, 0.68) * Panel(u - float2(0.96, 0.57), float2(0.54, 0.48), 0.075);
+        color += float3(5.2, 3.55, 2.1) * Panel(u - float2(-0.92, 0.61), float2(0.14, 0.5), 0.055);
+        color += float3(0.66, 0.65, 0.61) * Panel(u - float2(-0.39, 0.94), float2(0.18, 0.65), 0.14);
     }
-    if (y > 0.) {
-        float2 t = d.xz / y;
-        c += float3(.7, .77, .91) * panel(t - float2(-.21, .02), float2(.42, .64), .08);
-        c += float3(2.5, 1.55, .83) * panel(t - float2(.4, -1.38), float2(1.34, .14), .07);
+    if (y > 0.0) {
+        float2 t = direction.xz / y;
+        color += float3(0.7, 0.77, 0.91) * Panel(t - float2(-0.21, 0.02), float2(0.42, 0.64), 0.08);
+        color += float3(2.5, 1.55, 0.83) * Panel(t - float2(0.4, -1.38), float2(1.34, 0.14), 0.07);
     }
-    if (d.z > 0.) {
-        float2 t = d.xy / d.z;
-        c += float3(.44, .44, .4) * panel(t - float2(-.04, .35), float2(.83, .41), .05);
-        c -= (.35).xxx * panel(t - float2(.02, .35), float2(.187, .29), .03);
+    if (direction.z > 0.0) {
+        float2 t = direction.xy / direction.z;
+        color += float3(0.44, 0.44, 0.4) * Panel(t - float2(-0.04, 0.35), float2(0.83, 0.41), 0.05);
+        color -= (0.35).xxx * Panel(t - float2(0.02, 0.35), float2(0.187, 0.29), 0.03);
     }
-    return max((.006).xxx, c);
+    return max((0.006).xxx, color);
 }
 
-float3 reflection(float3 d, float rough) {
-    return cube(room, d, max(0., log2(1. + rough * rough * 165.))).rgb;
-}
-float3 glossy(float3 n, float3 v, float r, float f0, float vis) {
-    float3 R = reflect(-v, n);
-    float3 e = reflection(R, r);
-    float F = fres(dot(n, v), f0);
-    float3 g = e * F * (1. - r * .48);
-    g += float3(1.15, 1.13, 1.1) * brdf(n, v, key, sqrt(.055 + r * r), f0) * vis;
-    g += float3(.58, .35, .14) * brdf(n, v, rim, sqrt(.026 + r * r), f0);
-    return g;
-}
-float2 axes(float3 d, float3 a) {
-    return float2(dot(d.xz, a.xz), dot(d.xz, float2(-a.z, a.x)));
-}
-float spoonOcclusion(float3 p) {
-    float3 delta = p - bowlPos;
-    float2 d = axes(delta, handleAxis);
-    float h = max(0., -delta.y);
-    float s = exp(-len2(d / float2(.63 + h * .18, .43 + h * .18)) * 1.6) / (1. + 3. * h * h);
-    float t = exp(-sq(d.y / (.117 + h * .15))) * smoothstep(.26, .8, d.x) * (1. - smoothstep(3.6, 4.4, d.x)) /
-              (1. + 7. * h * h);
-    return sat((s + t) * smoothstep(-.5, .03, -delta.y));
+float3 RoomReflection(float3 direction, float roughness) {
+    return SampleCubeAtlas(roomAtlas, direction, max(0.0, log2(1.0 + roughness * roughness * 165.0))).rgb;
 }
 
-float4 FoodPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P, R0 = input.R0;
-    float2 tex = input.tex;
-    float2 F = tex;
+float3 Glossy(float3 normal, float3 viewDir, float roughness, float f0, float visibility) {
+    float3 reflectionDir = reflect(-viewDir, normal);
+    float3 environment = RoomReflection(reflectionDir, roughness);
+    float reflectance = Fresnel(dot(normal, viewDir), f0);
+    float3 specular = environment * reflectance * (1.0 - roughness * 0.48);
+    specular += float3(1.15, 1.13, 1.1)
+                * SpecularBRDF(normal, viewDir, keyLight, sqrt(0.055 + roughness * roughness), f0) * visibility;
+    specular +=
+        float3(0.58, 0.35, 0.14) * SpecularBRDF(normal, viewDir, rimLight, sqrt(0.026 + roughness * roughness), f0);
+    return specular;
+}
+
+float2 ProjectToAxes(float3 offset, float3 axis) {
+    return float2(dot(offset.xz, axis.xz), dot(offset.xz, float2(-axis.z, axis.x)));
+}
+
+float SpoonOcclusion(float3 worldPos) {
+    float3 delta = worldPos - bowlPosition;
+    float2 offset = ProjectToAxes(delta, handleAxis);
+    float height = max(0.0, -delta.y);
+    float bowl = exp(-LengthSquared(offset / float2(0.63 + height * 0.18, 0.43 + height * 0.18)) * 1.6)
+                 / (1.0 + 3.0 * height * height);
+    float handle = exp(-Square(offset.y / (0.117 + height * 0.15))) * smoothstep(0.26, 0.8, offset.x)
+                   * (1.0 - smoothstep(3.6, 4.4, offset.x)) / (1.0 + 7.0 * height * height);
+    return Clamp01((bowl + handle) * smoothstep(-0.5, 0.03, -delta.y));
+}
+
+// Pudding and scooped bite. World coordinates track contact; local coordinates keep the glaze on the mesh.
+float PuddingContactOcclusion(float3 worldPos, float localHeight) {
+    float occlusion = 1.0 - 0.39 * SpoonOcclusion(worldPos);
+    if (hasGarnish == 0) {
+        return occlusion;
+    }
+    float skinAO = exp(-LengthSquared((worldPos - garnishPosition) / float3(0.40, 0.30, 0.32)) * 0.8);
+    occlusion *= 1.0 - skinAO * 0.72;
+    float2 berryOffset = worldPos.xz - garnishPosition.xz;
+    float nearBerry = max(exp(-LengthSquared((berryOffset - float2(0.189, 0.051)) / float2(0.195, 0.162))),
+                          exp(-LengthSquared((berryOffset + float2(0.204, -0.039)) / float2(0.217, 0.177))));
+    occlusion *= 1.0 - 0.67 * nearBerry * smoothstep(1.41, 1.54, localHeight);
+    return occlusion;
+}
+
+struct CustardDetail {
+    float marbling;
+    float micro;
+    float spots;
+    float pores;
+};
+
+CustardDetail SampleCustardDetail(float3 localPos, float glazeMask) {
+    CustardDetail detail;
+    detail.marbling = FractalNoise(localPos * float3(6, 2.5, 6));
+    detail.micro = Noise(localPos * 122.0);
+    detail.spots = Pits(localPos, 28.0, 0.187, 0.772) * (1.0 - glazeMask);
+    detail.pores = Pits(localPos, 15.36, 0.217, 0.796) * (1.0 - glazeMask);
+    return detail;
+}
+
+float3 CustardTint(float3 localPos, float freshCut, CustardDetail detail) {
+    float3 tint = lerp(float3(1.0, 0.743, 0.377), float3(1.0, 0.807, 0.449), freshCut);
+    tint *= 1.0 + (detail.marbling - 0.48) * 0.087 + (detail.micro - 0.5) * 0.03;
+    tint *= 1.0 - detail.spots * 0.39 - detail.pores * 0.31;
+    float fleck = Pits(localPos + 5.0, 27.0, 0.212, 0.839) + Pits(localPos - 7.0, 46.6, 0.201, 0.806);
+    tint *= 1.0 - float3(0.32, 0.47, 0.58) * fleck * (0.55 + 0.28 * smoothstep(1.03, 1.52, localPos.y));
+    return tint;
+}
+
+float3 GlazeTransmittance(float3 localPos, float angle, float marbling, float caramelDistance) {
+    float y = localPos.y;
+    float opticalDepth = lerp(1.62, 0.637, smoothstep(0.022, 0.25, 1.6 - y));
+    opticalDepth +=
+        0.45 * (marbling - 0.5) + 0.092 * sin(13.0 * angle) * smoothstep(0.84, 1.38, length(localPos.xz));
+    opticalDepth *= 0.69 + 0.31 * smoothstep(0.006, 0.042, abs(caramelDistance));
+    opticalDepth += 0.092 * smoothstep(-1.0, 1.0, localPos.z) + 0.076 * sin(localPos.x * 4.0 + localPos.z * 2.0);
+    opticalDepth *= 1.0 - 0.124 * smoothstep(1.1, 1.48, length(localPos.xz));
+    float glassPool = Noise(localPos * 12.0);
+    opticalDepth += 0.02 * glassPool;
+    opticalDepth *= 1.0 - 0.24 * smoothstep(0.023, 0.05, caramelDistance);
+    return exp(-float3(0.988, 2.519, 6.31) * opticalDepth);
+}
+
+float4 PuddingPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
+    float3 worldPos = input.worldPos;
+    float3 localPos = input.materialPos;
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - worldPos);
     float3 scatter = input.color;
-    float3 n = normalize(front ? input.N : -input.N), v = normalize(cameraPosition - P), p = R0;
-    float a = atan2(p.x, p.z), y = p.y;
-    float depth = F.y;
-    float fresh = smoothstep(.003, .041, depth);
-    float sugar = 1. - smoothstep(-.009, .008, F.x);
-    float caramel = sat(1. - smoothstep(-.072, .108, F.x));
-    float rimfilm = (1. - smoothstep(.015, .16, F.x)) * (1. - fresh);
-    float marbling = fbm(p * float3(6, 2.5, 6));
-    float micro = val(p * 122.);
-    float spots = pits(p, 28., .187, .772) * (1. - sugar);
-    float pore = pits(p, 15.36, .217, .796) * (1. - sugar);
-    float crag = val(p * 50.) * .0032 + val(p * 132.) * .0017 + val(p * 20.) * .008;
-    float height = fresh * crag + (.00065 * val(p * 36.) - .0081 * pore - .00341 * spots + .0015 * val(p * 11.)) *
-                                      (1. - sugar * .9);
-    n = perturb(P, n, height);
-    n = detail(n, p, 9., lerp(.044, .011, sugar) + fresh * .02);
-    n = detail(n, p, 73., lerp(.034, .005, sugar) + fresh * .09);
-    float rough = lerp(.17, .066, sugar) + .052 * (micro - .48) + fresh * .07;
-    float nl = sat(dot(n, key)), nr = sat(dot(n, rim)), nv = sat(dot(n, v));
-    float shade = shadowAt(input.clip.xy, P, n);
-    float occ = (1. - .39 * spoonOcclusion(P));
-    float skinAO = exp(-len2((P - fruit) / float3(.40, .30, .32)) * .8) * hasFruit;
-    occ *= 1. - skinAO * .72;
-    float2 fd = P.xz - fruit.xz;
-    float nearFruit = max(exp(-len2((fd - float2(.189, .051)) / float2(.195, .162))),
-                          exp(-len2((fd + float2(.204, -.039)) / float2(.217, .177))));
-    occ *= 1. - .67 * nearFruit * hasFruit * smoothstep(1.41, 1.54, y);
-    float ao = (.67 + .33 * smoothstep(.01, .29, y));
-    if (piece > .5) ao = lerp(.59, 1., smoothstep(-.50, -.17, y - pivot.y));
-    float cutAO = 1. - fresh * .35 * smoothstep(.047, .39, depth) * (1. - piece);
-    float3 tint = lerp(float3(1., .743, .377), float3(1., .807, .449), fresh);
-    tint *= 1. + (marbling - .48) * .087 + (micro - .5) * .03;
-    tint *= 1. - spots * .39 - pore * .31;
-    float fleck = pits(p + 5., 27., .212, .839) + pits(p - 7., 46.6, .201, .806);
-    tint *= 1. - float3(.32, .47, .58) * fleck * (.55 + .28 * smoothstep(1.03, 1.52, y));
+
+    // The volume mesh stores caramel distance and cut depth in the two UV channels.
+    float caramelDistance = input.uv.x;
+    float cutDepth = input.uv.y;
+    float angle = atan2(localPos.x, localPos.z);
+    float y = localPos.y;
+    float freshCut = smoothstep(0.003, 0.041, cutDepth);
+    float glazeMask = 1.0 - smoothstep(-0.009, 0.008, caramelDistance);
+    float caramelMask = Clamp01(1.0 - smoothstep(-0.072, 0.108, caramelDistance));
+    float rimFilm = (1.0 - smoothstep(0.015, 0.16, caramelDistance)) * (1.0 - freshCut);
+
+    // Pores and fresh-cut texture perturb the deformed normal.
+    CustardDetail detail = SampleCustardDetail(localPos, glazeMask);
+    float crag =
+        Noise(localPos * 50.0) * 0.0032 + Noise(localPos * 132.0) * 0.0017 + Noise(localPos * 20.0) * 0.008;
+    float height = freshCut * crag
+                   + (0.00065 * Noise(localPos * 36.0) - 0.0081 * detail.pores - 0.00341 * detail.spots
+                      + 0.0015 * Noise(localPos * 11.0))
+                         * (1.0 - glazeMask * 0.9);
+    normal = PerturbNormal(worldPos, normal, height);
+    normal = DetailNormal(normal, localPos, 9.0, lerp(0.044, 0.011, glazeMask) + freshCut * 0.02);
+    normal = DetailNormal(normal, localPos, 73.0, lerp(0.034, 0.005, glazeMask) + freshCut * 0.09);
+    float roughness = lerp(0.17, 0.066, glazeMask) + 0.052 * (detail.micro - 0.48) + freshCut * 0.07;
+
+    // Shadow, spoon and fruit contact, then self-occlusion at the cut.
+    float nDotKey = Clamp01(dot(normal, keyLight));
+    float nDotRim = Clamp01(dot(normal, rimLight));
+    float nDotView = Clamp01(dot(normal, viewDir));
+    float shade = ShadowAt(input.clip.xy, worldPos, normal);
+    float occlusion = PuddingContactOcclusion(worldPos, y);
+    float ambientOcclusion = 0.67 + 0.33 * smoothstep(0.01, 0.29, y);
+    float cutAO = 1.0;
+    if (isBite != 0) {
+        ambientOcclusion = lerp(0.59, 1.0, smoothstep(-0.50, -0.17, y - pivot.y));
+    } else {
+        cutAO = 1.0 - freshCut * 0.35 * smoothstep(0.047, 0.39, cutDepth);
+    }
+
     // Normalized finite-volume diffuse exitance, with the short-path
     // single-scatter lobe evaluated against the deformed normal.
-    float3 diffuse = scatter * float3(.95, 1.12, 1.27);
-    float3 soft = float3(.26, .239, .196) + float3(.087, .085, .079) * n.y;
-    float3 direct = float3(1.05, 1.081, 1.137) * nl * shade + float3(.63, .42, .223) * nr;
-    float3 bounce =
-        float3(.194, .115, .051) * exp(-y * 2.4) + float3(.31, .35, .41) * sat(dot(n, float3(-.7, .39, .62)));
-    float3 milk = tint * (diffuse * (.68 + .32 * shade) + .54 * (direct + soft + bounce)) * ao * cutAO;
-    milk += float3(.29, .201, .102) * pow(1. - nv, 2.) * smoothstep(.09, .75, y);
-    milk *= lerp((1.).xxx, float3(1., .73, .34), rimfilm * .84);
-    milk *= lerp(float3(.81, .49, .21), (1.).xxx, smoothstep(.03, .23, y));
-    float optical = lerp(1.62, .637, smoothstep(.022, .25, 1.6 - y));
-    optical += .45 * (marbling - .5) + .092 * sin(13. * a) * smoothstep(.84, 1.38, length(p.xz));
-    optical *= .69 + .31 * smoothstep(.006, .042, abs(F.x));
-    optical += .092 * smoothstep(-1., 1., p.z) + .076 * sin(p.x * 4. + p.z * 2.);
-    optical *= 1. - .124 * smoothstep(1.1, 1.48, length(p.xz));
-    float F0 = .037;
-    float glassPool = val(p * 12.);
-    optical += .02 * glassPool;
-    optical *= 1. - .24 * smoothstep(.023, .05, F.x);
-    float3 beer = exp(-float3(.988, 2.519, 6.31) * optical);
-    float3 caramelBase = (.46 + .32 * shade + .30 * nl + .24 * nr) * beer * float3(1.09, .91, .61);
-    caramelBase += float3(.008, .001, .0004);
-    caramelBase += float3(.132, .052, .008) * (1. - nv) * smoothstep(.04, .24, 1.6 - y);
-    caramelBase *= 1. + .024 * (micro - .5);
-    caramelBase *= 1. - .5 * smoothstep(.935, .984, val(p * 62.));
-    float casting = 1. - .64 * (1. - shade);
-    float3 c = lerp(milk, caramelBase * casting, lerp(caramel, sugar, .61)) * occ;
-    float3 R = reflect(-v, n);
-    float3 shine = glossy(n, v, rough, F0, shade);
-    if (R.y < -.02) {
-        float t = -(P.y - root.y) / R.y;
-        float2 at = P.xz - root.xz + R.xz * t;
-        float d = length(at);
-        float3 base = lerp(float3(.44, .12, .026), float3(.74, .65, .51), smoothstep(2.1, 2.4, d));
-        shine += base * (1. - smoothstep(3.15, 3.8, d)) * fres(nv, F0) * .76;
+    float3 tint = CustardTint(localPos, freshCut, detail);
+    float3 diffuse = scatter * float3(0.95, 1.12, 1.27);
+    float3 soft = float3(0.26, 0.239, 0.196) + float3(0.087, 0.085, 0.079) * normal.y;
+    float3 direct = float3(1.05, 1.081, 1.137) * nDotKey * shade + float3(0.63, 0.42, 0.223) * nDotRim;
+    float3 indirect = float3(0.194, 0.115, 0.051) * exp(-y * 2.4)
+                      + float3(0.31, 0.35, 0.41) * Clamp01(dot(normal, float3(-0.7, 0.39, 0.62)));
+    float3 puddingColor =
+        tint * (diffuse * (0.68 + 0.32 * shade) + 0.54 * (direct + soft + indirect)) * ambientOcclusion * cutAO;
+    puddingColor += float3(0.29, 0.201, 0.102) * pow(1.0 - nDotView, 2.0) * smoothstep(0.09, 0.75, y);
+    puddingColor *= lerp((1.0).xxx, float3(1.0, 0.73, 0.34), rimFilm * 0.84);
+    puddingColor *= lerp(float3(0.81, 0.49, 0.21), (1.0).xxx, smoothstep(0.03, 0.23, y));
+
+    // Caramel absorption varies with the thickness of the glaze.
+    float3 transmittance = GlazeTransmittance(localPos, angle, detail.marbling, caramelDistance);
+    float3 caramelBase =
+        (0.46 + 0.32 * shade + 0.30 * nDotKey + 0.24 * nDotRim) * transmittance * float3(1.09, 0.91, 0.61);
+    caramelBase += float3(0.008, 0.001, 0.0004);
+    caramelBase += float3(0.132, 0.052, 0.008) * (1.0 - nDotView) * smoothstep(0.04, 0.24, 1.6 - y);
+    caramelBase *= 1.0 + 0.024 * (detail.micro - 0.5);
+    caramelBase *= 1.0 - 0.5 * smoothstep(0.935, 0.984, Noise(localPos * 62.0));
+    float shadowFactor = 1.0 - 0.64 * (1.0 - shade);
+    float3 color = lerp(puddingColor, caramelBase * shadowFactor, lerp(caramelMask, glazeMask, 0.61)) * occlusion;
+
+    // Reflections from the studio, plate and fruit.
+    float baseReflectance = 0.037;
+    float3 reflectionDir = reflect(-viewDir, normal);
+    float3 specular = Glossy(normal, viewDir, roughness, baseReflectance, shade);
+    if (reflectionDir.y < -0.02) {
+        float distanceToTray = -(worldPos.y - trayPosition.y) / reflectionDir.y;
+        float2 trayHit = worldPos.xz - trayPosition.xz + reflectionDir.xz * distanceToTray;
+        float trayRadius = length(trayHit);
+        float3 trayColor =
+            lerp(float3(0.44, 0.12, 0.026), float3(0.74, 0.65, 0.51), smoothstep(2.1, 2.4, trayRadius));
+        specular +=
+            trayColor * (1.0 - smoothstep(3.15, 3.8, trayRadius)) * Fresnel(nDotView, baseReflectance) * 0.76;
     }
-    float3 fp = fruit - P;
-    float fdist = length(fp - R * max(.0, dot(fp, R)));
-    shine += boxLights(P, R, .054 + rough * .67) * fres(nv, .044) * (.59 + .41 * shade);
-    float thickSpot = smoothstep(.06, .13, 1.6 - y) * sugar;
-    float3 caustic = float3(.27, .11, .019) * pow(sat(dot(-n, key)), 2.) * thickSpot;
-    c += caustic * (1. - smoothstep(.18, .57, 1.6 - y));
-    shine *= 1. - .79 * (1. - smoothstep(.05, .38, fdist)) * hasFruit;
-    shine += float3(.24, .009, .003) * exp(-fdist * fdist * 12.) * hasFruit * fres(nv, F0);
-    c = c * (1. - .68 * fres(nv, F0)) + shine * (.95 + .41 * sugar) * (.58 + .42 * occ);
-    return surface(c, eyeDepth(input.P));
+    float3 toGarnish = garnishPosition - worldPos;
+    float garnishDistance = length(toGarnish - reflectionDir * max(0.0, dot(toGarnish, reflectionDir)));
+    specular += BoxLights(worldPos, reflectionDir, 0.054 + roughness * 0.67) * Fresnel(nDotView, 0.044)
+                * (0.59 + 0.41 * shade);
+
+    // Combine the transmitted caustic with the specular layer.
+    float thickSpot = smoothstep(0.06, 0.13, 1.6 - y) * glazeMask;
+    float3 caustic = float3(0.27, 0.11, 0.019) * pow(Clamp01(dot(-normal, keyLight)), 2.0) * thickSpot;
+    color += caustic * (1.0 - smoothstep(0.18, 0.57, 1.6 - y));
+    if (hasGarnish != 0) {
+        specular *= 1.0 - 0.79 * (1.0 - smoothstep(0.05, 0.38, garnishDistance));
+        specular += float3(0.24, 0.009, 0.003) * exp(-garnishDistance * garnishDistance * 12.0)
+                    * Fresnel(nDotView, baseReflectance);
+    }
+    color = color * (1.0 - 0.68 * Fresnel(nDotView, baseReflectance))
+            + specular * (0.95 + 0.41 * glazeMask) * (0.58 + 0.42 * occlusion);
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
-float3 bounce(float3 P, float3 n, float3 v, float rough) {
-    float3 d = reflect(-v, n);
-    float3 sky = reflection(d, rough);
-    if (d.y < -.04) return sky;
-    float3 diff = d - reflect(-v, up);
-    float3 a = P + float3(diff.x, -P.y + root.y, diff.z) * float3(1.34, 0., 1.34);
-    float4 m = mul(mirrorMatrix, float4(a, 1.));
-    float2 st = m.xy / m.w * float2(.5, -.5) + .5;
-    float4 b = reflected.SampleLevel(linearSampler, st, rough * 10. + .15);
-    float inside = 1. - smoothstep(.44, .5, max(abs(st.x - .5), abs(st.y - .5)));
-    return lerp(sky, b.rgb + sky * (1. - b.a), inside);
+// Tableware: the pool and porcelain both reflect the main scene.
+float3 PlanarReflection(float3 worldPos, float3 normal, float3 viewDir, float roughness) {
+    float3 reflectionDir = reflect(-viewDir, normal);
+    float3 sky = RoomReflection(reflectionDir, roughness);
+    if (reflectionDir.y < -0.04) {
+        return sky;
+    }
+    float3 deviation = reflectionDir - reflect(-viewDir, worldUp);
+    float3 reflectedPos =
+        worldPos + float3(deviation.x, -worldPos.y + trayPosition.y, deviation.z) * float3(1.34, 0.0, 1.34);
+    float4 mirrorClip = mul(mirrorMatrix, float4(reflectedPos, 1.0));
+    float2 mirrorUV = mirrorClip.xy / mirrorClip.w * float2(0.5, -0.5) + 0.5;
+    float4 mirrorSample = mirrorTexture.SampleLevel(linearSampler, mirrorUV, roughness * 10.0 + 0.15);
+    float inside = 1.0 - smoothstep(0.44, 0.5, max(abs(mirrorUV.x - 0.5), abs(mirrorUV.y - 0.5)));
+    return lerp(sky, mirrorSample.rgb + sky * (1.0 - mirrorSample.a), inside);
 }
-float4 ChinaPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P, R0 = input.R0;
-    float2 tex = input.tex;
-    float3 n = normalize(front ? input.N : -input.N), v = normalize(cameraPosition - P);
-    float r = length(R0.xz), a = atan2(R0.x, R0.z);
-    float m = val(R0 * 105.);
-    float shade = shadowAt(input.clip.xy, P, n), h = sat(dot(n, key));
-    float occ = 1. - .71 * spoonOcclusion(P);
-    float rd = r - .074 * cos(a * 14.) + .017 * cos(a * 28.);
-    float contact = 1. - .77 * exp(-max(0., rd - 1.55) * 3.1);
-    float base = shade * .62 + .38;
-    float closeToBowl = exp(-len2(axes(P - bowlPos, handleAxis) / float2(.378, .304)) * 1.14) *
-                        exp(-sq(max(0., bowlPos.y - P.y) * 5.86));
-    occ *= 1. - closeToBowl * .62;
-    float castShadow = exp(-sq((R0.x - 1.96) * 1.28) - sq((R0.z - .89) * .68));
-    float3 c;
-#ifdef POOL
-    float edge = tex.x;
-    float damp = smoothstep(.0, .4, edge);
-    float t = damp * (sin(a * 4. + r * 18. - now * 11.) + sin(r * 22. - now * 16. + a * 2.)) * .006 * ripple;
-    float meniscus = exp(-max(0., rd - 1.604) * 13.);
-    n = perturb(P, n,
-                t + .037 * meniscus + val(R0 * 13.) * .00026 + .0012 * val(R0 * 3.) + .011 * exp(-edge * 21.));
-    float fr = fres(dot(n, v), .042);
-    float thick = .93 + .25 * smoothstep(2.19, 1.62, rd) + .047 * cos(5. * a) + .049 * sin(a * 4. + 1.);
-    thick *= .37 + .64 * smoothstep(.002, .16, edge);
-    thick += .035 * sin(a * 4.) + .03 * cos(a * 9.) + .045 * val(R0 * 6.);
-    float3 absorb = exp(-float3(.765, 1.984, 4.52) * thick * 1.425);
-    c = float3(1.21, .978, .7) * absorb * base * contact * occ * (1. - .295 * castShadow);
-    c += float3(.13, .055, .01) * exp(-sq((edge - .027) * 40.)) * base;
-    c *= 1. - .47 * meniscus;
-    c += float3(.077, .015, .003) * exp(-sq((rd - 1.927) * 5.));
-    c *= 1. - .59 * (1. - smoothstep(.0, .011, edge));
-    c += float3(.04, .02, .002) * exp(-sq((edge - .09) * 14.));
-    c = c * (1. - fr) + bounce(P, n, v, .082) * fr * 1.35;
-    c += boxLights(P, reflect(-v, n), .15) * fr * .69;
-    c += brdf(n, v, key, .15, .035) * shade * float3(1.2, 1.17, 1.08) +
-         brdf(n, v, rim, .188, .037) * float3(.85, .53, .28);
-#else
-    n = detail(n, R0, 15., .012);
-    float nv = sat(dot(n, v));
-    float3 dye = float3(1., .958, .89);
-    float sunlight = h * 1.235 * shade;
-    float fill = .22 * sat(dot(n, rim));
-    float3 white = dye * (float3(.234, .226, .21) + float3(.135, .132, .115) * n.y +
-                          sunlight * float3(.85, .885, .915) + fill * float3(1., .93, .82));
-    white += float3(.21, .078, .012) * exp(-max(r - 2.1, 0.) * 4.);
-    white *= .97 + .04 * m;
-    white *= lerp(.53, 1., smoothstep(-.18, .2, n.y));
-    white *= 1. - .25 * exp(-sq((r - 2.06) * 2.14));
-    white *= 1. - .23 * exp(-sq((r - 2.65) * 3.7));
-    white *= .96 + .17 * cos(a * 2. - 1.45);
-    white *= .95 + .097 * sin(a * 5. + .5) * smoothstep(2.56, 3.55, r);
-    white += float3(.38, .37, .365) * exp(-sq((a + .91) * 6.7) - sq((r - 2.87) * 8.1)) * shade;
-    float3 R = reflect(-v, n);
-    float f = fres(nv, .049);
-    c = white * occ * contact * (1. - f * .85) * (1. - castShadow * .42);
-    c += bounce(P, n, v, .182) * f * .88;
-    c += boxLights(P, R, .32) * f * .45;
-    c += 1.36 * float3(1., .95, .87) * brdf(n, v, key, .207, .043) * shade;
-    c += float3(.88, .62, .35) * brdf(n, v, rim, .22, .049);
-    float edge = 1. - smoothstep(.010, .016, abs(r - 3.598));
-    float g = max(edge, .96 * (1. - smoothstep(.004, .009, abs(r - 3.492))));
-    g *= smoothstep(.175, .208, R0.y);
-    float3 gilt = float3(1., .56, .192) * (.105 + reflection(R, .205) * .66 + .39 * brdf(n, v, key, .27, .73) +
-                                           .32 * brdf(n, v, rim, .29, .62));
-    c = lerp(c, gilt, g);
-#endif
-    return surface(c, eyeDepth(input.P));
+
+// The plate and caramel pool share contact shadows, but have different surface normals and reflections.
+struct TableLighting {
+    float shadow;
+    float nDotKey;
+    float occlusion;
+    float flutedRadius;
+    float contact;
+    float poolLight;
+    float castShadow;
+};
+
+TableLighting EvaluateTableLighting(Pixel input, float3 normal, float radius, float angle) {
+    float3 worldPos = input.worldPos;
+    float3 localPos = input.materialPos;
+    TableLighting lighting;
+    lighting.shadow = ShadowAt(input.clip.xy, worldPos, normal);
+    lighting.nDotKey = Clamp01(dot(normal, keyLight));
+    lighting.occlusion = 1.0 - 0.71 * SpoonOcclusion(worldPos);
+    lighting.flutedRadius = radius - 0.074 * cos(angle * 14.0) + 0.017 * cos(angle * 28.0);
+    lighting.contact = 1.0 - 0.77 * exp(-max(0.0, lighting.flutedRadius - 1.55) * 3.1);
+    lighting.poolLight = lighting.shadow * 0.62 + 0.38;
+    float closeToBowl =
+        exp(-LengthSquared(ProjectToAxes(worldPos - bowlPosition, handleAxis) / float2(0.378, 0.304)) * 1.14)
+        * exp(-Square(max(0.0, bowlPosition.y - worldPos.y) * 5.86));
+    lighting.occlusion *= 1.0 - closeToBowl * 0.62;
+    lighting.castShadow = exp(-Square((localPos.x - 1.96) * 1.28) - Square((localPos.z - 0.89) * 0.68));
+    return lighting;
+}
+
+float4 CaramelPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
+    float3 worldPos = input.worldPos;
+    float3 localPos = input.materialPos;
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - worldPos);
+    float radius = length(localPos.xz);
+    float angle = atan2(localPos.x, localPos.z);
+    TableLighting lighting = EvaluateTableLighting(input, normal, radius, angle);
+
+    float edge = input.uv.x;
+    float damp = smoothstep(0.0, 0.4, edge);
+    float rippleHeight =
+        damp * (sin(angle * 4.0 + radius * 18.0 - now * 11.0) + sin(radius * 22.0 - now * 16.0 + angle * 2.0))
+        * 0.006 * ripple;
+    float meniscus = exp(-max(0.0, lighting.flutedRadius - 1.604) * 13.0);
+    normal = PerturbNormal(worldPos, normal,
+                           rippleHeight + 0.037 * meniscus + Noise(localPos * 13.0) * 0.00026
+                               + 0.0012 * Noise(localPos * 3.0) + 0.011 * exp(-edge * 21.0));
+    float reflectance = Fresnel(dot(normal, viewDir), 0.042);
+    float thickness = 0.93 + 0.25 * smoothstep(2.19, 1.62, lighting.flutedRadius) + 0.047 * cos(5.0 * angle)
+                      + 0.049 * sin(angle * 4.0 + 1.0);
+    thickness *= 0.37 + 0.64 * smoothstep(0.002, 0.16, edge);
+    thickness += 0.035 * sin(angle * 4.0) + 0.03 * cos(angle * 9.0) + 0.045 * Noise(localPos * 6.0);
+    float3 transmittance = exp(-float3(0.765, 1.984, 4.52) * thickness * 1.425);
+
+    float3 color = float3(1.21, 0.978, 0.7) * transmittance * lighting.poolLight * lighting.contact
+                   * lighting.occlusion * (1.0 - 0.295 * lighting.castShadow);
+    color += float3(0.13, 0.055, 0.01) * exp(-Square((edge - 0.027) * 40.0)) * lighting.poolLight;
+    color *= 1.0 - 0.47 * meniscus;
+    color += float3(0.077, 0.015, 0.003) * exp(-Square((lighting.flutedRadius - 1.927) * 5.0));
+    color *= 1.0 - 0.59 * (1.0 - smoothstep(0.0, 0.011, edge));
+    color += float3(0.04, 0.02, 0.002) * exp(-Square((edge - 0.09) * 14.0));
+
+    color = color * (1.0 - reflectance) + PlanarReflection(worldPos, normal, viewDir, 0.082) * reflectance * 1.35;
+    color += BoxLights(worldPos, reflect(-viewDir, normal), 0.15) * reflectance * 0.69;
+    color += SpecularBRDF(normal, viewDir, keyLight, 0.15, 0.035) * lighting.shadow * float3(1.2, 1.17, 1.08)
+             + SpecularBRDF(normal, viewDir, rimLight, 0.188, 0.037) * float3(0.85, 0.53, 0.28);
+    return SurfaceColor(color, EyeDepth(worldPos));
+}
+
+float4 PorcelainPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
+    float3 worldPos = input.worldPos;
+    float3 localPos = input.materialPos;
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - worldPos);
+    float radius = length(localPos.xz);
+    float angle = atan2(localPos.x, localPos.z);
+    float grain = Noise(localPos * 105.0);
+    TableLighting lighting = EvaluateTableLighting(input, normal, radius, angle);
+
+    normal = DetailNormal(normal, localPos, 15.0, 0.012);
+    float nDotView = Clamp01(dot(normal, viewDir));
+    float3 dye = float3(1.0, 0.958, 0.89);
+    float sunlight = lighting.nDotKey * 1.235 * lighting.shadow;
+    float fill = 0.22 * Clamp01(dot(normal, rimLight));
+    float3 white = dye
+                   * (float3(0.234, 0.226, 0.21) + float3(0.135, 0.132, 0.115) * normal.y
+                      + sunlight * float3(0.85, 0.885, 0.915) + fill * float3(1.0, 0.93, 0.82));
+    white += float3(0.21, 0.078, 0.012) * exp(-max(radius - 2.1, 0.0) * 4.0);
+    white *= 0.97 + 0.04 * grain;
+    white *= lerp(0.53, 1.0, smoothstep(-0.18, 0.2, normal.y));
+    white *= 1.0 - 0.25 * exp(-Square((radius - 2.06) * 2.14));
+    white *= 1.0 - 0.23 * exp(-Square((radius - 2.65) * 3.7));
+    white *= 0.96 + 0.17 * cos(angle * 2.0 - 1.45);
+    white *= 0.95 + 0.097 * sin(angle * 5.0 + 0.5) * smoothstep(2.56, 3.55, radius);
+    white += float3(0.38, 0.37, 0.365) * exp(-Square((angle + 0.91) * 6.7) - Square((radius - 2.87) * 8.1))
+             * lighting.shadow;
+
+    float3 reflectionDir = reflect(-viewDir, normal);
+    float reflectance = Fresnel(nDotView, 0.049);
+    float3 color = white * lighting.occlusion * lighting.contact * (1.0 - reflectance * 0.85)
+                   * (1.0 - lighting.castShadow * 0.42);
+    color += PlanarReflection(worldPos, normal, viewDir, 0.182) * reflectance * 0.88;
+    color += BoxLights(worldPos, reflectionDir, 0.32) * reflectance * 0.45;
+    color +=
+        1.36 * float3(1.0, 0.95, 0.87) * SpecularBRDF(normal, viewDir, keyLight, 0.207, 0.043) * lighting.shadow;
+    color += float3(0.88, 0.62, 0.35) * SpecularBRDF(normal, viewDir, rimLight, 0.22, 0.049);
+
+    // Two narrow bands of gold around the lip.
+    float edge = 1.0 - smoothstep(0.010, 0.016, abs(radius - 3.598));
+    float goldMask = max(edge, 0.96 * (1.0 - smoothstep(0.004, 0.009, abs(radius - 3.492))));
+    goldMask *= smoothstep(0.175, 0.208, localPos.y);
+    float3 gilt = float3(1.0, 0.56, 0.192)
+                  * (0.105 + RoomReflection(reflectionDir, 0.205) * 0.66
+                     + 0.39 * SpecularBRDF(normal, viewDir, keyLight, 0.27, 0.73)
+                     + 0.32 * SpecularBRDF(normal, viewDir, rimLight, 0.29, 0.62));
+    color = lerp(color, gilt, goldMask);
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
 float4 SilverPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P, R0 = input.R0;
-    float3 v = normalize(cameraPosition - P), n = normalize(front ? input.N : -input.N);
-    n = detail(n, R0 * float3(.3, 1., 1.), 228., .020);
-    n = detail(n, R0, 19., .007);
-    float3 r = reflect(-v, n);
-    float x = R0.x;
-    float scratches = val(R0 * float3(3., 140., 360.));
-    float rough = .104 + .048 * scratches + .036 * smoothstep(.6, 1.3, x);
-    float3 refl = cube(silverRoom, r, log2(1. + rough * rough * 116.)).rgb;
-    float f = fres(dot(n, v), .94);
-    float3 c = (refl * f + .018) * float3(.848, .95, 1.102);
-    c += f * boxLights(P, r, .21) * .79;
-    c += brdf(n, v, key, .176, .93) * float3(.4, .398, .385);
-    c += brdf(n, v, rim, .21, .94) * float3(.25, .18, .109);
-    c *= .92 + .08 * scratches;
-    c *= 1. - .20 * smoothstep(.31, .76, x);
-    return surface(c, eyeDepth(input.P));
+    float3 worldPos = input.worldPos;
+    float3 localPos = input.materialPos;
+    float3 viewDir = normalize(cameraPosition - worldPos);
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    normal = DetailNormal(normal, localPos * float3(0.3, 1.0, 1.0), 228.0, 0.020);
+    normal = DetailNormal(normal, localPos, 19.0, 0.007);
+    float3 reflectionDir = reflect(-viewDir, normal);
+    float scratches = Noise(localPos * float3(3.0, 140.0, 360.0));
+    float roughness = 0.104 + 0.048 * scratches + 0.036 * smoothstep(0.6, 1.3, localPos.x);
+    float3 environment = SampleCubeAtlas(spoonAtlas, reflectionDir, log2(1.0 + roughness * roughness * 116.0)).rgb;
+    float reflectance = Fresnel(dot(normal, viewDir), 0.94);
+    float3 color = (environment * reflectance + 0.018) * float3(0.848, 0.95, 1.102);
+    color += reflectance * BoxLights(worldPos, reflectionDir, 0.21) * 0.79;
+    color += SpecularBRDF(normal, viewDir, keyLight, 0.176, 0.93) * float3(0.4, 0.398, 0.385);
+    color += SpecularBRDF(normal, viewDir, rimLight, 0.21, 0.94) * float3(0.25, 0.18, 0.109);
+    color *= 0.92 + 0.08 * scratches;
+    color *= 1.0 - 0.20 * smoothstep(0.31, 0.76, localPos.x);
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
-float4 FruitPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P, R0 = input.R0;
-    float2 tex = input.tex;
-    float3 berryColor = input.color;
-    float3 n = normalize(front ? input.N : -input.N), v = normalize(cameraPosition - P);
-    float shade = shadowAt(input.clip.xy, P, n);
-    float m = val(R0 * 82.);
-    float w = fbm(R0 * 5.);
-    n = detail(n, R0, 22., .054);
-    float3 c;
-    if (type < .5) {
-        float nl = sat(dot(n, key)), nv = sat(dot(n, v)), nr = sat(dot(n, rim));
-        float red = .34 + .21 * w + 1.13 * nl * shade + .4 * nr + .13 * pow(1. - nv, 1.6);
-        float3 base = berryColor * red * (.71 + .41 * w + .13 * m);
-        c = base * (.41 + .59 * smoothstep(-1., .38, n.y));
-        c += float3(.41, .026, .004) * pow(1. - nv, 2.6) * (.4 + .6 * nl);
-        c += glossy(n, v, .217 + .11 * w, .034, shade);
-        c *= .46 + .54 * shade;
-    } else if (type < 1.5) {
-        float vx = abs(tex.x), u = tex.y;
-        float distanceLine = abs(frac((u - .22 * vx + .074 * vx * vx) * 8.5) - .5);
-        float veins = 1. - smoothstep(.002, .052, distanceLine);
-        float smaller = 1. - smoothstep(.015, .06, abs(frac(u * 48. - vx * 6. + val(R0 * 85.) * .55) - .5));
-        float ridge = (1. - smoothstep(.007, .055, vx)) * (1. - u);
-        float veinsMask = .75 * veins * (1. - vx) + ridge;
-        float flecks = val(R0 * 162.);
-        n = perturb(P, n, .0025 * veinsMask + .001 * flecks + .001 * smaller);
-        float3 leaf = lerp(float3(.014, .086, .006), float3(.127, .321, .020),
-                           sat(.44 * w + .38 * flecks + .54 * veinsMask + .08 * smaller));
-        c = leaf * (.37 + .72 * sat(dot(key, n)) + .76 * sat(-dot(key, n)) + .36 * sat(dot(rim, n))) *
-            (.55 + .45 * shade);
-        c += float3(.114, .12, .037) * veinsMask * shade + .42 * glossy(n, v, .45, .034, shade);
-    } else if (type < 2.5) {
-        c = float3(.054, .019, .005) * (.6 + .54 * w) * (.3 + sat(dot(n, key)));
-    } else if (type < 3.5) {
-        c = float3(.925, .933, .86) * (.38 + .91 * sat(dot(n, key)) * shade) + glossy(n, v, .243, .049, shade);
-    } else {
-        c = float3(1., .59, .13) * (.14 + glossy(n, v, .24, .81, shade));
+float3 ShadeBerry(Pixel input, float3 normal, float3 viewDir, float shade) {
+    float micro = Noise(input.materialPos * 82.0);
+    float variation = FractalNoise(input.materialPos * 5.0);
+    float nDotKey = Clamp01(dot(normal, keyLight));
+    float nDotView = Clamp01(dot(normal, viewDir));
+    float nDotRim = Clamp01(dot(normal, rimLight));
+    float red = 0.34 + 0.21 * variation + 1.13 * nDotKey * shade + 0.4 * nDotRim + 0.13 * pow(1.0 - nDotView, 1.6);
+    float3 base = input.color * red * (0.71 + 0.41 * variation + 0.13 * micro);
+    float3 color = base * (0.41 + 0.59 * smoothstep(-1.0, 0.38, normal.y));
+    color += float3(0.41, 0.026, 0.004) * pow(1.0 - nDotView, 2.6) * (0.4 + 0.6 * nDotKey);
+    color += Glossy(normal, viewDir, 0.217 + 0.11 * variation, 0.034, shade);
+    return color * (0.46 + 0.54 * shade);
+}
+
+float3 ShadeMint(Pixel input, float3 normal, float3 viewDir, float shade) {
+    float3 materialPos = input.materialPos;
+    float variation = FractalNoise(materialPos * 5.0);
+    float across = abs(input.uv.x);
+    float along = input.uv.y;
+    float distanceLine = abs(frac((along - 0.22 * across + 0.074 * across * across) * 8.5) - 0.5);
+    float veins = 1.0 - smoothstep(0.002, 0.052, distanceLine);
+    float smallVeins =
+        1.0
+        - smoothstep(0.015, 0.06, abs(frac(along * 48.0 - across * 6.0 + Noise(materialPos * 85.0) * 0.55) - 0.5));
+    float ridge = (1.0 - smoothstep(0.007, 0.055, across)) * (1.0 - along);
+    float veinsMask = 0.75 * veins * (1.0 - across) + ridge;
+    float flecks = Noise(materialPos * 162.0);
+    normal = PerturbNormal(input.worldPos, normal, 0.0025 * veinsMask + 0.001 * flecks + 0.001 * smallVeins);
+    float3 leaf = lerp(float3(0.014, 0.086, 0.006), float3(0.127, 0.321, 0.020),
+                       Clamp01(0.44 * variation + 0.38 * flecks + 0.54 * veinsMask + 0.08 * smallVeins));
+    float3 color = leaf
+                   * (0.37 + 0.72 * Clamp01(dot(keyLight, normal)) + 0.76 * Clamp01(-dot(keyLight, normal))
+                      + 0.36 * Clamp01(dot(rimLight, normal)))
+                   * (0.55 + 0.45 * shade);
+    color += float3(0.114, 0.12, 0.037) * veinsMask * shade + 0.42 * Glossy(normal, viewDir, 0.45, 0.034, shade);
+    return color;
+}
+
+float3 ShadeCalyx(float3 materialPos, float3 normal) {
+    float variation = FractalNoise(materialPos * 5.0);
+    return float3(0.054, 0.019, 0.005) * (0.6 + 0.54 * variation) * (0.3 + Clamp01(dot(normal, keyLight)));
+}
+
+float3 ShadeSugar(float3 normal, float3 viewDir, float shade) {
+    return float3(0.925, 0.933, 0.86) * (0.38 + 0.91 * Clamp01(dot(normal, keyLight)) * shade)
+           + Glossy(normal, viewDir, 0.243, 0.049, shade);
+}
+
+float3 ShadeGold(float3 normal, float3 viewDir, float shade) {
+    return float3(1.0, 0.59, 0.13) * (0.14 + Glossy(normal, viewDir, 0.24, 0.81, shade));
+}
+
+float4 GarnishPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - input.worldPos);
+    float shade = ShadowAt(input.clip.xy, input.worldPos, normal);
+    normal = DetailNormal(normal, input.materialPos, 22.0, 0.054);
+    float3 color = 0;
+    switch (garnishKind) {
+    case garnishBerry:
+        color = ShadeBerry(input, normal, viewDir, shade);
+        break;
+    case garnishMint:
+        color = ShadeMint(input, normal, viewDir, shade);
+        break;
+    case garnishCalyx:
+        color = ShadeCalyx(input.materialPos, normal);
+        break;
+    case garnishSugar:
+        color = ShadeSugar(normal, viewDir, shade);
+        break;
+    case garnishGold:
+        color = ShadeGold(normal, viewDir, shade);
+        break;
     }
-    return surface(c, eyeDepth(input.P));
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
+// Background materials and string lights.
 float4 WoodPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P;
-    float3 p = P, n = normalize(front ? input.N : -input.N), v = normalize(cameraPosition - P);
-    float a = .88 * p.x - .48 * p.z, b = .88 * p.z + .48 * p.x;
-    float plank = floor(b / 1.83);
-    float seam = smoothstep(.0, .005, abs(frac(b / 1.83) - .5));
-    float3 uvw = float3(a * .4, plank * 37., b * 3.);
-    float warp = fbm(uvw);
-    float grain = fbm(float3(a * .79, plank * 23., b * 15. + warp * 4.));
-    float fiber = val(float3(a * 4.5, plank * 17., (b + warp * .083) * 119.));
-    float3 c =
-        lerp(float3(.053, .017, .006), float3(.31, .113, .034), sat(grain * 1.25 + .6 * warp + .30 * fiber - .53));
-    c *= .61 + .5 * val((plank * 3.4).xxx);
-    c *= seam * (.87 + .21 * fiber);
-    float r = length(p.xz - root.xz);
-    float contact = .24 + .76 * smoothstep(2.52, 4.04, r);
-    float ambient = .175 + .53 * smoothstep(7., 2.8, r);
-    c *= ambient * contact;
-    c += float3(.09, .056, .036) * brdf(n, v, key, .50, .09) * contact;
-    return surface(c, eyeDepth(input.P));
+    float3 worldPos = input.worldPos;
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - worldPos);
+    float along = 0.88 * worldPos.x - 0.48 * worldPos.z;
+    float across = 0.88 * worldPos.z + 0.48 * worldPos.x;
+    float plank = floor(across / 1.83);
+    float seam = smoothstep(0.0, 0.005, abs(frac(across / 1.83) - 0.5));
+    float3 uvw = float3(along * 0.4, plank * 37.0, across * 3.0);
+    float grainWarp = FractalNoise(uvw);
+    float grain = FractalNoise(float3(along * 0.79, plank * 23.0, across * 15.0 + grainWarp * 4.0));
+    float fiber = Noise(float3(along * 4.5, plank * 17.0, (across + grainWarp * 0.083) * 119.0));
+    float3 color = lerp(float3(0.053, 0.017, 0.006), float3(0.31, 0.113, 0.034),
+                        Clamp01(grain * 1.25 + 0.6 * grainWarp + 0.30 * fiber - 0.53));
+    color *= 0.61 + 0.5 * Noise((plank * 3.4).xxx);
+    color *= seam * (0.87 + 0.21 * fiber);
+    float trayDistance = length(worldPos.xz - trayPosition.xz);
+    float contact = 0.24 + 0.76 * smoothstep(2.52, 4.04, trayDistance);
+    float ambient = 0.175 + 0.53 * smoothstep(7.0, 2.8, trayDistance);
+    color *= ambient * contact;
+    color += float3(0.09, 0.056, 0.036) * SpecularBRDF(normal, viewDir, keyLight, 0.50, 0.09) * contact;
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
 float4 LinenPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P, R0 = input.color;
-    float3 p = R0, n = normalize(front ? input.N : -input.N), v = normalize(cameraPosition - P);
-    float band = abs(p.x);
-    float w = val(p * 143.);
-    float fine = .5 + .5 * sin(p.x * 610.) * sin(p.z * 620.);
-    n = detail(n, p, 125., .13);
-    float metallic = smoothstep(.009, .006, abs(band - 1.225)) + smoothstep(.019, .015, abs(band - 1.28));
-    float shade = .25 + .84 * sat(dot(n, key)) + .23 * n.y;
-    float3 c = lerp(float3(.36, .0095, .02), float3(.91, .49, .144), sat(metallic));
-    c *= 1. + .24 * (val(p * 41.) - .5) + .25 * (fine - .5) + .22 * (w - .5);
-    c += float3(.095, .048, .043) * pow(1. - sat(dot(n, v)), 2.1);
-    c *= shade * (.17 + .83 * smoothstep(2.4, 3.83, length(P.xz - root.xz)));
-    return surface(c, eyeDepth(input.P));
+    float3 worldPos = input.worldPos;
+    // Linen vertices store the coordinates before each folded layer is transformed.
+    float3 fabricPos = input.color;
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - worldPos);
+    float band = abs(fabricPos.x);
+    float weave = Noise(fabricPos * 143.0);
+    float fine = 0.5 + 0.5 * sin(fabricPos.x * 610.0) * sin(fabricPos.z * 620.0);
+    normal = DetailNormal(normal, fabricPos, 125.0, 0.13);
+    float metallic = smoothstep(0.009, 0.006, abs(band - 1.225)) + smoothstep(0.019, 0.015, abs(band - 1.28));
+    float shade = 0.25 + 0.84 * Clamp01(dot(normal, keyLight)) + 0.23 * normal.y;
+    float3 color = lerp(float3(0.36, 0.0095, 0.02), float3(0.91, 0.49, 0.144), Clamp01(metallic));
+    color *= 1.0 + 0.24 * (Noise(fabricPos * 41.0) - 0.5) + 0.25 * (fine - 0.5) + 0.22 * (weave - 0.5);
+    color += float3(0.095, 0.048, 0.043) * pow(1.0 - Clamp01(dot(normal, viewDir)), 2.1);
+    color *= shade * (0.17 + 0.83 * smoothstep(2.4, 3.83, length(worldPos.xz - trayPosition.xz)));
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
 float4 SkyPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P;
-    float3 d = normalize(P - cameraPosition);
-    float3 c = studio(d);
-    if (capture < .5) {
-        float a = fbm(d * 4.);
-        c = float3(.028, .009, .003) * (.15 + a) * (.6 + .7 * d.y) + float3(.011, .014, .004) * a;
+    float3 worldPos = input.worldPos;
+    float3 direction = normalize(worldPos - cameraPosition);
+    float3 color = Studio(direction);
+    if (environmentPass == 0) {
+        float cloud = FractalNoise(direction * 4.0);
+        color = float3(0.028, 0.009, 0.003) * (0.15 + cloud) * (0.6 + 0.7 * direction.y)
+                + float3(0.011, 0.014, 0.004) * cloud;
     }
-    return surface(c, eyeDepth(input.P));
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
 float4 NeedlesPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P;
-    float3 col = input.color;
-    if (length(cameraPosition) > 8. && eyeDepth(input.P) < 7.96) discard;
-    float3 n = normalize(input.N);
-    float3 v = normalize(cameraPosition - P);
-    float3 key = float3(-.75, .56, -.34);
-    float k = .15 + .67 * abs(dot(n, key)) + .10 * n.y;
-    float glint = pow(max(0., abs(dot(n, normalize(key + v)))), 32.);
-    float3 c = col * k + float3(.156, .19, .179) * glint * .42;
-    c *= .43 + .37 * smoothstep(-.25, .3, P.y);
-    return surface(c, eyeDepth(input.P));
+    float3 worldPos = input.worldPos;
+    float3 needleColor = input.color;
+    if (length(cameraPosition) > 8.0 && EyeDepth(input.worldPos) < 7.96) {
+        discard;
+    }
+    float3 normal = normalize(input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - worldPos);
+    float3 needleLight = float3(-0.75, 0.56, -0.34);
+    float lighting = 0.15 + 0.67 * abs(dot(normal, needleLight)) + 0.10 * normal.y;
+    float glint = pow(max(0.0, abs(dot(normal, normalize(needleLight + viewDir)))), 32.0);
+    float3 color = needleColor * lighting + float3(0.156, 0.19, 0.179) * glint * 0.42;
+    color *= 0.43 + 0.37 * smoothstep(-0.25, 0.3, worldPos.y);
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
 float4 HollyPS(Pixel input, bool front : SV_IsFrontFace) : SV_Target {
-    float3 P = input.P;
-    if (length(cameraPosition) > 8. && eyeDepth(input.P) < 8.04) discard;
-    float3 n = normalize(front ? input.N : -input.N), v = normalize(cameraPosition - P);
-    float y = sat(dot(n, key));
-    float3 c = float3(.44, .003, .008) * (.21 + .98 * y + .32 * n.y + .09 * val(P * 74.));
-    c += float3(.09, .015, .005) * pow(1. - sat(dot(v, n)), 2.);
-    c += .61 * brdf(n, v, key, .245, .053) * float3(1., .88, .8);
-    c += .46 * brdf(n, v, rim, .216, .049) * float3(1., .66, .33);
-    return surface(c, eyeDepth(input.P));
+    float3 worldPos = input.worldPos;
+    if (length(cameraPosition) > 8.0 && EyeDepth(input.worldPos) < 8.04) {
+        discard;
+    }
+    float3 normal = normalize(front ? input.worldNormal : -input.worldNormal);
+    float3 viewDir = normalize(cameraPosition - worldPos);
+    float nDotKey = Clamp01(dot(normal, keyLight));
+    float3 color =
+        float3(0.44, 0.003, 0.008) * (0.21 + 0.98 * nDotKey + 0.32 * normal.y + 0.09 * Noise(worldPos * 74.0));
+    color += float3(0.09, 0.015, 0.005) * pow(1.0 - Clamp01(dot(viewDir, normal)), 2.0);
+    color += 0.61 * SpecularBRDF(normal, viewDir, keyLight, 0.245, 0.053) * float3(1.0, 0.88, 0.8);
+    color += 0.46 * SpecularBRDF(normal, viewDir, rimLight, 0.216, 0.049) * float3(1.0, 0.66, 0.33);
+    return SurfaceColor(color, EyeDepth(input.worldPos));
 }
 
 float4 BranchPS(Pixel input) : SV_Target {
-    if (length(cameraPosition) > 8. && eyeDepth(input.P) < 8.04) discard;
-    return surface(input.color, eyeDepth(input.P));
+    if (length(cameraPosition) > 8.0 && EyeDepth(input.worldPos) < 8.04) {
+        discard;
+    }
+    return SurfaceColor(input.color, EyeDepth(input.worldPos));
 }
+
 float4 BulbPS(Pixel input) : SV_Target {
-    if (length(cameraPosition) > 8. && eyeDepth(input.P) < 10.27) discard;
-    return surface(input.color, eyeDepth(input.P));
+    if (length(cameraPosition) > 8.0 && EyeDepth(input.worldPos) < 10.27) {
+        discard;
+    }
+    return SurfaceColor(input.color, EyeDepth(input.worldPos));
 }
+
 float4 GlowPS(Pixel input) : SV_Target {
-    float r = length(input.tex);
-    float core = 1. - smoothstep(.42, .457, r);
-    float light = (core * (.84 + .45 * smoothstep(.361, .415, r)) + .56 * exp(-r * 4.65) + .057 * exp(-r * 1.92)) *
-                  (1. - smoothstep(.71, 1., r));
-    return float4(float3(1.67, .681, .133) * input.color * light, 0);
+    float radius = length(input.uv);
+    float core = 1.0 - smoothstep(0.42, 0.457, radius);
+    float light = (core * (0.84 + 0.45 * smoothstep(0.361, 0.415, radius)) + 0.56 * exp(-radius * 4.65)
+                   + 0.057 * exp(-radius * 1.92))
+                  * (1.0 - smoothstep(0.71, 1.0, radius));
+    return float4(float3(1.67, 0.681, 0.133) * input.color * light, 0);
 }

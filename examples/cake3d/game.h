@@ -5,7 +5,6 @@
 #include "simulation.h"
 #include "xx_gamebase.h"
 #include <filesystem>
-#include <map>
 #include <memory>
 
 namespace cake {
@@ -19,12 +18,17 @@ struct Game final : xx::GameBase {
     void GfxInit() override;
     void Update() override;
     void Draw() override;
-    void OnExit() override;
     void OnResize(bool) override;
     void OnFocus(bool active) override;
+    void OnKeyDown(int key, int mods, bool repeat) override;
+    void OnMouseMove() override;
+    void OnMouseDown(int button, int mods) override;
+    void OnMouseUp(int button) override;
+    void OnMouseCancel() override;
+    void OnMouseLeave() override;
     void OnMouseWheel(double dx, double dy) override;
 
-  private:
+private:
     // Simulation borrows the spoon mesh for picking, so assets must outlive it.
     std::unique_ptr<SceneAssets> assets;
     std::unique_ptr<Simulation> simulation;
@@ -39,17 +43,9 @@ struct Game final : xx::GameBase {
     void UpdateWindowMode();
     void UpdateAutoCapture();
 
-    std::map<UINT, ScreenPoint> touchPoints;
-    double pinchDistance{}, pinchStartZoom{};
-    bool trackingMouse{};
-    void InstallInputHook();
-    LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    void HandleTouch(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    void HandlePointer(UINT msg, float x, float y, bool orbit = false);
-    void HandleKey(UINT key, bool repeat);
+    int dragButton = -1;
     void ActivateButton(Button button);
     void UpdateCursor();
-    void CancelInput();
 };
 
 } // namespace cake

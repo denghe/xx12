@@ -1,4 +1,5 @@
 #include "tests.h"
+#include "hud_model.h"
 #include "simulation.h"
 #include <algorithm>
 #include <array>
@@ -25,17 +26,21 @@ bool Equal(Vec3d a, Vec3d b) {
 
 void CompareState(Simulation const& actual, Simulation const& expected) {
     Require(actual.time == expected.time, "logic update count depends on render rate");
-    Require(Equal(actual.tray.position, expected.tray.position) &&
-                Equal(actual.tray.velocity, expected.tray.velocity),
+    Require(Equal(actual.tray.position, expected.tray.position)
+                && Equal(actual.tray.velocity, expected.tray.velocity),
             "tray physics depends on render rate");
-    auto const& a = actual.pudding;
-    auto const& b = expected.pudding;
-    Require(a.compression == b.compression && a.shear == b.shear && a.warp == b.warp && a.ripple == b.ripple &&
-                a.settle == b.settle && a.pressure == b.pressure,
+    auto const& actualPudding = actual.pudding;
+    auto const& expectedPudding = expected.pudding;
+    Require(actualPudding.compression == expectedPudding.compression && actualPudding.shear == expectedPudding.shear
+                && actualPudding.warp == expectedPudding.warp && actualPudding.ripple == expectedPudding.ripple
+                && actualPudding.settle == expectedPudding.settle
+                && actualPudding.pressure == expectedPudding.pressure,
             "pudding deformation depends on render rate");
-    for (size_t i = 0; i < a.offsets.size(); ++i)
-        Require(Equal(a.offsets[i], b.offsets[i]) && Equal(a.velocities[i], b.velocities[i]),
+    for (size_t i = 0; i < actualPudding.offsets.size(); ++i) {
+        Require(Equal(actualPudding.offsets[i], expectedPudding.offsets[i])
+                    && Equal(actualPudding.velocities[i], expectedPudding.velocities[i]),
                 "pudding sway depends on render rate");
+    }
 
     auto const& camera = actual.camera.current;
     auto const& target = expected.camera.current;
@@ -43,54 +48,56 @@ void CompareState(Simulation const& actual, Simulation const& expected) {
             "camera depends on render rate");
     auto const& pose = actual.spoon.pose;
     auto const& reference = expected.spoon.pose;
-    Require(actual.spoon.phase == expected.spoon.phase && Equal(pose.position, reference.position) &&
-                pose.yaw == reference.yaw && pose.roll == reference.roll && pose.slant == reference.slant,
+    Require(actual.spoon.phase == expected.spoon.phase && Equal(pose.position, reference.position)
+                && pose.yaw == reference.yaw && pose.roll == reference.roll && pose.slant == reference.slant,
             "spoon animation depends on render rate");
 }
 
 void TestFixedUpdates(SceneAssets const& assets) {
     static_assert(Simulation::Clock::hz == 120);
-    static_assert(Simulation::physicsSubsteps == 2 && Simulation::physicsStep == 1. / 240);
+    static_assert(Simulation::physicsSubsteps == 2 && Simulation::physicsStep == 1.0 / 240);
     Simulation expected(assets.spoon), actual(assets.spoon);
     Load(expected);
     Load(actual);
     auto advance = [&](int fps) {
-        for (int i = 0; i < fps; ++i)
-            actual.Tick(1. / fps);
-        for (int i = 0; i < 120; ++i)
-            expected.Tick(1. / 120);
+        for (int i = 0; i < fps; ++i) {
+            actual.Tick(1.0 / fps);
+        }
+        for (int i = 0; i < 120; ++i) {
+            expected.Tick(1.0 / 120);
+        }
         CompareState(actual, expected);
     };
 
-    for (double dt : {0., -1., 1. / 240}) {
+    for (double dt : {0.0, -1.0, 1.0 / 240}) {
         auto partial = actual.Tick(dt);
         Require(!partial.redraw && !partial.refreshReflection && actual.time == 0, "partial frame advanced logic");
     }
-    auto first = actual.Tick(1. / 240);
-    Require(first.redraw && first.refreshReflection && actual.time == 1. / 120,
+    auto first = actual.Tick(1.0 / 240);
+    Require(first.redraw && first.refreshReflection && actual.time == 1.0 / 120,
             "first frame lost time or reflection");
-    expected.Tick(1. / 120);
+    expected.Tick(1.0 / 120);
     CompareState(actual, expected);
-    Require(!actual.Tick(1. / 120).refreshReflection, "reflection requested twice");
-    expected.Tick(1. / 120);
+    Require(!actual.Tick(1.0 / 120).refreshReflection, "reflection requested twice");
+    expected.Tick(1.0 / 120);
 
     for (int fps : {15, 30, 60, 120, 144, 240, 1000, 10000}) {
-        for (auto s : {&expected, &actual}) {
-            s->Reset();
-            s->PointerDown(420, 510, false);
-            s->PointerMove(640, 570);
+        for (auto sim : {&expected, &actual}) {
+            sim->Reset();
+            sim->PointerDown(420, 510);
+            sim->PointerMove(640, 570);
         }
         advance(fps);
-        for (auto s : {&expected, &actual}) {
-            s->PointerUp(640, 570);
-            s->TriggerPrimaryAction();
-            s->RotateCamera(2, 1);
-            s->SetZoom(1.5);
+        for (auto sim : {&expected, &actual}) {
+            sim->PointerUp(640, 570);
+            sim->TriggerPrimaryAction();
+            sim->RotateCamera(2, 1);
+            sim->SetZoom(1.5);
         }
         advance(fps);
-        for (auto s : {&expected, &actual}) {
-            s->SetMode(Mode::Scoop);
-            s->PointerMove(704, 344);
+        for (auto sim : {&expected, &actual}) {
+            sim->SetMode(Mode::Scoop);
+            sim->PointerMove(704, 344);
         }
         advance(fps);
     }
@@ -100,10 +107,11 @@ void TestFixedUpdates(SceneAssets const& assets) {
     actual.Reset();
     auto catchUp = actual.Tick(5);
     Require(catchUp.redraw && catchUp.refreshReflection, "catch-up updates lost render invalidation");
-    for (int i = 0; i < 600; ++i)
-        expected.Tick(1. / 120);
+    for (int i = 0; i < 600; ++i) {
+        expected.Tick(1.0 / 120);
+    }
     CompareState(actual, expected);
-    auto idle = actual.Tick(1. / 120);
+    auto idle = actual.Tick(1.0 / 120);
     Require(!idle.redraw && !idle.refreshReflection, "settled simulation did not become idle");
     std::puts("120 Hz logic checks passed (15-10000 render FPS and frame stalls)");
 }
@@ -143,9 +151,10 @@ void CheckPicking(Simulation const& sim, Mesh const& mesh, Transform transform =
                     "pick bounds changed the nearest hit or normal");
         }
     }
-    Require(hits && misses, "picking grid did not exercise both hits and misses");
+    Require(hits > 0 && misses > 0, "picking grid did not exercise both hits and misses");
     if (&mesh == sim.pudding.mesh.get() && !sim.bite.mesh) {
-        auto hit = sim.PickingRay(704, 344), miss = sim.PickingRay(0, 0);
+        auto hit = sim.PickingRay(704, 344);
+        auto miss = sim.PickingRay(0, 0);
         std::printf("Picking median ms (all triangles / bounded): hit %.4f / %.4f, miss %.4f / %.4f\n",
                     MedianPickMs(hit, reference, true), MedianPickMs(hit, mesh, true),
                     MedianPickMs(miss, reference, false), MedianPickMs(miss, mesh, false));
@@ -159,7 +168,9 @@ void AdvanceUntilHeld(Simulation& sim) {
         auto changes = sim.Tick(Simulation::updateInterval);
         if (phase == SpoonPhase::Press) {
             Require(!changes.refreshReflection, "reflection refreshed inside the pudding");
-            if (sim.spoon.phaseTime > .68) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (sim.spoon.phaseTime > 0.68) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
         } else if (phase == SpoonPhase::Lift) {
             // First steps past 0.57 s, 0.79 s and the 0.88 s transition to Hold.
             ++liftStep;
@@ -170,93 +181,206 @@ void AdvanceUntilHeld(Simulation& sim) {
     Require(liftStep == 106 && sim.spoon.phase == SpoonPhase::Hold && sim.bite.mesh, "spoon did not lift");
 }
 
-void TestInteractions(SceneAssets const& assets) {
-    Simulation s(assets.spoon);
-    Load(s);
-    CheckPicking(s, *s.pudding.mesh);
-    CheckPicking(s, assets.spoon, s.spoon.pose.ToTransform());
-    auto advanceFrames = [&](int frames) {
-        while (frames-- > 0)
-            s.Tick(1. / 60);
-    };
+void AdvanceFrames(Simulation& sim, int frames) {
+    while (frames-- > 0) {
+        sim.Tick(1.0 / 60);
+    }
+}
 
-    s.PointerDown(420, 510, false);
-    s.PointerMove(640, 570);
-    advanceFrames(10);
-    Require(s.tray.position.Length() > .1 && s.pudding.offsets.back().Length() > .01, "tray drag");
-    s.PointerUp(640, 570);
-    s.Reset();
-    s.PointerDown(600, 410, true);
-    s.PointerMove(800, 550);
-    s.PointerUp(800, 550);
-    s.SetZoom(2);
-    advanceFrames(40);
-    Require(s.camera.current.azimuth < -.75 && s.camera.current.elevation > .7 && s.camera.current.zoom > 1.77,
+void TestPicking(Simulation const& sim, SceneAssets const& assets) {
+    CheckPicking(sim, *sim.pudding.mesh);
+    CheckPicking(sim, assets.spoon, sim.spoon.pose.ToTransform());
+}
+
+void TestHudMetrics() {
+    auto regular = MeasureHud(1280, 800);
+    auto compact = MeasureHud(720, 800);
+    auto low = MeasureHud(1280, 550);
+    auto tiny = MeasureHud(350, 550);
+    Require(regular.showHint && regular.buttonHeight == 46 && regular.labelSize == 15, "regular HUD");
+    Require(compact.showHint && compact.buttonHeight == 42 && compact.labelSize == 14, "compact HUD");
+    Require(!low.showHint && low.buttonHeight == 34 && low.dockBottom == 8, "short HUD");
+    Require(!tiny.showHint && tiny.titleSize == 21 && tiny.labelGap == 4, "narrow and short HUD");
+}
+
+void TestSceneInvalidation(Simulation& sim) {
+    constexpr double dt = Simulation::updateInterval;
+    sim.Tick(5);
+    Require(!sim.Tick(dt).redraw, "settled pudding still animating");
+    sim.Resize(1280, 800);
+    Require(!sim.Tick(dt / 2).redraw, "resize consumed before a full step");
+    auto resized = sim.Tick(dt / 2);
+    Require(resized.redraw && !resized.refreshReflection, "resize did not redraw exactly the scene");
+    Require(!sim.Tick(dt).redraw, "resize kept the scene awake");
+
+    sim.PointerMove(1020, 470);
+    Require(!sim.Tick(dt).redraw && sim.hoverTarget == HoverTarget::Spoon, "hovering over the resting spoon");
+    sim.PointerLeave();
+    Require(sim.hoverTarget == HoverTarget::None, "hover persisted after pointer left");
+
+    sim.PointerDown(420, 510);
+    sim.CancelInput();
+    Require(!sim.IsDragging() && !sim.pudding.IsShaking() && !sim.Tick(dt).redraw,
+            "cancelling a stationary press woke the tray");
+
+    sim.TriggerPrimaryAction();
+    Require(sim.Tick(dt).redraw && sim.pudding.IsShaking(), "tray impulse did not wake the scene");
+    Require(sim.Tick(3).refreshReflection && !sim.pudding.IsShaking(), "shake ended without reflection");
+    Require(!sim.Tick(dt).redraw, "tray kept redrawing after shake ended");
+
+    sim.SetMode(Mode::Orbit);
+    Require(sim.Tick(dt).refreshReflection, "mode change lost its reflection request");
+    Require(!sim.Tick(dt).redraw, "mode change kept the scene awake");
+    sim.RotateCamera(1, 0);
+    for (int i = 0; i < 120; ++i) {
+        double previous = sim.camera.current.azimuth;
+        auto changes = sim.Tick(dt);
+        bool moved = previous != sim.camera.current.azimuth;
+        Require(changes.redraw == moved && !changes.refreshReflection, "camera redraw out of sync with motion");
+    }
+    Require(std::abs(sim.camera.current.azimuth - sim.camera.target.azimuth) <= 1e-5, "camera stopped early");
+    Require(!sim.Tick(dt).redraw, "settled camera still drawing");
+    sim.Reset();
+}
+
+void TestTrayDrag(Simulation& sim) {
+    sim.PointerDown(420, 510);
+    sim.PointerMove(640, 570);
+    AdvanceFrames(sim, 10);
+    Require(sim.tray.position.Length() > 0.1 && sim.pudding.offsets.back().Length() > 0.01, "tray drag");
+    sim.PointerUp(640, 570);
+}
+
+void TestCancelSpoonDrag(Simulation& sim) {
+    sim.Reset();
+    sim.PointerDown(1020, 470);
+    sim.PointerMove(704, 344);
+    AdvanceFrames(sim, 12);
+    Require(sim.IsDraggingSpoon() && sim.hoverTarget == HoverTarget::Pudding, "drag spoon onto pudding");
+    sim.CancelInput();
+    Require(!sim.IsDragging() && sim.hoverTarget == HoverTarget::None && !sim.spoon.aim
+                && sim.spoon.phase == SpoonPhase::Aim,
+            "cancelling a spoon drag started a cut or left an aim target");
+}
+
+void TestOrbitAndZoom(Simulation& sim) {
+    sim.Reset();
+    sim.PointerDown(600, 410, PointerAction::Orbit);
+    sim.PointerMove(800, 550);
+    sim.PointerUp(800, 550);
+    sim.SetZoom(2);
+    AdvanceFrames(sim, 40);
+    Require(sim.camera.current.azimuth < -0.75 && sim.camera.current.elevation > 0.7
+                && sim.camera.current.zoom > 1.77,
             "orbit and zoom");
-    s.Reset();
-    s.SetMode(Mode::Scoop);
-    s.PointerMove(704, 344);
-    advanceFrames(45);
-    Require(s.spoon.aim.has_value() && s.HitsSpoon(704, 344), "aimed spoon should cover the scoop target");
-    s.PointerDown(704, 344, false);
-    for (int i = 0; i < 70; ++i)
-        Require(!s.Tick(1. / 60).refreshReflection, "reflection refreshed while pressing");
-    Require(s.spoon.phase == SpoonPhase::Press && !s.bite.mesh && s.pudding.pressure > .20, "release required");
-    s.PointerUp(704, 344);
-    AdvanceUntilHeld(s);
-    CheckPicking(s, *s.pudding.mesh);
-    CheckPicking(s, *s.bite.mesh, s.bite.transform);
+}
+
+void TestPressAndRelease(Simulation& sim) {
+    sim.Reset();
+    sim.SetMode(Mode::Scoop);
+    sim.PointerMove(704, 344);
+    AdvanceFrames(sim, 45);
+    Require(sim.hoverTarget == HoverTarget::Pudding, "missing pudding hover while aiming");
+    Require(sim.spoon.aim.has_value() && sim.HitsSpoon(704, 344), "aimed spoon should cover the scoop target");
+    sim.PointerDown(704, 344);
+    Require(HintText(sim) == L"松开银勺，挖起这一块", "held scoop hint");
+    for (int i = 0; i < 70; ++i) {
+        Require(!sim.Tick(1.0 / 60).refreshReflection, "reflection refreshed while pressing");
+    }
+    Require(sim.spoon.phase == SpoonPhase::Press && !sim.bite.mesh && sim.pudding.pressure > 0.20,
+            "release required");
+    sim.PointerUp(704, 344);
+    Require(HintText(sim) == L"银勺正在切入…", "release did not immediately change the hint");
+    AdvanceUntilHeld(sim);
+    Require(HintText(sim) == L"拖动银勺看切面，轻点布丁再挖一勺", "lifted bite hint");
+    CheckPicking(sim, *sim.pudding.mesh);
+    CheckPicking(sim, *sim.bite.mesh, sim.bite.transform);
     std::puts("Picking checks passed (initial pudding, spoon, cut pudding and lifted bite)");
-    auto first = s.pudding.mesh;
-    auto before = s.spoon.pose.position;
-    Require(s.HitsSpoon(1010, 280), "spoon picking");
-    s.PointerDown(1010, 280, false);
-    s.PointerMove(960, 190);
-    advanceFrames(30);
-    s.PointerUp(960, 190);
-    Require((s.spoon.pose.position - before).Length() > .2, "carry");
-    Require(s.Tick(Simulation::updateInterval).refreshReflection, "carry release lost reflection");
-    s.PointerDown(510, 395, false);
-    s.PointerUp(510, 395);
-    Require(s.spoon.phase == SpoonPhase::Return, "queued scoop");
-    AdvanceUntilHeld(s);
-    Require(s.pudding.mesh != first, "second scoop");
-    s.Tick(5);
-    auto held = s.Tick(Simulation::updateInterval);
+}
+
+void TestCarryAndRepeatScoop(Simulation& sim, Mesh const& firstCut) {
+    sim.Tick(5);
+    Require(!sim.Tick(Simulation::updateInterval).redraw, "lift never settled");
+    Require(Equal(sim.bite.jiggle, {}) && sim.bite.stretch == 0, "lift left a residual deformation");
+    auto initialPosition = sim.spoon.pose.position;
+    Require(sim.HitsSpoon(1010, 280), "spoon picking");
+    sim.PointerDown(1010, 280);
+    sim.PointerMove(960, 190);
+    AdvanceFrames(sim, 30);
+    sim.PointerUp(960, 190);
+    Require((sim.spoon.pose.position - initialPosition).Length() > 0.2, "carry");
+    Require(sim.Tick(Simulation::updateInterval).refreshReflection, "carry release lost reflection");
+    sim.Tick(2);
+    Require(!sim.Tick(Simulation::updateInterval).redraw, "carried bite never settled");
+    Require(Equal(sim.bite.jiggle, {}) && sim.bite.stretch == 0, "carry left a residual deformation");
+    sim.PointerDown(510, 395);
+    sim.PointerUp(510, 395);
+    Require(sim.spoon.phase == SpoonPhase::Return, "queued scoop");
+    Require(sim.HasQueuedScoop() && HintText(sim) == L"正在送出这一勺…", "queued scoop hint");
+    AdvanceUntilHeld(sim);
+    Require(!sim.HasQueuedScoop(), "completed scoop remained queued");
+    Require(sim.pudding.mesh.get() != &firstCut, "second scoop");
+    sim.Tick(5);
+    auto held = sim.Tick(Simulation::updateInterval);
     Require(!held.redraw && !held.refreshReflection, "settled spoon kept redrawing after a queued scoop");
-    s.DismissBite();
-    advanceFrames(30);
-    Require(s.spoon.phase == SpoonPhase::Aim && !s.bite.mesh, "dismiss");
-    s.Reset();
-    s.SetMode(Mode::Scoop);
-    s.TriggerPrimaryAction();
-    s.Reset();
-    Require(s.spoon.phase == SpoonPhase::Idle && !s.bite.mesh && s.pudding.mesh->vertices.size() == 97972,
+    sim.DismissBite();
+    AdvanceFrames(sim, 30);
+    Require(sim.spoon.phase == SpoonPhase::Aim && !sim.bite.mesh, "dismiss");
+}
+
+void TestResetDuringCut(Simulation& sim, Mesh const& firstCut) {
+    sim.Reset();
+    sim.SetMode(Mode::Scoop);
+    sim.TriggerPrimaryAction();
+    sim.Reset();
+    Require(sim.spoon.phase == SpoonPhase::Idle && !sim.bite.mesh && sim.pudding.mesh->vertices.size() == 97972,
             "reset during cut");
-    s.PointerDown(1020, 470, false);
-    Require(s.mode == Mode::Scoop && s.IsDragging(), "pick up resting spoon");
-    s.PointerMove(704, 344);
-    advanceFrames(12);
-    s.PointerUp(704, 344);
-    AdvanceUntilHeld(s);
-    Require(s.pudding.mesh->indices == first->indices, "stale cut after reset");
-    s.Reset();
-    s.SetMode(Mode::Scoop);
-    s.PointerDown(600, 215, false);
-    s.PointerUp(600, 215);
-    AdvanceUntilHeld(s);
-    Require(s.garnish.onBite, "garnish follow");
-    s.DismissBite();
-    advanceFrames(30);
-    Require(!s.garnish.visible, "garnish gone");
-    s.Reset();
-    Require(s.garnish.visible && !s.garnish.onBite, "restore garnish");
+    sim.PointerDown(1020, 470);
+    Require(sim.mode == Mode::Scoop && sim.IsDragging(), "pick up resting spoon");
+    Require(HintText(sim) == L"把银勺拖到布丁上，松开挖取", "drag spoon hint");
+    sim.PointerMove(704, 344);
+    AdvanceFrames(sim, 12);
+    sim.PointerUp(704, 344);
+    AdvanceUntilHeld(sim);
+    Require(sim.pudding.mesh->indices == firstCut.indices, "stale cut after reset");
+}
+
+void TestGarnishTransfer(Simulation& sim) {
+    sim.Reset();
+    sim.SetMode(Mode::Scoop);
+    sim.PointerDown(600, 215);
+    sim.PointerUp(600, 215);
+    AdvanceUntilHeld(sim);
+    Require(sim.garnish.onBite, "garnish follow");
+    sim.DismissBite();
+    AdvanceFrames(sim, 30);
+    Require(!sim.garnish.visible, "garnish gone");
+    sim.Reset();
+    Require(sim.garnish.visible && !sim.garnish.onBite, "restore garnish");
+}
+
+void TestInteractions(SceneAssets const& assets) {
+    Simulation sim(assets.spoon);
+    Load(sim);
+    TestPicking(sim, assets);
+    TestSceneInvalidation(sim);
+    TestTrayDrag(sim);
+    TestCancelSpoonDrag(sim);
+    TestOrbitAndZoom(sim);
+    TestPressAndRelease(sim);
+
+    // Retain the first cut to compare the second scoop and a repeat after reset.
+    auto firstCut = sim.pudding.mesh;
+    TestCarryAndRepeatScoop(sim, *firstCut);
+    TestResetDuringCut(sim, *firstCut);
+    TestGarnishTransfer(sim);
     std::puts("Interaction and reflection checks passed");
 }
 
 } // namespace
 
 void TestSimulation(SceneAssets const& assets) {
+    TestHudMetrics();
     TestFixedUpdates(assets);
     TestInteractions(assets);
 }

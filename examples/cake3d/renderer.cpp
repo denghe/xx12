@@ -15,15 +15,15 @@
 #include <vector>
 
 #include "MeshVS.h"
-#include "FoodVS.h"
-#include "FruitVS.h"
+#include "PuddingVS.h"
+#include "GarnishVS.h"
 #include "GlowVS.h"
 #include "ShadowPS.h"
-#include "FoodPS.h"
-#include "ChinaPS.h"
-#include "PoolPS.h"
+#include "PuddingPS.h"
+#include "PorcelainPS.h"
+#include "CaramelPS.h"
 #include "SilverPS.h"
-#include "FruitPS.h"
+#include "GarnishPS.h"
 #include "WoodPS.h"
 #include "LinenPS.h"
 #include "SkyPS.h"
@@ -39,6 +39,7 @@
 namespace cake {
 using namespace xx;
 using namespace DirectX;
+
 namespace {
 using Binding = DX12Binding;
 using Pipeline = DX12Pipeline;
@@ -48,60 +49,76 @@ constexpr BlendState opaque{BlendFactor::One, BlendFactor::Zero};
 constexpr BlendState additive{BlendFactor::One, BlendFactor::One};
 constexpr int cubeFaceSize = 256;
 
-XMVECTOR LoadVector(Vec3d p, float w = 0) {
-    return xx::LoadFloat3(ToFloat3(p), w);
+XMVECTOR LoadVector(Vec3d position, float w = 0) {
+    return xx::LoadFloat3(ToFloat3(position), w);
 }
-xx::Float4x4 StoreMatrix(FXMMATRIX m) {
-    xx::Float4x4 out;
-    XMStoreFloat4x4(&out, m);
-    return out;
+
+xx::Float4x4 StoreMatrix(FXMMATRIX matrix) {
+    xx::Float4x4 result;
+    XMStoreFloat4x4(&result, matrix);
+    return result;
 }
-xx::Float4x4 StoreMatrix(Transform t) {
-    return StoreMatrix(XMMATRIX(LoadVector(t.rotation.x), LoadVector(t.rotation.y), LoadVector(t.rotation.z),
-                                LoadVector(t.position, 1)));
+
+xx::Float4x4 StoreMatrix(Transform transform) {
+    return StoreMatrix(XMMATRIX(LoadVector(transform.rotation.x), LoadVector(transform.rotation.y),
+                                LoadVector(transform.rotation.z), LoadVector(transform.position, 1)));
 }
 
 struct alignas(16) SceneConstants {
-    xx::Float4x4 viewProjection, shadeMatrix, mirrorMatrix;
+    xx::Float4x4 viewProjection, shadowMatrix, mirrorMatrix;
     xx::Float3 cameraPosition;
-    float capture{};
-    xx::Float3 root;
+    uint32_t environmentPass{};
+    xx::Float3 trayPosition;
     float now{};
-    xx::Float3 bowlPos;
+    xx::Float3 bowlPosition;
     float ripple{};
     xx::Float3 handleAxis;
     float settle{};
-    xx::Float3 fruit;
+    xx::Float3 garnishPosition;
     float focus = ScreenConstants::defaultFocus;
     xx::Float4 sway[PuddingState::layerCount]{};
     xx::Float4 press;
     xx::Float3 push;
-    float mainPass{};
-    xx::Float4 pieceJiggle;
+    uint32_t mainPass{};
+    xx::Float4 biteJiggle;
     xx::Float3 pivot;
     float warp{};
     XMFLOAT2 viewportBottomLeft{};
 };
+
+// Values are part of the Object constant buffer contract with scene.hlsl.
+enum class GarnishKind : uint32_t { Berry = 0, Mint = 1, Calyx = 2, Sugar = 3, Gold = 4 };
+
 struct ObjectConstants {
     xx::Float4x4 modelMatrix = StoreMatrix(Transform{});
-    float piece{}, hasFruit{}, type{}, pad{};
+    uint32_t isBite{}, hasGarnish{};
+    GarnishKind garnishKind{};
+    uint32_t padding{};
 };
+
+struct GarnishObjects {
+    ObjectConstants berries, leaves, calyx, sugar, gold;
+};
+
 using CubeCameras = std::array<SceneConstants, 6>;
 
 static_assert(sizeof(SceneConstants) == 496);
 static_assert(sizeof(ObjectConstants) == 80);
 static_assert(sizeof(ScreenConstants) == 64);
 static_assert(offsetof(SceneConstants, sway) == 272 && offsetof(SceneConstants, press) == 416);
-static_assert(offsetof(SceneConstants, pieceJiggle) == 448 && offsetof(SceneConstants, viewportBottomLeft) == 480);
-static_assert(offsetof(ObjectConstants, piece) == 64);
+static_assert(offsetof(SceneConstants, biteJiggle) == 448 && offsetof(SceneConstants, viewportBottomLeft) == 480);
+static_assert(offsetof(ObjectConstants, isBite) == 64 && offsetof(ObjectConstants, garnishKind) == 72);
 static_assert(offsetof(ScreenConstants, dock) == 16 && offsetof(ScreenConstants, tools) == 32);
 
 struct MeshBuffer {
     DX12Buffer vertices, indices;
     UINT count{};
+
     void Upload(Mesh const& mesh) {
         count = UINT(mesh.indices.size());
-        if (!count) return;
+        if (count == 0) {
+            return;
+        }
         auto bytes = UINT(mesh.vertices.size() * sizeof(Vertex));
         vertices.Init(bytes);
         vertices.Upload(mesh.vertices.data(), bytes);
@@ -109,8 +126,11 @@ struct MeshBuffer {
         indices.Init(indexBytes);
         indices.Upload(mesh.indices.data(), indexBytes);
     }
+
     void Draw(Pipeline& pipeline, SceneConstants const& scene, ObjectConstants const& obj) const {
-        if (!count) return;
+        if (count == 0) {
+            return;
+        }
         pipeline.SetConstants(0, &scene, sizeof(scene));
         pipeline.SetConstants(1, &obj, sizeof(obj));
         pipeline.SetVertexBuffer(vertices, sizeof(Vertex));
@@ -120,65 +140,73 @@ struct MeshBuffer {
     }
 };
 
-void InitMeshPipeline(Pipeline& p, DX12Bytecode vs, DX12Bytecode ps) {
-    p.Init(vs, ps,
-           {Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL), Binding::CBV(1, D3D12_SHADER_VISIBILITY_ALL),
-            Binding::Texture(0), Binding::Sampler(0), Binding::Texture(1), Binding::Sampler(1), Binding::Texture(2),
-            Binding::Sampler(2), Binding::Texture(3), Binding::Texture(4)},
-           {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), false},
-            {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), false},
-            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, u), false},
-            {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, color), false}},
-           sizeof(Vertex));
+void InitMeshPipeline(Pipeline& pipeline, DX12Bytecode vs, DX12Bytecode ps) {
+    pipeline.Init(vs, ps,
+                  {Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL), Binding::CBV(1, D3D12_SHADER_VISIBILITY_ALL),
+                   Binding::Texture(0), Binding::Sampler(0), Binding::Texture(1), Binding::Sampler(1),
+                   Binding::Texture(2), Binding::Sampler(2), Binding::Texture(3), Binding::Texture(4)},
+                  {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), false},
+                   {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), false},
+                   {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, u), false},
+                   {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, color), false}},
+                  sizeof(Vertex));
 }
 
-void InitScreenPipeline(Pipeline& p, DX12Bytecode ps) {
-    p.Init(shaderScreenVS, ps,
-           {Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL), Binding::Texture(0), Binding::Sampler(0),
-            Binding::Texture(1), Binding::Sampler(1)});
+void InitScreenPipeline(Pipeline& pipeline, DX12Bytecode ps) {
+    pipeline.Init(shaderScreenVS, ps,
+                  {Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL), Binding::Texture(0), Binding::Sampler(0),
+                   Binding::Texture(1), Binding::Sampler(1)});
 }
 
-D3D12_SAMPLER_DESC MakeSampler(bool wrap = false, bool nearest = false) {
-    D3D12_SAMPLER_DESC d{};
-    d.Filter = nearest ? D3D12_FILTER_MIN_MAG_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-    d.AddressU = d.AddressV = d.AddressW =
-        wrap ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    d.MaxAnisotropy = 1;
-    d.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-    d.MaxLOD = D3D12_FLOAT32_MAX;
-    return d;
+enum class SamplerPreset { LinearClamp, LinearWrap, PointClamp };
+
+D3D12_SAMPLER_DESC MakeSampler(SamplerPreset preset = SamplerPreset::LinearClamp) {
+    D3D12_SAMPLER_DESC sampler{};
+    sampler.Filter =
+        preset == SamplerPreset::PointClamp ? D3D12_FILTER_MIN_MAG_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    auto address =
+        preset == SamplerPreset::LinearWrap ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.AddressU = sampler.AddressV = sampler.AddressW = address;
+    sampler.MaxAnisotropy = 1;
+    sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+    sampler.MaxLOD = D3D12_FLOAT32_MAX;
+    return sampler;
 }
 
-void InitTarget(Texture& tex, UINT w, UINT h, UINT levels, DXGI_FORMAT format = rgba16) {
-    tex.texture.Init(w, h, format, true, 1, {0, 0, 0, 0}, std::min(levels, UINT(std::bit_width(std::max(w, h)))));
-    tex.sampler = MakeSampler();
+void InitTarget(Texture& target, UINT width, UINT height, UINT levels, DXGI_FORMAT format = rgba16) {
+    target.texture.Init(width, height, format, true, 1, {0, 0, 0, 0},
+                        std::min(levels, UINT(std::bit_width(std::max(width, height)))));
+    target.sampler = MakeSampler();
 }
 
-void BeginPass(DX12Texture const& target, bool shadow = false) {
+void BeginPass(DX12Texture const& target, RGBA8 clear = {0, 0, 0, 0}) {
     DX12BindRenderTarget(target);
-    DX12Clear(shadow ? RGBA8{255, 255, 255, 255} : RGBA8{0, 0, 0, 0});
-    if (!DX12DepthTestBegin()) throw std::runtime_error("3D depth buffer unavailable");
+    DX12Clear(clear);
+    if (!DX12DepthTestBegin()) {
+        throw std::runtime_error("3D depth buffer unavailable");
+    }
     DX12SetDepth(true, true, D3D12_COMPARISON_FUNC_LESS_EQUAL);
     DX12SetRasterizer(D3D12_CULL_MODE_NONE, true);
     DX12SetBlend(opaque);
 }
 
-void FinishPass(Texture& tex) {
+void FinishPass(Texture& target) {
     DX12BindBackBuffer();
-    tex.TryGenerateMipmap(tex.texture.GetDesc().MipLevels);
+    target.TryGenerateMipmap(target.texture.GetDesc().MipLevels);
 }
 
-void DrawFullscreen(Pipeline& p, ScreenConstants const& data, Texture const& source, DX12Texture const& other) {
+void DrawFullscreen(Pipeline& pipeline, ScreenConstants const& data, Texture const& source,
+                    DX12Texture const& secondary) {
     DX12SetBlend(opaque);
     DX12SetRasterizer();
     DX12BindTexture(0, source);
-    DX12BindTexture(1, other, MakeSampler(false, true));
-    p.SetConstants(0, &data, sizeof(data));
-    p.Bind();
-    p.Draw(3);
+    DX12BindTexture(1, secondary, MakeSampler(SamplerPreset::PointClamp));
+    pipeline.SetConstants(0, &data, sizeof(data));
+    pipeline.Bind();
+    pipeline.Draw(3);
 }
 
-enum class Pass { Room, Shadow, Mirror, Silver, Main };
+enum class Pass { RoomEnvironment, Shadow, PlanarReflection, SpoonEnvironment, Main };
 
 struct Pipelines {
     Pipeline depth, puddingDepth, pudding, porcelain, caramel, silver, garnish;
@@ -203,30 +231,47 @@ struct MeshBuffers {
 struct Renderer::Impl {
     Pipelines pipelines;
     MeshBuffers meshes;
-    Texture noise, shadow, room, silverRoom, mirror, frame, photo;
+    Texture noiseMap, shadowMap;
+    Texture roomAtlas, spoonAtlas, mirrorTexture;
+    Texture hdrFrame, postFrame;
     ScreenConstants lens;
     SceneConstants mainScene, shadowScene, mirrorScene;
-    CubeCameras roomCameras, silverCameras;
-    ObjectConstants world, tray, spoonObject, puddingObject, pieceObject;
-    ObjectConstants garnish[5];
-    bool render{}, bakeRoom{}, updateSilver{}, hasBite{}, hasFruit{}, first = true;
+    CubeCameras roomCameras, spoonCameras;
+    ObjectConstants world, tray, spoonObject, puddingObject, biteObject;
+    GarnishObjects garnish;
+
+    bool redraw{}, bakeRoomAtlas{}, refreshSpoonAtlas{};
+    bool hasBite{}, hasGarnish{}, firstFrame = true;
 
     void Init(SceneAssets& assets);
     void Prepare(Simulation const& sim, bool refreshReflection);
     void PrepareDeformation(PuddingState const& pudding, BiteState const& bite);
-    void PrepareObjects(Simulation const& sim, Transform const& spoonTransform);
+    void PrepareObjects(Simulation const& sim, Transform const& spoonWorld);
+
+    void BindSceneTextures(Pass pass);
+    void SubmitPudding(Pass pass, SceneConstants const& scene);
+    void SubmitGarnish(Pass pass, SceneConstants const& scene);
+    void SubmitSpoon(Pass pass, SceneConstants const& scene);
+    void SubmitTableware(SceneConstants const& scene);
+    void SubmitBackground(SceneConstants const& scene);
     void Submit(Pass pass, SceneConstants const& scene);
-    void Capture(Pass pass, Texture& target, CubeCameras const& faces);
+
+    void DrawEnvironment(Pass pass, Texture& target, CubeCameras const& faces);
+    void DrawShadowMap();
+    void DrawPlanarReflection();
+    void DrawMainScene();
+    void DrawPostProcess();
+    void DrawOverlay(Hud const& hud);
 };
 
 void Pipelines::Init() {
     InitMeshPipeline(depth, shaderMeshVS, shaderShadowPS);
-    InitMeshPipeline(puddingDepth, shaderFoodVS, shaderShadowPS);
-    InitMeshPipeline(pudding, shaderFoodVS, shaderFoodPS);
-    InitMeshPipeline(porcelain, shaderMeshVS, shaderChinaPS);
-    InitMeshPipeline(caramel, shaderMeshVS, shaderPoolPS);
+    InitMeshPipeline(puddingDepth, shaderPuddingVS, shaderShadowPS);
+    InitMeshPipeline(pudding, shaderPuddingVS, shaderPuddingPS);
+    InitMeshPipeline(porcelain, shaderMeshVS, shaderPorcelainPS);
+    InitMeshPipeline(caramel, shaderMeshVS, shaderCaramelPS);
     InitMeshPipeline(silver, shaderMeshVS, shaderSilverPS);
-    InitMeshPipeline(garnish, shaderFruitVS, shaderFruitPS);
+    InitMeshPipeline(garnish, shaderGarnishVS, shaderGarnishPS);
     InitMeshPipeline(wood, shaderMeshVS, shaderWoodPS);
     InitMeshPipeline(linen, shaderMeshVS, shaderLinenPS);
     InitMeshPipeline(sky, shaderMeshVS, shaderSkyPS);
@@ -279,37 +324,40 @@ void Renderer::Impl::Init(SceneAssets& assets) {
     meshes.Init(assets);
 
     std::vector<uint8_t> pixels(64 * 66 * 64 * 4);
-    for (int z = 0; z < 64; ++z)
+    for (int z = 0; z < 64; ++z) {
         for (int row = 0; row < 66; ++row) {
             auto src = assets.noise.data() + (z * 64 + (row + 63) % 64) * 256;
             std::memcpy(pixels.data() + (z * 66 + row) * 256, src, 256);
         }
+    }
     assets.noise.clear();
-    noise.texture.Init(64, 66 * 64, rgba8);
-    noise.texture.Upload(pixels.data(), 256);
-    noise.sampler = MakeSampler(true);
-    shadow.texture.Init(1024, 1024, DXGI_FORMAT_R32_FLOAT, true, 1, {255, 255, 255, 255});
-    shadow.sampler = MakeSampler(false, true);
-    InitTarget(room, 3 * cubeFaceSize, 2 * cubeFaceSize, 9);
-    InitTarget(silverRoom, 3 * cubeFaceSize, 2 * cubeFaceSize, 9);
+    noiseMap.texture.Init(64, 66 * 64, rgba8);
+    noiseMap.texture.Upload(pixels.data(), 256);
+    noiseMap.sampler = MakeSampler(SamplerPreset::LinearWrap);
+    shadowMap.texture.Init(1024, 1024, DXGI_FORMAT_R32_FLOAT, true, 1, {255, 255, 255, 255});
+    shadowMap.sampler = MakeSampler(SamplerPreset::PointClamp);
+    InitTarget(roomAtlas, 3 * cubeFaceSize, 2 * cubeFaceSize, 9);
+    InitTarget(spoonAtlas, 3 * cubeFaceSize, 2 * cubeFaceSize, 9);
     Vec3d sun{-7.4, 6.04, -2.96};
-    mainScene.shadeMatrix = StoreMatrix(XMMatrixLookAtRH(LoadVector(sun), XMVectorZero(), LoadVector(up)) *
-                                        XMMatrixOrthographicRH(9.72f, 9.72f, 1, 19));
+    mainScene.shadowMatrix = StoreMatrix(XMMatrixLookAtRH(LoadVector(sun), XMVectorZero(), LoadVector(worldUp))
+                                         * XMMatrixOrthographicRH(9.72f, 9.72f, 1, 19));
 }
 
 namespace {
-void BuildCubeCameras(SceneConstants const& base, CubeCameras& faces, Vec3d p, float nearPlane) {
-    constexpr Vec3d directions[] = {{1, 0, 0}, {-1, 0, 0}, up, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+void BuildCubeCameras(SceneConstants const& base, CubeCameras& faces, Vec3d position, float nearPlane) {
+    constexpr Vec3d directions[] = {{1, 0, 0}, {-1, 0, 0}, worldUp, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     auto projection = XMMatrixPerspectiveFovRH(XM_PIDIV2, 1, nearPlane, 64);
     for (int i = 0; i < int(faces.size()); ++i) {
-        Vec3d d = directions[i], v = d.y == 0 ? up : Vec3d{0, 0, -d.y};
-        auto& s = faces[i];
-        s = base;
-        s.cameraPosition = ToFloat3(p);
-        s.capture = 1;
-        s.mainPass = 0;
-        s.viewportBottomLeft = {float(cubeFaceSize * (i % 3)), float(cubeFaceSize * (i / 3 + 1))};
-        s.viewProjection = StoreMatrix(XMMatrixLookToRH(LoadVector(p), LoadVector(d), LoadVector(v)) * projection);
+        Vec3d direction = directions[i];
+        Vec3d faceUp = direction.y == 0 ? worldUp : Vec3d{0, 0, -direction.y};
+        auto& face = faces[i];
+        face = base;
+        face.cameraPosition = ToFloat3(position);
+        face.environmentPass = 1;
+        face.mainPass = 0;
+        face.viewportBottomLeft = {float(cubeFaceSize * (i % 3)), float(cubeFaceSize * (i / 3 + 1))};
+        face.viewProjection = StoreMatrix(
+            XMMatrixLookToRH(LoadVector(position), LoadVector(direction), LoadVector(faceUp)) * projection);
     }
 }
 } // namespace
@@ -319,105 +367,153 @@ void Renderer::Impl::PrepareDeformation(PuddingState const& pudding, BiteState c
     mainScene.settle = float(pudding.settle);
     mainScene.press = xx::StoreFloat4(LoadVector(pudding.pressPosition, float(pudding.pressure)));
     mainScene.push = ToFloat3(pudding.push);
-    mainScene.pieceJiggle = xx::StoreFloat4(LoadVector(bite.jiggle, float(bite.stretch)));
+    mainScene.biteJiggle = xx::StoreFloat4(LoadVector(bite.jiggle, float(bite.stretch)));
     mainScene.pivot = ToFloat3(bite.pivot);
     mainScene.warp = float(pudding.warp);
     for (int i = 1; i <= PuddingState::topLayer; ++i) {
         auto offset = pudding.offsets[i];
-        double compression = pudding.compression * (.81 + .19 * i / PuddingState::topLayer);
+        double compression = pudding.compression * (0.81 + 0.19 * i / PuddingState::topLayer);
         mainScene.sway[i] = {float(offset.x), float(compression), float(offset.z), float(pudding.shear)};
     }
 }
 
-void Renderer::Impl::PrepareObjects(Simulation const& sim, Transform const& spoonTransform) {
-    Transform origin{sim.tray.position};
-    Transform cut = origin * sim.bite.transform,
-              decoration = (sim.garnish.onBite ? cut : origin) * sim.garnish.transform;
-    mainScene.root = ToFloat3(origin.position);
-    mainScene.bowlPos = ToFloat3(spoonTransform.position);
-    mainScene.handleAxis = ToFloat3(spoonTransform.rotation.x);
-    mainScene.fruit = ToFloat3(decoration.position + up * .161);
-    tray.modelMatrix = StoreMatrix(origin);
-    spoonObject.modelMatrix = StoreMatrix(spoonTransform);
-    puddingObject = {tray.modelMatrix, 0, float(sim.garnish.visible && !sim.garnish.onBite)};
-    pieceObject = {StoreMatrix(cut), 1, float(sim.garnish.visible && sim.garnish.onBite)};
-    auto garnishMatrix = StoreMatrix(decoration);
-    for (int i = 0; i < 5; ++i)
-        garnish[i] = {garnishMatrix, 0, 0, float(i)};
+void Renderer::Impl::PrepareObjects(Simulation const& sim, Transform const& spoonWorld) {
+    Transform trayWorld{sim.tray.position};
+    Transform biteWorld = trayWorld * sim.bite.transform;
+    auto const& garnishParent = sim.garnish.onBite ? biteWorld : trayWorld;
+    Transform garnishWorld = garnishParent * sim.garnish.transform;
+
+    mainScene.trayPosition = ToFloat3(trayWorld.position);
+    mainScene.bowlPosition = ToFloat3(spoonWorld.position);
+    mainScene.handleAxis = ToFloat3(spoonWorld.rotation.x);
+    mainScene.garnishPosition = ToFloat3(garnishWorld.position + worldUp * 0.161);
+
+    tray.modelMatrix = StoreMatrix(trayWorld);
+    spoonObject.modelMatrix = StoreMatrix(spoonWorld);
+    puddingObject = {
+        .modelMatrix = tray.modelMatrix,
+        .hasGarnish = sim.garnish.visible && !sim.garnish.onBite,
+    };
+    biteObject = {
+        .modelMatrix = StoreMatrix(biteWorld),
+        .isBite = 1,
+        .hasGarnish = sim.garnish.visible && sim.garnish.onBite,
+    };
+    auto garnishMatrix = StoreMatrix(garnishWorld);
+    garnish = {
+        .berries = {.modelMatrix = garnishMatrix, .garnishKind = GarnishKind::Berry},
+        .leaves = {.modelMatrix = garnishMatrix, .garnishKind = GarnishKind::Mint},
+        .calyx = {.modelMatrix = garnishMatrix, .garnishKind = GarnishKind::Calyx},
+        .sugar = {.modelMatrix = garnishMatrix, .garnishKind = GarnishKind::Sugar},
+        .gold = {.modelMatrix = garnishMatrix, .garnishKind = GarnishKind::Gold},
+    };
+
     hasBite = bool(sim.bite.mesh);
-    hasFruit = sim.garnish.visible;
+    hasGarnish = sim.garnish.visible;
     meshes.Update(sim);
 }
 
 void Renderer::Impl::Prepare(Simulation const& sim, bool refreshReflection) {
-    auto const& c = sim.camera;
-    auto projection =
-        XMMatrixPerspectiveFovRH(float(2 * atan(.5 * c.span / Camera::distance)), float(c.aspect), 1, 65);
-    mainScene.viewProjection =
-        StoreMatrix(XMMatrixLookAtRH(LoadVector(c.eye), LoadVector(c.lookAt), LoadVector(up)) * projection);
-    mainScene.cameraPosition = ToFloat3(c.eye);
+    auto const& camera = sim.camera;
+    auto projection = XMMatrixPerspectiveFovRH(float(2 * atan(0.5 * camera.span / Camera::distance)),
+                                               float(camera.aspect), 1, 65);
+    mainScene.viewProjection = StoreMatrix(
+        XMMatrixLookAtRH(LoadVector(camera.eye), LoadVector(camera.lookAt), LoadVector(worldUp)) * projection);
+    mainScene.cameraPosition = ToFloat3(camera.eye);
     mainScene.now = float(sim.time);
     mainScene.mainPass = 1;
-    Transform spoonTransform = Transform{sim.tray.position} * sim.spoon.pose.ToTransform();
-    PrepareDeformation(sim.pudding, sim.bite);
-    PrepareObjects(sim, spoonTransform);
 
-    auto mirrorPoint = [&](Vec3d p) {
-        p.y = 2 * (sim.tray.position.y + .038) - p.y;
-        return p;
+    Transform spoonWorld = Transform{sim.tray.position} * sim.spoon.pose.ToTransform();
+    PrepareDeformation(sim.pudding, sim.bite);
+    PrepareObjects(sim, spoonWorld);
+
+    auto mirrorPoint = [&](Vec3d worldPoint) {
+        worldPoint.y = 2 * (sim.tray.position.y + 0.038) - worldPoint.y;
+        return worldPoint;
     };
-    Vec3d eye = mirrorPoint(c.eye);
+    Vec3d mirrorEye = mirrorPoint(camera.eye);
     mainScene.mirrorMatrix = StoreMatrix(
-        XMMatrixLookAtRH(LoadVector(eye), LoadVector(mirrorPoint(c.lookAt)), LoadVector(-up)) * projection);
+        XMMatrixLookAtRH(LoadVector(mirrorEye), LoadVector(mirrorPoint(camera.lookAt)), LoadVector(-worldUp))
+        * projection);
     mirrorScene = mainScene;
     mirrorScene.mainPass = 0;
-    mirrorScene.viewportBottomLeft.y = float(mirror.texture.GetDesc().Height);
-    mirrorScene.cameraPosition = ToFloat3(eye);
+    mirrorScene.viewportBottomLeft.y = float(mirrorTexture.texture.GetDesc().Height);
+    mirrorScene.cameraPosition = ToFloat3(mirrorEye);
     mirrorScene.viewProjection = mainScene.mirrorMatrix;
+
     shadowScene = mainScene;
     shadowScene.mainPass = 0;
-    shadowScene.viewProjection = mainScene.shadeMatrix;
-    bakeRoom = first;
-    if (first) BuildCubeCameras(mainScene, roomCameras, {0, 1.05, 0}, .06f);
-    updateSilver = first || refreshReflection;
-    if (updateSilver) {
-        BuildCubeCameras(mainScene, silverCameras, spoonTransform.position + up * .22, .065f);
+    shadowScene.viewProjection = mainScene.shadowMatrix;
+
+    bakeRoomAtlas = firstFrame;
+    if (firstFrame) {
+        BuildCubeCameras(mainScene, roomCameras, {0, 1.05, 0}, 0.06f);
     }
-    first = false;
-    lens.aperture = float(.031 * std::min(1.12, 5.24 / c.span));
+    refreshSpoonAtlas = firstFrame || refreshReflection;
+    if (refreshSpoonAtlas) {
+        BuildCubeCameras(mainScene, spoonCameras, spoonWorld.position + worldUp * 0.22, 0.065f);
+    }
+    firstFrame = false;
+    lens.aperture = float(0.031 * std::min(1.12, 5.24 / camera.span));
 }
 
-void Renderer::Impl::Submit(Pass pass, SceneConstants const& scene) {
-    bool zOnly = pass == Pass::Shadow;
-    bool studio = pass == Pass::Room;
-    bool environment = pass == Pass::Silver;
-    bool main = pass == Pass::Main;
-    if (!zOnly) {
-        DX12BindTexture(0, noise);
-        if (!studio) {
-            DX12BindTexture(1, shadow);
-            DX12BindTexture(2, room);
-            if (main || environment) DX12BindTexture(3, mirror);
-            if (!environment) DX12BindTexture(4, silverRoom);
-        }
+void Renderer::Impl::BindSceneTextures(Pass pass) {
+    if (pass == Pass::Shadow) {
+        return;
     }
-    if (!studio) {
-        meshes.pudding.Draw(zOnly ? pipelines.puddingDepth : pipelines.pudding, scene, puddingObject);
-        if (hasBite && !environment)
-            meshes.bite.Draw(zOnly ? pipelines.depth : pipelines.pudding, scene, pieceObject);
-        if (hasFruit && !(environment && pieceObject.hasFruit)) {
-            auto& material = zOnly ? pipelines.depth : pipelines.garnish;
-            meshes.berries.Draw(material, scene, garnish[0]);
-            meshes.leaves.Draw(material, scene, garnish[1]);
-            meshes.calyx.Draw(material, scene, garnish[2]);
-            meshes.sugar.Draw(material, scene, garnish[3]);
-            meshes.gold.Draw(material, scene, garnish[4]);
-        }
-        if (!environment) meshes.spoon.Draw(zOnly ? pipelines.depth : pipelines.silver, scene, spoonObject);
-        if (zOnly || pass == Pass::Mirror) return;
-        meshes.caramel.Draw(pipelines.caramel, scene, tray);
-        meshes.plate.Draw(pipelines.porcelain, scene, tray);
+    DX12BindTexture(0, noiseMap);
+    if (pass == Pass::RoomEnvironment) {
+        return;
     }
+
+    // Avoid sampling a reflection target while writing that same pass.
+    DX12BindTexture(1, shadowMap);
+    DX12BindTexture(2, roomAtlas);
+    if (pass == Pass::Main || pass == Pass::SpoonEnvironment) {
+        DX12BindTexture(3, mirrorTexture);
+    }
+    if (pass != Pass::SpoonEnvironment) {
+        DX12BindTexture(4, spoonAtlas);
+    }
+}
+
+void Renderer::Impl::SubmitPudding(Pass pass, SceneConstants const& scene) {
+    bool isShadowPass = pass == Pass::Shadow;
+    meshes.pudding.Draw(isShadowPass ? pipelines.puddingDepth : pipelines.pudding, scene, puddingObject);
+    if (!hasBite || pass == Pass::SpoonEnvironment) {
+        return;
+    }
+    meshes.bite.Draw(isShadowPass ? pipelines.depth : pipelines.pudding, scene, biteObject);
+}
+
+void Renderer::Impl::SubmitGarnish(Pass pass, SceneConstants const& scene) {
+    if (!hasGarnish) {
+        return;
+    }
+    if (pass == Pass::SpoonEnvironment && biteObject.hasGarnish != 0) {
+        return;
+    }
+    auto& material = pass == Pass::Shadow ? pipelines.depth : pipelines.garnish;
+    meshes.berries.Draw(material, scene, garnish.berries);
+    meshes.leaves.Draw(material, scene, garnish.leaves);
+    meshes.calyx.Draw(material, scene, garnish.calyx);
+    meshes.sugar.Draw(material, scene, garnish.sugar);
+    meshes.gold.Draw(material, scene, garnish.gold);
+}
+
+void Renderer::Impl::SubmitSpoon(Pass pass, SceneConstants const& scene) {
+    if (pass == Pass::SpoonEnvironment) {
+        return;
+    }
+    meshes.spoon.Draw(pass == Pass::Shadow ? pipelines.depth : pipelines.silver, scene, spoonObject);
+}
+
+void Renderer::Impl::SubmitTableware(SceneConstants const& scene) {
+    meshes.caramel.Draw(pipelines.caramel, scene, tray);
+    meshes.plate.Draw(pipelines.porcelain, scene, tray);
+}
+
+void Renderer::Impl::SubmitBackground(SceneConstants const& scene) {
     meshes.branches.Draw(pipelines.branches, scene, world);
     meshes.needles.Draw(pipelines.needles, scene, world);
     meshes.holly.Draw(pipelines.holly, scene, world);
@@ -425,6 +521,7 @@ void Renderer::Impl::Submit(Pass pass, SceneConstants const& scene) {
     meshes.linen.Draw(pipelines.linen, scene, world);
     meshes.desk.Draw(pipelines.wood, scene, world);
     meshes.sky.Draw(pipelines.sky, scene, world);
+
     DX12SetBlend(additive);
     DX12SetDepth(true, false, D3D12_COMPARISON_FUNC_LESS_EQUAL);
     meshes.glows.Draw(pipelines.glow, scene, world);
@@ -432,7 +529,26 @@ void Renderer::Impl::Submit(Pass pass, SceneConstants const& scene) {
     DX12SetDepth(true, true, D3D12_COMPARISON_FUNC_LESS_EQUAL);
 }
 
-void Renderer::Impl::Capture(Pass pass, Texture& target, CubeCameras const& faces) {
+void Renderer::Impl::Submit(Pass pass, SceneConstants const& scene) {
+    BindSceneTextures(pass);
+    if (pass == Pass::RoomEnvironment) {
+        SubmitBackground(scene);
+        return;
+    }
+
+    // The spoon's own environment excludes the spoon and everything it carries.
+    SubmitPudding(pass, scene);
+    SubmitGarnish(pass, scene);
+    SubmitSpoon(pass, scene);
+    if (pass == Pass::Shadow || pass == Pass::PlanarReflection) {
+        return;
+    }
+
+    SubmitTableware(scene);
+    SubmitBackground(scene);
+}
+
+void Renderer::Impl::DrawEnvironment(Pass pass, Texture& target, CubeCameras const& faces) {
     BeginPass(target.texture);
     for (int i = 0; i < int(faces.size()); ++i) {
         DX12Viewport(cubeFaceSize, cubeFaceSize, (i % 3) * cubeFaceSize, (i / 3) * cubeFaceSize);
@@ -441,51 +557,79 @@ void Renderer::Impl::Capture(Pass pass, Texture& target, CubeCameras const& face
     FinishPass(target);
 }
 
+void Renderer::Impl::DrawShadowMap() {
+    BeginPass(shadowMap.texture, {255, 255, 255, 255});
+    Submit(Pass::Shadow, shadowScene);
+}
+
+void Renderer::Impl::DrawPlanarReflection() {
+    BeginPass(mirrorTexture.texture);
+    Submit(Pass::PlanarReflection, mirrorScene);
+    FinishPass(mirrorTexture);
+}
+
+void Renderer::Impl::DrawMainScene() {
+    BeginPass(hdrFrame.texture);
+    Submit(Pass::Main, mainScene);
+    FinishPass(hdrFrame);
+}
+
+void Renderer::Impl::DrawPostProcess() {
+    DX12BindRenderTarget(postFrame.texture);
+    DrawFullscreen(pipelines.post, lens, hdrFrame, hdrFrame.texture);
+    FinishPass(postFrame);
+}
+
+void Renderer::Impl::DrawOverlay(Hud const& hud) {
+    DX12BindBackBuffer();
+    DrawFullscreen(pipelines.overlay, hud.screen, postFrame, hud.texture);
+    DX12UnbindShaderResources();
+    DX12SetBlend({});
+}
+
 Renderer::Renderer() : impl(std::make_unique<Impl>()) {}
+
 Renderer::~Renderer() = default;
+
 void Renderer::Init(SceneAssets& assets) {
     impl->Init(assets);
 }
 
-void Renderer::Resize(int w, int h) {
-    auto& p = *impl;
-    double pix = std::min(1.18, sqrt(3100000. / (double(w) * h)));
-    UINT ww = std::max(1u, UINT(w * pix)), hh = std::max(1u, UINT(h * pix));
-    InitTarget(p.frame, ww, hh, 5);
-    InitTarget(p.mirror, UINT(round(ww * .58)), UINT(round(hh * .58)), 4);
-    // Run the lens filter at the canvas resolution before browser-style resampling.
-    InitTarget(p.photo, ww, hh, 6, rgba8);
-    p.lens.size = {float(ww), float(hh)};
-    p.mainScene.viewportBottomLeft.y = float(hh);
-    DX12ClearTarget(p.photo.texture, std::array<float, 4>{}.data());
+void Renderer::Resize(int width, int height) {
+    auto& renderer = *impl;
+    double renderScale = std::min(1.18, sqrt(3100000.0 / (double(width) * height)));
+    UINT renderWidth = std::max(1u, UINT(width * renderScale));
+    UINT renderHeight = std::max(1u, UINT(height * renderScale));
+    InitTarget(renderer.hdrFrame, renderWidth, renderHeight, 5);
+    InitTarget(renderer.mirrorTexture, UINT(round(renderWidth * 0.58)), UINT(round(renderHeight * 0.58)), 4);
+    // Run the lens filter at scene resolution; the overlay pass resamples to window size.
+    InitTarget(renderer.postFrame, renderWidth, renderHeight, 6, rgba8);
+    renderer.lens.size = {float(renderWidth), float(renderHeight)};
+    renderer.mainScene.viewportBottomLeft.y = float(renderHeight);
+    DX12ClearTarget(renderer.postFrame.texture, std::array<float, 4>{}.data());
 }
 
 void Renderer::Update(Simulation const& sim, FrameChanges changes) {
-    impl->render = changes.redraw;
-    if (changes.redraw) impl->Prepare(sim, changes.refreshReflection);
+    impl->redraw = changes.redraw;
+    if (changes.redraw) {
+        impl->Prepare(sim, changes.refreshReflection);
+    }
 }
 
 void Renderer::Draw(Hud const& hud) const {
-    auto& p = *impl;
-    if (p.render) {
-        if (p.bakeRoom) p.Capture(Pass::Room, p.room, p.roomCameras);
-        BeginPass(p.shadow.texture, true);
-        p.Submit(Pass::Shadow, p.shadowScene);
-        BeginPass(p.mirror.texture);
-        p.Submit(Pass::Mirror, p.mirrorScene);
-        FinishPass(p.mirror);
-        if (p.updateSilver) p.Capture(Pass::Silver, p.silverRoom, p.silverCameras);
-        BeginPass(p.frame.texture);
-        p.Submit(Pass::Main, p.mainScene);
-        FinishPass(p.frame);
-
-        DX12BindRenderTarget(p.photo.texture);
-        DrawFullscreen(p.pipelines.post, p.lens, p.frame, p.frame.texture);
-        FinishPass(p.photo);
+    auto& renderer = *impl;
+    if (renderer.redraw) {
+        if (renderer.bakeRoomAtlas) {
+            renderer.DrawEnvironment(Pass::RoomEnvironment, renderer.roomAtlas, renderer.roomCameras);
+        }
+        renderer.DrawShadowMap();
+        renderer.DrawPlanarReflection();
+        if (renderer.refreshSpoonAtlas) {
+            renderer.DrawEnvironment(Pass::SpoonEnvironment, renderer.spoonAtlas, renderer.spoonCameras);
+        }
+        renderer.DrawMainScene();
+        renderer.DrawPostProcess();
     }
-    DX12BindBackBuffer();
-    DrawFullscreen(p.pipelines.overlay, hud.screen, p.photo, hud.texture);
-    DX12UnbindShaderResources();
-    DX12SetBlend({});
+    renderer.DrawOverlay(hud);
 }
 } // namespace cake

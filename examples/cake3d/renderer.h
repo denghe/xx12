@@ -13,7 +13,7 @@ class Renderer {
     struct Impl;
     std::unique_ptr<Impl> impl;
 
-  public:
+public:
     Renderer();
     ~Renderer();
     void Init(SceneAssets& assets);

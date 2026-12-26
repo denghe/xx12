@@ -1,0 +1,13 @@
+BasedOnStyle: LLVM
+IndentWidth: 4
+AccessModifierOffset: -4
+ColumnLimit: 116
+PointerAlignment: Left
+SortIncludes: Never
+SpaceAfterTemplateKeyword: false
+BreakTemplateDeclarations: Yes
+SeparateDefinitionBlocks: Leave
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+BreakBeforeBinaryOperators: NonAssignment
+LineEnding: CRLF

@@ -11,27 +11,37 @@ using std::min;
 
 Simulation::Simulation(Mesh const& mesh) : worker(std::make_unique<VolumeWorker>()), spoonMesh(mesh) {
     camera.UpdateView();
-    UpdateHint();
 }
+
 Simulation::~Simulation() = default;
 
 bool Simulation::TryFinishLoading() {
-    if (original) return true;
+    if (original) {
+        return true;
+    }
     Mesh mesh;
-    if (!worker->TryTakeInitial(mesh)) return false;
-    original = pudding.mesh = std::make_shared<Mesh>(std::move(mesh));
-    RequestRedraw(1.);
+    if (!worker->TryTakeInitial(mesh)) {
+        return false;
+    }
+    original = std::make_shared<Mesh>(std::move(mesh));
+    pudding.mesh = original;
+    sceneDirty = true;
     return true;
 }
 
 void Simulation::Reset() {
-    if (!original) return;
+    if (!original) {
+        return;
+    }
     CancelInput();
     // Queue the reset after any outstanding cut before discarding its future.
     if (pudding.mesh != original || spoon.phase == SpoonPhase::Press) {
         worker->Reset();
     }
-    action = {};
+    plan = {};
+    lift = {};
+    carry = {};
+    returning = {};
     clock.Reset();
     tray = {};
     pudding = {};
@@ -43,107 +53,115 @@ void Simulation::Reset() {
     Resize(viewWidth, viewHeight);
     SetMode(Mode::Shake);
     UpdateGarnishPose();
-    reflectionDirty = true;
-    RequestRedraw(.7);
 }
 
 FrameChanges Simulation::Tick(double dt) {
     FrameChanges changes;
     int ticks = clock.Advance(dt);
-    while (ticks-- > 0)
+    if (ticks == 0) {
+        return changes;
+    }
+    while (ticks-- > 0) {
         changes.redraw |= FixedUpdate();
+    }
 
-    // Use the final pose after catch-up. A partial frame must leave the request pending.
-    if (changes.redraw && reflectionDirty && spoon.phase != SpoonPhase::Press) {
+    // Consume one-shot requests only after stepping, using the final pose after catch-up.
+    changes.redraw |= std::exchange(sceneDirty, false);
+    if (reflectionDirty && spoon.phase != SpoonPhase::Press) {
+        changes.redraw = true;
         changes.refreshReflection = true;
         reflectionDirty = false;
     }
     return changes;
 }
 
-bool Simulation::IsIdle() const {
-    return redrawTimeLeft <= 0 && pudding.shakeTime <= 0 && !IsBusy() && spoon.followTimeLeft <= 0 &&
-           cameraMotionTimeLeft <= 0 && pudding.settleProgress >= 1;
-}
-
 bool Simulation::FixedUpdate() {
     constexpr double dt = updateInterval;
     time += dt;
     UpdateHover();
-    if (IsIdle()) return false;
-
-    UpdateSettling(dt);
-    redrawTimeLeft -= dt;
-    UpdateCamera(dt);
-    if (spoon.phase != SpoonPhase::Idle || spoon.followTimeLeft > 0) UpdateSpoon(dt);
+    bool changed = pudding.IsSettling();
+    if (changed) {
+        UpdateSettling(dt);
+    }
+    changed |= UpdateCamera(dt);
+    changed |= UpdateSpoon(dt);
     // The spoon applies pressure and impulses before the two physics steps.
-    UpdatePudding(dt);
-    return true;
+    if (pudding.IsShaking() || IsBusy()) {
+        UpdatePudding(dt);
+        changed = true;
+    }
+    return changed;
 }
 
 void Simulation::UpdateSettling(double dt) {
-    if (pudding.settleProgress >= 1) return;
-    pudding.settleProgress = min(1., pudding.settleProgress + dt * (IsBusy() ? 1.65 : .224));
+    pudding.settleProgress = min(1.0, pudding.settleProgress + dt * (IsBusy() ? 1.65 : 0.224));
     pudding.settle = pow(1 - pudding.settleProgress, 2.1);
 }
 
-void Simulation::UpdateCamera(double dt) {
-    cameraMotionTimeLeft -= dt;
-    if (!camera.ApproachTarget(dt)) return;
+bool Simulation::UpdateCamera(double dt) {
+    if (!camera.ApproachTarget(dt)) {
+        return false;
+    }
     if (spoon.phase == SpoonPhase::Aim) {
-        spoon.followTimeLeft = .52;
+        spoon.followTimeLeft = 0.52;
         spoon.aim.reset();
     }
+    return true;
 }
 
 void Simulation::UpdatePudding(double dt) {
-    if (pudding.shakeTime <= 0 && !IsBusy() && pointer.kind != Drag::Shake) return;
     for (int i = 0; i < physicsSubsteps; ++i) {
         auto acceleration = tray.StepPhysics(physicsStep);
         pudding.StepPhysics(physicsStep, acceleration);
     }
     UpdateGarnishPose();
-    bool wasShaking = pudding.shakeTime > 0;
-    pudding.shakeTime -= dt;
-    if (wasShaking && pudding.shakeTime <= 0) reflectionDirty = true;
+    if (pudding.IsShaking()) {
+        pudding.shakeTimeLeft = max(0.0, pudding.shakeTimeLeft - dt);
+        if (!pudding.IsShaking()) {
+            reflectionDirty = true;
+        }
+    }
 }
 
 void Camera::UpdateView() {
-    double a = clamp((aspect - .65) / .85);
-    lookAt = {.036 + .041 * a, .635 - .115 * a, 0};
-    double verticalSpan = defaultSpan + .47 * smooth((current.elevation - .57) / .62);
+    double aspectBlend = Clamp((aspect - 0.65) / 0.85);
+    lookAt = {0.036 + 0.041 * aspectBlend, 0.635 - 0.115 * aspectBlend, 0};
+    double verticalSpan = defaultSpan + 0.47 * SmoothStep((current.elevation - 0.57) / 0.62);
     span = max(verticalSpan, minHorizontalSpan / aspect) / current.zoom;
-    eye = lookAt + (Front() * cos(current.elevation) + up * sin(current.elevation)) * distance;
+    eye = lookAt + (Front() * cos(current.elevation) + worldUp * sin(current.elevation)) * distance;
 }
 
 bool Camera::ApproachTarget(double dt) {
-    double error = abs(current.azimuth - target.azimuth) + abs(current.elevation - target.elevation) +
-                   abs(current.zoom - target.zoom);
-    if (error <= .00001) return false;
-    double k = 1 - exp(-dt * 21);
-    current.azimuth = mix(current.azimuth, target.azimuth, k);
-    current.elevation = mix(current.elevation, target.elevation, k);
-    current.zoom = mix(current.zoom, target.zoom, k);
+    double error = abs(current.azimuth - target.azimuth) + abs(current.elevation - target.elevation)
+                   + abs(current.zoom - target.zoom);
+    if (error <= 0.00001) {
+        return false;
+    }
+    double blend = 1 - exp(-dt * 21);
+    current.azimuth = Lerp(current.azimuth, target.azimuth, blend);
+    current.elevation = Lerp(current.elevation, target.elevation, blend);
+    current.zoom = Lerp(current.zoom, target.zoom, blend);
     UpdateView();
     return true;
 }
 
-void Simulation::Resize(double w, double h) {
-    viewWidth = w;
-    viewHeight = h;
-    camera.aspect = w / h;
+void Simulation::Resize(double windowWidth, double windowHeight) {
+    viewWidth = windowWidth;
+    viewHeight = windowHeight;
+    camera.aspect = windowWidth / windowHeight;
     camera.UpdateView();
-    RequestRedraw();
+    sceneDirty = true;
 }
 
 void PuddingState::ApplyImpulse(Vec3d axis, double strength) {
-    for (int k = 1; k <= topLayer; ++k)
-        velocities[k] += axis * (strength * (.32 + .68 * k / topLayer));
-    compressionVelocity -= .46 * strength;
-    shearVelocity += .33 * strength;
-    warpVelocity -= .39 * strength;
-    shakeTime = 2.84;
-    ripple = max(ripple, min(1., strength * .68));
+    for (int k = 1; k <= topLayer; ++k) {
+        velocities[k] += axis * (strength * (0.32 + 0.68 * k / topLayer));
+    }
+    compressionVelocity -= 0.46 * strength;
+    shearVelocity += 0.33 * strength;
+    warpVelocity -= 0.39 * strength;
+    shakeTimeLeft = 2.84;
+    ripple = max(ripple, min(1.0, strength * 0.68));
 }
 
 Vec3d TrayState::StepPhysics(double dt) {
@@ -154,38 +172,50 @@ Vec3d TrayState::StepPhysics(double dt) {
 }
 
 void PuddingState::StepPhysics(double dt, Vec3d trayAcceleration) {
-    double energy = trayAcceleration.Length();
+    double accelerationMagnitude = trayAcceleration.Length();
     std::array<Vec3d, layerCount> accelerations;
     for (int k = 1; k <= topLayer; ++k) {
-        int t = min(topLayer, k + 1);
-        auto p = offsets[k], v = velocities[k];
-        auto a = (offsets[k - 1] + offsets[t] - p * 2) * 6540;
-        a += (velocities[k - 1] + velocities[t] - v * 2) * 38 - v * 4.4 - trayAcceleration * .96;
-        double len = p.Length();
-        if (len > .245) a += p * (-4900 * sq((len - .245) / .21));
-        accelerations[k] = a;
+        int above = min(topLayer, k + 1);
+        auto offset = offsets[k];
+        auto velocity = velocities[k];
+        auto acceleration = (offsets[k - 1] + offsets[above] - offset * 2) * 6540;
+        acceleration +=
+            (velocities[k - 1] + velocities[above] - velocity * 2) * 38 - velocity * 4.4 - trayAcceleration * 0.96;
+        double displacement = offset.Length();
+        if (displacement > 0.245) {
+            acceleration += offset * (-4900 * Square((displacement - 0.245) / 0.21));
+        }
+        accelerations[k] = acceleration;
     }
+
+    // Read all neighboring layers before integrating any velocities.
     for (int k = 1; k <= topLayer; ++k) {
         velocities[k] = (velocities[k] + accelerations[k] * dt).Limit(10.2);
-        offsets[k] = (offsets[k] + velocities[k] * dt).Limit(.445);
+        offsets[k] = (offsets[k] + velocities[k] * dt).Limit(0.445);
     }
-    compressionVelocity += dt * (-compression * 505 - compressionVelocity * 6.7 - .24 * energy - pressure * 52);
-    compression = clamp(compression + dt * compressionVelocity, -.082, .082);
-    shearVelocity += dt * (-shear * 384 - shearVelocity * 6.6 - trayAcceleration.x * .23);
-    shear = clamp(shear + dt * shearVelocity, -.064, .064);
-    warpVelocity += dt * (-warp * 530 - warpVelocity * 7.8 + trayAcceleration.z * .26);
-    warp = clamp(warp + dt * warpVelocity, -.064, .064);
-    ripple = clamp(ripple * exp(-dt * 3) + dt * energy * .19);
+
+    compressionVelocity +=
+        dt * (-compression * 505 - compressionVelocity * 6.7 - 0.24 * accelerationMagnitude - pressure * 52);
+    compression = Clamp(compression + dt * compressionVelocity, -0.082, 0.082);
+    shearVelocity += dt * (-shear * 384 - shearVelocity * 6.6 - trayAcceleration.x * 0.23);
+    shear = Clamp(shear + dt * shearVelocity, -0.064, 0.064);
+    warpVelocity += dt * (-warp * 530 - warpVelocity * 7.8 + trayAcceleration.z * 0.26);
+    warp = Clamp(warp + dt * warpVelocity, -0.064, 0.064);
+    ripple = Clamp(ripple * exp(-dt * 3) + dt * accelerationMagnitude * 0.19);
 }
 
 void Simulation::UpdateGarnishPose() {
-    if (garnish.onBite) return;
-    auto h = pudding.offsets.back();
-    garnish.transform.position = garnishOrigin + h;
-    garnish.transform.position.y += height * pudding.compression - (garnishOrigin.Dot(h) * .176 + h.Dot(h) * .19);
-    garnish.transform.rotation = Rotation::X(-h.z * .177) * Rotation::Z(h.x * .177);
-    Vec3d d = garnishOrigin - pudding.pressPosition;
-    garnish.transform.position += pudding.push * (pudding.pressure * exp(-d.Dot(d) * 4.5));
+    if (garnish.onBite) {
+        return;
+    }
+    auto topOffset = pudding.offsets.back();
+    garnish.transform.position = garnishRestPosition + topOffset;
+    garnish.transform.position.y +=
+        puddingHeight * pudding.compression
+        - (garnishRestPosition.Dot(topOffset) * 0.176 + topOffset.Dot(topOffset) * 0.19);
+    garnish.transform.rotation = Rotation::X(-topOffset.z * 0.177) * Rotation::Z(topOffset.x * 0.177);
+    Vec3d pressDelta = garnishRestPosition - pudding.pressPosition;
+    garnish.transform.position += pudding.push * (pudding.pressure * exp(-pressDelta.Dot(pressDelta) * 4.5));
 }
 
 bool Simulation::IsBusy() const {
@@ -196,46 +226,29 @@ bool Simulation::IsDragging() const {
     return pointer.kind != Drag::None;
 }
 
-void Simulation::RequestRedraw(double seconds) {
-    redrawTimeLeft = max(redrawTimeLeft, seconds);
-}
-
-void Simulation::UpdateHint(std::wstring_view text) {
-    if (!text.empty()) {
-        hint = text;
-        return;
-    }
-    switch (mode) {
-    case Mode::Shake:
-        hint = L"拖动瓷盘或轻点，让布丁晃一晃";
-        break;
-    case Mode::Scoop:
-        hint =
-            spoon.phase == SpoonPhase::Hold ? L"拖动银勺看切面，轻点布丁再挖一勺" : L"在布丁上按住，松开挖起一勺";
-        break;
-    case Mode::Orbit:
-        hint = L"拖动旋转视角，滚轮或双指缩放";
-        break;
-    }
-}
-
 void Simulation::SetMode(Mode next) {
     mode = next;
-    cursor = mode == Mode::Scoop ? Cursor::Cross : Cursor::Grab;
-    if (mode == Mode::Scoop && spoon.phase == SpoonPhase::Idle) spoon.EnterPhase(SpoonPhase::Aim, .95);
-    if (mode != Mode::Scoop && spoon.phase == SpoonPhase::Aim) spoon.EnterPhase(SpoonPhase::Idle, .9);
-    if (mode != Mode::Scoop && pointer.kind == Drag::DragSpoon) pointer = {};
-    UpdateHint();
+    hoverTarget = HoverTarget::None;
+    spoon.cutRejected = false;
+    if (mode == Mode::Scoop && spoon.phase == SpoonPhase::Idle) {
+        spoon.EnterPhase(SpoonPhase::Aim, 0.95);
+    }
+    if (mode != Mode::Scoop && spoon.phase == SpoonPhase::Aim) {
+        spoon.EnterPhase(SpoonPhase::Idle, 0.9);
+    }
+    if (mode != Mode::Scoop && pointer.kind == Drag::DragSpoon) {
+        pointer = {};
+    }
     reflectionDirty = true;
-    RequestRedraw(1.1);
 }
 
 Ray Simulation::PickingRay(double x, double y) const {
     auto forward = (camera.lookAt - camera.eye).Unit();
-    auto right = camera.Right(), vertical = right.Cross(forward);
+    auto right = camera.Right();
+    auto vertical = right.Cross(forward);
     double scale = camera.span / viewHeight;
-    auto direction = forward * Camera::distance + right * ((x - viewWidth * .5) * scale) +
-                     vertical * ((viewHeight * .5 - y) * scale);
+    auto direction = forward * Camera::distance + right * ((x - viewWidth * 0.5) * scale)
+                     + vertical * ((viewHeight * 0.5 - y) * scale);
     return {camera.eye - tray.position, direction.Unit()};
 }
 
@@ -244,44 +257,47 @@ std::optional<Hit> Simulation::PickPudding(double x, double y) const {
 }
 
 bool Simulation::HitsSpoon(double x, double y) const {
-    Ray r = PickingRay(x, y);
-    return r.Intersect(spoonMesh, spoon.pose.ToTransform()) ||
-           (bite.mesh && r.Intersect(*bite.mesh, bite.transform));
+    Ray ray = PickingRay(x, y);
+    return ray.Intersect(spoonMesh, spoon.pose.ToTransform())
+           || (bite.mesh && ray.Intersect(*bite.mesh, bite.transform));
 }
 
 void Simulation::KnockTray(double x) {
-    Vec3d v = camera.Right() * (x > viewWidth * .5 ? -.83 : .83) - camera.Front() * .49;
-    tray.velocity += v * 3.62;
-    pudding.ApplyImpulse(v, -2.94);
-    RequestRedraw(2.92);
+    Vec3d direction = camera.Right() * (x > viewWidth * 0.5 ? -0.83 : 0.83) - camera.Front() * 0.49;
+    tray.velocity += direction * 3.62;
+    pudding.ApplyImpulse(direction, -2.94);
 }
 
 void Simulation::TriggerPrimaryAction() {
     if (mode == Mode::Scoop) {
-        auto hit = PickPudding(viewWidth * .55, viewHeight * .43);
-        if (!hit) hit = PickPudding(viewWidth * .47, viewHeight * .55);
-        if (hit) BeginScoop(*hit);
-    } else
+        auto hit = PickPudding(viewWidth * 0.55, viewHeight * 0.43);
+        if (!hit) {
+            hit = PickPudding(viewWidth * 0.47, viewHeight * 0.55);
+        }
+        if (hit) {
+            BeginScoop(*hit);
+        }
+    } else {
         KnockTray(0);
+    }
 }
 
 void Simulation::RotateCamera(int x, int y) {
-    camera.target.azimuth += x * .115;
-    camera.target.elevation = clamp(camera.target.elevation + y * .087, Camera::minElevation, Camera::maxElevation);
-    cameraMotionTimeLeft = .65;
-    RequestRedraw(.68);
+    camera.target.azimuth += x * 0.115;
+    camera.target.elevation =
+        Clamp(camera.target.elevation + y * 0.087, Camera::minElevation, Camera::maxElevation);
 }
 
 void Simulation::SetZoom(double scale) {
-    camera.target.zoom = clamp(scale, Camera::minZoom, Camera::maxZoom);
-    cameraMotionTimeLeft = .55;
-    RequestRedraw(.6);
+    camera.target.zoom = Clamp(scale, Camera::minZoom, Camera::maxZoom);
 }
 
-void Simulation::PointerDown(double x, double y, bool orbit) {
-    if (IsBusy() || IsDragging()) return;
+void Simulation::PointerDown(double x, double y, PointerAction input) {
+    if (IsBusy() || IsDragging()) {
+        return;
+    }
     Drag kind = Drag::Shake;
-    if (orbit || mode == Mode::Orbit) {
+    if (input == PointerAction::Orbit || mode == Mode::Orbit) {
         kind = Drag::Orbit;
     } else {
         // While aiming, the spoon may cover the point the player wants to cut.
@@ -291,7 +307,6 @@ void Simulation::PointerDown(double x, double y, bool orbit) {
         if (onSpoon && !point) {
             SetMode(Mode::Scoop);
             kind = spoon.phase == SpoonPhase::Hold ? Drag::Carry : Drag::DragSpoon;
-            if (kind == Drag::DragSpoon) UpdateHint(L"把银勺拖到布丁上，松开挖取");
         } else if (mode == Mode::Scoop && point) {
             BeginScoop(*point, true);
             kind = Drag::Dig;
@@ -300,77 +315,82 @@ void Simulation::PointerDown(double x, double y, bool orbit) {
             kind = Drag::Dismiss;
         } else if (mode == Mode::Scoop) {
             kind = Drag::DragSpoon;
+            spoon.cutRejected = false;
             FreeAim(x, y);
-            spoon.followTimeLeft = .7;
+            spoon.followTimeLeft = 0.7;
         }
     }
-    pointer = {kind, x, y, camera.target.azimuth, camera.target.elevation, action.handOffset};
-    RequestRedraw(1);
+    pointer = {kind, x, y, camera.target.azimuth, camera.target.elevation, carry.handOffset};
     hover.reset();
 }
 
 void Simulation::PointerMove(double x, double y) {
     if (!IsDragging()) {
-        if (!IsBusy()) hover = ScreenPoint{x, y};
+        if (!IsBusy()) {
+            hover = ScreenPoint{x, y};
+        }
         return;
     }
     double dx = x - pointer.x, dy = y - pointer.y;
     double scale =
         max(Camera::defaultSpan / viewHeight, Camera::minHorizontalSpan / viewWidth) / camera.current.zoom;
-    if (std::hypot(dx, dy) > 4) pointer.moved = true;
+    if (std::hypot(dx, dy) > 4) {
+        pointer.moved = true;
+    }
     switch (pointer.kind) {
     case Drag::Shake:
-        tray.target = camera.Right() * (.44 * tanh(dx * scale / .46)) +
-                      camera.Front() * (.30 * tanh(1.17 * dy * scale / .33));
-        pudding.shakeTime = 2.64;
+        tray.target = camera.Right() * (0.44 * tanh(dx * scale / 0.46))
+                      + camera.Front() * (0.30 * tanh(1.17 * dy * scale / 0.33));
+        pudding.shakeTimeLeft = 2.64;
         break;
     case Drag::Orbit:
         camera.target.azimuth = pointer.startAzimuth - dx * 5.15 / viewWidth;
         camera.target.elevation =
-            clamp(pointer.startElevation + dy * 2.09 / viewHeight, Camera::minElevation, Camera::maxElevation);
-        cameraMotionTimeLeft = .5;
+            Clamp(pointer.startElevation + dy * 2.09 / viewHeight, Camera::minElevation, Camera::maxElevation);
         break;
     case Drag::DragSpoon:
         hover = ScreenPoint{x, y};
         break;
     case Drag::Carry: {
-        Vec3d hand = pointer.initialHand + camera.Right() * (dx * scale * .82) - up * (dy * scale * .91);
-        Vec3d at = action.liftTarget + hand;
-        double lateral = clamp(at.Dot(camera.Right()), -2.85, 2.85);
-        Vec3d p = camera.Right() * lateral + camera.Front() * max(1.21, at.Dot(camera.Front()));
-        p.y = clamp(at.y, abs(lateral) < 1.80 ? 1.68 : .28, 2.37);
-        action.handOffset = p - action.liftTarget;
+        Vec3d hand = pointer.initialHand + camera.Right() * (dx * scale * 0.82) - worldUp * (dy * scale * 0.91);
+        Vec3d targetPosition = plan.liftTarget + hand;
+        double lateral = Clamp(targetPosition.Dot(camera.Right()), -2.85, 2.85);
+        Vec3d clampedPosition =
+            camera.Right() * lateral + camera.Front() * max(1.21, targetPosition.Dot(camera.Front()));
+        clampedPosition.y = Clamp(targetPosition.y, abs(lateral) < 1.80 ? 1.68 : 0.28, 2.37);
+        carry.handOffset = clampedPosition - plan.liftTarget;
         break;
     }
     default:
         break;
     }
-    RequestRedraw(.55);
 }
 
 void Simulation::PointerUp(double x, double y, bool cancelled) {
     switch (pointer.kind) {
     case Drag::Shake:
-        tray.target = {};
-        if (!pointer.moved && !cancelled)
+        if (!pointer.moved && !cancelled) {
             KnockTray(x);
-        else
-            pudding.shakeTime = 2.72;
+        } else if (pointer.moved || tray.target.Dot(tray.target) > 0) {
+            pudding.shakeTimeLeft = 2.72;
+        }
+        tray.target = {};
         break;
     case Drag::Dig:
         spoon.pressHeld = false;
         break;
     case Drag::DragSpoon:
-        if (auto target = cancelled ? std::nullopt : PickPudding(x, y))
+        if (auto target = cancelled ? std::nullopt : PickPudding(x, y)) {
             BeginScoop(*target);
-        else {
-            UpdateHint();
+        } else {
             spoon.aim.reset();
-            spoon.followTimeLeft = .72;
+            spoon.followTimeLeft = 0.72;
         }
         break;
     case Drag::Carry:
-        if (!pointer.moved && !cancelled) DismissBite();
+        if (!pointer.moved && !cancelled) {
+            DismissBite();
+        }
         reflectionDirty = true;
         break;
     default:
@@ -378,43 +398,47 @@ void Simulation::PointerUp(double x, double y, bool cancelled) {
     }
     pointer = {};
     hover.reset();
-    RequestRedraw(.88);
 }
 
 void Simulation::CancelInput() {
-    if (IsDragging()) PointerUp(0, 0, true);
+    if (IsDragging()) {
+        PointerUp(0, 0, true);
+    }
     hover.reset();
+    hoverTarget = HoverTarget::None;
     spoon.pressHeld = false;
     tray.target = {};
 }
 
 void Simulation::PointerLeave() {
     hover.reset();
+    hoverTarget = HoverTarget::None;
     if (!IsDragging() && spoon.phase == SpoonPhase::Aim) {
         spoon.aim.reset();
-        spoon.followTimeLeft = .8;
-        RequestRedraw(.88);
+        spoon.followTimeLeft = 0.8;
     }
 }
 
 void Simulation::UpdateHover() {
-    if (!hover) return;
+    if (!hover) {
+        return;
+    }
     auto [x, y] = *hover;
     hover.reset();
     if (spoon.phase == SpoonPhase::Aim) {
-        auto h = PickPudding(x, y);
-        bool drag = pointer.kind == Drag::DragSpoon;
-        if (h)
-            spoon.aim = AimAt(*h);
-        else if (drag)
+        auto hit = PickPudding(x, y);
+        hoverTarget = hit ? HoverTarget::Pudding : HoverTarget::Background;
+        if (hit) {
+            spoon.aim = AimAt(*hit);
+        } else if (IsDraggingSpoon()) {
             FreeAim(x, y);
-        else
+        } else {
             spoon.aim.reset();
-        spoon.followTimeLeft = .61;
-        RequestRedraw(.66);
-        cursor = h ? Cursor::Cross : drag ? Cursor::Grab : Cursor::Hand;
-    } else if (mode != Mode::Orbit)
-        cursor = HitsSpoon(x, y) ? Cursor::Hand : mode == Mode::Scoop ? Cursor::Cross : Cursor::Grab;
+        }
+        spoon.followTimeLeft = 0.61;
+    } else if (mode != Mode::Orbit) {
+        hoverTarget = HitsSpoon(x, y) ? HoverTarget::Spoon : HoverTarget::Background;
+    }
 }
 
 } // namespace cake

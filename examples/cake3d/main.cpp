@@ -13,16 +13,21 @@ int Run(int argc, char** argv) {
     Game game;
     for (int i = 1; i < argc; ++i) {
         std::string_view arg(argv[i]);
-        if (arg == "--seconds" && i + 1 < argc)
+        if (arg == "--seconds" && i + 1 < argc) {
             game.seconds = std::strtod(argv[++i], nullptr);
-        else if (arg == "--capture" && i + 1 < argc)
+        } else if (arg == "--capture" && i + 1 < argc) {
             game.capturePath = std::u8string_view(reinterpret_cast<char8_t const*>(argv[++i]));
-        else if (arg == "--debug-layer")
+        } else if (arg == "--debug-layer") {
             game.outputConfig.debugLayer = true;
+        }
     }
-    if (!game.capturePath.empty() && game.seconds <= 0) game.seconds = 5;
+    if (!game.capturePath.empty() && game.seconds <= 0) {
+        game.seconds = 5;
+    }
     auto result = game.Run();
-    if (!game.startupError.empty()) std::fprintf(stderr, "%s\n", game.startupError.c_str());
+    if (!game.startupError.empty()) {
+        std::fprintf(stderr, "%s\n", game.startupError.c_str());
+    }
     return game.captureFailed ? 2 : result;
 }
 } // namespace
@@ -31,7 +36,9 @@ int Run(int argc, char** argv) {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) try {
     auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     auto cleanup = xx::MakeScopeGuard([&] {
-        if (SUCCEEDED(hr)) CoUninitialize();
+        if (SUCCEEDED(hr)) {
+            CoUninitialize();
+        }
     });
     return xx::WinMainUtf8(cake::Run);
 } catch (std::exception const& e) {
