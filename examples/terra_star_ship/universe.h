@@ -29,8 +29,14 @@ struct Universe {
     static constexpr int tile = 16;
     static_assert(width % side == 0);
     using Cells = std::array<Cell, side * side>;
+    using Health = std::array<uint16_t, side * side>;
+    struct ChunkData {
+        Cells cells;
+        Health health;
+    };
     struct Chunk {
         std::unique_ptr<Cells> cells;
+        std::unique_ptr<Health> health; // absent until the first nonlethal hit
         uint32_t occupied{}; // includes exposed ground, excludes vacuum
         uint64_t revision{}, savedRevision{};
         bool renderDirty{true}, overviewDirty{true};
@@ -43,10 +49,23 @@ struct Universe {
 
     static constexpr int Id(int x, int y) { return y / side * cols + x / side; }
     static constexpr int Index(int x, int y) { return y % side * side + x % side; }
+    static constexpr uint16_t MaxHealth(Cell cell) {
+        if (terra::Empty(cell)) return 0;
+        if (cell < terra::firstRock) return 10;
+        if (cell < terra::firstMetal) return 20;
+        if (cell < terra::firstGem) return 30;
+        if (cell < terra::firstCrystal) return 40;
+        return 50;
+    }
     Cell Get(int x, int y) const {
         auto& cells = chunks[Id(x, y)].cells;
         return cells ? (*cells)[Index(x, y)] : vacuum;
     }
+    uint16_t GetHealth(int x, int y) const {
+        auto& chunk = chunks[Id(x, y)];
+        return chunk.health ? (*chunk.health)[Index(x, y)] : MaxHealth(Get(x, y));
+    }
+    bool Damage(int x, int y, uint16_t amount);
     void Generate(uint64_t worldSeed, LoadProgress& progress);
     void IndexGiants();
     Body const* GiantAt(int x, int y) const;

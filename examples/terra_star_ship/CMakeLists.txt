@@ -25,22 +25,35 @@ add_custom_command(OUTPUT "${star_assets}"
     COMMAND terra_atlas "${star_assets}"
     DEPENDS terra_atlas
     COMMENT "Baking Terra Star Ship mineral tiles" VERBATIM)
-add_executable(terra_star_ship WIN32 main.cpp progress.h universe.h universe.cpp storage.h storage.cpp view.h view.cpp ship.h ship.cpp "${star_assets}")
+set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/miner07-blender.png")
+add_executable(terra_star_ship WIN32
+    main.cpp game.h game.cpp simulation_clock.h
+    scene_menu.h scene_menu.cpp scene_ship_lab.h scene_ship_lab.cpp scene_mining.h scene_mining.cpp
+    ui_theme.h ui_theme.cpp ui_slider_row.h ui_dialog.h ui_dialog.cpp settings.h settings.cpp
+    world_session.h world_session.cpp progress.h universe.h universe.cpp storage.h storage.cpp
+    view.h view.cpp ship.h ship.cpp resources.rc "${star_assets}")
 set_target_properties(terra_star_ship PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${star_output}")
 target_link_libraries(terra_star_ship PRIVATE xx12::xx12)
 target_compile_features(terra_star_ship PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship PRIVATE /utf-8)
 
-# Keep the background shader local to this example and embed it in the executable.
+add_executable(terra_star_ship_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp universe.cpp settings.cpp)
+target_link_libraries(terra_star_ship_tests PRIVATE xx12::xx12)
+target_compile_features(terra_star_ship_tests PRIVATE cxx_std_23)
+target_compile_options(terra_star_ship_tests PRIVATE /utf-8)
+
+# Embed the local vertex and pixel shaders in the executable.
 set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${shader_dir}")
-target_include_directories(terra_star_ship PRIVATE "${shader_dir}")
-foreach(stage IN ITEMS vs ps)
-    set(header "${shader_dir}/boundary.${stage}.h")
-    set(input "${CMAKE_CURRENT_SOURCE_DIR}/boundary.hlsl")
-    add_custom_command(OUTPUT "${header}"
-        COMMAND "${XX12_DXC_EXECUTABLE}" -T ${stage}_6_0 -E ${stage} -O3 -Qstrip_reflect
-                -Fh "${header}" -Vn "boundary_${stage}" "${input}"
-        DEPENDS "${input}" VERBATIM)
-    target_sources(terra_star_ship PRIVATE "${header}")
+target_include_directories(terra_star_ship PRIVATE "${shader_dir}" "${CMAKE_CURRENT_SOURCE_DIR}")
+foreach(shader IN ITEMS boundary exhaust)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/${shader}.hlsl")
+    foreach(stage IN ITEMS vs ps)
+        set(header "${shader_dir}/${shader}.${stage}.h")
+        add_custom_command(OUTPUT "${header}"
+            COMMAND "${XX12_DXC_EXECUTABLE}" -T ${stage}_6_0 -E ${stage} -O3 -Qstrip_reflect
+                    -Fh "${header}" -Vn "${shader}_${stage}" "${input}"
+            DEPENDS "${input}" VERBATIM)
+        target_sources(terra_star_ship PRIVATE "${header}")
+    endforeach()
 endforeach()

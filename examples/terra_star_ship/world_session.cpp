@@ -1,0 +1,33 @@
+#include "world_session.h"
+#include "xx_time.h"
+
+namespace terra_star {
+
+void WorldSession::Start(bool rebuild) {
+    assert(!Loading());
+    ready = false;
+    rebuilding = rebuild;
+    view.Reset();
+    progress.Begin(rebuild ? LoadProgress::Waiting : LoadProgress::Opening);
+    started = std::chrono::steady_clock::now();
+    loader = std::async(std::launch::async, [this, rebuild] {
+        if (rebuild) storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress);
+        else storage.Open(directory, world, 2026, progress);
+        view.BuildOverview(world, progress);
+    });
+}
+
+bool WorldSession::Finish(bool wait) {
+    if (!Loading()) return ready;
+    if (!wait && loader.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    loader.get();
+    rebuilding = false;
+    ready = true;
+    return true;
+}
+
+void WorldSession::Save(bool wait) {
+    if (ready) storage.Save(world, wait);
+}
+
+} // namespace terra_star

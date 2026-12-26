@@ -1,0 +1,54 @@
+#pragma once
+#include "ship.h"
+#include "ui_dialog.h"
+#include "world_session.h"
+#include "xx_scenebase.h"
+
+namespace terra_star {
+
+struct Game final : xx::GameBaseEx {
+    WorldSession session;
+    Theme theme;
+    xx::Shared<xx::Texture> shipAtlas;
+    ShipSettings saved;
+    std::filesystem::path settingsPath;
+    float runSeconds{};
+    bool failed{};
+
+    void Init() override;
+    void GfxInit() override;
+    void Update() override;
+    void Draw() override;
+    void OnFocus(bool focused) override;
+    void OnMouseWheel(double x, double y) override;
+    void OnExit() override;
+};
+
+struct GameScene : xx::SceneBase {
+    Game& game = static_cast<Game&>(*xx::GameBase::instance);
+    Dialog dialog;
+
+    template<class T> void SwitchTo() {
+        if (leaving) return;
+        leaving = true;
+        game.SwitchScene<T>();
+    }
+
+    void Update() final;
+    void Draw() final;
+    void OnResize(bool modeChanged) final;
+    void ResetClock();
+    virtual void OnEscape() = 0;
+    virtual bool BeginFrame() { return true; }
+    virtual void Tick() {}
+    virtual void PrepareFrame(double fraction) {}
+    virtual void Layout() = 0;
+    virtual void DrawContent() = 0;
+
+private:
+    SimulationClock clock;
+    double lastUpdate{};
+    bool leaving{};
+};
+
+} // namespace terra_star

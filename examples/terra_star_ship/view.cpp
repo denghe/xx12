@@ -1,8 +1,11 @@
 #include "view.h"
+#include "ship.h"
 #include "xx_gamebase.h"
 #include "xx_rnd.h"
 #include "boundary.vs.h"
 #include "boundary.ps.h"
+#include "exhaust.vs.h"
+#include "exhaust.ps.h"
 #include <fstream>
 
 namespace terra_star {
@@ -96,6 +99,10 @@ void View::LoadAssets() {
     boundary.Init(boundary_vs, boundary_ps, {
         xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
         xx::DX12Binding::Texture(0), xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(0)
+    });
+    exhaust.Init(exhaust_vs, exhaust_ps, {
+        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
+        xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0)
     });
     tiles.resize(S*S);
 }
@@ -206,7 +213,13 @@ void View::Update(Universe& world, xx::Camera const& camera) {
     }
 }
 
-void View::Draw() {
+void View::PrepareBackdrop(xx::XY window) {
+    showBoundary = false;
+    sky.offset = {};
+    if (stars.texture) skyScale = window / stars.size;
+}
+
+void View::DrawBackdrop() {
     auto& game = *xx::GameBase::instance;
     if (showBoundary) {
         game.ShaderEnd();
@@ -220,6 +233,23 @@ void View::Draw() {
     } else {
         game.Quad().DrawEx(&stars, stars.Rect(), {}, 0, skyScale, skyScale, sky.offset);
     }
+}
+
+void View::DrawExhaust(ExhaustParams const& params) {
+    if (params.power <= 0) return;
+    auto& game = *xx::GameBase::instance;
+    game.ShaderEnd();
+    exhaust.Bind();
+    exhaust.SetConstants(0, &params, sizeof(params));
+    xx::DXBindTexture(0, noise);
+    exhaust.Draw(6);
+    ++game.drawCall;
+    game.drawVerts += 6;
+}
+
+void View::Draw(Ship const& ship) {
+    auto& game = *xx::GameBase::instance;
+    DrawBackdrop();
     if (showOverview) {
         auto& q = game.Quad();
         for (auto& v : visible) {
@@ -234,6 +264,7 @@ void View::Draw() {
             item->mipLevel = mipLevel;
         }
     }
+    DrawExhaust(ship.exhaust);
 }
 
 } // namespace terra_star

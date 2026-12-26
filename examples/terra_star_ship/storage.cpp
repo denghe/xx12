@@ -10,6 +10,8 @@ namespace {
 
 namespace fs = std::filesystem;
 using Cells = Universe::Cells;
+using Health = Universe::Health;
+using ChunkData = Universe::ChunkData;
 static_assert(sizeof(Body) == 20 && sizeof(Cells) == Universe::side * Universe::side);
 
 void Check(int result) {
@@ -76,20 +78,31 @@ struct Transaction {
         progress.RunParallel(LoadProgress::Reading, int(input.size()), [&](int i) {
             auto const& in = input[i];
             auto& chunk = world.chunks[in.id];
-            auto& cells = *(chunk.cells = std::make_unique_for_overwrite<Cells>());
-            auto n = ZSTD_decompress(cells.data(), cells.size(), in.data.mv_data, in.data.mv_size);
+            ChunkData decoded;
+            auto n = ZSTD_decompress(&decoded, sizeof(decoded), in.data.mv_data, in.data.mv_size);
+            if (n != sizeof(Cells) && n != sizeof(ChunkData))
+                throw std::runtime_error("Invalid star terrain chunk size");
+            chunk.cells = std::make_unique<Cells>(decoded.cells);
+            auto& cells = *chunk.cells;
             // MSVC's STL vectorizes these scans for bytes, but not for Cell enums.
             auto first = reinterpret_cast<unsigned char const*>(cells.data());
             auto last = first + cells.size();
-            if (n != cells.size() || *std::max_element(first, last) >= terra::materialCount)
+            if (*std::max_element(first, last) >= terra::materialCount)
                 throw std::runtime_error("Invalid star terrain chunk");
             chunk.occupied = uint32_t(cells.size() - std::count(first, last, static_cast<unsigned char>(vacuum)));
             if (!chunk.occupied) chunk.cells.reset();
+            else if (n == sizeof(ChunkData)) {
+                for (size_t j = 0; j < cells.size(); ++j) {
+                    auto hp = decoded.health[j], full = Universe::MaxHealth(cells[j]);
+                    if (hp > full || (!hp && full)) throw std::runtime_error("Invalid terrain health");
+                }
+                chunk.health = std::make_unique<Health>(decoded.health);
+            }
         });
         return true;
     }
 
-    struct Input { uint32_t id; Cells const* cells; };
+    struct Input { uint32_t id; Cells const* cells; Health const* health; };
 
     // One scratch buffer per worker. Retain only the compressed bytes while
     // the transaction owner waits to write the results in stable key order.
@@ -98,11 +111,21 @@ struct Transaction {
         std::vector<std::vector<uint8_t>> bytes(input.size());
         std::atomic<size_t> next{};
         auto worker = [&] {
-            std::vector<uint8_t> scratch(ZSTD_compressBound(sizeof(Cells)));
+            std::vector<uint8_t> scratch(ZSTD_compressBound(sizeof(ChunkData)));
             for (size_t i; (i = next++) < input.size();) {
                 auto cells = input[i].cells;
                 if (!cells) continue;
-                auto n = ZSTD_compress(scratch.data(), scratch.size(), cells->data(), cells->size(), 1);
+                // Keep the original cell-only format for untouched chunks.
+                ChunkData packed;
+                void const* data = cells;
+                size_t size = sizeof(Cells);
+                if (input[i].health) {
+                    packed.cells = *cells;
+                    packed.health = *input[i].health;
+                    data = &packed;
+                    size = sizeof(packed);
+                }
+                auto n = ZSTD_compress(scratch.data(), scratch.size(), data, size, 1);
                 if (ZSTD_isError(n)) throw std::runtime_error(ZSTD_getErrorName(n));
                 bytes[i].assign(scratch.data(), scratch.data()+n);
                 if (progress) progress->Advance();
@@ -140,7 +163,7 @@ struct Transaction {
         Check(mdb_put(txn.get(), db, &header, &data, 0));
         std::vector<Input> input;
         for (uint32_t id = 0; id < Universe::count; ++id)
-            if (auto cells = world.chunks[id].cells.get()) input.push_back({id, cells});
+            if (auto cells = world.chunks[id].cells.get()) input.push_back({id, cells, world.chunks[id].health.get()});
         Write(input, &progress);
         progress.Begin(LoadProgress::Committing);
         Commit();
@@ -180,13 +203,15 @@ void Storage::Save(Universe& world, bool wait) {
     for (uint32_t i = 0; i < Universe::count; ++i) {
         auto& c = world.chunks[i];
         if (c.revision != c.savedRevision)
-            pending.push_back({i, c.revision, c.cells ? std::make_unique<Cells>(*c.cells) : nullptr});
+            pending.push_back({i, c.revision,
+                c.cells ? std::make_unique<Cells>(*c.cells) : nullptr,
+                c.health ? std::make_unique<Health>(*c.health) : nullptr});
     }
     if (pending.empty()) return;
     writer = std::async(std::launch::async, [this] {
         Transaction tx(env.get());
         std::vector<Transaction::Input> input;
-        for (auto& s : pending) input.push_back({s.id, s.cells.get()});
+        for (auto& s : pending) input.push_back({s.id, s.cells.get(), s.health.get()});
         tx.Write(input);
         tx.Commit();
     });

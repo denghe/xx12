@@ -11,6 +11,7 @@ class Storage {
         uint32_t id;
         uint64_t revision;
         std::unique_ptr<Universe::Cells> cells;
+        std::unique_ptr<Universe::Health> health;
     };
     std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env{nullptr, mdb_env_close};
     std::filesystem::path directory;

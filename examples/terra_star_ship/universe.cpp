@@ -310,12 +310,13 @@ void Universe::DigRow(int y, int x0, int x1) {
             for (int i = 0; i < n; ++i) {
                 if (terra::Empty(p[i])) continue;
                 p[i] = floor;
+                if (c.health) (*c.health)[Index(first+i,y)] = 0;
                 ++changed;
             }
             if (!changed) continue;
             if (floor == vacuum) {
                 c.occupied -= changed;
-                if (!c.occupied) c.cells.reset();
+                if (!c.occupied) { c.cells.reset(); c.health.reset(); }
             }
             c.revision += changed;
             c.renderDirty = c.overviewDirty = true;
@@ -338,6 +339,26 @@ void Universe::DigRow(int y, int x0, int x1) {
         if (x == end) return;
     }
     cut(end, vacuum);
+}
+
+bool Universe::Damage(int x, int y, uint16_t amount) {
+    if (unsigned(x) >= width || unsigned(y) >= width || !amount) return false;
+    auto health = GetHealth(x, y);
+    if (!health) return false;
+    if (amount >= health) {
+        // Share the brush's exposed ground, chunk lifetime and neighbor invalidation rules.
+        DigRow(y, x, x+1);
+        return true;
+    }
+    auto& c = chunks[Id(x, y)];
+    if (!c.health) {
+        c.health = std::make_unique<Health>();
+        for (size_t i = 0; i < c.cells->size(); ++i)
+            (*c.health)[i] = MaxHealth((*c.cells)[i]);
+    }
+    (*c.health)[Index(x, y)] = uint16_t(health - amount);
+    ++c.revision;
+    return false;
 }
 
 void Universe::Dig(DigCircle brush, DigCircle const* previous) {
