@@ -33,6 +33,7 @@ namespace xx {
         // GLFW-compatible numeric key, native scan code, PRESS/RELEASE, modifiers.
         // OS-generated key repeats are deliberately not delivered.
         std::function<void(int, int, int, int)> key;
+        // Button, PRESS/RELEASE, modifiers. A changed position is delivered first.
         std::function<void(int, int, int)> mouseButton;
         // Physical client pixels, origin at top left; may be outside while captured.
         std::function<void(double, double)> mouseMove;
@@ -46,6 +47,9 @@ namespace xx {
         std::function<void(int, int, int)> keyRepeat;
         // Committed Unicode scalar values, including IME results.
         std::function<void(char32_t)> character;
+        std::function<void()> mouseLeave;
+        // Sent before synthetic releases on focus/capture loss or cancellation.
+        std::function<void()> mouseCancel;
     };
 
     // HWND, UINT, WPARAM, LPARAM -> LRESULT, without including Windows headers.
@@ -76,6 +80,7 @@ namespace xx {
 
         void* NativeHandle() const noexcept;
         SystemWindowSize ClientSize() const noexcept;
+        float DpiScale() const noexcept;
         bool Focused() const noexcept;
         bool Minimized() const noexcept;
         bool ShouldClose() const noexcept;

@@ -539,6 +539,10 @@ namespace xx {
 		return FindUIInputRoot(node_, ActiveUIModal(*this)) != nullptr;
 	}
 
+	bool GameBase::GameInputBlocked() const {
+		return (console && console->visible) || ActiveUIModal(*this);
+	}
+
 	Node* GameBase::GetUIInputRoot(Node* owner) const {
 		return FindUIInputRoot(owner, ActiveUIModal(*this));
 	}
@@ -604,6 +608,7 @@ namespace xx {
 		if (!node) return;
 		RemoveUIModal(node.pointer);
 		uiModalStack.Emplace(std::move(node_));
+		if (ActiveUIModal(*this)) CancelGameMouse();
 		if (uiHandler && !IsUIInputAllowed(uiHandler.TryGetPointer())) CancelUIMouseHandler();
 		GetUIKeyboardHandler();
 	}
@@ -642,6 +647,7 @@ namespace xx {
 
 	void GameBase::HandleMouseMove(XY mp_) {
 		mousePos = mp_;
+		mouseInWindow = !mp_.IsOutOfEdge(windowSize);
 		UpdateUILayout();
 
 		// A single move can cross both the button edge and the drag threshold.
@@ -654,18 +660,25 @@ namespace xx {
 		}
 
 		CollectUIMouseTargets();
+		bool handled = false;
 		for (auto& w : tmpWNodes) {
 			if (!w || !IsUIInputAllowed(w.TryGetPointer())) continue;
 			if (!w->PosInScissor(mousePos)) continue;
-			if (w->OnMouseMove()) break;
+			if (w->OnMouseMove()) {
+				handled = true;
+				break;
+			}
 		}
 
 		// cleanup
 		tmpWNodes.Clear();
+		// Continue an existing drag when crossing a control that consumes hover.
+		if ((!handled || gameMouseButtons) && !GameInputBlocked()) OnMouseMove();
 	}
 
-	void GameBase::HandleMouseButtonPressed(int32_t idx) {
+	void GameBase::HandleMouseButtonPressed(int32_t idx, int32_t mods) {
 		UpdateUILayout();
+		bool handled = GameInputBlocked();
 		// Known issue: macOS may send duplicate messages when a button toggles fullscreen.
 		auto keyboardHandler = GetUIKeyboardHandler();
 		auto keyboardFocusVersion = uiKeyboardFocusVersion;
@@ -688,6 +701,7 @@ namespace xx {
 			}
 			if (!IsUIInputAllowed(target.pointer)) continue;
 			if (target->OnMouseDown(idx)) {
+				handled = true;
 				// A callback may move focus away and then restore the original control.
 				if (keyboardHandler && target.pointer != keyboardHandler.pointer
 					&& uiKeyboardFocusVersion == keyboardFocusVersion
@@ -703,18 +717,51 @@ namespace xx {
 
 		// update mouse state
 		if (allowedPress) mouse[idx].Press();
+		if (!handled && !GameInputBlocked()) {
+			gameMouseButtons |= 1u << idx;
+			OnMouseDown(idx, mods);
+		}
 	}
 
 	void GameBase::HandleMouseButtonReleased(int32_t idx) {
 		UpdateUILayout();
-		if (!mouse[idx]) return;
-		auto handler = uiHandler.Lock();
+		// Once() may have consumed the polling state since the press.
+		auto bit = 1u << idx;
+		bool gamePress = (gameMouseButtons & bit) != 0;
+		if (!gamePress && !mouse[idx]) return;
 		mouse[idx].Release();
+		if (gamePress) {
+			gameMouseButtons &= ~bit;
+			if (GameInputBlocked()) CancelGameMouse();
+			else OnMouseUp(idx);
+			return;
+		}
+		auto handler = uiHandler.Lock();
 		if (handler && handler->IsBaseOf<MouseEventHandlerNode>()) {
 			auto target = static_cast<MouseEventHandlerNode*>(handler.pointer);
 			if (IsUIInputAllowed(target)) target->OnMouseUp(idx);
 			else if (target->pressedInScissor) CancelUIMouseHandler();
 		}
+	}
+
+	void GameBase::CancelGameMouse() {
+		// A later physical release must not be routed to a newly focused UI control.
+		for (int i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) {
+			if (gameMouseButtons & (1u << i)) mouse[i].Release();
+		}
+		gameMouseButtons = 0;
+		OnMouseCancel();
+	}
+
+	void GameBase::HandleMouseCancel() {
+		for (int i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) mouse[i].Release();
+		CancelUIMouseHandler();
+		CancelGameMouse();
+	}
+
+	void GameBase::HandleMouseLeave() {
+		mouseInWindow = false;
+		OnMouseLeave();
 	}
 
 	void GameBase::HandleMouseWheel(double xoffset, double yoffset) {
@@ -799,7 +846,9 @@ namespace xx {
 	}
 
 	void GameBase::ShowConsole() {
-		if (console) console->Show();
+		if (!console) return;
+		console->Show();
+		CancelGameMouse();
 	}
 
 	void GameBase::HideConsole() {
@@ -809,7 +858,7 @@ namespace xx {
 	void GameBase::ToggleConsole() {
 		if (!console) return;
 		if (console->visible) console->Hide();
-		else console->Show();
+		else ShowConsole();
 	}
 
     void GameBase::UpdateFPSOverlay() {
@@ -923,6 +972,9 @@ namespace xx {
 		}
 		else if (action_ == GLFW_PRESS) {
 			HandleKeyboardPressed(key_);
+		}
+		if (!handled && action_ != GLFW_RELEASE && keyboard[key_] && !GameInputBlocked()) {
+			OnKeyDown(key_, mods_, action_ == GLFW_REPEAT);
 		}
 	}
 
@@ -1181,13 +1233,15 @@ namespace xx {
 		};
 		callbacks.keyRepeat = [this](int key, int, int mods) { HandleKey(key, GLFW_REPEAT, mods); };
 		callbacks.character = [this](char32_t c) { HandleChar(c); };
-		callbacks.mouseButton = [this](int button, int action, int) {
+		callbacks.mouseButton = [this](int button, int action, int mods) {
 			if (action == GLFW_RELEASE) HandleMouseButtonReleased(button);
-			else if (action == GLFW_PRESS) HandleMouseButtonPressed(button);
+			else if (action == GLFW_PRESS) HandleMouseButtonPressed(button, mods);
 		};
 		callbacks.mouseMove = [this](double x, double y) {
 			HandleMouseMove(XY{ float(x), float(y) });
 		};
+		callbacks.mouseLeave = [this] { HandleMouseLeave(); };
+		callbacks.mouseCancel = [this] { HandleMouseCancel(); };
 		callbacks.wheel = [this](double x, double y) { HandleMouseWheel(x, y); };
 		callbacks.refresh = [this] {
 			ApplyPendingWindowResize();
@@ -1350,9 +1404,9 @@ namespace xx {
         Draw();
         if (console) console->Draw();       // in-game console, above the scene
         DrawFPSOverlay();
-        SetMousePointerVisible(!uiCursor.tex);
-        if (uiCursor.tex) {
-            Quad().DrawFrame(uiCursor, mousePos, scale);
+        SetMousePointerVisible(uiCursorVisible && !uiCursor.tex);
+        if (uiCursorVisible && uiCursor.tex && mouseInWindow) {
+            Quad().DrawFrame(uiCursor, mousePos, std::max(1.f, scale));
         }
         ShaderEnd();
         if (traceLoop) {

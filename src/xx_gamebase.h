@@ -45,6 +45,15 @@ namespace xx {
         virtual void Stat() {}
         virtual void OnResize(bool modeChanged_) {}
         virtual void OnFocus(bool focused_) {}
+        // Discrete game input after shortcuts and UI dispatch. Polling remains available.
+        // mousePos is in physical client pixels. Up pairs with a game down; cancellation
+        // ends all outstanding game presses without turning them into clicks.
+        virtual void OnKeyDown(int32_t key, int32_t mods, bool repeat) {}
+        virtual void OnMouseMove() {}
+        virtual void OnMouseDown(int32_t button, int32_t mods) {}
+        virtual void OnMouseUp(int32_t button) {}
+        virtual void OnMouseCancel() {}
+        virtual void OnMouseLeave() {}
         virtual void OnMouseWheel(double xoffset, double yoffset) {} // raw offsets per event; positive is left/up
         virtual void OnSoundDeviceReset() {}
         virtual void OnExit() {}
@@ -75,6 +84,7 @@ namespace xx {
         float musicVolume{ 0.5f };                          // Read-only to callers; change via SetMusicVolume().
 
         XY mousePos{};
+        bool mouseInWindow{};
         std::array<BtnState, GLFW_MOUSE_BUTTON_LAST + 1 + 4> mouse{};	// +4 for wheel up, down, left, right
         std::array<float, 4> wheelTimeouts{};				// Mouse wheel timeouts.
         std::array<BtnState, GLFW_KEY_LAST + 1> keyboard{};
@@ -114,7 +124,9 @@ namespace xx {
         List<Weak<Node>> uiModalStack;
         ColorPickerFrames uiColorPickerFrames;              // Initialized before GfxInit; can be packed with other UI frames.
         Frame uiCursor;                                     // Reset to the arrow before UI updates; when tex is non-null, hide the system cursor and draw this frame.
-        Frame uiCursor_arrow, uiCursor_hand;                // Set by the user.
+        Frame uiCursor_arrow, uiCursor_hand, uiCursor_crosshair, uiCursor_move;
+        bool uiCursorVisible{ true };                       // False hides both the system and software cursors.
+        void InitDefaultCursors();                          // Optional, call in GfxInit or supply custom frames.
         Frame whiteTex;
 
         Shader* shader{};
@@ -250,8 +262,11 @@ namespace xx {
 
         // internal funcs
 		void HandleMouseMove(XY mp_);
-        void HandleMouseButtonPressed(int32_t idx);
+        void HandleMouseButtonPressed(int32_t idx, int32_t mods = 0);
         void HandleMouseButtonReleased(int32_t idx);
+        void HandleMouseCancel();
+        void HandleMouseLeave();
+        bool GameInputBlocked() const;
         void HandleMouseWheel(double xoffset, double yoffset);
         void HandleKeyboardPressed(int32_t idx);
         void HandleKeyboardReleased(int32_t idx);
@@ -359,6 +374,8 @@ namespace xx {
         List<Weak<Node>> uiWindowParents;
         void CollectUIMouseTargets();
         void CancelUIMouseHandler();
+        uint32_t gameMouseButtons{};
+        void CancelGameMouse();
         friend struct ScrollView;
         bool IsUIScrollViewHoverAllowed(Node const* node_);
         bool QueryUIHover(Node const* node_, bool reuse) const;

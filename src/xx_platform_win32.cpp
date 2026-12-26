@@ -198,6 +198,8 @@ namespace xx {
         std::array<bool, GLFW_KEY_LAST + 1> keys{};
         std::array<int, GLFW_KEY_LAST + 1> scans{};
         std::array<bool, GLFW_MOUSE_BUTTON_LAST + 1> buttons{};
+        std::optional<LPARAM> lastMouse;
+        bool trackingMouse{};
         char16_t highSurrogate{};
         bool composing{};
         SystemWindowSize size{};
@@ -261,10 +263,25 @@ namespace xx {
             scans[key] = scan;
             Notify(callbacks.key, key, scan, action, mods);
         }
+        void MousePosition(LPARAM lp, bool move) {
+            if (creating) return;
+            int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+            if (!trackingMouse && callbacks.mouseLeave && x >= 0 && y >= 0 && x < size.width && y < size.height) {
+                TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, hwnd };
+                trackingMouse = TrackMouseEvent(&track) != FALSE;
+            }
+            // A button event can be the first sample, or follow a coalesced move.
+            if (!move && lastMouse == lp) return;
+            lastMouse = lp;
+            Notify(callbacks.mouseMove, static_cast<double>(x), static_cast<double>(y));
+        }
         void ReleaseButtons() {
             auto previous = buttons;
             buttons.fill(false);
             if (GetCapture() == hwnd) ReleaseCapture();
+            // A normal last-button release also sends WM_CAPTURECHANGED, with no buttons left.
+            if (std::any_of(previous.begin(), previous.end(), [](bool down) { return down; }))
+                Notify(callbacks.mouseCancel);
             for (int i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i)
                 if (previous[i]) Notify(callbacks.mouseButton, i, GLFW_RELEASE, 0);
         }
@@ -405,7 +422,12 @@ namespace xx {
                 }
                 break;
             case WM_MOUSEMOVE:
-                Notify(callbacks.mouseMove, static_cast<double>(GET_X_LPARAM(lp)), static_cast<double>(GET_Y_LPARAM(lp)));
+                MousePosition(lp, true);
+                return 0;
+            case WM_MOUSELEAVE:
+                trackingMouse = false;
+                lastMouse.reset();
+                Notify(callbacks.mouseLeave);
                 return 0;
             case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
             case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_RBUTTONDBLCLK:
@@ -424,8 +446,12 @@ namespace xx {
                     || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONDBLCLK;
                 if (down) SetCapture(handle);
                 if (buttons[button] != down) {
+                    MousePosition(lp, false);
                     buttons[button] = down;
-                    Notify(callbacks.mouseButton, button, down ? GLFW_PRESS : GLFW_RELEASE, Modifiers());
+                    int mods = Modifiers();
+                    if (wp & MK_SHIFT) mods |= GLFW_MOD_SHIFT;
+                    if (wp & MK_CONTROL) mods |= GLFW_MOD_CONTROL;
+                    Notify(callbacks.mouseButton, button, down ? GLFW_PRESS : GLFW_RELEASE, mods);
                 }
                 if (!down && GetCapture() == handle
                     && std::none_of(buttons.begin(), buttons.end(), [](bool value) { return value; })) ReleaseCapture();
@@ -591,6 +617,8 @@ namespace xx {
         state.mode = SystemWindowMode::Windowed;
         state.keys.fill(false);
         state.buttons.fill(false);
+        state.lastMouse.reset();
+        state.trackingMouse = false;
         state.highSurrogate = {};
         state.composing = false;
         state.modalDepth = 0;
@@ -665,6 +693,7 @@ namespace xx {
 
     void* SystemWindow::NativeHandle() const noexcept { return impl->hwnd; }
     SystemWindowSize SystemWindow::ClientSize() const noexcept { return impl->size; }
+    float SystemWindow::DpiScale() const noexcept { return WindowDpi(impl->hwnd) / 96.f; }
     bool SystemWindow::Focused() const noexcept { return impl->focused; }
     bool SystemWindow::Minimized() const noexcept { return impl->minimized; }
     bool SystemWindow::ShouldClose() const noexcept { return impl->close; }
