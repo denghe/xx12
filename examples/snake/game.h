@@ -15,6 +15,12 @@ struct Game final : xx::GameBaseEx {
     int track{}, repeats{};
     std::vector<int> presses;
     float runSeconds{};
+    int shedSteps{-1};
+    int grassPercent{-1}, fps{};
+    bool chinese{}, resumeCapture{};
+    std::filesystem::path settings, original;
+    void SetLanguage(bool zh);
+    void Stat() override { fps = int(std::lround(drawFPS / drawFPSTimePool)); }
     std::filesystem::path capturePath;
     bool failed{};
 

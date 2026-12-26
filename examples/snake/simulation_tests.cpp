@@ -1,7 +1,11 @@
 #include "simulation.h"
+#include "progress.h"
+#include "menu.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 
 using namespace snake;
 namespace {
@@ -25,6 +29,9 @@ void Opening() {
         for (int seed = 0; seed < 128; ++seed) {
             Board b;
             b.Init(seed,stage,0);
+            constexpr int grass[]{20,100,180,260,340,420,420};
+            Check(b.GrassPercent() == grass[stage-1], "stage grass scale");
+            Check(b.DrawRow(At(14,7)) == 9 && b.DrawRow(start) == 7, "vertical body shares lowest pivot");
             Check(Count(b,Kind::Tree) == 9 * stage && Count(b,Kind::Apple) == 1, "orchard footprints");
             Check(Count(b,Kind::Body) == 5 && b.cells[start].age == 5 && b.cells[At(14,9)].age == 1,
                   "initial bend");
@@ -33,6 +40,12 @@ void Opening() {
     }
     Simulation s(42);
     auto& b = s.board;
+    Board endless;
+    endless.Init(42,7,0);
+    endless.sheds = 1;
+    Check(endless.GrassPercent() == 440, "endless growth");
+    endless.sheds = 20;
+    Check(endless.GrassPercent() == 800, "endless grass capped");
     Check(b.trees[0] == 333 && b.cells[start+5] == Cell::Apple(), "seed 42 opening");
     s.Space();
     Advance(s,299);
@@ -72,6 +85,105 @@ void History() {
     Check(s.StepsLeft() == historyLimit, "bounded history");
     for (int i = 0; i < historyLimit; ++i) Check(s.Undo(), "undo at capacity");
     Check(!s.Undo() && b == oldest, "oldest retained board");
+}
+
+void Persistence() {
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / ("snake-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    Check(fs::create_directory(dir),"isolated save directory");
+    auto source = dir/"source.mdb", file = dir/"progress.mdb";
+    Simulation s(42);
+    s.ToggleSafety();
+    s.board.cells[0] = {Kind::Skin,White,317,330,9,31};
+    s.board.cells[1] = {Kind::Skin,White,316,0,6,31};
+    Board opening = s.board;
+    {
+        Progress p;
+        p.Open(source,s);
+        for (int i = 0; i < 5; ++i) {
+            Check(s.Press(Right) == Step::Moved,"advance to saved meal");
+            p.Save(s);
+        }
+        Check(!p.Failed() && s.board.score == 1,"write original branch");
+    }
+    auto meal = s.board;
+    {
+        Simulation imported(123);
+        Progress p;
+        p.Open(file,imported,source);
+        Check(!p.Failed() && imported.mode == Mode::Paused && imported.board == meal &&
+              imported.StepsLeft() == 5 && imported.best == 1 && imported.safety,"import packed board and history");
+        Check(imported.Undo() && imported.board.score == 0,"undo imported meal");
+        p.Save(imported);
+    }
+    {
+        Simulation resumed;
+        Progress p;
+        p.Open(file,resumed,source);
+        Check(!p.Failed() && resumed.mode == Mode::Paused && resumed.StepsLeft() == 4 &&
+              resumed.best == 1 && resumed.safety,"local branch takes precedence, frozen reopens paused");
+        resumed.Menu();
+        Check(resumed.Press(Right) == Step::Moved && resumed.board == meal,"replay imported RNG and tree timer");
+        resumed.ToggleSafety();
+        p.Save(resumed);
+    }
+    {
+        Simulation resumed;
+        Progress p;
+        p.Open(file,resumed);
+        Check(!resumed.safety && resumed.board == meal,"save safety with replay");
+        for (int i = 0; i < 5; ++i) Check(resumed.Undo(),"rewind after reopening");
+        Check(resumed.board == opening && resumed.best == 1,"oldest imported state");
+        resumed.Reset();
+        p.Save(resumed);
+    }
+    {
+        Simulation resumed;
+        Progress p;
+        p.Open(file,resumed,source);
+        Check(resumed.mode == Mode::Ready && !resumed.StepsLeft() && resumed.best == 1,"reset persists without reimport");
+        resumed.ToggleSafety();
+        resumed.board.cells[resumed.board.trees[0]+2] = Cell::Apple(Red);
+        constexpr Direction path[]{Right,Right,Down,Down,Left,Left,Up,Up};
+        for (int i = 0; i < historyLimit+13; ++i) {
+            if (i == 13) opening = resumed.board;
+            Check(resumed.Press(path[i%8]) == Step::Moved,"advance saved ring");
+            if (i >= historyLimit-1) p.Save(resumed);
+        }
+        Check(!p.Failed(),"commit wrapped history");
+    }
+    {
+        Simulation resumed;
+        Progress p;
+        p.Open(file,resumed);
+        for (int i = 0; i < historyLimit; ++i) Check(resumed.Undo(),"reload wrapped history");
+        Check(resumed.board == opening && !resumed.Undo(),"saved ring boundary");
+    }
+    // Damage only the newest history slot. The previous root still has four valid moves.
+    {
+        MDB_env* env{};
+        auto name = source.u8string();
+        Check(!mdb_env_create(&env) && !mdb_env_open(env,reinterpret_cast<char const*>(name.c_str()),MDB_NOSUBDIR,0600),"open test fixture");
+        MDB_txn* txn{};
+        MDB_dbi db{};
+        uint32_t slot = 2+4;
+        MDB_val key{sizeof(slot),&slot}, data{};
+        Check(!mdb_txn_begin(env,nullptr,0,&txn) && !mdb_dbi_open(txn,nullptr,0,&db) &&
+              !mdb_get(txn,db,&key,&data),"locate last move");
+        std::string bytes(static_cast<char const*>(data.mv_data),data.mv_size);
+        bytes.back() ^= 1;
+        data.mv_data = bytes.data();
+        Check(!mdb_put(txn,db,&key,&data,0) && !mdb_txn_commit(txn),"damage last checksum");
+        mdb_env_close(env);
+    }
+    {
+        Simulation previous;
+        Progress p;
+        p.Open(source,previous);
+        Check(!p.Failed() && previous.StepsLeft() == 4 && previous.board.head == start+4 &&
+              previous.board.score == 0 && previous.best == 0,"fallback to previous complete checkpoint");
+    }
+    fs::remove_all(dir);
 }
 
 void Steering() {
@@ -232,6 +344,13 @@ void Shedding() {
     }
     Check(b.length == 5 && b.sheds == 1 && b.Goal() == 12 && Count(b,Kind::Skin) == 5, "first shed");
     auto tail = At(14,9);
+    Check(b.cells[tail].skinId == 1 && b.Links(tail) == (1<<Up) && b.Links(start) == (1<<Left),
+          "cut face stops at retained body");
+    auto shed = b;
+    Check(s.Undo() && s.Press(Right) == Step::Moved && b == shed, "rewind reproduces skin pattern and cut");
+    b.cells[tail-cols].skinId = 2;
+    Check(!b.Links(tail), "other sheds do not cover a cut");
+    b.cells[tail-cols].skinId = 1;
     Check(b.cells[tail].decay == 21 && b.cells[tail].links == (1<<Up) && b.cells[start].decay == 25,
           "preserve original bend and delay");
     for (int i = 0; i < 22; ++i) {
@@ -241,6 +360,7 @@ void Shedding() {
         b.treeSteps = 0;
         Check(s.Press(dir) == Step::Moved, "walk past shed");
         Check(s.events.ripened == (i == 20 ? tail : -1), "first decay cue only");
+        Check(b.Links(tail) == (1<<Up), "decay boundary stays joined");
         Check(b.cells[tail].decay == std::max(20-i,0) && b.cells[tail-cols].decay == std::max(21-i,0), "decay tail first");
     }
     s.Reset();
@@ -272,15 +392,30 @@ void Shedding() {
     s.Space();
     Check(b.stage == endlessStage && !b.score && s.best && b.length == 5, "retry current stage");
 }
+
+void Sliders() {
+    for (auto& slider : sliders) {
+        Check(slider.Thumb(slider.minimum) == -160 && slider.Thumb(slider.maximum) == 160, "slider bounds");
+        Check(slider.Drag(-200) == slider.minimum && slider.Drag(200) == slider.maximum, "drag clamps");
+        int center = slider.Thumb(slider.initial);
+        for (int x = center-5; x <= center+5; ++x) Check(slider.Drag(x) == slider.initial, "default snap");
+        for (int x = -160; x < 160; ++x) Check(slider.Drag(x) <= slider.Drag(x+1), "drag is monotonic");
+    }
+    Check(Track(Music).Thumb(20) == 96 && Track(Music).Drag(-32) == 10, "fine music control");
+    Check(Track(Brightness).Drag(80) == 316 && Track(Brightness).Drag(-80) == 32, "log exposure");
+    Check(Track(Speed).Drag(-80) == 55 && Track(Speed).Drag(80) == 150, "centered speed");
+}
 } // namespace
 
 int main() {
+    Sliders();
     Opening();
     History();
+    Persistence();
     Steering();
     TurnCapacity();
     Orchard();
     Growth();
     Shedding();
-    std::puts("Snake CPU tests passed: seed replay, steering, safety, orchard, meals, shedding and stages.");
+    std::puts("Snake CPU tests passed: seed replay, steering, safety, orchard, meals, shedding, stages, autosave, import and rewind.");
 }

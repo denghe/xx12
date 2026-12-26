@@ -29,6 +29,7 @@ struct Cell {
     uint16_t age{};       // Tail = 1, head = length.
     uint16_t decay{};     // A shed segment becomes edible at zero.
     uint8_t links{};      // Original neighbours of a shed segment, even after a bite.
+    uint8_t skinId{};     // Adjacent sheds can have consecutive ages without being joined.
     static Cell Body(int age) { return {Kind::Body, White, uint16_t(age)}; }
     static Cell Apple(Tier tier = White) { return {Kind::Apple, tier}; }
     bool operator==(Cell const&) const = default;
@@ -45,6 +46,15 @@ struct Board {
 
     int Goal() const { return 10 + 2 * sheds; }
     int Pace() const;
+    int GrassPercent() const {
+        if (stage < endlessStage) return 20 + 80*(stage-1);
+        return sheds >= 19 ? 800 : 420 + 20*sheds;
+    }
+    int DrawRow(int cell) const {
+        if (cells[cell].kind == Kind::Body)
+            while (cell+cols < cellCount && cells[cell+cols].kind == Kind::Body) cell += cols;
+        return cell/cols;
+    }
     uint8_t Links(int cell) const;
     void Init(uint32_t seed, int stage, int score);
     bool operator==(Board const&) const = default;
@@ -77,7 +87,11 @@ struct Simulation {
     Step Update(int ms, Direction held = None);
 
 private:
+    friend class Progress;
     std::deque<Board> history;
+    // The extra slot keeps the preceding checkpoint intact when the ring wraps.
+    int firstSlot{}, savedSteps{};
+    void ClearHistory() { history.clear(); savedSteps = firstSlot = 0; }
     std::deque<Direction> turns;
     Direction blocked{None};
     int elapsed{};        // Hundredths of a millisecond at the base pace.

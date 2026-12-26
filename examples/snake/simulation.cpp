@@ -40,9 +40,11 @@ int Board::Pace() const {
 
 uint8_t Board::Links(int cell) const {
     uint8_t links{};
+    auto& c = cells[cell];
+    if (c.kind != Kind::Body && c.kind != Kind::Skin) return 0;
     for (int d = 0; d < 4; ++d) {
         int n = Neighbour(cell, Direction(d));
-        if (n >= 0 && cells[n].kind == Kind::Body && std::abs(cells[n].age - cells[cell].age) == 1)
+        if (n >= 0 && cells[n].kind == c.kind && cells[n].skinId == c.skinId && std::abs(cells[n].age - c.age) == 1)
             links |= 1 << d;
     }
     return links;
@@ -145,6 +147,7 @@ Events Board::Advance(Direction dir, int next, Board const& before) {
         if (cell.kind != Kind::Body) continue;
         if (discarded && cell.age <= discarded) {
             cell.kind = Kind::Skin;
+            cell.skinId = uint8_t(sheds & 31);
             cell.links = before.Links(i);
             cell.decay = skinDelay + cell.age;
         } else {
@@ -168,7 +171,7 @@ void Simulation::Stop() {
 
 void Simulation::Reset() {
     Stop();
-    history.clear();
+    ClearHistory();
     board.Init(board.seed, 1, 0);
     mode = Mode::Ready;
 }
@@ -178,7 +181,7 @@ void Simulation::Space() {
     if (mode == Mode::Lost || mode == Mode::Cleared) {
         bool advance = mode == Mode::Cleared;
         Stop();
-        history.clear();
+        ClearHistory();
         board.Init(board.seed, board.stage + int(advance), advance ? board.score : 0);
     }
     mode = mode == Mode::Playing || mode == Mode::Paused ? Mode::Frozen : Mode::Playing;
@@ -199,6 +202,7 @@ bool Simulation::Undo() {
     if (history.empty()) return false;
     board = history.back();
     history.pop_back();
+    savedSteps = std::min(savedSteps,StepsLeft());
     Stop();
     mode = Mode::Frozen;
     return true;
@@ -218,7 +222,11 @@ Step Simulation::Move(Direction dir) {
         return Step::Lost;
     }
     history.push_back(board);
-    if (history.size() > historyLimit) history.pop_front();
+    if (history.size() > historyLimit) {
+        history.pop_front();
+        firstSlot = (firstSlot+1) % (historyLimit+1);
+        if (savedSteps) --savedSteps;
+    }
     events = board.Advance(dir, next, history.back());
     best = std::max(best, board.score);
     if (board.stage < endlessStage && board.sheds >= board.stage + 1) mode = Mode::Cleared;

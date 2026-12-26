@@ -17,12 +17,38 @@ void Game::Init() {
     title = "CPU Snake  |  贪吃蛇";
     designSize = windowSize = {1280,800};
     minSize = {720,450};
-    clearColor = 0x0c1522_rgb;
+    clearColor = 0x03070d_rgb;
     outputConfig.vsync = true;
     if (!capturePath.empty()) outputConfig.mode = xx::DXOutputMode::SDR;
     sysFontChars = U"关卡等级长度得分最高速度无尽方向移动转向菜单暂停空格开始继续下一重试回退步全屏安全模式开关";
     sysFontChars += U"游戏结束通过已暂停重新本局确定取消返回声音按住松手停止后选择调整确认从第一关退出？";
+    sysFontChars += U"关闭画面亮度移动速度音效音量音乐垂直同步不可用恢复默认值将部四个滑块为。进和时光倒流记录被清空剩余数截图保存会窗口蛇身不";
+    sysFontChars += U"自动失败";
     for (char32_t c = 32; c < 127; ++c) sysFontChars += c;
+    chinese = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
+    wchar_t dir[1024];
+    if (auto n = GetEnvironmentVariableW(L"LOCALAPPDATA",dir,DWORD(std::size(dir))); n && n < std::size(dir)) {
+        settings = std::filesystem::path(dir)/L"xx12"/L"snake.ini";
+        original = std::filesystem::path(dir)/L"PureGpuSnakeResLang";
+        if (capturePath.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(settings.parent_path(),ec);
+            if (!ec) std::filesystem::copy_file(original/L"settings.ini",settings,std::filesystem::copy_options::skip_existing,ec);
+        }
+        wchar_t language[16]{};
+        GetPrivateProfileStringW(L"Interface",L"Language",L"auto",language,16,settings.c_str());
+        if (!_wcsicmp(language,L"zh-CN")) chinese = true;
+        if (!_wcsicmp(language,L"en")) chinese = false;
+    }
+}
+
+void Game::SetLanguage(bool zh) {
+    chinese = zh;
+    if (settings.empty() || !capturePath.empty()) return;
+    std::error_code error;
+    std::filesystem::create_directories(settings.parent_path(),error);
+    if (error || !WritePrivateProfileStringW(L"Interface",L"Language",zh ? L"zh-CN" : L"en",settings.c_str()))
+        std::fprintf(stderr,"Cannot save Snake language preference\n");
 }
 
 void Game::GfxInit() {
@@ -32,7 +58,7 @@ void Game::GfxInit() {
     for (int i = 0; i < CueCount; ++i) effects[i] = LoadSoundSourceFromData(Resource(MAKEINTRESOURCEW(100 + i)));
     auto seed = uint32_t(std::chrono::steady_clock::now().time_since_epoch().count());
     track = seed % 24;
-    MakeScene<ScenePlay>()->Init(seed);
+    MakeScene<ScenePlay>()->Init(capturePath.empty() ? seed : 3067928073u);
 }
 
 void Game::Play(Cue cue, int cell) {
@@ -66,6 +92,9 @@ void Game::OnFocus(bool active) {
     presses.clear();
     if (scene) scene->OnFocus(active);
 }
-void Game::OnExit() { scene.Reset(); }
+void Game::OnExit() {
+    if (scene) static_cast<ScenePlay&>(*scene).Save();
+    scene.Reset();
+}
 
 } // namespace snake
