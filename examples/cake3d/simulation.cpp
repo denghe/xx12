@@ -55,7 +55,7 @@ void Simulation::Reset() {
     UpdateGarnishPose();
 }
 
-FrameChanges Simulation::Tick(double dt) {
+FrameChanges Simulation::Tick(float dt) {
     FrameChanges changes;
     int ticks = clock.Advance(dt);
     if (ticks == 0) {
@@ -76,8 +76,8 @@ FrameChanges Simulation::Tick(double dt) {
 }
 
 bool Simulation::FixedUpdate() {
-    constexpr double dt = updateInterval;
-    time += dt;
+    constexpr float dt = updateInterval;
+    ++ticks;
     UpdateHover();
     bool changed = pudding.IsSettling();
     if (changed) {
@@ -93,30 +93,30 @@ bool Simulation::FixedUpdate() {
     return changed;
 }
 
-void Simulation::UpdateSettling(double dt) {
-    pudding.settleProgress = min(1.0, pudding.settleProgress + dt * (IsBusy() ? 1.65 : 0.224));
-    pudding.settle = pow(1 - pudding.settleProgress, 2.1);
+void Simulation::UpdateSettling(float dt) {
+    pudding.settleProgress = min(1.0f, pudding.settleProgress + dt * (IsBusy() ? 1.65f : 0.224f));
+    pudding.settle = std::pow(1 - pudding.settleProgress, 2.1f);
 }
 
-bool Simulation::UpdateCamera(double dt) {
+bool Simulation::UpdateCamera(float dt) {
     if (!camera.ApproachTarget(dt)) {
         return false;
     }
     if (spoon.phase == SpoonPhase::Aim) {
-        spoon.followTimeLeft = 0.52;
+        spoon.followTimeLeft = 0.52f;
         spoon.aim.reset();
     }
     return true;
 }
 
-void Simulation::UpdatePudding(double dt) {
+void Simulation::UpdatePudding(float dt) {
     for (int i = 0; i < physicsSubsteps; ++i) {
         auto acceleration = tray.StepPhysics(physicsStep);
         pudding.StepPhysics(physicsStep, acceleration);
     }
     UpdateGarnishPose();
     if (pudding.IsShaking()) {
-        pudding.shakeTimeLeft = max(0.0, pudding.shakeTimeLeft - dt);
+        pudding.shakeTimeLeft = max(0.0f, pudding.shakeTimeLeft - dt);
         if (!pudding.IsShaking()) {
             reflectionDirty = true;
         }
@@ -124,20 +124,20 @@ void Simulation::UpdatePudding(double dt) {
 }
 
 void Camera::UpdateView() {
-    double aspectBlend = Clamp((aspect - 0.65) / 0.85);
-    lookAt = {0.036 + 0.041 * aspectBlend, 0.635 - 0.115 * aspectBlend, 0};
-    double verticalSpan = defaultSpan + 0.47 * SmoothStep((current.elevation - 0.57) / 0.62);
+    float aspectBlend = Clamp((aspect - 0.65f) / 0.85f);
+    lookAt = {0.036f + 0.041f * aspectBlend, 0.635f - 0.115f * aspectBlend, 0};
+    float verticalSpan = defaultSpan + 0.47f * SmoothStep((current.elevation - 0.57f) / 0.62f);
     span = max(verticalSpan, minHorizontalSpan / aspect) / current.zoom;
-    eye = lookAt + (Front() * cos(current.elevation) + worldUp * sin(current.elevation)) * distance;
+    eye = lookAt + (Front() * std::cos(current.elevation) + worldUp * std::sin(current.elevation)) * distance;
 }
 
-bool Camera::ApproachTarget(double dt) {
-    double error = abs(current.azimuth - target.azimuth) + abs(current.elevation - target.elevation)
-                   + abs(current.zoom - target.zoom);
-    if (error <= 0.00001) {
+bool Camera::ApproachTarget(float dt) {
+    float error = abs(current.azimuth - target.azimuth) + abs(current.elevation - target.elevation)
+                  + abs(current.zoom - target.zoom);
+    if (error <= 0.00001f) {
         return false;
     }
-    double blend = 1 - exp(-dt * 21);
+    float blend = 1 - std::exp(-dt * 21);
     current.azimuth = Lerp(current.azimuth, target.azimuth, blend);
     current.elevation = Lerp(current.elevation, target.elevation, blend);
     current.zoom = Lerp(current.zoom, target.zoom, blend);
@@ -145,7 +145,7 @@ bool Camera::ApproachTarget(double dt) {
     return true;
 }
 
-void Simulation::Resize(double windowWidth, double windowHeight) {
+void Simulation::Resize(float windowWidth, float windowHeight) {
     viewWidth = windowWidth;
     viewHeight = windowHeight;
     camera.aspect = windowWidth / windowHeight;
@@ -153,55 +153,55 @@ void Simulation::Resize(double windowWidth, double windowHeight) {
     sceneDirty = true;
 }
 
-void PuddingState::ApplyImpulse(Vec3d axis, double strength) {
+void PuddingState::ApplyImpulse(Float3 axis, float strength) {
     for (int k = 1; k <= topLayer; ++k) {
-        velocities[k] += axis * (strength * (0.32 + 0.68 * k / topLayer));
+        velocities[k] += axis * (strength * (0.32f + 0.68f * k / topLayer));
     }
-    compressionVelocity -= 0.46 * strength;
-    shearVelocity += 0.33 * strength;
-    warpVelocity -= 0.39 * strength;
-    shakeTimeLeft = 2.84;
-    ripple = max(ripple, min(1.0, strength * 0.68));
+    compressionVelocity -= 0.46f * strength;
+    shearVelocity += 0.33f * strength;
+    warpVelocity -= 0.39f * strength;
+    shakeTimeLeft = 2.84f;
+    ripple = max(ripple, min(1.0f, strength * 0.68f));
 }
 
-Vec3d TrayState::StepPhysics(double dt) {
-    auto acceleration = ((target - position) * 420 - velocity * 30).Limit(115);
+Float3 TrayState::StepPhysics(float dt) {
+    auto acceleration = LimitLength((target - position) * 420 - velocity * 30, 115);
     velocity += acceleration * dt;
     position += velocity * dt;
     return acceleration;
 }
 
-void PuddingState::StepPhysics(double dt, Vec3d trayAcceleration) {
-    double accelerationMagnitude = trayAcceleration.Length();
-    std::array<Vec3d, layerCount> accelerations;
+void PuddingState::StepPhysics(float dt, Float3 trayAcceleration) {
+    float accelerationMagnitude = xx::Length3(trayAcceleration);
+    std::array<Float3, layerCount> accelerations;
     for (int k = 1; k <= topLayer; ++k) {
         int above = min(topLayer, k + 1);
         auto offset = offsets[k];
         auto velocity = velocities[k];
         auto acceleration = (offsets[k - 1] + offsets[above] - offset * 2) * 6540;
-        acceleration +=
-            (velocities[k - 1] + velocities[above] - velocity * 2) * 38 - velocity * 4.4 - trayAcceleration * 0.96;
-        double displacement = offset.Length();
-        if (displacement > 0.245) {
-            acceleration += offset * (-4900 * Square((displacement - 0.245) / 0.21));
+        acceleration += (velocities[k - 1] + velocities[above] - velocity * 2) * 38 - velocity * 4.4f
+                        - trayAcceleration * 0.96f;
+        float displacement = xx::Length3(offset);
+        if (displacement > 0.245f) {
+            acceleration += offset * (-4900 * Square((displacement - 0.245f) / 0.21f));
         }
         accelerations[k] = acceleration;
     }
 
     // Read all neighboring layers before integrating any velocities.
     for (int k = 1; k <= topLayer; ++k) {
-        velocities[k] = (velocities[k] + accelerations[k] * dt).Limit(10.2);
-        offsets[k] = (offsets[k] + velocities[k] * dt).Limit(0.445);
+        velocities[k] = LimitLength(velocities[k] + accelerations[k] * dt, 10.2f);
+        offsets[k] = LimitLength(offsets[k] + velocities[k] * dt, 0.445f);
     }
 
     compressionVelocity +=
-        dt * (-compression * 505 - compressionVelocity * 6.7 - 0.24 * accelerationMagnitude - pressure * 52);
-    compression = Clamp(compression + dt * compressionVelocity, -0.082, 0.082);
-    shearVelocity += dt * (-shear * 384 - shearVelocity * 6.6 - trayAcceleration.x * 0.23);
-    shear = Clamp(shear + dt * shearVelocity, -0.064, 0.064);
-    warpVelocity += dt * (-warp * 530 - warpVelocity * 7.8 + trayAcceleration.z * 0.26);
-    warp = Clamp(warp + dt * warpVelocity, -0.064, 0.064);
-    ripple = Clamp(ripple * exp(-dt * 3) + dt * accelerationMagnitude * 0.19);
+        dt * (-compression * 505 - compressionVelocity * 6.7f - 0.24f * accelerationMagnitude - pressure * 52);
+    compression = Clamp(compression + dt * compressionVelocity, -0.082f, 0.082f);
+    shearVelocity += dt * (-shear * 384 - shearVelocity * 6.6f - trayAcceleration.x * 0.23f);
+    shear = Clamp(shear + dt * shearVelocity, -0.064f, 0.064f);
+    warpVelocity += dt * (-warp * 530 - warpVelocity * 7.8f + trayAcceleration.z * 0.26f);
+    warp = Clamp(warp + dt * warpVelocity, -0.064f, 0.064f);
+    ripple = Clamp(ripple * std::exp(-dt * 3) + dt * accelerationMagnitude * 0.19f);
 }
 
 void Simulation::UpdateGarnishPose() {
@@ -212,10 +212,11 @@ void Simulation::UpdateGarnishPose() {
     garnish.transform.position = garnishRestPosition + topOffset;
     garnish.transform.position.y +=
         puddingHeight * pudding.compression
-        - (garnishRestPosition.Dot(topOffset) * 0.176 + topOffset.Dot(topOffset) * 0.19);
-    garnish.transform.rotation = Rotation::X(-topOffset.z * 0.177) * Rotation::Z(topOffset.x * 0.177);
-    Vec3d pressDelta = garnishRestPosition - pudding.pressPosition;
-    garnish.transform.position += pudding.push * (pudding.pressure * exp(-pressDelta.Dot(pressDelta) * 4.5));
+        - (xx::Dot3(garnishRestPosition, topOffset) * 0.176f + xx::LengthSquared3(topOffset) * 0.19f);
+    garnish.transform.rotation = Rotation::X(-topOffset.z * 0.177f) * Rotation::Z(topOffset.x * 0.177f);
+    Float3 pressDelta = garnishRestPosition - pudding.pressPosition;
+    garnish.transform.position +=
+        pudding.push * (pudding.pressure * std::exp(-xx::LengthSquared3(pressDelta) * 4.5f));
 }
 
 bool Simulation::IsBusy() const {
@@ -231,10 +232,10 @@ void Simulation::SetMode(Mode next) {
     hoverTarget = HoverTarget::None;
     spoon.cutRejected = false;
     if (mode == Mode::Scoop && spoon.phase == SpoonPhase::Idle) {
-        spoon.EnterPhase(SpoonPhase::Aim, 0.95);
+        spoon.EnterPhase(SpoonPhase::Aim, 0.95f);
     }
     if (mode != Mode::Scoop && spoon.phase == SpoonPhase::Aim) {
-        spoon.EnterPhase(SpoonPhase::Idle, 0.9);
+        spoon.EnterPhase(SpoonPhase::Idle, 0.9f);
     }
     if (mode != Mode::Scoop && pointer.kind == Drag::DragSpoon) {
         pointer = {};
@@ -242,37 +243,37 @@ void Simulation::SetMode(Mode next) {
     reflectionDirty = true;
 }
 
-Ray Simulation::PickingRay(double x, double y) const {
-    auto forward = (camera.lookAt - camera.eye).Unit();
+Ray Simulation::PickingRay(float x, float y) const {
+    auto forward = xx::Normalize3(camera.lookAt - camera.eye);
     auto right = camera.Right();
-    auto vertical = right.Cross(forward);
-    double scale = camera.span / viewHeight;
-    auto direction = forward * Camera::distance + right * ((x - viewWidth * 0.5) * scale)
-                     + vertical * ((viewHeight * 0.5 - y) * scale);
-    return {camera.eye - tray.position, direction.Unit()};
+    auto vertical = xx::Cross3(right, forward);
+    float scale = camera.span / viewHeight;
+    auto direction = forward * Camera::distance + right * ((x - viewWidth * 0.5f) * scale)
+                     + vertical * ((viewHeight * 0.5f - y) * scale);
+    return {camera.eye - tray.position, xx::Normalize3(direction)};
 }
 
-std::optional<Hit> Simulation::PickPudding(double x, double y) const {
+std::optional<Hit> Simulation::PickPudding(float x, float y) const {
     return pudding.mesh ? PickingRay(x, y).Intersect(*pudding.mesh) : std::nullopt;
 }
 
-bool Simulation::HitsSpoon(double x, double y) const {
+bool Simulation::HitsSpoon(float x, float y) const {
     Ray ray = PickingRay(x, y);
     return ray.Intersect(spoonMesh, spoon.pose.ToTransform())
            || (bite.mesh && ray.Intersect(*bite.mesh, bite.transform));
 }
 
-void Simulation::KnockTray(double x) {
-    Vec3d direction = camera.Right() * (x > viewWidth * 0.5 ? -0.83 : 0.83) - camera.Front() * 0.49;
-    tray.velocity += direction * 3.62;
-    pudding.ApplyImpulse(direction, -2.94);
+void Simulation::KnockTray(float x) {
+    Float3 direction = camera.Right() * (x > viewWidth * 0.5f ? -0.83f : 0.83f) - camera.Front() * 0.49f;
+    tray.velocity += direction * 3.62f;
+    pudding.ApplyImpulse(direction, -2.94f);
 }
 
 void Simulation::TriggerPrimaryAction() {
     if (mode == Mode::Scoop) {
-        auto hit = PickPudding(viewWidth * 0.55, viewHeight * 0.43);
+        auto hit = PickPudding(viewWidth * 0.55f, viewHeight * 0.43f);
         if (!hit) {
-            hit = PickPudding(viewWidth * 0.47, viewHeight * 0.55);
+            hit = PickPudding(viewWidth * 0.47f, viewHeight * 0.55f);
         }
         if (hit) {
             BeginScoop(*hit);
@@ -283,16 +284,16 @@ void Simulation::TriggerPrimaryAction() {
 }
 
 void Simulation::RotateCamera(int x, int y) {
-    camera.target.azimuth += x * 0.115;
+    camera.target.azimuth += x * 0.115f;
     camera.target.elevation =
-        Clamp(camera.target.elevation + y * 0.087, Camera::minElevation, Camera::maxElevation);
+        Clamp(camera.target.elevation + y * 0.087f, Camera::minElevation, Camera::maxElevation);
 }
 
-void Simulation::SetZoom(double scale) {
+void Simulation::SetZoom(float scale) {
     camera.target.zoom = Clamp(scale, Camera::minZoom, Camera::maxZoom);
 }
 
-void Simulation::PointerDown(double x, double y, PointerAction input) {
+void Simulation::PointerDown(float x, float y, PointerAction input) {
     if (IsBusy() || IsDragging()) {
         return;
     }
@@ -317,47 +318,47 @@ void Simulation::PointerDown(double x, double y, PointerAction input) {
             kind = Drag::DragSpoon;
             spoon.cutRejected = false;
             FreeAim(x, y);
-            spoon.followTimeLeft = 0.7;
+            spoon.followTimeLeft = 0.7f;
         }
     }
     pointer = {kind, x, y, camera.target.azimuth, camera.target.elevation, carry.handOffset};
     hover.reset();
 }
 
-void Simulation::PointerMove(double x, double y) {
+void Simulation::PointerMove(float x, float y) {
     if (!IsDragging()) {
         if (!IsBusy()) {
             hover = ScreenPoint{x, y};
         }
         return;
     }
-    double dx = x - pointer.x, dy = y - pointer.y;
-    double scale =
+    float dx = x - pointer.x, dy = y - pointer.y;
+    float scale =
         max(Camera::defaultSpan / viewHeight, Camera::minHorizontalSpan / viewWidth) / camera.current.zoom;
     if (std::hypot(dx, dy) > 4) {
         pointer.moved = true;
     }
     switch (pointer.kind) {
     case Drag::Shake:
-        tray.target = camera.Right() * (0.44 * tanh(dx * scale / 0.46))
-                      + camera.Front() * (0.30 * tanh(1.17 * dy * scale / 0.33));
-        pudding.shakeTimeLeft = 2.64;
+        tray.target = camera.Right() * (0.44f * std::tanh(dx * scale / 0.46f))
+                      + camera.Front() * (0.30f * std::tanh(1.17f * dy * scale / 0.33f));
+        pudding.shakeTimeLeft = 2.64f;
         break;
     case Drag::Orbit:
-        camera.target.azimuth = pointer.startAzimuth - dx * 5.15 / viewWidth;
+        camera.target.azimuth = pointer.startAzimuth - dx * 5.15f / viewWidth;
         camera.target.elevation =
-            Clamp(pointer.startElevation + dy * 2.09 / viewHeight, Camera::minElevation, Camera::maxElevation);
+            Clamp(pointer.startElevation + dy * 2.09f / viewHeight, Camera::minElevation, Camera::maxElevation);
         break;
     case Drag::DragSpoon:
         hover = ScreenPoint{x, y};
         break;
     case Drag::Carry: {
-        Vec3d hand = pointer.initialHand + camera.Right() * (dx * scale * 0.82) - worldUp * (dy * scale * 0.91);
-        Vec3d targetPosition = plan.liftTarget + hand;
-        double lateral = Clamp(targetPosition.Dot(camera.Right()), -2.85, 2.85);
-        Vec3d clampedPosition =
-            camera.Right() * lateral + camera.Front() * max(1.21, targetPosition.Dot(camera.Front()));
-        clampedPosition.y = Clamp(targetPosition.y, abs(lateral) < 1.80 ? 1.68 : 0.28, 2.37);
+        Float3 hand = pointer.initialHand + camera.Right() * (dx * scale * 0.82f) - worldUp * (dy * scale * 0.91f);
+        Float3 targetPosition = plan.liftTarget + hand;
+        float lateral = Clamp(xx::Dot3(targetPosition, camera.Right()), -2.85f, 2.85f);
+        Float3 clampedPosition =
+            camera.Right() * lateral + camera.Front() * max(1.21f, xx::Dot3(targetPosition, camera.Front()));
+        clampedPosition.y = Clamp(targetPosition.y, abs(lateral) < 1.80f ? 1.68f : 0.28f, 2.37f);
         carry.handOffset = clampedPosition - plan.liftTarget;
         break;
     }
@@ -366,13 +367,13 @@ void Simulation::PointerMove(double x, double y) {
     }
 }
 
-void Simulation::PointerUp(double x, double y, bool cancelled) {
+void Simulation::PointerUp(float x, float y, bool cancelled) {
     switch (pointer.kind) {
     case Drag::Shake:
         if (!pointer.moved && !cancelled) {
             KnockTray(x);
-        } else if (pointer.moved || tray.target.Dot(tray.target) > 0) {
-            pudding.shakeTimeLeft = 2.72;
+        } else if (pointer.moved || xx::LengthSquared3(tray.target) > 0) {
+            pudding.shakeTimeLeft = 2.72f;
         }
         tray.target = {};
         break;
@@ -384,7 +385,7 @@ void Simulation::PointerUp(double x, double y, bool cancelled) {
             BeginScoop(*target);
         } else {
             spoon.aim.reset();
-            spoon.followTimeLeft = 0.72;
+            spoon.followTimeLeft = 0.72f;
         }
         break;
     case Drag::Carry:
@@ -415,7 +416,7 @@ void Simulation::PointerLeave() {
     hoverTarget = HoverTarget::None;
     if (!IsDragging() && spoon.phase == SpoonPhase::Aim) {
         spoon.aim.reset();
-        spoon.followTimeLeft = 0.8;
+        spoon.followTimeLeft = 0.8f;
     }
 }
 
@@ -435,7 +436,7 @@ void Simulation::UpdateHover() {
         } else {
             spoon.aim.reset();
         }
-        spoon.followTimeLeft = 0.61;
+        spoon.followTimeLeft = 0.61f;
     } else if (mode != Mode::Orbit) {
         hoverTarget = HitsSpoon(x, y) ? HoverTarget::Spoon : HoverTarget::Background;
     }

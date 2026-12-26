@@ -10,7 +10,7 @@
 namespace cake {
 
 struct Game final : xx::GameBase {
-    double seconds{};
+    float seconds{};
     std::filesystem::path capturePath;
     bool captureFailed{};
 
@@ -35,7 +35,7 @@ private:
     std::unique_ptr<Hud> hud;
     Renderer renderer;
     bool ready{};
-    double elapsed{};
+    float elapsed{};
 
     xx::XY windowedSize;
     bool toggleFullscreen{};

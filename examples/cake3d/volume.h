@@ -8,7 +8,7 @@
 
 namespace cake {
 
-Vec3d CutCenter(Vec3d point);
+Float3 CutCenter(Float3 point);
 
 struct Cut {
     Mesh remaining, bite;
@@ -16,8 +16,8 @@ struct Cut {
 
 // Owned by the modeling worker. Coordinates use a Y-up grid with X contiguous.
 class Volume {
-    static constexpr double step = 0.02;
-    static constexpr double x0 = -1.86, y0 = -0.08;
+    static constexpr float step = 0.02f;
+    static constexpr float x0 = -1.86f, y0 = -0.08f;
     static constexpr int nx = 187, ny = 89;
     static constexpr int stride = nx * ny;
     static constexpr int count = stride * nx;
@@ -49,13 +49,13 @@ class Volume {
 
     void SolveDiffusion(std::vector<float> const& field);
     void CollectInteriorCells(std::vector<float> const& field);
-    std::array<double, 3> BoundaryLight(std::vector<float> const& field, int cell) const;
+    LightBands BoundaryLight(std::vector<float> const& field, int cell) const;
     void InitializeBoundaryLighting(std::vector<float> const& field);
     void IterateDiffusion();
     void ExtendBoundaryFlux();
-    Vec3d ReadFlux(Vec3d gridPosition) const;
+    Float3 ReadFlux(Float3 gridPosition) const;
 
-    int AddEdgeVertex(Mesh& mesh, std::vector<float> const& field, int start, int axis, Vec3d gridStart) const;
+    int AddEdgeVertex(Mesh& mesh, std::vector<float> const& field, int start, int axis, Float3 gridStart) const;
     Mesh BuildMesh(std::vector<float> const& field);
 
 public:
@@ -64,7 +64,7 @@ public:
 
     void Reset() { solid = mold; }
 
-    std::optional<Cut> Carve(Vec3d point, Vec3d along);
+    std::optional<Cut> Carve(Float3 point, Float3 along);
 };
 
 } // namespace cake

@@ -64,7 +64,7 @@ public:
         return true;
     }
 
-    void BeginCut(Vec3d position, Vec3d along) {
+    void BeginCut(Float3 position, Float3 along) {
         cutting = Submit([position, along](Volume& volume) { return volume.Carve(position, along); });
     }
 

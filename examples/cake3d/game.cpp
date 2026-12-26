@@ -31,7 +31,7 @@ void Game::Update() {
     }
 
     auto changes = ready ? simulation->Tick(delta) : FrameChanges{};
-    hud->Update(*simulation, {.ready = ready, .fullscreen = isFullScreen, .dt = double(delta)});
+    hud->Update(*simulation, {.ready = ready, .fullscreen = isFullScreen, .dt = delta});
     UpdateCursor();
     renderer.Update(*simulation, changes);
     UpdateAutoCapture();

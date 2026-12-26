@@ -20,12 +20,12 @@ void Load(Simulation& sim) {
     }
 }
 
-bool Equal(Vec3d a, Vec3d b) {
+bool Equal(Float3 a, Float3 b) {
     return a.x == b.x && a.y == b.y && a.z == b.z;
 }
 
 void CompareState(Simulation const& actual, Simulation const& expected) {
-    Require(actual.time == expected.time, "logic update count depends on render rate");
+    Require(actual.ticks == expected.ticks, "logic update count depends on render rate");
     Require(Equal(actual.tray.position, expected.tray.position)
                 && Equal(actual.tray.velocity, expected.tray.velocity),
             "tray physics depends on render rate");
@@ -55,31 +55,30 @@ void CompareState(Simulation const& actual, Simulation const& expected) {
 
 void TestFixedUpdates(SceneAssets const& assets) {
     static_assert(Simulation::Clock::hz == 120);
-    static_assert(Simulation::physicsSubsteps == 2 && Simulation::physicsStep == 1.0 / 240);
+    static_assert(Simulation::physicsSubsteps == 2 && Simulation::physicsStep == 1.0f / 240);
     Simulation expected(assets.spoon), actual(assets.spoon);
     Load(expected);
     Load(actual);
     auto advance = [&](int fps) {
         for (int i = 0; i < fps; ++i) {
-            actual.Tick(1.0 / fps);
+            actual.Tick(1.0f / fps);
         }
         for (int i = 0; i < 120; ++i) {
-            expected.Tick(1.0 / 120);
+            expected.Tick(1.0f / 120);
         }
         CompareState(actual, expected);
     };
 
-    for (double dt : {0.0, -1.0, 1.0 / 240}) {
+    for (float dt : {0.0f, -1.0f, 1.0f / 240}) {
         auto partial = actual.Tick(dt);
-        Require(!partial.redraw && !partial.refreshReflection && actual.time == 0, "partial frame advanced logic");
+        Require(!partial.redraw && !partial.refreshReflection && actual.ticks == 0, "partial frame advanced logic");
     }
-    auto first = actual.Tick(1.0 / 240);
-    Require(first.redraw && first.refreshReflection && actual.time == 1.0 / 120,
-            "first frame lost time or reflection");
-    expected.Tick(1.0 / 120);
+    auto first = actual.Tick(1.0f / 240);
+    Require(first.redraw && first.refreshReflection && actual.ticks == 1, "first frame lost time or reflection");
+    expected.Tick(1.0f / 120);
     CompareState(actual, expected);
-    Require(!actual.Tick(1.0 / 120).refreshReflection, "reflection requested twice");
-    expected.Tick(1.0 / 120);
+    Require(!actual.Tick(1.0f / 120).refreshReflection, "reflection requested twice");
+    expected.Tick(1.0f / 120);
 
     for (int fps : {15, 30, 60, 120, 144, 240, 1000, 10000}) {
         for (auto sim : {&expected, &actual}) {
@@ -92,7 +91,7 @@ void TestFixedUpdates(SceneAssets const& assets) {
             sim->PointerUp(640, 570);
             sim->TriggerPrimaryAction();
             sim->RotateCamera(2, 1);
-            sim->SetZoom(1.5);
+            sim->SetZoom(1.5f);
         }
         advance(fps);
         for (auto sim : {&expected, &actual}) {
@@ -108,21 +107,21 @@ void TestFixedUpdates(SceneAssets const& assets) {
     auto catchUp = actual.Tick(5);
     Require(catchUp.redraw && catchUp.refreshReflection, "catch-up updates lost render invalidation");
     for (int i = 0; i < 600; ++i) {
-        expected.Tick(1.0 / 120);
+        expected.Tick(1.0f / 120);
     }
     CompareState(actual, expected);
-    auto idle = actual.Tick(1.0 / 120);
+    auto idle = actual.Tick(1.0f / 120);
     Require(!idle.redraw && !idle.refreshReflection, "settled simulation did not become idle");
     std::puts("120 Hz logic checks passed (15-10000 render FPS and frame stalls)");
 }
 
 // Report timings for the same two rays; only correctness is a pass/fail criterion.
-double MedianPickMs(Ray ray, Mesh const& mesh, bool expectHit) {
-    std::array<double, 31> samples;
+float MedianPickMs(Ray ray, Mesh const& mesh, bool expectHit) {
+    std::array<float, 31> samples;
     for (auto& sample : samples) {
         auto start = std::chrono::steady_clock::now();
         auto hit = ray.Intersect(mesh);
-        std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+        std::chrono::duration<float, std::milli> elapsed = std::chrono::steady_clock::now() - start;
         Require(hit.has_value() == expectHit, "unexpected picking benchmark result");
         sample = elapsed.count();
     }
@@ -168,7 +167,7 @@ void AdvanceUntilHeld(Simulation& sim) {
         auto changes = sim.Tick(Simulation::updateInterval);
         if (phase == SpoonPhase::Press) {
             Require(!changes.refreshReflection, "reflection refreshed inside the pudding");
-            if (sim.spoon.phaseTime > 0.68) {
+            if (sim.spoon.phaseTime > 0.68f) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
         } else if (phase == SpoonPhase::Lift) {
@@ -183,7 +182,7 @@ void AdvanceUntilHeld(Simulation& sim) {
 
 void AdvanceFrames(Simulation& sim, int frames) {
     while (frames-- > 0) {
-        sim.Tick(1.0 / 60);
+        sim.Tick(1.0f / 60);
     }
 }
 
@@ -204,7 +203,7 @@ void TestHudMetrics() {
 }
 
 void TestSceneInvalidation(Simulation& sim) {
-    constexpr double dt = Simulation::updateInterval;
+    constexpr float dt = Simulation::updateInterval;
     sim.Tick(5);
     Require(!sim.Tick(dt).redraw, "settled pudding still animating");
     sim.Resize(1280, 800);
@@ -233,12 +232,12 @@ void TestSceneInvalidation(Simulation& sim) {
     Require(!sim.Tick(dt).redraw, "mode change kept the scene awake");
     sim.RotateCamera(1, 0);
     for (int i = 0; i < 120; ++i) {
-        double previous = sim.camera.current.azimuth;
+        float previous = sim.camera.current.azimuth;
         auto changes = sim.Tick(dt);
         bool moved = previous != sim.camera.current.azimuth;
         Require(changes.redraw == moved && !changes.refreshReflection, "camera redraw out of sync with motion");
     }
-    Require(std::abs(sim.camera.current.azimuth - sim.camera.target.azimuth) <= 1e-5, "camera stopped early");
+    Require(std::abs(sim.camera.current.azimuth - sim.camera.target.azimuth) <= 1e-5f, "camera stopped early");
     Require(!sim.Tick(dt).redraw, "settled camera still drawing");
     sim.Reset();
 }
@@ -247,7 +246,7 @@ void TestTrayDrag(Simulation& sim) {
     sim.PointerDown(420, 510);
     sim.PointerMove(640, 570);
     AdvanceFrames(sim, 10);
-    Require(sim.tray.position.Length() > 0.1 && sim.pudding.offsets.back().Length() > 0.01, "tray drag");
+    Require(xx::Length3(sim.tray.position) > 0.1f && xx::Length3(sim.pudding.offsets.back()) > 0.01f, "tray drag");
     sim.PointerUp(640, 570);
 }
 
@@ -270,8 +269,8 @@ void TestOrbitAndZoom(Simulation& sim) {
     sim.PointerUp(800, 550);
     sim.SetZoom(2);
     AdvanceFrames(sim, 40);
-    Require(sim.camera.current.azimuth < -0.75 && sim.camera.current.elevation > 0.7
-                && sim.camera.current.zoom > 1.77,
+    Require(sim.camera.current.azimuth < -0.75f && sim.camera.current.elevation > 0.7f
+                && sim.camera.current.zoom > 1.77f,
             "orbit and zoom");
 }
 
@@ -285,9 +284,9 @@ void TestPressAndRelease(Simulation& sim) {
     sim.PointerDown(704, 344);
     Require(HintText(sim) == L"松开银勺，挖起这一块", "held scoop hint");
     for (int i = 0; i < 70; ++i) {
-        Require(!sim.Tick(1.0 / 60).refreshReflection, "reflection refreshed while pressing");
+        Require(!sim.Tick(1.0f / 60).refreshReflection, "reflection refreshed while pressing");
     }
-    Require(sim.spoon.phase == SpoonPhase::Press && !sim.bite.mesh && sim.pudding.pressure > 0.20,
+    Require(sim.spoon.phase == SpoonPhase::Press && !sim.bite.mesh && sim.pudding.pressure > 0.20f,
             "release required");
     sim.PointerUp(704, 344);
     Require(HintText(sim) == L"银勺正在切入…", "release did not immediately change the hint");
@@ -308,7 +307,7 @@ void TestCarryAndRepeatScoop(Simulation& sim, Mesh const& firstCut) {
     sim.PointerMove(960, 190);
     AdvanceFrames(sim, 30);
     sim.PointerUp(960, 190);
-    Require((sim.spoon.pose.position - initialPosition).Length() > 0.2, "carry");
+    Require(xx::Length3(sim.spoon.pose.position - initialPosition) > 0.2f, "carry");
     Require(sim.Tick(Simulation::updateInterval).refreshReflection, "carry release lost reflection");
     sim.Tick(2);
     Require(!sim.Tick(Simulation::updateInterval).redraw, "carried bite never settled");

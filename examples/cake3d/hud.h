@@ -21,7 +21,7 @@ enum class Button { None, Reset, Expand, Shake, Scoop, Orbit, Count };
 struct HudFrame {
     bool ready;
     bool fullscreen;
-    double dt;
+    float dt;
 };
 
 struct Hud {

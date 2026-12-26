@@ -11,77 +11,77 @@ using std::min;
 namespace {
 struct ScoopTiming {
     // Seconds since entry into Press.
-    static constexpr double approachDuration = 0.30;
-    static constexpr double pressStart = 0.27;
-    static constexpr double pressDuration = 0.44;
-    static constexpr double holdAt = 0.53;
-    static constexpr double waitForCutAt = 0.695;
-    static constexpr double detachAt = 0.705;
+    static constexpr float approachDuration = 0.30f;
+    static constexpr float pressStart = 0.27f;
+    static constexpr float pressDuration = 0.44f;
+    static constexpr float holdAt = 0.53f;
+    static constexpr float waitForCutAt = 0.695f;
+    static constexpr float detachAt = 0.705f;
 
     // Lift: attach the bite, dig underneath it and rise in an arc.
-    static constexpr double attachDuration = 0.20;
-    static constexpr double digDuration = 0.17;
-    static constexpr double arcDuration = 0.52;
-    static constexpr double riseDuration = 0.87;
-    static constexpr double liftDuration = 0.88;
-    static constexpr double firstReflection = 0.57;
-    static constexpr double secondReflection = 0.79;
+    static constexpr float attachDuration = 0.20f;
+    static constexpr float digDuration = 0.17f;
+    static constexpr float arcDuration = 0.52f;
+    static constexpr float riseDuration = 0.87f;
+    static constexpr float liftDuration = 0.88f;
+    static constexpr float firstReflection = 0.57f;
+    static constexpr float secondReflection = 0.79f;
 
-    static constexpr double returnDuration = 0.38;
+    static constexpr float returnDuration = 0.38f;
 };
 
-double LerpAngle(double x, double y, double t) {
-    return x + t * atan2(sin(y - x), cos(y - x));
+float LerpAngle(float x, float y, float t) {
+    return x + t * std::atan2(std::sin(y - x), std::cos(y - x));
 }
 } // namespace
 
-double Simulation::ScoopSide(Vec3d position) const {
-    return position.Dot(camera.Right()) < -0.56 ? -1 : 1;
+float Simulation::ScoopSide(Float3 position) const {
+    return xx::Dot3(position, camera.Right()) < -0.56f ? -1 : 1;
 }
 
-Vec3d Simulation::ScoopDirection(double side) const {
-    return (camera.Right() * (0.829 * side) + camera.Front() * 0.56).Unit();
+Float3 Simulation::ScoopDirection(float side) const {
+    return xx::Normalize3(camera.Right() * (0.829f * side) + camera.Front() * 0.56f);
 }
 
-Vec3d Simulation::LiftTarget(double side) const {
+Float3 Simulation::LiftTarget(float side) const {
     // On narrow views show the bite above the pudding instead of beside it.
-    double width = max(Camera::defaultSpan * camera.aspect, Camera::minHorizontalSpan);
-    double room = width * 0.433 / camera.current.zoom - 0.70;
-    double reach = min({2.066, max(1.13, room), 1.311 + Clamp(camera.aspect - 0.49) * 0.779});
-    Vec3d target = camera.Right() * (side * reach) + camera.Front() * 1.14;
-    target.y = 1.464 + (1 - Clamp((camera.aspect - 0.6) * 1.2)) * 0.58;
-    if (room < 1.85) {
-        target.y = max(target.y, 1.78);
+    float width = max(Camera::defaultSpan * camera.aspect, Camera::minHorizontalSpan);
+    float room = width * 0.433f / camera.current.zoom - 0.70f;
+    float reach = min({2.066f, max(1.13f, room), 1.311f + Clamp(camera.aspect - 0.49f) * 0.779f});
+    Float3 target = camera.Right() * (side * reach) + camera.Front() * 1.14f;
+    target.y = 1.464f + (1 - Clamp((camera.aspect - 0.6f) * 1.2f)) * 0.58f;
+    if (room < 1.85f) {
+        target.y = max(target.y, 1.78f);
     }
     return target;
 }
 
 SpoonPose Simulation::AimAt(Hit hit) const {
-    double side = ScoopSide(hit.position);
+    float side = ScoopSide(hit.position);
     auto along = ScoopDirection(side);
-    auto position = hit.position + along * 0.558;
-    position.y = max(0.114, hit.position.y + 0.025 + 0.114 * hit.normal.y);
-    return {position, -atan2(along.z, along.x), 0.105 * side, 0.247};
+    auto position = hit.position + along * 0.558f;
+    position.y = max(0.114f, hit.position.y + 0.025f + 0.114f * hit.normal.y);
+    return {position, -std::atan2(along.z, along.x), 0.105f * side, 0.247f};
 }
 
-void Simulation::FreeAim(double x, double y) {
+void Simulation::FreeAim(float x, float y) {
     Ray ray = PickingRay(x, y);
-    Vec3d front = camera.Front();
-    Vec3d along = ScoopDirection(1);
-    double distance = (1.8 - camera.eye.Dot(front)) / ray.direction.Dot(front);
+    Float3 front = camera.Front();
+    Float3 along = ScoopDirection(1);
+    float distance = (1.8f - xx::Dot3(camera.eye, front)) / xx::Dot3(ray.direction, front);
     if (distance < 0) {
         return;
     }
-    Vec3d position = camera.eye + ray.direction * distance + camera.Right() * 0.28;
-    position.y = Clamp(position.y, 0.20, 2.31);
-    spoon.aim = SpoonPose{position, -atan2(along.z, along.x), 0.105, 0.16};
+    Float3 position = camera.eye + ray.direction * distance + camera.Right() * 0.28f;
+    position.y = Clamp(position.y, 0.20f, 2.31f);
+    spoon.aim = SpoonPose{position, -std::atan2(along.z, along.x), 0.105f, 0.16f};
 }
 
 SpoonPose Simulation::GetReadyPose() const {
-    Vec3d along = ScoopDirection(1);
-    Vec3d position =
-        camera.Right() * min(1.91, 1.73 * max(0.82, camera.aspect) / 0.9) + camera.Front() * 1.11 + worldUp * 1.43;
-    return {position, -atan2(along.z, along.x), 0.143, 0.18};
+    Float3 along = ScoopDirection(1);
+    Float3 position = camera.Right() * min(1.91f, 1.73f * max(0.82f, camera.aspect) / 0.9f) + camera.Front() * 1.11f
+                      + worldUp * 1.43f;
+    return {position, -std::atan2(along.z, along.x), 0.143f, 0.18f};
 }
 
 void Simulation::BeginScoop(Hit hit, bool hold) {
@@ -102,17 +102,17 @@ void Simulation::BeginScoop(Hit hit, bool hold) {
     plan.center = CutCenter(position);
     auto along = ScoopDirection(plan.side);
     plan.along = along;
-    plan.yaw = -atan2(along.z, along.x);
-    plan.approach = position + along * 0.546 + normal * 0.044;
-    plan.approach.y = max(0.13, plan.approach.y - 0.046);
-    plan.pressTarget = plan.center + along * 0.064;
-    plan.pressTarget.y = max(0.054, plan.center.y - 0.486);
+    plan.yaw = -std::atan2(along.z, along.x);
+    plan.approach = position + along * 0.546f + normal * 0.044f;
+    plan.approach.y = max(0.13f, plan.approach.y - 0.046f);
+    plan.pressTarget = plan.center + along * 0.064f;
+    plan.pressTarget.y = max(0.054f, plan.center.y - 0.486f);
     plan.liftTarget = LiftTarget(plan.side);
     worker->BeginCut(position, along);
 
     pudding.pressPosition = position;
     pudding.pressure = 0;
-    pudding.push = normal * (-0.62) - along * 0.31 - worldUp * 0.65;
+    pudding.push = normal * (-0.62f) - along * 0.31f - worldUp * 0.65f;
 }
 
 void Simulation::TryDetachBite() {
@@ -132,28 +132,28 @@ void Simulation::TryDetachBite() {
     bite.mesh = std::make_shared<Mesh>(std::move(result->bite));
     bite.pivot = bite.mesh->Pivot();
     bite.transform = {};
-    if (!garnish.onBite && garnish.visible && (plan.center - garnishRestPosition).Length() < 0.49
-        && plan.center.y > 1.11) {
+    if (!garnish.onBite && garnish.visible && xx::Length3(plan.center - garnishRestPosition) < 0.49f
+        && plan.center.y > 1.11f) {
         garnish.onBite = true;
-        garnish.transform.position = Lerp(garnishRestPosition, plan.center, 0.28);
+        garnish.transform.position = Lerp(garnishRestPosition, plan.center, 0.28f);
         garnish.transform.position.y = garnishRestPosition.y;
     }
     lift = {
         .origin = spoon.pose.position,
-        .digTarget = {bite.pivot.x, max(0.045, bite.pivot.y - 0.016), bite.pivot.z},
+        .digTarget = {bite.pivot.x, max(0.045f, bite.pivot.y - 0.016f), bite.pivot.z},
         .startPressure = pudding.pressure,
     };
     spoon.EnterPhase(SpoonPhase::Lift);
     // The spoon is still inside the pudding. Wait for the lift to refresh its reflection.
     reflectionDirty = false;
-    pudding.ApplyImpulse(plan.along, -1.16);
+    pudding.ApplyImpulse(plan.along, -1.16f);
 }
 
 void Simulation::UpdateBiteTransform() {
-    double attachment =
+    float attachment =
         spoon.phase == SpoonPhase::Lift ? SmoothStep(spoon.phaseTime / ScoopTiming::attachDuration) : 1;
-    bite.transform.rotation = Rotation::X(0.036 * attachment) * Rotation::Z(plan.side * -0.061 * attachment);
-    bite.transform.position = Lerp(bite.pivot, spoon.pose.position + worldUp * 0.030, attachment)
+    bite.transform.rotation = Rotation::X(0.036f * attachment) * Rotation::Z(plan.side * -0.061f * attachment);
+    bite.transform.position = Lerp(bite.pivot, spoon.pose.position + worldUp * 0.030f, attachment)
                               - bite.transform.rotation.Apply(bite.pivot);
 }
 
@@ -168,7 +168,7 @@ void Simulation::BeginReturn(std::optional<Hit> next) {
     returning = {.origin = spoon.pose.position, .nextScoop = next};
 }
 
-bool Simulation::UpdateSpoon(double dt) {
+bool Simulation::UpdateSpoon(float dt) {
     switch (spoon.phase) {
     case SpoonPhase::Idle:
     case SpoonPhase::Aim:
@@ -195,12 +195,12 @@ bool Simulation::UpdateSpoon(double dt) {
     return true;
 }
 
-void Simulation::UpdateAim(double dt) {
+void Simulation::UpdateAim(float dt) {
     SpoonPose target;
     if (spoon.phase == SpoonPhase::Aim) {
         target = spoon.aim ? *spoon.aim : GetReadyPose();
     }
-    double blend = 1 - exp(-dt * (pointer.kind == Drag::DragSpoon ? 31 : 18));
+    float blend = 1 - std::exp(-dt * (pointer.kind == Drag::DragSpoon ? 31 : 18));
     auto& pose = spoon.pose;
     pose = {Lerp(pose.position, target.position, blend), LerpAngle(pose.yaw, target.yaw, blend),
             Lerp(pose.roll, target.roll, blend), Lerp(pose.slant, target.slant, blend)};
@@ -214,40 +214,40 @@ void Simulation::UpdatePress() {
     if (spoon.pressHeld) {
         spoon.phaseTime = min(spoon.phaseTime, ScoopTiming::holdAt);
     }
-    double elapsed = spoon.phaseTime;
-    double approach = SmoothStep(elapsed / ScoopTiming::approachDuration);
-    double press = SmoothStep((elapsed - ScoopTiming::pressStart) / ScoopTiming::pressDuration);
+    float elapsed = spoon.phaseTime;
+    float approach = SmoothStep(elapsed / ScoopTiming::approachDuration);
+    float press = SmoothStep((elapsed - ScoopTiming::pressStart) / ScoopTiming::pressDuration);
     auto const& origin = plan.origin;
-    Vec3d position = Lerp(origin.position, plan.approach, approach);
-    position.y += min(1.65, (origin.position - plan.approach).Length() * 0.27) * sin(pi * approach);
-    position = Lerp(position, plan.pressTarget, press) + plan.along * (0.056 * sin(pi * press));
+    Float3 position = Lerp(origin.position, plan.approach, approach);
+    position.y += min(1.65f, xx::Length3(origin.position - plan.approach) * 0.27f) * std::sin(pi * approach);
+    position = Lerp(position, plan.pressTarget, press) + plan.along * (0.056f * std::sin(pi * press));
     spoon.pose = {position, LerpAngle(origin.yaw, plan.yaw, approach),
-                  Lerp(origin.roll, plan.side * (0.23 - 0.15 * press), approach),
-                  Lerp(origin.slant, 0.257 - 0.213 * press, approach)};
+                  Lerp(origin.roll, plan.side * (0.23f - 0.15f * press), approach),
+                  Lerp(origin.slant, 0.257f - 0.213f * press, approach)};
     pudding.pressure =
-        0.271 * SmoothStep((elapsed - 0.24) / 0.335) * (1 - 0.34 * SmoothStep((elapsed - 0.58) / 0.15));
+        0.271f * SmoothStep((elapsed - 0.24f) / 0.335f) * (1 - 0.34f * SmoothStep((elapsed - 0.58f) / 0.15f));
     if (elapsed >= ScoopTiming::detachAt) {
         TryDetachBite();
     }
 }
 
-void Simulation::UpdateLift(double dt) {
-    double elapsed = spoon.phaseTime;
-    double rise = SmoothStep(elapsed / ScoopTiming::riseDuration);
-    double dig = SmoothStep(elapsed / ScoopTiming::digDuration);
-    double arc = SmoothStep(elapsed / ScoopTiming::arcDuration);
-    Vec3d position = Lerp(Lerp(lift.origin, lift.digTarget, dig), plan.liftTarget, rise);
-    position.y += sin(pi * arc) * (0.284 + 0.06 * (1 - plan.center.y)) + 0.068 * sin(tau * rise);
-    position += plan.along * (sin(pi * rise) * 0.10);
-    spoon.pose = {position, plan.yaw, plan.side * (0.055 + 0.025 * sin(pi * rise)), 0.038 + 0.046 * rise};
-    pudding.pressure = lift.startPressure * exp(-elapsed * 8.1) * cos(19 * elapsed);
+void Simulation::UpdateLift(float dt) {
+    float elapsed = spoon.phaseTime;
+    float rise = SmoothStep(elapsed / ScoopTiming::riseDuration);
+    float dig = SmoothStep(elapsed / ScoopTiming::digDuration);
+    float arc = SmoothStep(elapsed / ScoopTiming::arcDuration);
+    Float3 position = Lerp(Lerp(lift.origin, lift.digTarget, dig), plan.liftTarget, rise);
+    position.y += std::sin(pi * arc) * (0.284f + 0.06f * (1 - plan.center.y)) + 0.068f * std::sin(tau * rise);
+    position += plan.along * (std::sin(pi * rise) * 0.10f);
+    spoon.pose = {position, plan.yaw, plan.side * (0.055f + 0.025f * std::sin(pi * rise)), 0.038f + 0.046f * rise};
+    pudding.pressure = lift.startPressure * std::exp(-elapsed * 8.1f) * std::cos(19 * elapsed);
 
-    double wobble = 0.138 * sin(19 * elapsed) * exp(-2.95 * elapsed);
-    bite.jiggle = {wobble * plan.side, wobble * 0.63, wobble * 0.34};
-    bite.stretch = wobble * 0.29;
+    float wobble = 0.138f * std::sin(19 * elapsed) * std::exp(-2.95f * elapsed);
+    bite.jiggle = {wobble * plan.side, wobble * 0.63f, wobble * 0.34f};
+    bite.stretch = wobble * 0.29f;
     UpdateBiteTransform();
 
-    auto crossed = [elapsed, dt](double mark) { return elapsed > mark && elapsed - dt <= mark; };
+    auto crossed = [elapsed, dt](float mark) { return elapsed > mark && elapsed - dt <= mark; };
     if (crossed(ScoopTiming::firstReflection) || crossed(ScoopTiming::secondReflection)) {
         reflectionDirty = true;
     }
@@ -259,35 +259,35 @@ void Simulation::UpdateLift(double dt) {
     }
 }
 
-bool Simulation::UpdateHold(double dt) {
+bool Simulation::UpdateHold(float dt) {
     if (!carry.IsFollowing()) {
-        double amplitudeSquared = bite.jiggle.Dot(bite.jiggle) + Square(bite.stretch);
+        float amplitudeSquared = xx::LengthSquared3(bite.jiggle) + Square(bite.stretch);
         if (amplitudeSquared == 0) {
             return false;
         }
         // Finish at the rest pose. Even a subpixel offset can perturb the finite-difference normals.
-        if (amplitudeSquared < Square(1e-7)) {
+        if (amplitudeSquared < Square(1e-7f)) {
             bite.jiggle = {};
             bite.stretch = 0;
             return true;
         }
-        double decay = exp(-dt * 12);
+        float decay = std::exp(-dt * 12);
         bite.jiggle = bite.jiggle * decay;
         bite.stretch *= decay;
         return true;
     }
-    carry.followOffset = Lerp(carry.followOffset, carry.handOffset, 1 - exp(-dt * 20));
+    carry.followOffset = Lerp(carry.followOffset, carry.handOffset, 1 - std::exp(-dt * 20));
     spoon.pose.position = plan.liftTarget + carry.followOffset;
-    Vec3d lag = carry.handOffset - carry.followOffset;
-    bite.jiggle = {Clamp(-lag.x * 0.39, -0.17, 0.17), Clamp(-lag.y * 0.25, -0.15, 0.15),
-                   Clamp(-lag.z * 0.25, -0.15, 0.15)};
+    Float3 lag = carry.handOffset - carry.followOffset;
+    bite.jiggle = {Clamp(-lag.x * 0.39f, -0.17f, 0.17f), Clamp(-lag.y * 0.25f, -0.15f, 0.15f),
+                   Clamp(-lag.z * 0.25f, -0.15f, 0.15f)};
     bite.stretch = 0;
     UpdateBiteTransform();
     return true;
 }
 
 void Simulation::UpdateReturn() {
-    auto travel = camera.Right() * (plan.side * 5.4) + worldUp * 1.38;
+    auto travel = camera.Right() * (plan.side * 5.4f) + worldUp * 1.38f;
     spoon.pose.position = returning.origin + travel * SmoothStep(spoon.phaseTime / ScoopTiming::returnDuration);
     UpdateBiteTransform();
     if (spoon.phaseTime < ScoopTiming::returnDuration) {
@@ -299,8 +299,8 @@ void Simulation::UpdateReturn() {
         garnish.visible = false;
         garnish.onBite = false;
     }
-    spoon.EnterPhase(mode == Mode::Scoop ? SpoonPhase::Aim : SpoonPhase::Idle, 1.2);
-    spoon.pose.position = GetReadyPose().position + camera.Right() * 3.2;
+    spoon.EnterPhase(mode == Mode::Scoop ? SpoonPhase::Aim : SpoonPhase::Idle, 1.2f);
+    spoon.pose.position = GetReadyPose().position + camera.Right() * 3.2f;
     reflectionDirty = true;
     if (auto next = std::exchange(returning.nextScoop, std::nullopt)) {
         BeginScoop(*next);

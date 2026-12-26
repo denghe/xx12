@@ -12,14 +12,14 @@ using std::abs;
 using std::max;
 using std::min;
 
-Vec3d Mesh::Pivot() const {
-    Vec3d lower{10, 10, 10}, upper{-10, -10, -10};
+Float3 Mesh::Pivot() const {
+    Float3 lower{10, 10, 10}, upper{-10, -10, -10};
     for (auto const& vertex : vertices) {
-        Vec3d point = ToVec3d(vertex.position);
+        Float3 point = vertex.position;
         lower = {min(lower.x, point.x), min(lower.y, point.y), min(lower.z, point.z)};
         upper = {max(upper.x, point.x), max(upper.y, point.y), max(upper.z, point.z)};
     }
-    return {(lower.x + upper.x) * 0.5, lower.y, (lower.z + upper.z) * 0.5};
+    return {(lower.x + upper.x) * 0.5f, lower.y, (lower.z + upper.z) * 0.5f};
 }
 
 void Mesh::BuildPickBounds() {
@@ -35,8 +35,7 @@ void Mesh::BuildPickBounds() {
             lower = XMVectorMin(lower, point);
             upper = XMVectorMax(upper, point);
         }
-        // The exact picker keeps double precision. A small float-space margin
-        // prevents a boundary triangle from being rejected by the broad phase.
+        // Allow for rounding at box faces before the triangle test.
         auto pad = XMVectorReplicate(0.00002f);
         BoundingBox::CreateFromPoints(pickBounds[start / pickBatchIndices], XMVectorSubtract(lower, pad),
                                       XMVectorAdd(upper, pad));
@@ -46,13 +45,13 @@ void Mesh::BuildPickBounds() {
 // Pick undeformed triangles on both sides. The ray starts in tray space;
 // the exact intersection and result stay in mesh space.
 std::optional<Hit> Ray::Intersect(Mesh const& mesh, Transform meshToTray) const {
-    Vec3d localOrigin = meshToTray.rotation.Inverse(origin - meshToTray.position);
-    Vec3d localDirection = meshToTray.rotation.Inverse(direction);
-    auto originFloat = xx::LoadFloat3(ToFloat3(localOrigin));
-    auto directionFloat = DirectX::XMVector3Normalize(xx::LoadFloat3(ToFloat3(localDirection)));
-    double nearest = std::numeric_limits<double>::infinity();
-    Vec3d normal{};
-    auto vertex = [&](size_t i) { return ToVec3d(mesh.vertices[mesh.indices[i]].position); };
+    Float3 localOrigin = meshToTray.rotation.Inverse(origin - meshToTray.position);
+    Float3 localDirection = meshToTray.rotation.Inverse(direction);
+    auto originFloat = xx::LoadFloat3(localOrigin);
+    auto directionFloat = DirectX::XMVector3Normalize(xx::LoadFloat3(localDirection));
+    float nearest = std::numeric_limits<float>::infinity();
+    Float3 normal{};
+    auto vertex = [&](size_t i) { return mesh.vertices[mesh.indices[i]].position; };
     for (size_t start = 0; start < mesh.indices.size(); start += Mesh::pickBatchIndices) {
         float distanceToBox{};
         if (!mesh.pickBounds.empty()
@@ -63,47 +62,47 @@ std::optional<Hit> Ray::Intersect(Mesh const& mesh, Transform meshToTray) const 
         // Two-sided Möller–Trumbore test. Keep the original order for equal-distance hits.
         auto end = min(start + Mesh::pickBatchIndices, mesh.indices.size());
         for (size_t i = start; i < end; i += 3) {
-            Vec3d vertexA = vertex(i);
-            Vec3d edgeAB = vertex(i + 1) - vertexA;
-            Vec3d edgeAC = vertex(i + 2) - vertexA;
-            Vec3d directionCrossAC = localDirection.Cross(edgeAC);
-            double determinant = edgeAB.Dot(directionCrossAC);
-            if (abs(determinant) < 1e-13) {
+            Float3 vertexA = vertex(i);
+            Float3 edgeAB = vertex(i + 1) - vertexA;
+            Float3 edgeAC = vertex(i + 2) - vertexA;
+            Float3 directionCrossAC = xx::Cross3(localDirection, edgeAC);
+            float determinant = xx::Dot3(edgeAB, directionCrossAC);
+            if (abs(determinant) < 1e-13f) {
                 continue;
             }
-            Vec3d fromA = localOrigin - vertexA;
-            double u = fromA.Dot(directionCrossAC) / determinant;
+            Float3 fromA = localOrigin - vertexA;
+            float u = xx::Dot3(fromA, directionCrossAC) / determinant;
             if (u < 0 || u > 1) {
                 continue;
             }
-            Vec3d originCrossAB = fromA.Cross(edgeAB);
-            double v = localDirection.Dot(originCrossAB) / determinant;
+            Float3 originCrossAB = xx::Cross3(fromA, edgeAB);
+            float v = xx::Dot3(localDirection, originCrossAB) / determinant;
             if (v < 0 || u + v > 1) {
                 continue;
             }
-            double distance = edgeAC.Dot(originCrossAB) / determinant;
+            float distance = xx::Dot3(edgeAC, originCrossAB) / determinant;
             if (distance >= 0 && distance < nearest) {
                 nearest = distance;
-                normal = edgeAB.Cross(edgeAC);
+                normal = xx::Cross3(edgeAB, edgeAC);
             }
         }
     }
     if (!std::isfinite(nearest)) {
         return {};
     }
-    if (normal.Dot(localDirection) > 0) {
+    if (xx::Dot3(normal, localDirection) > 0) {
         normal = -normal;
     }
-    return Hit{localOrigin + localDirection * nearest, normal.Unit()};
+    return Hit{localOrigin + localDirection * nearest, xx::Normalize3(normal)};
 }
 
 namespace {
 struct Random {
     uint32_t seed = 35171059;
 
-    double operator()(double a = 0, double b = 1) {
+    float operator()(float a = 0, float b = 1) {
         seed = seed * 1664525u + 1013904223u;
-        return a + seed / 4294967296.0 * (b - a);
+        return a + seed / 4294967296.0f * (b - a);
     }
 };
 
@@ -123,7 +122,7 @@ void AddSurface(Mesh& mesh, int columns, int rows, F makeVertex, SurfaceOptions 
     for (int j = 0; j <= rows; ++j) {
         for (int i = 0; i <= columns; ++i) {
             auto id = uint32_t(mesh.vertices.size());
-            mesh.vertices.push_back(makeVertex(double(i) / columns, double(j) / rows, j));
+            mesh.vertices.push_back(makeVertex(float(i) / columns, float(j) / rows, j));
             if (i == 0 || j == 0) {
                 continue;
             }
@@ -145,23 +144,24 @@ void AddSurface(Mesh& mesh, int columns, int rows, F makeVertex, SurfaceOptions 
         auto& a = mesh.vertices[mesh.indices[i]];
         auto& b = mesh.vertices[mesh.indices[i + 1]];
         auto& c = mesh.vertices[mesh.indices[i + 2]];
-        auto origin = ToVec3d(a.position);
-        Vec3d faceNormal = (ToVec3d(b.position) - origin).Cross(ToVec3d(c.position) - origin);
-        a.normal = ToFloat3(ToVec3d(a.normal) + faceNormal);
-        b.normal = ToFloat3(ToVec3d(b.normal) + faceNormal);
-        c.normal = ToFloat3(ToVec3d(c.normal) + faceNormal);
+        auto origin = a.position;
+        Float3 faceNormal = xx::Cross3(b.position - origin, c.position - origin);
+        a.normal += faceNormal;
+        b.normal += faceNormal;
+        c.normal += faceNormal;
     }
     for (size_t i = firstVertex; i < mesh.vertices.size(); ++i) {
-        mesh.vertices[i].normal = ToFloat3(ToVec3d(mesh.vertices[i].normal).Unit());
+        mesh.vertices[i].normal = xx::Normalize3(mesh.vertices[i].normal);
     }
 }
 
-void AddSphere(Mesh& mesh, Vec3d center, double radius, int columns, int rows, Vec3d color = {},
-               double verticalScale = 1.0) {
+void AddSphere(Mesh& mesh, Float3 center, float radius, int columns, int rows, Float3 color = {},
+               float verticalScale = 1.0f) {
     for (int j = 0; j <= rows; ++j) {
         for (int i = 0; i <= columns; ++i) {
-            double s = double(i) / columns, t = double(j) / rows;
-            Vec3d radial{-cos(tau * s) * sin(pi * t), cos(pi * t) * verticalScale, sin(tau * s) * sin(pi * t)};
+            float s = float(i) / columns, t = float(j) / rows;
+            Float3 radial{-std::cos(tau * s) * std::sin(pi * t), std::cos(pi * t) * verticalScale,
+                          std::sin(tau * s) * std::sin(pi * t)};
             auto id = uint32_t(mesh.vertices.size());
             mesh.vertices.emplace_back(center + radial * radius, radial, s, 1 - t, color);
             if (i == 0 || j == 0) {
@@ -183,10 +183,10 @@ void AddSphere(Mesh& mesh, Vec3d center, double radius, int columns, int rows, V
 enum class CurveTopology { Open, Closed };
 
 // Centripetal Catmull-Rom interpolation used for the spoon handle and copper wires.
-Vec3d SampleCurve(std::span<Vec3d const> points, double t, CurveTopology topology) {
+Float3 SampleCurve(std::span<Float3 const> points, float t, CurveTopology topology) {
     bool closed = topology == CurveTopology::Closed;
     int count = int(points.size());
-    double segment = t * (closed ? count : count - 1);
+    float segment = t * (closed ? count : count - 1);
     int index = min(int(segment), closed ? count - 1 : count - 2);
     auto get = [&](int i) {
         if (closed) {
@@ -200,51 +200,53 @@ Vec3d SampleCurve(std::span<Vec3d const> points, double t, CurveTopology topolog
         }
         return points[i];
     };
-    Vec3d previous = get(index - 1);
-    Vec3d start = get(index);
-    Vec3d end = get(index + 1);
-    Vec3d next = get(index + 2);
+    Float3 previous = get(index - 1);
+    Float3 start = get(index);
+    Float3 end = get(index + 1);
+    Float3 next = get(index + 2);
 
     // Knot intervals are the square roots of the chord lengths.
-    double before = sqrt((start - previous).Length());
-    double span = sqrt((end - start).Length());
-    double after = sqrt((next - end).Length());
-    Vec3d startTangent =
+    float before = std::sqrt(xx::Length3(start - previous));
+    float span = std::sqrt(xx::Length3(end - start));
+    float after = std::sqrt(xx::Length3(next - end));
+    Float3 startTangent =
         ((start - previous) * (1 / before) - (end - previous) * (1 / (before + span)) + (end - start) * (1 / span))
         * span;
-    Vec3d endTangent =
+    Float3 endTangent =
         ((end - start) * (1 / span) - (next - start) * (1 / (span + after)) + (next - end) * (1 / after)) * span;
-    double fraction = segment - index;
+    float fraction = segment - index;
     return start + startTangent * fraction + ((end - start) * 3 - startTangent * 2 - endTangent) * Square(fraction)
            + ((start - end) * 2 + startTangent + endTangent) * (Square(fraction) * fraction);
 }
 
 struct ProfilePoint {
-    double radius;
-    double y;
+    float radius;
+    float y;
 };
 
 void BuildPlate(Mesh& plate) {
     constexpr ProfilePoint profile[] = {
-        {0.0001, -0.21}, {1.5, -0.21},    {1.62, -0.212}, {1.67, -0.221}, {1.71, -0.245}, {1.75, -0.265},
-        {1.86, -0.265},  {1.896, -0.255}, {1.91, -0.215}, {1.94, -0.18},  {2.05, -0.158}, {2.37, -0.137},
-        {2.53, -0.114},  {2.7, -0.067},   {2.88, 0.012},  {3.09, 0.085},  {3.28, 0.139},  {3.44, 0.172},
-        {3.55, 0.19},    {3.586, 0.205},  {3.611, 0.22},  {3.619, 0.241}, {3.616, 0.26},  {3.605, 0.273},
-        {3.58, 0.279},   {3.54, 0.28},    {3.49, 0.276},  {3.42, 0.27},   {3.35, 0.262},  {3.25, 0.246},
-        {3.11, 0.217},   {2.99, 0.184},   {2.86, 0.145},  {2.76, 0.105},  {2.67, 0.073},  {2.58, 0.043},
-        {2.49, 0.023},   {2.39, 0.012},   {2.25, 0.004},  {2.15, 0.002},  {1.89, 0.0001}, {1.65, 0},
-        {0.0001, 0}};
+        {0.0001f, -0.21f}, {1.5f, -0.21f},   {1.62f, -0.212f},  {1.67f, -0.221f}, {1.71f, -0.245f},
+        {1.75f, -0.265f},  {1.86f, -0.265f}, {1.896f, -0.255f}, {1.91f, -0.215f}, {1.94f, -0.18f},
+        {2.05f, -0.158f},  {2.37f, -0.137f}, {2.53f, -0.114f},  {2.7f, -0.067f},  {2.88f, 0.012f},
+        {3.09f, 0.085f},   {3.28f, 0.139f},  {3.44f, 0.172f},   {3.55f, 0.19f},   {3.586f, 0.205f},
+        {3.611f, 0.22f},   {3.619f, 0.241f}, {3.616f, 0.26f},   {3.605f, 0.273f}, {3.58f, 0.279f},
+        {3.54f, 0.28f},    {3.49f, 0.276f},  {3.42f, 0.27f},    {3.35f, 0.262f},  {3.25f, 0.246f},
+        {3.11f, 0.217f},   {2.99f, 0.184f},  {2.86f, 0.145f},   {2.76f, 0.105f},  {2.67f, 0.073f},
+        {2.58f, 0.043f},   {2.49f, 0.023f},  {2.39f, 0.012f},   {2.25f, 0.004f},  {2.15f, 0.002f},
+        {1.89f, 0.0001f},  {1.65f, 0},       {0.0001f, 0}};
     constexpr int rows = int(std::size(profile));
     for (int i = 0; i <= 384; ++i) {
-        double angle = tau * i / 384;
+        float angle = tau * i / 384;
         for (int j = 0; j < rows; ++j) {
             auto [radius, y] = profile[j];
             auto& prev = profile[max(0, j - 1)];
             auto& next = profile[min(rows - 1, j + 1)];
-            double dr = next.radius - prev.radius;
-            double dy = next.y - prev.y;
-            Vec3d normal{dy * sin(angle), -dr, dy * cos(angle)};
-            plate.vertices.emplace_back(Vec3d{radius * sin(angle), y, radius * cos(angle)}, normal.Unit());
+            float dr = next.radius - prev.radius;
+            float dy = next.y - prev.y;
+            Float3 normal{dy * std::sin(angle), -dr, dy * std::cos(angle)};
+            plate.vertices.emplace_back(Float3{radius * std::sin(angle), y, radius * std::cos(angle)},
+                                        xx::Normalize3(normal));
             uint32_t id = i * rows + j;
             if (i > 0 && j > 0) {
                 AddQuad(plate, id - 1, id, id - rows, id - rows - 1);
@@ -254,23 +256,25 @@ void BuildPlate(Mesh& plate) {
 }
 
 void BuildCaramel(Mesh& caramel) {
-    constexpr double poolRadius = 2.242;
-    static constexpr double radii[] = {0.01,  1.28,  1.47,  1.55,  1.58,  1.61,  1.65,  1.7,   1.78,
-                                       1.88,  1.96,  2.01,  2.046, 2.079, 2.105, 2.13,  2.149, 2.168,
-                                       2.184, 2.196, 2.207, 2.217, 2.226, 2.233, 2.237, 2.240, 2.242};
+    constexpr float poolRadius = 2.242f;
+    static constexpr float radii[] = {0.01f,  1.28f,  1.47f,  1.55f,  1.58f,  1.61f,  1.65f,  1.7f,   1.78f,
+                                      1.88f,  1.96f,  2.01f,  2.046f, 2.079f, 2.105f, 2.13f,  2.149f, 2.168f,
+                                      2.184f, 2.196f, 2.207f, 2.217f, 2.226f, 2.233f, 2.237f, 2.240f, 2.242f};
     AddSurface(caramel, 384, int(std::size(radii)) - 1,
-               [&](double s, double t, int j) {
-                   double angle = tau * s;
-                   double edgeRadius = poolRadius + 0.029 * cos(3 * angle - 0.45) + 0.017 * sin(angle * 5 + 1)
-                                       + 0.008 * sin(9 * angle) + 0.008 * cos(13 * angle) + 0.008 * sin(2 * angle);
-                   double radius = radii[j] * edgeRadius / poolRadius;
-                   double edgeDistance = edgeRadius - radius;
-                   double y = 0.038 + 0.0035 * sin(angle * 6 + radius * 5)
-                              - 0.0285 * exp(-max(0.0, edgeDistance) * 70) + 0.004 * sin(3 * angle + 0.4);
+               [&](float s, float t, int j) {
+                   float angle = tau * s;
+                   float edgeRadius = poolRadius + 0.029f * std::cos(3 * angle - 0.45f)
+                                      + 0.017f * std::sin(angle * 5 + 1) + 0.008f * std::sin(9 * angle)
+                                      + 0.008f * std::cos(13 * angle) + 0.008f * std::sin(2 * angle);
+                   float radius = radii[j] * edgeRadius / poolRadius;
+                   float edgeDistance = edgeRadius - radius;
+                   float y = 0.038f + 0.0035f * std::sin(angle * 6 + radius * 5)
+                             - 0.0285f * std::exp(-max(0.0f, edgeDistance) * 70)
+                             + 0.004f * std::sin(3 * angle + 0.4f);
                    if (t == 1) {
-                       y = 0.004;
+                       y = 0.004f;
                    }
-                   return Vertex({sin(angle) * radius, y, cos(angle) * radius}, {}, edgeDistance, t);
+                   return Vertex({std::sin(angle) * radius, y, std::cos(angle) * radius}, {}, edgeDistance, t);
                },
                {.flipWinding = true});
 }
@@ -278,48 +282,50 @@ void BuildCaramel(Mesh& caramel) {
 void BuildSpoonBowl(Mesh& mesh) {
     std::vector<ProfilePoint> path;
     for (int i = 0; i <= 40; ++i) {
-        double t = max(0.001, sin(pi * 0.491 * i / 40));
-        path.push_back({t, 0.206 * (0.81 * t * t + 0.19 * pow(t, 6))});
+        float t = max(0.001f, std::sin(pi * 0.491f * i / 40));
+        path.push_back({t, 0.206f * (0.81f * t * t + 0.19f * std::pow(t, 6.0f))});
     }
-    path.insert(path.end(), {{1.003, 0.208}, {1.012, 0.208}, {1.019, 0.204}, {1.021, 0.2}, {1.021, 0.193}});
+    path.insert(path.end(),
+                {{1.003f, 0.208f}, {1.012f, 0.208f}, {1.019f, 0.204f}, {1.021f, 0.2f}, {1.021f, 0.193f}});
     for (int i = 40; i >= 0; --i) {
-        double t = max(0.001, sin(pi * 0.49 * i / 40));
-        path.push_back({t * 1.021, 0.211 * (0.81 * t * t + 0.19 * pow(t, 6)) - 0.022});
+        float t = max(0.001f, std::sin(pi * 0.49f * i / 40));
+        path.push_back({t * 1.021f, 0.211f * (0.81f * t * t + 0.19f * std::pow(t, 6.0f)) - 0.022f});
     }
-    AddSurface(mesh, 144, int(path.size()) - 1, [&](double s, double, int j) {
+    AddSurface(mesh, 144, int(path.size()) - 1, [&](float s, float, int j) {
         auto [radius, height] = path[j];
-        double angle = s * tau;
-        double x = radius * cos(angle);
-        return Vertex({0.705 * x, height + 0.037 * x - 0.03 * (1 - x * x) * Square(sin(angle)) * radius * radius,
-                       0.461 * sin(angle) * radius * (1 - 0.145 * x)});
+        float angle = s * tau;
+        float x = radius * std::cos(angle);
+        return Vertex({0.705f * x,
+                       height + 0.037f * x - 0.03f * (1 - x * x) * Square(std::sin(angle)) * radius * radius,
+                       0.461f * std::sin(angle) * radius * (1 - 0.145f * x)});
     });
 }
 
 void BuildSpoonHandle(Mesh& mesh) {
     // Sample the center line and half-width together to preserve the curve's knot spacing.
     struct HandlePoint {
-        double x, y, halfWidth;
+        float x, y, halfWidth;
     };
 
-    constexpr HandlePoint profile[] = {{0.57, 0.184, 0.093}, {0.705, 0.23, 0.081}, {0.82, 0.256, 0.066},
-                                       {1.02, 0.288, 0.057}, {1.33, 0.312, 0.061}, {1.85, 0.32, 0.072},
-                                       {2.39, 0.314, 0.095}, {2.87, 0.293, 0.13},  {3.26, 0.27, 0.173},
-                                       {3.51, 0.253, 0.19},  {3.66, 0.246, 0.159}, {3.75, 0.244, 0.103},
-                                       {3.78, 0.243, 0.008}};
+    constexpr HandlePoint profile[] = {{0.57f, 0.184f, 0.093f}, {0.705f, 0.23f, 0.081f}, {0.82f, 0.256f, 0.066f},
+                                       {1.02f, 0.288f, 0.057f}, {1.33f, 0.312f, 0.061f}, {1.85f, 0.32f, 0.072f},
+                                       {2.39f, 0.314f, 0.095f}, {2.87f, 0.293f, 0.13f},  {3.26f, 0.27f, 0.173f},
+                                       {3.51f, 0.253f, 0.19f},  {3.66f, 0.246f, 0.159f}, {3.75f, 0.244f, 0.103f},
+                                       {3.78f, 0.243f, 0.008f}};
 
-    std::array<Vec3d, std::size(profile)> controlPoints;
+    std::array<Float3, std::size(profile)> controlPoints;
     for (size_t i = 0; i < controlPoints.size(); ++i) {
         auto [x, y, halfWidth] = profile[i];
         controlPoints[i] = {x, y, halfWidth};
     }
-    AddSurface(mesh, 56, 128, [&](double s, double t, int) {
-        Vec3d sample = SampleCurve(controlPoints, t, CurveTopology::Open);
-        double sine = sin(tau * s);
-        double cosine = cos(tau * s);
-        double z = sample.z * std::copysign(pow(abs(sine), 0.83), sine);
-        double thickness = 0.025 * (0.92 + 0.28 * exp(-Square((t - 0.857) / 0.16)));
-        double y = sample.y + thickness * std::copysign(pow(abs(cosine), 0.74), cosine) - 0.008 * sine * sine
-                   + 0.003 * exp(-Square((abs(sine) - 0.84) * 19));
+    AddSurface(mesh, 56, 128, [&](float s, float t, int) {
+        Float3 sample = SampleCurve(controlPoints, t, CurveTopology::Open);
+        float sine = std::sin(tau * s);
+        float cosine = std::cos(tau * s);
+        float z = sample.z * std::copysign(std::pow(abs(sine), 0.83f), sine);
+        float thickness = 0.025f * (0.92f + 0.28f * std::exp(-Square((t - 0.857f) / 0.16f)));
+        float y = sample.y + thickness * std::copysign(std::pow(abs(cosine), 0.74f), cosine) - 0.008f * sine * sine
+                  + 0.003f * std::exp(-Square((abs(sine) - 0.84f) * 19));
         return Vertex({sample.x, y, z});
     });
 }
@@ -329,22 +335,23 @@ void BuildSpoon(Mesh& mesh) {
     BuildSpoonHandle(mesh);
 }
 
-void AddCylinder(Mesh& mesh, Vec3d start, Vec3d end, double radius, Vec3d color, double taper = 0.42) {
-    Vec3d axis = end - start;
-    Rotation rotation = Rotation::FromUp(axis.Unit());
+void AddCylinder(Mesh& mesh, Float3 start, Float3 end, float radius, Float3 color, float taper = 0.42f) {
+    Float3 axis = end - start;
+    Rotation rotation = Rotation::FromUp(xx::Normalize3(axis));
     AddSurface(mesh, 6, 1,
-               [&](double s, double t, int) {
-                   Vec3d radial = rotation.Apply({sin(tau * s), 0, cos(tau * s)});
-                   return Vertex(start + axis * t + radial * (radius * Lerp(1.0, taper, t)),
-                                 radial + axis.Unit() * (radius * (1 - taper) / axis.Length()), s, t, color);
+               [&](float s, float t, int) {
+                   Float3 radial = rotation.Apply({std::sin(tau * s), 0, std::cos(tau * s)});
+                   return Vertex(start + axis * t + radial * (radius * Lerp(1.0f, taper, t)),
+                                 radial + xx::Normalize3(axis) * (radius * (1 - taper) / xx::Length3(axis)), s, t,
+                                 color);
                },
                {.generateNormals = false});
-    auto addCap = [&](Vec3d center, double size, double sign) {
+    auto addCap = [&](Float3 center, float size, float sign) {
         uint32_t id = uint32_t(mesh.vertices.size());
         mesh.vertices.emplace_back(center, rotation.y * sign, 0, 0, color);
         for (int i = 0; i <= 6; ++i) {
-            double angle = sign * tau * i / 6;
-            Vec3d edge = center + rotation.Apply({sin(angle) * size, 0, cos(angle) * size});
+            float angle = sign * tau * i / 6;
+            Float3 edge = center + rotation.Apply({std::sin(angle) * size, 0, std::cos(angle) * size});
             mesh.vertices.emplace_back(edge, rotation.y * sign, 0, 0, color);
             if (i > 0) {
                 mesh.indices.insert(mesh.indices.end(), {id, id + i, id + i + 1});
@@ -357,15 +364,15 @@ void AddCylinder(Mesh& mesh, Vec3d start, Vec3d end, double radius, Vec3d color,
     }
 }
 
-void AddCrystal(Mesh& mesh, std::span<Vec3d const> shape, std::span<int const> indices, Vec3d position,
-                Rotation rotation, Vec3d scale) {
-    auto transform = [&](Vec3d v) { return rotation.Apply({v.x * scale.x, v.y * scale.y, v.z * scale.z}); };
+void AddCrystal(Mesh& mesh, std::span<Float3 const> shape, std::span<int const> indices, Float3 position,
+                Rotation rotation, Float3 scale) {
+    auto transform = [&](Float3 v) { return rotation.Apply({v.x * scale.x, v.y * scale.y, v.z * scale.z}); };
     for (size_t i = 0; i < indices.size(); i += 3) {
-        Vec3d a = shape[indices[i]];
-        Vec3d b = shape[indices[i + 1]];
-        Vec3d c = shape[indices[i + 2]];
-        Vec3d normal = transform((b - a).Cross(c - a).Unit()).Unit();
-        for (Vec3d v : {a, b, c}) {
+        Float3 a = shape[indices[i]];
+        Float3 b = shape[indices[i + 1]];
+        Float3 c = shape[indices[i + 2]];
+        Float3 normal = xx::Normalize3(transform(xx::Normalize3(xx::Cross3(b - a, c - a))));
+        for (Float3 v : {a, b, c}) {
             mesh.indices.push_back(uint32_t(mesh.vertices.size()));
             mesh.vertices.push_back(Vertex::Crystal(position + transform(v), normal, v));
         }
@@ -373,102 +380,105 @@ void AddCrystal(Mesh& mesh, std::span<Vec3d const> shape, std::span<int const> i
 }
 
 struct MintLeaf {
-    Vec3d origin;
-    double length, width, angle, lift, lean;
+    Float3 origin;
+    float length, width, angle, lift, lean;
 };
 
 void BuildMintLeaves(Mesh& leaves) {
     constexpr MintLeaf mint[] = {
-        {{-0.063, 0.014, -0.058}, 0.83, 0.224, 3.40, 0.167, -0.56},
-        {{-0.075, 0.012, -0.087}, 0.69, 0.184, 4.33, 0.437, -0.42},
-        {{0.075, 0.018, -0.090}, 0.667, 0.22, 5.43, 0.313, -0.42},
-        {{-0.067, 0.01, -0.073}, 0.70, 0.19, 2.82, 0.082, 0.29},
+        {{-0.063f, 0.014f, -0.058f}, 0.83f, 0.224f, 3.40f, 0.167f, -0.56f},
+        {{-0.075f, 0.012f, -0.087f}, 0.69f, 0.184f, 4.33f, 0.437f, -0.42f},
+        {{0.075f, 0.018f, -0.090f}, 0.667f, 0.22f, 5.43f, 0.313f, -0.42f},
+        {{-0.067f, 0.01f, -0.073f}, 0.70f, 0.19f, 2.82f, 0.082f, 0.29f},
     };
     for (auto const& [origin, length, width, angle, lift, lean] : mint) {
-        AddSurface(leaves, 18, 72, [&](double s, double t, int) {
-            double v = (s - 0.5) * 2;
-            double leafWidth = pow(max(0.0001, sin(t * pi)), 0.78) * width * (1 - 0.33 * t);
-            double offset = leafWidth * v * (1 + 0.054 * (abs(fmod(t * 18, 1.0) - 0.5) * 4 - 1));
-            double bend = 0.18 * length * sin(t * pi) + t * lift + 0.025 * sin(t * 9) * v;
-            double side = 0.097 * abs(v) * sin(t * pi) - 0.035 * v * v * sin(t * pi) + 0.018 * abs(v) * sin(15 * t);
-            double along = t * length;
-            double across = offset + 0.046 * sin(t * 4);
-            return Vertex({cos(angle) * along - sin(angle) * across + origin.x,
+        AddSurface(leaves, 18, 72, [&](float s, float t, int) {
+            float v = (s - 0.5f) * 2;
+            float leafWidth = std::pow(max(0.0001f, std::sin(t * pi)), 0.78f) * width * (1 - 0.33f * t);
+            float offset = leafWidth * v * (1 + 0.054f * (abs(std::fmod(t * 18, 1.0f) - 0.5f) * 4 - 1));
+            float bend = 0.18f * length * std::sin(t * pi) + t * lift + 0.025f * std::sin(t * 9) * v;
+            float side = 0.097f * abs(v) * std::sin(t * pi) - 0.035f * v * v * std::sin(t * pi)
+                         + 0.018f * abs(v) * std::sin(15 * t);
+            float along = t * length;
+            float across = offset + 0.046f * std::sin(t * 4);
+            return Vertex({std::cos(angle) * along - std::sin(angle) * across + origin.x,
                            bend + side + offset * lean + origin.y,
-                           sin(angle) * along + cos(angle) * across + origin.z},
+                           std::sin(angle) * along + std::cos(angle) * across + origin.z},
                           {}, v, t);
         });
     }
 }
 
-void AddSugarCrystal(Mesh& sugar, Random& rng, Vec3d position, double radius) {
-    Vec3d angles{rng(0, 6.3), rng(0, 6.3), rng(0, 6.3)};
+void AddSugarCrystal(Mesh& sugar, Random& rng, Float3 position, float radius) {
+    Float3 angles{rng(0, 6.3f), rng(0, 6.3f), rng(0, 6.3f)};
     auto rotation = Rotation::X(angles.x) * Rotation::Y(angles.y) * Rotation::Z(angles.z);
     AddCrystal(sugar, tables::icosahedron, tables::icosahedronIndices, position, rotation,
-               {radius, rng(0.48, 1.7) * radius, radius * 0.87});
+               {radius, rng(0.48f, 1.7f) * radius, radius * 0.87f});
 }
 
 void BuildBerries(SceneAssets& assets, Random& rng) {
     struct Berry {
-        Vec3d center;
-        double radius;
-        Vec3d tipDirection;
+        Float3 center;
+        float radius;
+        Float3 tipDirection;
     };
 
     constexpr Berry berries[] = {
-        {{-0.203, 0.206, 0.037}, 0.203, {-0.22, 0.88, 0.44}},
-        {{0.19, 0.183, 0.048}, 0.185, {0.56, 0.51, 0.63}},
-        {{-0.047, 0.302, -0.183}, 0.184, {0.12, 0.88, 0.44}},
+        {{-0.203f, 0.206f, 0.037f}, 0.203f, {-0.22f, 0.88f, 0.44f}},
+        {{0.19f, 0.183f, 0.048f}, 0.185f, {0.56f, 0.51f, 0.63f}},
+        {{-0.047f, 0.302f, -0.183f}, 0.184f, {0.12f, 0.88f, 0.44f}},
     };
     for (auto const& [center, radius, tipDirection] : berries) {
-        AddSphere(assets.berries, center, radius, 56, 44, {rng(0.91, 1.14), 0.012, 0.019}, 0.963);
-        Vec3d tip = tipDirection.Unit();
-        Transform calyx{center + tip * (radius * 0.925), Rotation::FromUp(tip)};
-        AddSphere(assets.calyx, calyx.Apply({0, 0.006, 0}), 0.026, 10, 7);
+        AddSphere(assets.berries, center, radius, 56, 44, {rng(0.91f, 1.14f), 0.012f, 0.019f}, 0.963f);
+        Float3 tip = xx::Normalize3(tipDirection);
+        Transform calyx{center + tip * (radius * 0.925f), Rotation::FromUp(tip)};
+        AddSphere(assets.calyx, calyx.Apply({0, 0.006f, 0}), 0.026f, 10, 7);
         for (int i = 0; i < 5; ++i) {
-            double angle = tau * i / 5;
-            Vec3d base = calyx.Apply({0.025 * cos(angle), 0.012, 0.025 * sin(angle)});
-            Vec3d offset = calyx.rotation.Apply(Vec3d{cos(angle), 0.49, sin(angle)}.Unit()) * 0.023;
-            AddCylinder(assets.calyx, base - offset, base + offset, 0.013, {}, 0);
+            float angle = tau * i / 5;
+            Float3 base = calyx.Apply({0.025f * std::cos(angle), 0.012f, 0.025f * std::sin(angle)});
+            Float3 offset =
+                calyx.rotation.Apply(xx::Normalize3(Float3{std::cos(angle), 0.49f, std::sin(angle)})) * 0.023f;
+            AddCylinder(assets.calyx, base - offset, base + offset, 0.013f, {}, 0);
         }
 
         // Sample the sugar before moving to the next berry: all builders share one seed.
         for (int j = 0; j < 450; ++j) {
-            double y = rng(-0.87, 1.0);
-            double angle = rng(0, tau);
-            double ringRadius = sqrt(1 - y * y);
-            if (rng() > (0.44 + 0.48 * y) * (0.75 + 0.25 * sin(angle * 5 + y * 6))) {
+            float y = rng(-0.87f, 1.0f);
+            float angle = rng(0, tau);
+            float ringRadius = std::sqrt(1 - y * y);
+            if (rng() > (0.44f + 0.48f * y) * (0.75f + 0.25f * std::sin(angle * 5 + y * 6))) {
                 continue;
             }
-            AddSugarCrystal(
-                assets.sugar, rng,
-                center + Vec3d{ringRadius * cos(angle), y * 0.964, ringRadius * sin(angle)} * (radius * 1.003),
-                rng(0.0015, 0.010));
+            AddSugarCrystal(assets.sugar, rng,
+                            center
+                                + Float3{ringRadius * std::cos(angle), y * 0.964f, ringRadius * std::sin(angle)}
+                                      * (radius * 1.003f),
+                            rng(0.0015f, 0.010f));
         }
     }
 }
 
 void BuildSugarDust(Mesh& sugar, Random& rng) {
     for (int j = 0; j < 175; ++j) {
-        double angle = rng(0, tau);
-        double radius = 0.19 + pow(rng(), 2.6) * 0.82;
-        double x = cos(angle) * radius, z = sin(angle) * radius;
-        if (std::hypot(x - 0.17, z - 0.22) <= 1.24) {
-            AddSugarCrystal(sugar, rng, {x, 0.006, z}, rng(0.002, 0.009));
+        float angle = rng(0, tau);
+        float radius = 0.19f + std::pow(rng(), 2.6f) * 0.82f;
+        float x = std::cos(angle) * radius, z = std::sin(angle) * radius;
+        if (std::hypot(x - 0.17f, z - 0.22f) <= 1.24f) {
+            AddSugarCrystal(sugar, rng, {x, 0.006f, z}, rng(0.002f, 0.009f));
         }
     }
 }
 
 void BuildGoldFlakes(Mesh& gold, Random& rng) {
     for (int i = 0; i < 26; ++i) {
-        double angle = rng(0, tau);
-        double radius = rng(0.29, 0.84);
-        double x = radius * cos(angle), z = radius * sin(angle);
-        if (std::hypot(x - 0.17, z - 0.22) > 1.19) {
+        float angle = rng(0, tau);
+        float radius = rng(0.29f, 0.84f);
+        float x = radius * std::cos(angle), z = radius * std::sin(angle);
+        if (std::hypot(x - 0.17f, z - 0.22f) > 1.19f) {
             continue;
         }
-        AddCrystal(gold, tables::dodecahedron, tables::dodecahedronIndices, {x, 0.007, z}, Rotation::Y(angle * 4),
-                   {rng(0.008, 0.034), 0.0027, rng(0.006, 0.02)});
+        AddCrystal(gold, tables::dodecahedron, tables::dodecahedronIndices, {x, 0.007f, z}, Rotation::Y(angle * 4),
+                   {rng(0.008f, 0.034f), 0.0027f, rng(0.006f, 0.02f)});
     }
 }
 
@@ -481,22 +491,23 @@ void BuildGarnish(SceneAssets& assets, Random& rng) {
 
 void BuildTable(SceneAssets& assets) {
     AddSurface(assets.desk, 1, 1,
-               [](double s, double t, int) { return Vertex({(s - 0.5) * 95, -0.28, (t - 0.5) * 95}); },
+               [](float s, float t, int) { return Vertex({(s - 0.5f) * 95, -0.28f, (t - 0.5f) * 95}); },
                {.flipWinding = true});
     for (int layerIndex = 0; layerIndex < 3; ++layerIndex) {
-        Transform base{{-3.11, -0.218, 0.68}, Rotation::Y(-0.476)};
+        Transform base{{-3.11f, -0.218f, 0.68f}, Rotation::Y(-0.476f)};
         auto layer = base
-                     * Transform{{(layerIndex - 1) * 0.065, layerIndex * 0.027, -layerIndex * 0.18},
-                                 Rotation::Y((layerIndex - 1) * 0.034)};
+                     * Transform{{(layerIndex - 1) * 0.065f, layerIndex * 0.027f, -layerIndex * 0.18f},
+                                 Rotation::Y((layerIndex - 1) * 0.034f)};
         AddSurface(assets.linen, 104, 60,
-                   [&](double s, double t, int) {
-                       double z = (t - 0.5) * 10.7, x = (s - 0.5) * 2.74;
-                       double u = x + 0.12 * sin(z * 0.62);
-                       double y = 0.033 * sin(6 * u + z * 0.83) + 0.035 * sin(11 * u + z * 0.58)
-                                  + 0.016 * cos(18 * u - 0.6 * z) + 0.005 * cos(29 * u + 0.69 * z);
-                       y += 0.124 * exp(-Square(4 * (u + 0.43))) + 0.029 * exp(-Square(14 * (x - 1.23)));
-                       y += 0.009 * abs(x) + 0.015 * sin(2 * z + 3 * x);
-                       Vec3d localPosition{x, y, z};
+                   [&](float s, float t, int) {
+                       float z = (t - 0.5f) * 10.7f, x = (s - 0.5f) * 2.74f;
+                       float u = x + 0.12f * std::sin(z * 0.62f);
+                       float y = 0.033f * std::sin(6 * u + z * 0.83f) + 0.035f * std::sin(11 * u + z * 0.58f)
+                                 + 0.016f * std::cos(18 * u - 0.6f * z) + 0.005f * std::cos(29 * u + 0.69f * z);
+                       y += 0.124f * std::exp(-Square(4 * (u + 0.43f)))
+                            + 0.029f * std::exp(-Square(14 * (x - 1.23f)));
+                       y += 0.009f * abs(x) + 0.015f * std::sin(2 * z + 3 * x);
+                       Float3 localPosition{x, y, z};
                        return Vertex::Linen(layer.Apply(localPosition), s, t, localPosition);
                    },
                    {.flipWinding = true});
@@ -504,16 +515,16 @@ void BuildTable(SceneAssets& assets) {
     AddSphere(assets.sky, {}, 49, 48, 32);
 }
 
-Vec3d LinearColor(unsigned rgb) {
+Float3 LinearColor(unsigned rgb) {
     auto channel = [](unsigned v) {
-        double c = (v & 255) / 255.0;
-        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+        float c = (v & 255) / 255.0f;
+        return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
     };
     return {channel(rgb >> 16), channel(rgb >> 8), channel(rgb)};
 }
 
-void EnforceMinRadius(Vec3d& point, double radius) {
-    double distance = std::hypot(point.x, point.z);
+void EnforceMinRadius(Float3& point, float radius) {
+    float distance = std::hypot(point.x, point.z);
     if (distance < radius) {
         point.x *= radius / distance;
         point.z *= radius / distance;
@@ -522,57 +533,58 @@ void EnforceMinRadius(Vec3d& point, double radius) {
 
 // Sample the closed Catmull-Rom curve by distance and spread the residual
 // rotation around the loop so the cable joins smoothly at the seam.
-void AddCable(Mesh& mesh, std::span<Vec3d const> points, Vec3d color) {
+void AddCable(Mesh& mesh, std::span<Float3 const> points, Float3 color) {
     constexpr int samples = 200, segments = 350, sides = 5;
-    std::array<double, samples + 1> lengths{};
-    auto at = [&](double t) { return SampleCurve(points, t, CurveTopology::Closed); };
-    Vec3d previous = at(0);
+    std::array<float, samples + 1> lengths{};
+    auto at = [&](float t) { return SampleCurve(points, t, CurveTopology::Closed); };
+    Float3 previous = at(0);
     for (int i = 1; i <= samples; ++i) {
-        Vec3d point = at(double(i) / samples);
-        lengths[i] = lengths[i - 1] + (point - previous).Length();
+        Float3 point = at(float(i) / samples);
+        lengths[i] = lengths[i - 1] + xx::Length3(point - previous);
         previous = point;
     }
 
-    auto rotate = [](Vec3d v, Vec3d axis, double angle) {
-        double c = cos(angle);
-        return v * c + axis.Cross(v) * sin(angle) + axis * (axis.Dot(v) * (1 - c));
+    auto rotate = [](Float3 v, Float3 axis, float angle) {
+        float c = std::cos(angle);
+        return v * c + xx::Cross3(axis, v) * std::sin(angle) + axis * (xx::Dot3(axis, v) * (1 - c));
     };
-    std::array<Vec3d, segments + 1> center, tangent, normal;
+    std::array<Float3, segments + 1> center, tangent, normal;
     for (int i = 0; i <= segments; ++i) {
-        double distance = (double(i) / segments) * lengths.back();
+        float distance = (float(i) / segments) * lengths.back();
         auto upper = std::lower_bound(lengths.begin() + 1, lengths.end(), distance) - lengths.begin();
-        double fraction = (distance - lengths[upper - 1]) / (lengths[upper] - lengths[upper - 1]);
-        double t = (double(upper - 1) + fraction) / samples;
+        float fraction = (distance - lengths[upper - 1]) / (lengths[upper] - lengths[upper - 1]);
+        float t = (float(upper - 1) + fraction) / samples;
         center[i] = at(t);
-        Vec3d direction = (at(min(1.0, t + 0.0001)) - at(max(0.0, t - 0.0001))).Unit();
+        Float3 direction = xx::Normalize3(at(min(1.0f, t + 0.0001f)) - at(max(0.0f, t - 0.0001f)));
         tangent[i] = direction;
         if (i == 0) {
-            Vec3d axis = abs(direction.y) <= abs(direction.x) ? worldUp : Vec3d{1, 0, 0};
+            Float3 axis = abs(direction.y) <= abs(direction.x) ? worldUp : Float3{1, 0, 0};
             if (abs(direction.z) <= min(abs(direction.x), abs(direction.y))) {
                 axis = {0, 0, 1};
             }
-            normal[i] = direction.Cross(direction.Cross(axis).Unit());
+            normal[i] = xx::Cross3(direction, xx::Normalize3(xx::Cross3(direction, axis)));
         } else {
-            Vec3d axis = tangent[i - 1].Cross(direction);
+            Float3 axis = xx::Cross3(tangent[i - 1], direction);
             normal[i] = normal[i - 1];
-            if (axis.Length() > std::numeric_limits<double>::epsilon()) {
-                normal[i] = rotate(normal[i], axis.Unit(), acos(Clamp(tangent[i - 1].Dot(direction), -1, 1)));
+            if (xx::Length3(axis) > std::numeric_limits<float>::epsilon()) {
+                normal[i] = rotate(normal[i], xx::Normalize3(axis),
+                                   std::acos(Clamp(xx::Dot3(tangent[i - 1], direction), -1, 1)));
             }
         }
     }
-    double twist = acos(Clamp(normal.front().Dot(normal.back()), -1, 1)) / segments;
-    if (tangent.front().Dot(normal.front().Cross(normal.back())) > 0) {
+    float twist = std::acos(Clamp(xx::Dot3(normal.front(), normal.back()), -1, 1)) / segments;
+    if (xx::Dot3(tangent.front(), xx::Cross3(normal.front(), normal.back())) > 0) {
         twist = -twist;
     }
     for (int i = 0; i <= segments; ++i) {
         int k = i % segments;
-        Vec3d twistedNormal = rotate(normal[k], tangent[k], twist * k);
-        Vec3d binormal = tangent[k].Cross(twistedNormal);
+        Float3 twistedNormal = rotate(normal[k], tangent[k], twist * k);
+        Float3 binormal = xx::Cross3(tangent[k], twistedNormal);
         for (int j = 0; j <= sides; ++j) {
-            double angle = tau * j / sides;
-            Vec3d radial = (binormal * sin(angle) - twistedNormal * cos(angle)).Unit();
+            float angle = tau * j / sides;
+            Float3 radial = xx::Normalize3(binormal * std::sin(angle) - twistedNormal * std::cos(angle));
             auto id = uint32_t(mesh.vertices.size());
-            mesh.vertices.emplace_back(center[k] + radial * 0.009, radial, double(i) / segments, double(j) / sides,
+            mesh.vertices.emplace_back(center[k] + radial * 0.009f, radial, float(i) / segments, float(j) / sides,
                                        color);
             if (i > 0 && j > 0) {
                 auto diagonal = id - sides - 2;
@@ -582,115 +594,116 @@ void AddCable(Mesh& mesh, std::span<Vec3d const> points, Vec3d color) {
     }
 }
 
-void AddPineShoot(SceneAssets& assets, Random& rng, Vec3d start, Vec3d end, double scale, int count, Vec3d bark) {
+void AddPineShoot(SceneAssets& assets, Random& rng, Float3 start, Float3 end, float scale, int count, Float3 bark) {
     auto& needles = assets.needles;
-    AddCylinder(assets.branches, start, end, 0.023 * scale, bark);
-    Vec3d direction = (end - start).Unit();
-    Vec3d axis = direction.Cross(worldUp).Unit();
-    Vec3d across = axis.Cross(direction).Unit();
-    double turn = rng() * 6;
+    AddCylinder(assets.branches, start, end, 0.023f * scale, bark);
+    Float3 direction = xx::Normalize3(end - start);
+    Float3 axis = xx::Normalize3(xx::Cross3(direction, worldUp));
+    Float3 across = xx::Normalize3(xx::Cross3(axis, direction));
+    float turn = rng() * 6;
     for (int i = 0; i < count; ++i) {
-        turn += 2.39996 + rng(-0.23, 0.23);
-        double t = double(i) / count;
-        Vec3d base = Lerp(start, end, t);
-        Vec3d away = axis * cos(turn) + across * sin(turn);
-        Vec3d cross = direction.Cross(away);
-        double spread = rng(0.7, 1.08);
-        double length = scale * rng(0.265, 0.49) * (1 - t * 0.21);
-        Vec3d tip = base + away * (length * (spread - 0.56 * t)) + direction * (length * (0.53 + 0.49 * t));
-        tip.y += 0.055 * scale;
-        EnforceMinRadius(tip, 3.733);
-        Vec3d normal = (away * 0.72 - direction * 0.61 + cross * rng(-0.56, 0.56)).Unit();
-        Vec3d side = cross * (rng(0.006, 0.017) * scale);
-        Vec3d color{rng(0.016, 0.065), rng(0.067, 0.162), rng(0.021, 0.061)};
-        color = color * rng(0.46, 1.06);
-        if (rng() < 0.106) {
-            color = {0.103, 0.166, 0.044};
+        turn += 2.39996f + rng(-0.23f, 0.23f);
+        float t = float(i) / count;
+        Float3 base = Lerp(start, end, t);
+        Float3 away = axis * std::cos(turn) + across * std::sin(turn);
+        Float3 cross = xx::Cross3(direction, away);
+        float spread = rng(0.7f, 1.08f);
+        float length = scale * rng(0.265f, 0.49f) * (1 - t * 0.21f);
+        Float3 tip = base + away * (length * (spread - 0.56f * t)) + direction * (length * (0.53f + 0.49f * t));
+        tip.y += 0.055f * scale;
+        EnforceMinRadius(tip, 3.733f);
+        Float3 normal = xx::Normalize3(away * 0.72f - direction * 0.61f + cross * rng(-0.56f, 0.56f));
+        Float3 side = cross * (rng(0.006f, 0.017f) * scale);
+        Float3 color{rng(0.016f, 0.065f), rng(0.067f, 0.162f), rng(0.021f, 0.061f)};
+        color = color * rng(0.46f, 1.06f);
+        if (rng() < 0.106f) {
+            color = {0.103f, 0.166f, 0.044f};
         }
         auto id = uint32_t(needles.vertices.size());
-        needles.vertices.emplace_back(base - side, normal, 0, 0, color * 0.51);
-        needles.vertices.emplace_back(base + side, normal, 0, 0, color * 0.51);
-        needles.vertices.emplace_back(tip + side * 0.28, normal, 0, 0, color * 1.12);
-        needles.vertices.emplace_back(tip - side * 0.17, normal, 0, 0, color * 1.12);
+        needles.vertices.emplace_back(base - side, normal, 0, 0, color * 0.51f);
+        needles.vertices.emplace_back(base + side, normal, 0, 0, color * 0.51f);
+        needles.vertices.emplace_back(tip + side * 0.28f, normal, 0, 0, color * 1.12f);
+        needles.vertices.emplace_back(tip - side * 0.17f, normal, 0, 0, color * 1.12f);
         AddQuad(needles, id, id + 1, id + 2, id + 3);
     }
 }
 
-void AddPineSprig(SceneAssets& assets, Random& rng, Vec3d start, Vec3d end, double size, Vec3d bark) {
-    AddCylinder(assets.branches, start, end, 0.044 * size, bark);
-    Vec3d direction = (end - start).Unit();
-    Vec3d sideways = direction.Cross(worldUp).Unit();
-    int shootPairs = int(round((start - end).Length() * 2.54 / size)) + 2;
+void AddPineSprig(SceneAssets& assets, Random& rng, Float3 start, Float3 end, float size, Float3 bark) {
+    AddCylinder(assets.branches, start, end, 0.044f * size, bark);
+    Float3 direction = xx::Normalize3(end - start);
+    Float3 sideways = xx::Normalize3(xx::Cross3(direction, worldUp));
+    int shootPairs = int(std::round(xx::Length3(start - end) * 2.54f / size)) + 2;
     for (int j = 0; j < shootPairs; ++j) {
-        double t = double(j) / shootPairs;
-        double length = size * (1.33 - 0.62 * t);
-        Vec3d origin = Lerp(start, end, t);
+        float t = float(j) / shootPairs;
+        float length = size * (1.33f - 0.62f * t);
+        Float3 origin = Lerp(start, end, t);
         for (int side : {-1, 1}) {
             // Sample in a fixed order independent of function argument evaluation order.
-            Vec3d tip = origin + direction * (length * rng(0.56, 0.9));
-            tip += sideways * (side * length * rng(0.45, 0.92));
-            tip.y += rng(-0.16, 0.38);
-            EnforceMinRadius(tip, 3.827);
-            AddPineShoot(assets, rng, origin, tip, size * rng(0.78, 1.14), int(round(147 * length)), bark);
+            Float3 tip = origin + direction * (length * rng(0.56f, 0.9f));
+            tip += sideways * (side * length * rng(0.45f, 0.92f));
+            tip.y += rng(-0.16f, 0.38f);
+            EnforceMinRadius(tip, 3.827f);
+            AddPineShoot(assets, rng, origin, tip, size * rng(0.78f, 1.14f), int(std::round(147 * length)), bark);
         }
         if (j % 2 == 0) {
-            AddPineShoot(assets, rng, origin, origin + direction * (length * 0.54) + worldUp * (length * 0.52),
-                         size * 0.88, 115, bark);
+            AddPineShoot(assets, rng, origin, origin + direction * (length * 0.54f) + worldUp * (length * 0.52f),
+                         size * 0.88f, 115, bark);
         }
     }
-    AddPineShoot(assets, rng, Lerp(start, end, 0.87), end + direction * (0.64 * size), size, 130, bark);
+    AddPineShoot(assets, rng, Lerp(start, end, 0.87f), end + direction * (0.64f * size), size, 130, bark);
 }
 
 void BuildPineBranches(SceneAssets& assets, Random& rng) {
-    Vec3d bark = LinearColor(0x412419);
+    Float3 bark = LinearColor(0x412419);
     assets.needles.vertices.reserve(660000);
     assets.needles.indices.reserve(990000);
-    auto sprig = [&](Vec3d start, Vec3d end, double scale) { AddPineSprig(assets, rng, start, end, scale, bark); };
+    auto sprig = [&](Float3 start, Float3 end, float scale) { AddPineSprig(assets, rng, start, end, scale, bark); };
     for (int i = 0; i < 12; ++i) {
-        double angle = i * tau / 12;
-        double tipAngle = angle + 0.34;
-        Vec3d to{sin(tipAngle) * 4.39, rng(-0.06, 0.42), -cos(tipAngle) * 4.39};
-        sprig({sin(angle) * 7.8, 0.29, -cos(angle) * 7.8}, to, rng(0.98, 1.38));
+        float angle = i * tau / 12;
+        float tipAngle = angle + 0.34f;
+        Float3 to{std::sin(tipAngle) * 4.39f, rng(-0.06f, 0.42f), -std::cos(tipAngle) * 4.39f};
+        sprig({std::sin(angle) * 7.8f, 0.29f, -std::cos(angle) * 7.8f}, to, rng(0.98f, 1.38f));
     }
-    sprig({-6.26, 0.13, -2.2}, {-3.79, 0.02, -1.8}, 0.87);
-    sprig({-5.12, -0.13, 3.8}, {-3.91, -0.15, 2.04}, 0.90);
-    sprig({5.1, -0.08, -1.05}, {4.10, -0.12, -0.34}, 0.78);
-    sprig({5.9, 0.34, -2.6}, {2.32, 0.1, -3.66}, 0.84);
-    sprig({-3.4, 0.09, -4.7}, {-1.14, -0.11, -4.28}, 0.75);
+    sprig({-6.26f, 0.13f, -2.2f}, {-3.79f, 0.02f, -1.8f}, 0.87f);
+    sprig({-5.12f, -0.13f, 3.8f}, {-3.91f, -0.15f, 2.04f}, 0.90f);
+    sprig({5.1f, -0.08f, -1.05f}, {4.10f, -0.12f, -0.34f}, 0.78f);
+    sprig({5.9f, 0.34f, -2.6f}, {2.32f, 0.1f, -3.66f}, 0.84f);
+    sprig({-3.4f, 0.09f, -4.7f}, {-1.14f, -0.11f, -4.28f}, 0.75f);
     for (int i = 0; i < 22; ++i) {
-        double angle = tau * i / 22;
-        double tipAngle = angle + 0.35;
-        Vec3d from{8.85 * sin(angle), rng(1.41, 3.0), 8.85 * cos(angle)};
-        Vec3d to{6.98 * sin(tipAngle), rng(0.67, 2.63), 6.98 * cos(tipAngle)};
-        sprig(from, to, rng(1.1, 1.65));
+        float angle = tau * i / 22;
+        float tipAngle = angle + 0.35f;
+        Float3 from{8.85f * std::sin(angle), rng(1.41f, 3.0f), 8.85f * std::cos(angle)};
+        Float3 to{6.98f * std::sin(tipAngle), rng(0.67f, 2.63f), 6.98f * std::cos(tipAngle)};
+        sprig(from, to, rng(1.1f, 1.65f));
     }
 }
 
 struct HollyCluster {
-    Vec3d origin;
+    Float3 origin;
     int berryCount;
-    double berryRadius;
+    float berryRadius;
 };
 
 void BuildHollyClusters(SceneAssets& assets, Random& rng) {
     constexpr HollyCluster clusters[] = {
-        {{-3.48, 0.23, -2.66}, 8, 0.139}, {{-4.56, 0.16, -0.86}, 7, 0.13}, {{3.21, 0.16, -2.27}, 7, 0.128},
-        {{4.15, 0.31, -1.16}, 7, 0.131},  {{-3.98, 0.12, 1.73}, 5, 0.16},  {{2.74, 0.23, -4.04}, 9, 0.121},
-        {{-2.26, 0.19, -4.78}, 8, 0.129},
+        {{-3.48f, 0.23f, -2.66f}, 8, 0.139f}, {{-4.56f, 0.16f, -0.86f}, 7, 0.13f},
+        {{3.21f, 0.16f, -2.27f}, 7, 0.128f},  {{4.15f, 0.31f, -1.16f}, 7, 0.131f},
+        {{-3.98f, 0.12f, 1.73f}, 5, 0.16f},   {{2.74f, 0.23f, -4.04f}, 9, 0.121f},
+        {{-2.26f, 0.19f, -4.78f}, 8, 0.129f},
     };
-    Vec3d twigs = LinearColor(0x392513);
-    Vec3d spot = LinearColor(0x320f04);
+    Float3 twigs = LinearColor(0x392513);
+    Float3 spot = LinearColor(0x320f04);
     auto addCluster = [&](HollyCluster cluster) {
         auto [x, y, z] = cluster.origin;
-        Vec3d base{x, y - 0.43, z - 0.26};
+        Float3 base{x, y - 0.43f, z - 0.26f};
         for (int i = 0; i < cluster.berryCount; ++i) {
-            Vec3d center{x + rng(-0.44, 0.44), y + rng(-0.08, 0.22), z + rng(-0.42, 0.42)};
-            EnforceMinRadius(center, 4.12);
-            AddCylinder(assets.branches, base, center, 0.012, twigs);
-            double radius = rng(cluster.berryRadius * 0.75, cluster.berryRadius * 1.31);
+            Float3 center{x + rng(-0.44f, 0.44f), y + rng(-0.08f, 0.22f), z + rng(-0.42f, 0.42f)};
+            EnforceMinRadius(center, 4.12f);
+            AddCylinder(assets.branches, base, center, 0.012f, twigs);
+            float radius = rng(cluster.berryRadius * 0.75f, cluster.berryRadius * 1.31f);
             AddSphere(assets.holly, center, radius, 18, 12);
-            Vec3d tip = center + Vec3d{rng(-0.6, 0.6), rng(0.2, 0.8), 0.6}.Unit() * radius;
-            AddSphere(assets.branches, tip, 0.021, 6, 5, spot);
+            Float3 tip = center + xx::Normalize3(Float3{rng(-0.6f, 0.6f), rng(0.2f, 0.8f), 0.6f}) * radius;
+            AddSphere(assets.branches, tip, 0.021f, 6, 5, spot);
         }
     };
 
@@ -698,14 +711,14 @@ void BuildHollyClusters(SceneAssets& assets, Random& rng) {
         addCluster(cluster);
     }
     for (int i = 0; i < 18; ++i) {
-        double angle = tau * i / 18;
-        addCluster({{5.17 * sin(angle), rng(0.17, 0.58), 5.17 * cos(angle)}, 9, 0.136});
+        float angle = tau * i / 18;
+        addCluster({{5.17f * std::sin(angle), rng(0.17f, 0.58f), 5.17f * std::cos(angle)}, 9, 0.136f});
     }
 }
 
-void AddBulb(SceneAssets& assets, Vec3d position, double scale) {
-    AddSphere(assets.bulbs, position, 0.026 * scale, 12, 8, {8.4, 3.9, 0.82});
-    AddSurface(assets.glows, 1, 1, [&](double s, double t, int) { return Vertex::Glow(position, scale, s, t); },
+void AddBulb(SceneAssets& assets, Float3 position, float scale) {
+    AddSphere(assets.bulbs, position, 0.026f * scale, 12, 8, {8.4f, 3.9f, 0.82f});
+    AddSurface(assets.glows, 1, 1, [&](float s, float t, int) { return Vertex::Glow(position, scale, s, t); },
                {.generateNormals = false});
 }
 
@@ -713,26 +726,26 @@ void BuildLightStrings(SceneAssets& assets, Random& rng) {
     // Some cable points have no bulb; the count controls the shape of each wire.
     struct LightRing {
         int pointCount;
-        double radius, baseHeight;
+        float radius, baseHeight;
     };
 
     constexpr LightRing rings[] = {
-        {43, 4.69, 0.41},
-        {59, 6.23, 1.08},
-        {72, 8.91, 1.94},
+        {43, 4.69f, 0.41f},
+        {59, 6.23f, 1.08f},
+        {72, 8.91f, 1.94f},
     };
-    Vec3d wire = LinearColor(0x50351c);
+    Float3 wire = LinearColor(0x50351c);
     for (int k = 0; k < std::ssize(rings); ++k) {
         auto const& ring = rings[k];
-        std::vector<Vec3d> points;
+        std::vector<Float3> points;
         for (int i = 0; i < ring.pointCount; ++i) {
-            double angle = tau * (i + rng(-0.33, 0.33)) / ring.pointCount + k * 0.73;
-            double radius = ring.radius + rng(-0.5, 0.5);
-            double y = ring.baseHeight + sin(angle * 5 + k * 2) * 0.46 + rng(-0.265, 0.55);
-            Vec3d position{radius * sin(angle), max(0.086, y), -radius * cos(angle)};
+            float angle = tau * (i + rng(-0.33f, 0.33f)) / ring.pointCount + k * 0.73f;
+            float radius = ring.radius + rng(-0.5f, 0.5f);
+            float y = ring.baseHeight + std::sin(angle * 5 + k * 2) * 0.46f + rng(-0.265f, 0.55f);
+            Float3 position{radius * std::sin(angle), max(0.086f, y), -radius * std::cos(angle)};
             points.push_back(position);
-            if (rng() < 0.62) {
-                AddBulb(assets, position, rng(0.61, 1.56));
+            if (rng() < 0.62f) {
+                AddBulb(assets, position, rng(0.61f, 1.56f));
             }
         }
         AddCable(assets.branches, points, wire);
@@ -741,10 +754,10 @@ void BuildLightStrings(SceneAssets& assets, Random& rng) {
 
 void BuildBackgroundLights(SceneAssets& assets, Random& rng) {
     for (int i = 0; i < 69; ++i) {
-        double angle = tau * rng();
-        double radius = rng(9, 13);
-        Vec3d position{radius * sin(angle), rng(1.42, 6.48), radius * cos(angle)};
-        AddBulb(assets, position, rng(0.66, 2.14));
+        float angle = tau * rng();
+        float radius = rng(9, 13);
+        Float3 position{radius * std::sin(angle), rng(1.42f, 6.48f), radius * std::cos(angle)};
+        AddBulb(assets, position, rng(0.66f, 2.14f));
     }
 }
 

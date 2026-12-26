@@ -44,16 +44,16 @@ cmake --build build/cake-standalone --target cake3d -j 8
 
 ### 模拟与拾取
 
-- `simulation.h` 按相机、托盘、布丁、银勺、切块和装饰组织状态。`Simulation::Tick()` 用 `xx::FixedClock<120>` 补足逻辑更新，保留不足一步的余量。每个需要物理计算的逻辑步执行两次 1/240 秒子步。
+- `simulation.h` 按相机、托盘、布丁、银勺、切块和装饰组织状态。`Simulation::Tick()` 用 `xx::FixedClock<120, float>` 补足逻辑更新，保留不足一步的余量。每个需要物理计算的逻辑步执行两次 1/240 秒子步。
 - `FixedUpdate()` 根据相机移动、银勺动作、布丁晃动和成形进度判断场景是否变化。`Tick()` 将各步的变化与加载、调整窗口等一次性请求合并到 `FrameChanges`。不足一步时保留请求；一帧补算多步时按最终姿态刷新银勺反射，切入期间延后刷新。
-- `Simulation::PickingRay()` 和渲染投影共用 `Camera` 的距离与视野参数。射线从托盘坐标系转到目标网格的局部坐标系。`Ray::Intersect()` 先用每 256 个三角形的包围盒粗筛，再按索引顺序求最近交点。建模、物理和精确求交使用双精度 `Vec3d`，顶点和渲染常量使用 `xx::Float3`、`xx::Float4`、`xx::Float4x4`。
+- `Simulation::PickingRay()` 和渲染投影共用 `Camera` 的距离与视野参数。射线从托盘坐标系转到目标网格的局部坐标系。`Ray::Intersect()` 先用每 256 个三角形的包围盒粗筛，再按索引顺序求最近交点。建模、物理、拾取和渲染准备统一使用 `xx::Float3` 等单精度类型；`xx::Float4`、`xx::Float4x4` 用于 GPU 边界。
 - `simulation_spoon.cpp` 中的 `ScoopTiming` 定义切入、提起和送出的时间点。`ScoopPlan` 保存挖取轨迹，`LiftState`、`CarryState`、`ReturnState` 分别保存提起、拖动和送出时的数据。按住时暂停切入，松开后 `TryDetachBite()` 等待建模完成，同时替换布丁和切块。银勺停留时再次点击布丁，会先送出当前切块，再处理下一次挖取。
 
 ### 模型生成
 
 - `geometry.cpp` 从 `SceneAssets` 构造函数依次生成餐具、装饰、桌面、松枝和灯串。各步骤共用一个随机数序列，改变取样顺序会影响后续模型。`AddSurface()` 用 `SurfaceOptions` 指定三角形绕序和法线生成方式。灯串按弧长取样，沿曲线分配扭转角以闭合导线。
 - `volume_worker.h` 将建模请求按提交顺序交给同一条工作线程。重置时会丢弃待取结果，并将重置排在已提交的切割之后。`Volume::Carve()` 在切块达到最小体积后才写回布丁的距离场。
-- `volume.cpp` 从 187 × 89 × 187 的有符号距离场生成布丁。`SolveDiffusion()` 在较粗的网格上收集内部单元、设置边界光照、迭代 22 轮扩散，再向外延伸一层供插值。每个单元的 `LightBands` 保存三个通道；按固定顺序原地迭代，每次用双精度累加、单精度写回。
+- `volume.cpp` 从 187 × 89 × 187 的有符号距离场生成布丁。`SolveDiffusion()` 在较粗的网格上收集内部单元、设置边界光照、迭代 22 轮扩散，再向外延伸一层供插值。每个单元的 `LightBands` 保存三个通道；按固定顺序原地单精度迭代。
 - `BuildMesh()` 按 Marching Cubes 查表，`AddEdgeVertex()` 在穿过表面的棱上插值位置、法线、焦糖距离、切入深度和光照。`Vertex::Pudding()`、`Crystal()`、`Linen()` 和 `Glow()` 将不同材质的数据打包进同一套 44 字节顶点布局。`tables.h` 的查找表和多面体数据来自原页面内嵌的 Three.js r180，文件中保留其 MIT 许可。
 
 ### 渲染与界面

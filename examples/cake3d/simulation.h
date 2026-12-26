@@ -16,7 +16,7 @@ enum class HoverTarget { None, Background, Spoon, Pudding };
 enum class PointerAction { Primary, Orbit };
 
 struct ScreenPoint {
-    double x{}, y{};
+    float x{}, y{};
 };
 
 struct FrameChanges {
@@ -25,55 +25,55 @@ struct FrameChanges {
 };
 
 struct Camera {
-    static constexpr double distance = 11.8;
-    static constexpr double defaultSpan = 4.97, minHorizontalSpan = 4.78;
-    static constexpr double minElevation = 0.208, maxElevation = 1.19;
-    static constexpr double minZoom = 0.72, maxZoom = 1.78;
+    static constexpr float distance = 11.8f;
+    static constexpr float defaultSpan = 4.97f, minHorizontalSpan = 4.78f;
+    static constexpr float minElevation = 0.208f, maxElevation = 1.19f;
+    static constexpr float minZoom = 0.72f, maxZoom = 1.78f;
 
     struct State {
-        double azimuth{}, elevation = 0.394, zoom = 1;
+        float azimuth{}, elevation = 0.394f, zoom = 1;
     };
 
     State current, target;
-    double aspect = 1, span = defaultSpan;
-    Vec3d lookAt, eye;
+    float aspect = 1, span = defaultSpan;
+    Float3 lookAt{}, eye{};
 
-    Vec3d Front() const { return {sin(current.azimuth), 0, cos(current.azimuth)}; }
-    Vec3d Right() const { return {cos(current.azimuth), 0, -sin(current.azimuth)}; }
+    Float3 Front() const { return {std::sin(current.azimuth), 0, std::cos(current.azimuth)}; }
+    Float3 Right() const { return {std::cos(current.azimuth), 0, -std::sin(current.azimuth)}; }
 
     void UpdateView();
-    bool ApproachTarget(double dt);
+    bool ApproachTarget(float dt);
 };
 
 struct TrayState {
-    Vec3d position, velocity, target;
+    Float3 position{}, velocity{}, target{};
 
-    Vec3d StepPhysics(double dt);
+    Float3 StepPhysics(float dt);
 };
 
 struct PuddingState {
     // Layer zero stays on the plate; the other eight drive scene.hlsl's sway array.
     static constexpr int layerCount = 9;
     static constexpr int topLayer = layerCount - 1;
-    std::array<Vec3d, layerCount> offsets{}, velocities{};
-    double compression{}, compressionVelocity{};
-    double shear{}, shearVelocity{};
-    double warp{}, warpVelocity{};
-    double ripple{}, shakeTimeLeft{};
-    double settle = 1, settleProgress{};
-    Vec3d pressPosition, push;
-    double pressure{};
+    std::array<Float3, layerCount> offsets{}, velocities{};
+    float compression{}, compressionVelocity{};
+    float shear{}, shearVelocity{};
+    float warp{}, warpVelocity{};
+    float ripple{}, shakeTimeLeft{};
+    float settle = 1, settleProgress{};
+    Float3 pressPosition{}, push{};
+    float pressure{};
     std::shared_ptr<Mesh const> mesh;
 
     bool IsShaking() const { return shakeTimeLeft > 0; }
     bool IsSettling() const { return settleProgress < 1; }
-    void ApplyImpulse(Vec3d axis, double strength);
-    void StepPhysics(double dt, Vec3d trayAcceleration);
+    void ApplyImpulse(Float3 axis, float strength);
+    void StepPhysics(float dt, Float3 trayAcceleration);
 };
 
 struct SpoonPose {
-    Vec3d position{2.435, 0.051, 0.535};
-    double yaw = -1.052, roll = 0.105, slant = 0.046;
+    Float3 position{2.435f, 0.051f, 0.535f};
+    float yaw = -1.052f, roll = 0.105f, slant = 0.046f;
 
     Transform ToTransform() const { return {position, Rotation::Y(yaw) * Rotation::X(roll) * Rotation::Z(slant)}; }
 };
@@ -81,11 +81,11 @@ struct SpoonPose {
 struct SpoonState {
     SpoonPose pose;
     SpoonPhase phase = SpoonPhase::Idle;
-    double phaseTime{}, followTimeLeft{};
+    float phaseTime{}, followTimeLeft{};
     bool pressHeld{}, cutRejected{};
     std::optional<SpoonPose> aim;
 
-    void EnterPhase(SpoonPhase next, double followDuration = 0) {
+    void EnterPhase(SpoonPhase next, float followDuration = 0) {
         phase = next;
         phaseTime = 0;
         pressHeld = false;
@@ -99,8 +99,8 @@ struct SpoonState {
 struct BiteState {
     std::shared_ptr<Mesh const> mesh;
     Transform transform;
-    Vec3d pivot, jiggle;
-    double stretch{};
+    Float3 pivot{}, jiggle{};
+    float stretch{};
 };
 
 struct GarnishState {
@@ -110,34 +110,34 @@ struct GarnishState {
 
 struct ScoopPlan {
     SpoonPose origin;
-    double side{}, yaw{};
-    Vec3d along, center, approach, pressTarget, liftTarget;
+    float side{}, yaw{};
+    Float3 along{}, center{}, approach{}, pressTarget{}, liftTarget{};
 };
 
 struct LiftState {
-    Vec3d origin, digTarget;
-    double startPressure{};
+    Float3 origin{}, digTarget{};
+    float startPressure{};
 };
 
 struct CarryState {
-    Vec3d handOffset, followOffset;
+    Float3 handOffset{}, followOffset{};
 
     bool IsFollowing() const {
-        Vec3d delta = handOffset - followOffset;
-        return delta.Dot(delta) > 1e-6;
+        Float3 delta = handOffset - followOffset;
+        return xx::LengthSquared3(delta) > 1e-6f;
     }
 };
 
 struct ReturnState {
-    Vec3d origin;
+    Float3 origin{};
     std::optional<Hit> nextScoop;
 };
 
 struct Simulation {
-    using Clock = xx::FixedClock<120>;
-    static constexpr double updateInterval = Clock::step;
+    using Clock = xx::FixedClock<120, float>;
+    static constexpr float updateInterval = Clock::step;
     static constexpr int physicsSubsteps = 2;
-    static constexpr double physicsStep = updateInterval / physicsSubsteps;
+    static constexpr float physicsStep = updateInterval / physicsSubsteps;
 
     Camera camera;
     TrayState tray;
@@ -148,7 +148,7 @@ struct Simulation {
 
     Mode mode = Mode::Shake;
     HoverTarget hoverTarget{};
-    double time{};
+    uint64_t ticks{};
 
     explicit Simulation(Mesh const& spoonMesh);
     ~Simulation();
@@ -156,19 +156,19 @@ struct Simulation {
     Simulation& operator=(Simulation const&) = delete;
 
     bool TryFinishLoading();
-    FrameChanges Tick(double dt);
-    void Resize(double windowWidth, double windowHeight);
+    FrameChanges Tick(float dt);
+    void Resize(float windowWidth, float windowHeight);
     void Reset();
 
     void SetMode(Mode next);
     void DismissBite();
     void TriggerPrimaryAction();
     void RotateCamera(int x, int y);
-    void SetZoom(double scale);
+    void SetZoom(float scale);
 
-    void PointerDown(double x, double y, PointerAction input = PointerAction::Primary);
-    void PointerMove(double x, double y);
-    void PointerUp(double x, double y, bool cancelled = false);
+    void PointerDown(float x, float y, PointerAction input = PointerAction::Primary);
+    void PointerMove(float x, float y);
+    void PointerUp(float x, float y, bool cancelled = false);
     void PointerLeave();
     void CancelInput();
 
@@ -176,18 +176,18 @@ struct Simulation {
     bool IsDragging() const;
     bool IsDraggingSpoon() const { return pointer.kind == Drag::DragSpoon; }
     bool HasQueuedScoop() const { return returning.nextScoop.has_value(); }
-    Ray PickingRay(double x, double y) const;
-    std::optional<Hit> PickPudding(double x, double y) const;
-    bool HitsSpoon(double x, double y) const;
+    Ray PickingRay(float x, float y) const;
+    std::optional<Hit> PickPudding(float x, float y) const;
+    bool HitsSpoon(float x, float y) const;
 
 private:
     enum class Drag { None, Shake, Orbit, Dig, DragSpoon, Carry, Dismiss };
 
     struct PointerState {
         Drag kind{};
-        double x{}, y{};
-        double startAzimuth{}, startElevation{};
-        Vec3d initialHand;
+        float x{}, y{};
+        float startAzimuth{}, startElevation{};
+        Float3 initialHand{};
         bool moved{};
     };
 
@@ -196,7 +196,7 @@ private:
     Mesh const& spoonMesh;
 
     Clock clock;
-    double viewWidth = 1, viewHeight = 1;
+    float viewWidth = 1, viewHeight = 1;
     bool sceneDirty = true;
     bool reflectionDirty = true;
     PointerState pointer;
@@ -207,28 +207,28 @@ private:
     ReturnState returning;
 
     bool FixedUpdate();
-    void UpdateSettling(double dt);
-    bool UpdateCamera(double dt);
-    void UpdatePudding(double dt);
+    void UpdateSettling(float dt);
+    bool UpdateCamera(float dt);
+    void UpdatePudding(float dt);
     void UpdateHover();
-    void KnockTray(double x);
+    void KnockTray(float x);
     void UpdateGarnishPose();
 
-    double ScoopSide(Vec3d position) const;
-    Vec3d ScoopDirection(double side) const;
-    Vec3d LiftTarget(double side) const;
+    float ScoopSide(Float3 position) const;
+    Float3 ScoopDirection(float side) const;
+    Float3 LiftTarget(float side) const;
     SpoonPose AimAt(Hit hit) const;
     SpoonPose GetReadyPose() const;
-    void FreeAim(double x, double y);
+    void FreeAim(float x, float y);
     void BeginScoop(Hit hit, bool hold = false);
     void BeginReturn(std::optional<Hit> next);
     void TryDetachBite();
     void UpdateBiteTransform();
-    bool UpdateSpoon(double dt);
-    void UpdateAim(double dt);
+    bool UpdateSpoon(float dt);
+    void UpdateAim(float dt);
     void UpdatePress();
-    void UpdateLift(double dt);
-    bool UpdateHold(double dt);
+    void UpdateLift(float dt);
+    bool UpdateHold(float dt);
     void UpdateReturn();
 };
 

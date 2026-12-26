@@ -103,8 +103,8 @@ struct Hud::Impl {
     bool layoutChanged = true;
 
     bool hidden{};
-    double idleSeconds{}, elapsed{}, hoverTime{};
-    double loadingOpacity = 1;
+    float idleSeconds{}, elapsed{}, hoverTime{};
+    float loadingOpacity = 1;
 
     Rect& ButtonRect(Button button) { return buttons[int(button)]; }
 
@@ -483,22 +483,22 @@ void Hud::Reveal() {
 void Hud::Update(Simulation const& sim, HudFrame frame) {
     auto& hud = *impl;
     // Keep fades and tooltips from skipping ahead after a long frame.
-    constexpr double maxAnimationStep = 0.051;
-    constexpr double fadeDuration = 0.35;
-    double dt = std::clamp(frame.dt, 0.0, maxAnimationStep);
+    constexpr float maxAnimationStep = 0.051f;
+    constexpr float fadeDuration = 0.35f;
+    float dt = std::clamp(frame.dt, 0.0f, maxAnimationStep);
     hud.elapsed += dt;
     hud.idleSeconds += dt;
     if (!frame.fullscreen) {
         Reveal();
-    } else if (hud.idleSeconds >= 3.2 && pressed == Button::None && !sim.IsDragging() && !sim.IsBusy()) {
+    } else if (hud.idleSeconds >= 3.2f && pressed == Button::None && !sim.IsDragging() && !sim.IsBusy()) {
         hud.hidden = true;
     }
-    screen.opacity = std::clamp(screen.opacity + float((hud.hidden ? -dt : dt) / fadeDuration), 0.0f, 1.0f);
+    screen.opacity = std::clamp(screen.opacity + (hud.hidden ? -dt : dt) / fadeDuration, 0.0f, 1.0f);
     if (frame.ready) {
-        hud.loadingOpacity = std::max(0.0, hud.loadingOpacity - dt / fadeDuration);
+        hud.loadingOpacity = std::max(0.0f, hud.loadingOpacity - dt / fadeDuration);
     }
-    screen.loadingOpacity = float(hud.loadingOpacity);
-    screen.loadingPulse = float(0.75 - 0.25 * cos(tau * hud.elapsed / 1.5));
+    screen.loadingOpacity = hud.loadingOpacity;
+    screen.loadingPulse = 0.75f - 0.25f * std::cos(tau * hud.elapsed / 1.5f);
     if (hot != Button::None && hot == hud.state.hot && pressed == Button::None && !sim.IsDragging()) {
         hud.hoverTime += dt;
     } else {
@@ -512,7 +512,7 @@ void Hud::Update(Simulation const& sim, HudFrame frame) {
         .fullscreen = frame.fullscreen,
         .loading = !frame.ready,
         .hint = HintText(sim),
-        .tooltip = hud.hoverTime > 0.6 && hud.hoverTime < 5,
+        .tooltip = hud.hoverTime > 0.6f && hud.hoverTime < 5,
     };
     if (hud.layoutChanged || state != hud.state) {
         hud.state = state;

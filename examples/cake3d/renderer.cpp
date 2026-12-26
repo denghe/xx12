@@ -49,10 +49,6 @@ constexpr BlendState opaque{BlendFactor::One, BlendFactor::Zero};
 constexpr BlendState additive{BlendFactor::One, BlendFactor::One};
 constexpr int cubeFaceSize = 256;
 
-XMVECTOR LoadVector(Vec3d position, float w = 0) {
-    return xx::LoadFloat3(ToFloat3(position), w);
-}
-
 xx::Float4x4 StoreMatrix(FXMMATRIX matrix) {
     xx::Float4x4 result;
     XMStoreFloat4x4(&result, matrix);
@@ -60,8 +56,8 @@ xx::Float4x4 StoreMatrix(FXMMATRIX matrix) {
 }
 
 xx::Float4x4 StoreMatrix(Transform transform) {
-    return StoreMatrix(XMMATRIX(LoadVector(transform.rotation.x), LoadVector(transform.rotation.y),
-                                LoadVector(transform.rotation.z), LoadVector(transform.position, 1)));
+    return StoreMatrix(XMMATRIX(xx::LoadFloat3(transform.rotation.x), xx::LoadFloat3(transform.rotation.y),
+                                xx::LoadFloat3(transform.rotation.z), xx::LoadFloat3(transform.position, 1)));
 }
 
 struct alignas(16) SceneConstants {
@@ -338,42 +334,44 @@ void Renderer::Impl::Init(SceneAssets& assets) {
     shadowMap.sampler = MakeSampler(SamplerPreset::PointClamp);
     InitTarget(roomAtlas, 3 * cubeFaceSize, 2 * cubeFaceSize, 9);
     InitTarget(spoonAtlas, 3 * cubeFaceSize, 2 * cubeFaceSize, 9);
-    Vec3d sun{-7.4, 6.04, -2.96};
-    mainScene.shadowMatrix = StoreMatrix(XMMatrixLookAtRH(LoadVector(sun), XMVectorZero(), LoadVector(worldUp))
-                                         * XMMatrixOrthographicRH(9.72f, 9.72f, 1, 19));
+    Float3 sun{-7.4f, 6.04f, -2.96f};
+    mainScene.shadowMatrix =
+        StoreMatrix(XMMatrixLookAtRH(xx::LoadFloat3(sun), XMVectorZero(), xx::LoadFloat3(worldUp))
+                    * XMMatrixOrthographicRH(9.72f, 9.72f, 1, 19));
 }
 
 namespace {
-void BuildCubeCameras(SceneConstants const& base, CubeCameras& faces, Vec3d position, float nearPlane) {
-    constexpr Vec3d directions[] = {{1, 0, 0}, {-1, 0, 0}, worldUp, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+void BuildCubeCameras(SceneConstants const& base, CubeCameras& faces, Float3 position, float nearPlane) {
+    constexpr Float3 directions[] = {{1, 0, 0}, {-1, 0, 0}, worldUp, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     auto projection = XMMatrixPerspectiveFovRH(XM_PIDIV2, 1, nearPlane, 64);
     for (int i = 0; i < int(faces.size()); ++i) {
-        Vec3d direction = directions[i];
-        Vec3d faceUp = direction.y == 0 ? worldUp : Vec3d{0, 0, -direction.y};
+        Float3 direction = directions[i];
+        Float3 faceUp = direction.y == 0 ? worldUp : Float3{0, 0, -direction.y};
         auto& face = faces[i];
         face = base;
-        face.cameraPosition = ToFloat3(position);
+        face.cameraPosition = position;
         face.environmentPass = 1;
         face.mainPass = 0;
         face.viewportBottomLeft = {float(cubeFaceSize * (i % 3)), float(cubeFaceSize * (i / 3 + 1))};
         face.viewProjection = StoreMatrix(
-            XMMatrixLookToRH(LoadVector(position), LoadVector(direction), LoadVector(faceUp)) * projection);
+            XMMatrixLookToRH(xx::LoadFloat3(position), xx::LoadFloat3(direction), xx::LoadFloat3(faceUp))
+            * projection);
     }
 }
 } // namespace
 
 void Renderer::Impl::PrepareDeformation(PuddingState const& pudding, BiteState const& bite) {
-    mainScene.ripple = float(pudding.ripple);
-    mainScene.settle = float(pudding.settle);
-    mainScene.press = xx::StoreFloat4(LoadVector(pudding.pressPosition, float(pudding.pressure)));
-    mainScene.push = ToFloat3(pudding.push);
-    mainScene.biteJiggle = xx::StoreFloat4(LoadVector(bite.jiggle, float(bite.stretch)));
-    mainScene.pivot = ToFloat3(bite.pivot);
-    mainScene.warp = float(pudding.warp);
+    mainScene.ripple = pudding.ripple;
+    mainScene.settle = pudding.settle;
+    mainScene.press = xx::StoreFloat4(xx::LoadFloat3(pudding.pressPosition, pudding.pressure));
+    mainScene.push = pudding.push;
+    mainScene.biteJiggle = xx::StoreFloat4(xx::LoadFloat3(bite.jiggle, bite.stretch));
+    mainScene.pivot = bite.pivot;
+    mainScene.warp = pudding.warp;
     for (int i = 1; i <= PuddingState::topLayer; ++i) {
         auto offset = pudding.offsets[i];
-        double compression = pudding.compression * (0.81 + 0.19 * i / PuddingState::topLayer);
-        mainScene.sway[i] = {float(offset.x), float(compression), float(offset.z), float(pudding.shear)};
+        float compression = pudding.compression * (0.81f + 0.19f * i / PuddingState::topLayer);
+        mainScene.sway[i] = {offset.x, compression, offset.z, pudding.shear};
     }
 }
 
@@ -383,10 +381,10 @@ void Renderer::Impl::PrepareObjects(Simulation const& sim, Transform const& spoo
     auto const& garnishParent = sim.garnish.onBite ? biteWorld : trayWorld;
     Transform garnishWorld = garnishParent * sim.garnish.transform;
 
-    mainScene.trayPosition = ToFloat3(trayWorld.position);
-    mainScene.bowlPosition = ToFloat3(spoonWorld.position);
-    mainScene.handleAxis = ToFloat3(spoonWorld.rotation.x);
-    mainScene.garnishPosition = ToFloat3(garnishWorld.position + worldUp * 0.161);
+    mainScene.trayPosition = trayWorld.position;
+    mainScene.bowlPosition = spoonWorld.position;
+    mainScene.handleAxis = spoonWorld.rotation.x;
+    mainScene.garnishPosition = garnishWorld.position + worldUp * 0.161f;
 
     tray.modelMatrix = StoreMatrix(trayWorld);
     spoonObject.modelMatrix = StoreMatrix(spoonWorld);
@@ -415,30 +413,32 @@ void Renderer::Impl::PrepareObjects(Simulation const& sim, Transform const& spoo
 
 void Renderer::Impl::Prepare(Simulation const& sim, bool refreshReflection) {
     auto const& camera = sim.camera;
-    auto projection = XMMatrixPerspectiveFovRH(float(2 * atan(0.5 * camera.span / Camera::distance)),
-                                               float(camera.aspect), 1, 65);
+    auto projection =
+        XMMatrixPerspectiveFovRH(2 * std::atan(0.5f * camera.span / Camera::distance), camera.aspect, 1, 65);
     mainScene.viewProjection = StoreMatrix(
-        XMMatrixLookAtRH(LoadVector(camera.eye), LoadVector(camera.lookAt), LoadVector(worldUp)) * projection);
-    mainScene.cameraPosition = ToFloat3(camera.eye);
-    mainScene.now = float(sim.time);
+        XMMatrixLookAtRH(xx::LoadFloat3(camera.eye), xx::LoadFloat3(camera.lookAt), xx::LoadFloat3(worldUp))
+        * projection);
+    mainScene.cameraPosition = camera.eye;
+    mainScene.now = float(sim.ticks) / Simulation::Clock::hz;
     mainScene.mainPass = 1;
 
     Transform spoonWorld = Transform{sim.tray.position} * sim.spoon.pose.ToTransform();
     PrepareDeformation(sim.pudding, sim.bite);
     PrepareObjects(sim, spoonWorld);
 
-    auto mirrorPoint = [&](Vec3d worldPoint) {
-        worldPoint.y = 2 * (sim.tray.position.y + 0.038) - worldPoint.y;
+    auto mirrorPoint = [&](Float3 worldPoint) {
+        worldPoint.y = 2 * (sim.tray.position.y + 0.038f) - worldPoint.y;
         return worldPoint;
     };
-    Vec3d mirrorEye = mirrorPoint(camera.eye);
-    mainScene.mirrorMatrix = StoreMatrix(
-        XMMatrixLookAtRH(LoadVector(mirrorEye), LoadVector(mirrorPoint(camera.lookAt)), LoadVector(-worldUp))
-        * projection);
+    Float3 mirrorEye = mirrorPoint(camera.eye);
+    mainScene.mirrorMatrix =
+        StoreMatrix(XMMatrixLookAtRH(xx::LoadFloat3(mirrorEye), xx::LoadFloat3(mirrorPoint(camera.lookAt)),
+                                     xx::LoadFloat3(-worldUp))
+                    * projection);
     mirrorScene = mainScene;
     mirrorScene.mainPass = 0;
     mirrorScene.viewportBottomLeft.y = float(mirrorTexture.texture.GetDesc().Height);
-    mirrorScene.cameraPosition = ToFloat3(mirrorEye);
+    mirrorScene.cameraPosition = mirrorEye;
     mirrorScene.viewProjection = mainScene.mirrorMatrix;
 
     shadowScene = mainScene;
@@ -447,14 +447,14 @@ void Renderer::Impl::Prepare(Simulation const& sim, bool refreshReflection) {
 
     bakeRoomAtlas = firstFrame;
     if (firstFrame) {
-        BuildCubeCameras(mainScene, roomCameras, {0, 1.05, 0}, 0.06f);
+        BuildCubeCameras(mainScene, roomCameras, {0, 1.05f, 0}, 0.06f);
     }
     refreshSpoonAtlas = firstFrame || refreshReflection;
     if (refreshSpoonAtlas) {
-        BuildCubeCameras(mainScene, spoonCameras, spoonWorld.position + worldUp * 0.22, 0.065f);
+        BuildCubeCameras(mainScene, spoonCameras, spoonWorld.position + worldUp * 0.22f, 0.065f);
     }
     firstFrame = false;
-    lens.aperture = float(0.031 * std::min(1.12, 5.24 / camera.span));
+    lens.aperture = 0.031f * std::min(1.12f, 5.24f / camera.span);
 }
 
 void Renderer::Impl::BindSceneTextures(Pass pass) {
@@ -597,11 +597,12 @@ void Renderer::Init(SceneAssets& assets) {
 
 void Renderer::Resize(int width, int height) {
     auto& renderer = *impl;
-    double renderScale = std::min(1.18, sqrt(3100000.0 / (double(width) * height)));
+    float renderScale = std::min(1.18f, std::sqrt(3100000.0f / (float(width) * height)));
     UINT renderWidth = std::max(1u, UINT(width * renderScale));
     UINT renderHeight = std::max(1u, UINT(height * renderScale));
     InitTarget(renderer.hdrFrame, renderWidth, renderHeight, 5);
-    InitTarget(renderer.mirrorTexture, UINT(round(renderWidth * 0.58)), UINT(round(renderHeight * 0.58)), 4);
+    InitTarget(renderer.mirrorTexture, UINT(std::round(renderWidth * 0.58f)),
+               UINT(std::round(renderHeight * 0.58f)), 4);
     // Run the lens filter at scene resolution; the overlay pass resamples to window size.
     InitTarget(renderer.postFrame, renderWidth, renderHeight, 6, rgba8);
     renderer.lens.size = {float(renderWidth), float(renderHeight)};

@@ -140,7 +140,7 @@ void Game::OnFocus(bool active) {
 void Game::OnMouseWheel(double, double dy) {
     if (!ready || GameInputBlocked()) return;
     hud->Reveal();
-    simulation->SetZoom(simulation->camera.target.zoom * std::exp(dy * 0.12));
+    simulation->SetZoom(simulation->camera.target.zoom * std::exp(float(dy) * 0.12f));
 }
 
 void Game::UpdateCursor() {

@@ -14,7 +14,7 @@ int Run(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string_view arg(argv[i]);
         if (arg == "--seconds" && i + 1 < argc) {
-            game.seconds = std::strtod(argv[++i], nullptr);
+            game.seconds = std::strtof(argv[++i], nullptr);
         } else if (arg == "--capture" && i + 1 < argc) {
             game.capturePath = std::u8string_view(reinterpret_cast<char8_t const*>(argv[++i]));
         } else if (arg == "--debug-layer") {
