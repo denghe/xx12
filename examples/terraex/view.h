@@ -21,7 +21,7 @@ struct View {
     struct Glow { xx::XY pos; float radius; xx::RGBA8 color; float intensity; };
     struct Ring { xx::XY pos; float radius, inner; xx::RGBA8 color; };
     using Batch = std::vector<xx::Shader_QuadData>;
-    xx::Texture sky, cave, rock, ore, craft, drone;
+    xx::Texture sky, cave, rock, craft, drone;
     Batch motes, drones, lines;
     std::vector<Glow> lights;
     std::vector<Ring> hullRings;
@@ -35,7 +35,7 @@ struct View {
 
 private:
     struct ChunkView {
-        uint64_t revision{};
+        uint64_t signature{};
         bool shaking{};
         Batch background, surfaces, minerals;
         std::vector<Ring> rings;

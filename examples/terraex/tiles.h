@@ -51,9 +51,11 @@ struct Tile {
     uint8_t mask : 4 {};      // solid neighbours
     uint8_t backdrop : 4 {};  // asteroid including excavated cells
     uint16_t circles{};       // remaining keypad circles, bit = zone - 1
+    uint16_t ground{};        // asteroid body sites (circles are a subset; Cave keeps ground)
     std::array<uint8_t, 9> damage{};
     bool Solid() const { return type >= Material::Rock && circles; }
     bool HasCircle(int zone) const { return (circles & CircleBit(zone)) != 0; }
+    bool HasGround(int zone) const { return (ground & CircleBit(zone)) != 0; }
     int Health(int zone) const { return HasCircle(zone) ? int(MaxHealth(type)) - damage[zone - 1] : 0; }
 };
 
@@ -71,25 +73,41 @@ constexpr int HitZone(Tile const& tile, xx::XY local) {
     return 0;
 }
 
+// 9-bit pattern of the 3x3 lattice window around a zone inside one tile only.
+// Bit k = (dy+1)*3 + (dx+1), dx = column offset, dy = row offset (both -1..1).
+constexpr uint16_t LocalZoneState(uint16_t circles, int col, int row) {
+    uint16_t state = 0;
+    int bit = 0;
+    for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx, ++bit) {
+        int c = col + dx, r = row + dy;
+        if (unsigned(c) < 3 && unsigned(r) < 3) {
+            int zone = (2 - r) * 3 + c + 1;
+            if (circles & CircleBit(zone)) state |= uint16_t(1u << bit);
+        }
+    }
+    return state;
+}
+
 // Damage() result flags: bit 0 = a circle broke, bit 1 = the last circle cleared the tile.
 constexpr int DamageBroke = 1, DamageCleared = 2;
 
 enum class Overlay { Off, Nearby, All };
 
-// 512 = all nine-circle combinations, keypad bit = zone - 1. Frames are 48px with
-// a one-texel extruded border; 32 columns by 16 rows are addressed by mask directly.
+// Each tile is drawn as 9 zone sub-quads (3x3, 1/3 cell each). Every zone picks
+// one of 512 frames from its 3x3 lattice-neighbourhood bits (own site plus the
+// eight nearest lattice sites, including those in adjacent tiles). Frame
+// composition is exact: adjacent sub-quads sample the same global closed field.
 struct TileAtlas {
-    static constexpr int tile = 48, extrude = 1, stride = tile + 2 * extrude;
+    static constexpr int tile = 32, extrude = 1, stride = tile + 2 * extrude;
     static constexpr int cols = 32, rows = 16;
     static constexpr int width = cols * stride, height = rows * stride;
-    static constexpr int caveCols = 4, caveRows = 4;
-    static constexpr int caveWidth = caveCols * stride, caveHeight = caveRows * stride;
-    std::vector<xx::RGBA8> rock, ore, cave;
-    static constexpr xx::UVRect Rect(int mask) {
-        return {uint16_t(mask % cols * stride + extrude), uint16_t(mask / cols * stride + extrude), tile, tile};
-    }
-    static constexpr xx::UVRect CaveRect(int mask) {
-        return {uint16_t(mask % caveCols * stride + extrude), uint16_t(mask / caveCols * stride + extrude), tile, tile};
+    // Both layers are 512-frame zone atlases with the same geometry: rock uses
+    // the circle lattice, cave uses the ground lattice (tile type != Space).
+    std::vector<xx::RGBA8> rock, cave;
+    // Per-state average colour/alpha, used by the zoomed-out overview texture.
+    std::array<xx::RGBA8, 512> rockLookup{}, caveLookup{};
+    static constexpr xx::UVRect Rect(int state) {
+        return {uint16_t(state % cols * stride + extrude), uint16_t(state / cols * stride + extrude), tile, tile};
     }
     TileAtlas();
 };

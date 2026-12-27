@@ -105,9 +105,8 @@ xx::Texture Starfield() {
 void View::Init() {
     TileAtlas atlas;
     rock = Image(atlas.rock.data(), TileAtlas::width, TileAtlas::height);
-    ore = Image(atlas.ore.data(), TileAtlas::width, TileAtlas::height);
     sky = Starfield();
-    cave = Image(atlas.cave.data(), TileAtlas::caveWidth, TileAtlas::caveHeight);
+    cave = Image(atlas.cave.data(), TileAtlas::width, TileAtlas::height);
     craft = Miner();
     drone = Drone();
 }
@@ -147,29 +146,47 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
         bool shaking = std::any_of(ship.shakes.begin(), ship.shakes.end(), [id](auto& s) {
             return Terrain::Id(s.cell.x, s.cell.y) == id;
         });
-        if (!changed && !cache.shaking && !shaking && cache.revision == chunk.revision) continue;
+        int cx = id % Terrain::cols, cy = id / Terrain::cols;
+        // A zone frame also depends on lattice sites in the 8 neighbouring cells,
+        // so a revision change in any neighbouring chunk invalidates this cache.
+        uint64_t signature = 1469598103934665603ull;
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+            int nx = cx + dx, ny = cy + dy;
+            uint64_t rev = (unsigned(nx) < Terrain::cols && unsigned(ny) < Terrain::cols)
+                         ? world.chunks[ny * Terrain::cols + nx].revision : 0;
+            signature ^= rev + 0x9e3779b97f4a7c15ull + (signature << 6) + (signature >> 2);
+        }
+        if (!changed && !cache.shaking && !shaking && cache.signature == signature) continue;
         cache.shaking = shaking;
-        cache.revision = chunk.revision;
+        cache.signature = signature;
         cache.background.clear();
         cache.surfaces.clear(); cache.minerals.clear();
         cache.rings.clear();
-        int cx = id % Terrain::cols, cy = id / Terrain::cols;
         int right = std::min((cx + 1) * S, x1), bottom = std::min((cy + 1) * S, y1);
         for (int y = std::max(cy * S, y0); y < bottom; ++y) for (int x = std::max(cx * S, x0); x < right; ++x) {
             auto& t = chunk.cells[Terrain::Index(x, y)];
-            if (t.type == Space) continue;
             XY p{x + .5f, y + .5f};
-            auto pos = tiles.ToScreenPos(p);
-            float turn = (t.light % 4) * 1.57079633f;
-            if (!t.Solid() || t.circles != AllCircles || shaking) {
-                auto rect = TileAtlas::CaveRect(raw ? 15 : t.backdrop);
-                cache.background.emplace_back().Fill(rect, pos, scale / TileAtlas::tile, t.backdrop == 15 ? turn : 0);
-            }
-            if (!t.Solid()) continue;
+            bool solid = t.Solid();
+            auto origin = tiles.ToScreenPos({x, y});
             auto d = p - light;
-            if (overlay == Overlay::All || (overlay == Overlay::Nearby &&
-                (Dot(d, d) <= 3.5f * 3.5f || frame.hovered == xx::XYi{x, y}))) {
-                auto origin = tiles.ToScreenPos({x, y});
+            auto shift = shaking ? (ship.ShakeOffset({x, y}) * scale + .5f).Floor() : XY{};
+            float subQuad = scale / 3.f;
+            float texelScale = subQuad / TileAtlas::tile;
+
+            // Bottom cave layer: also 512 zone frames, driven by the ground
+            // lattice (tile type != Space). Drawn for every cell including Space:
+            // an empty cell's corner zones can hold capsule/fillet fragments from
+            // neighbouring ground sites, which completes the outer silhouette.
+            for (int row = 0; row < 3; ++row) for (int col = 0; col < 3; ++col) {
+                uint16_t gs = world.GroundZoneState(x * 3 + col, y * 3 + row);
+                if (!gs) continue;
+                auto rect = TileAtlas::Rect(gs);
+                XY center = origin + XY{(col + .5f) * subQuad, (row + .5f) * subQuad};
+                cache.background.emplace_back().Fill(rect, center, texelScale, 0);
+            }
+
+            if (solid && (overlay == Overlay::All || (overlay == Overlay::Nearby &&
+                (Dot(d, d) <= 3.5f * 3.5f || frame.hovered == xx::XYi{x, y})))) {
                 float ringRadius = CircleRadius * scale;
                 for (int zone = 1; zone <= 9; ++zone) {
                     if (!t.HasCircle(zone)) continue;
@@ -179,18 +196,57 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
                                            std::max(0.f, 1 - 1.3f / ringRadius), color});
                 }
             }
-            if (shaking) pos += (ship.ShakeOffset({x, y}) * scale + .5f).Floor();
-            auto rect = TileAtlas::Rect(raw ? int(AllCircles) : int(t.circles));
-            float power = (ship.drilling ? 1.4f : .94f) / (1 + .13f * Dot(d, d));
-            float ambient = float(t.light) + (t.mask == 15 ? -12.f : 28.f);
-            auto channel = [ambient, power](float energy) { return uint8_t(std::min(255.f, ambient + power * energy)); };
-            RGBA8 tint{channel(145), channel(109), channel(81), 255};
-            if (t.type == Bedrock) tint = 0x704e80_rgb;
-            float angle = raw ? turn : 0;
-            cache.surfaces.emplace_back().Fill(rect, pos, scale / TileAtlas::tile, angle, tint);
-            if (t.type == Crystal || t.type == Iron || t.type == Gold) {
-                RGBA8 color = t.type == Crystal ? 0x47d4ed_rgb : t.type == Iron ? 0xcd805e_rgb : 0xffbe4b_rgb;
-                cache.minerals.emplace_back().Fill(rect, pos, scale / TileAtlas::tile, angle, color);
+
+            // Rock layer: 9 zone sub-quads per cell, including Cave and Space cells.
+            // Normal mode reads the full 3x3 circle-lattice window; raw mode only
+            // looks at the own tile's circles. Fragments in empty cells complete
+            // concave outline corners against cave or space.
+            uint16_t zoneStates[9];
+            for (int row = 0; row < 3; ++row) for (int col = 0; col < 3; ++col) {
+                zoneStates[row * 3 + col] = raw
+                    ? (solid ? LocalZoneState(t.circles, col, row) : uint16_t(0))
+                    : world.ZoneState(x * 3 + col, y * 3 + row);
+            }
+            bool mineral = solid && (t.type == Crystal || t.type == Iron || t.type == Gold);
+            RGBA8 mineralColor{};
+            if (mineral) mineralColor = t.type == Crystal ? 0x47d4ed_rgb : t.type == Iron ? 0xcd805e_rgb : 0xffbe4b_rgb;
+            for (int row = 0; row < 3; ++row) for (int col = 0; col < 3; ++col) {
+                uint16_t state = zoneStates[row * 3 + col];
+                if (!state) continue;
+                auto rect = TileAtlas::Rect(state);
+                XY center = origin + shift + XY{(col + .5f) * subQuad, (row + .5f) * subQuad};
+                // Smooth per-zone lighting: constant ambient plus a radial falloff
+                // from the ship's light. Per-cell random light patchwork is gone.
+                XY zoneLogic{x + (col + .5f) / 3.f, y + (row + .5f) / 3.f};
+                auto dz = zoneLogic - light;
+                float power = (ship.drilling ? 1.4f : .94f) / (1 + .13f * Dot(dz, dz));
+                auto channel = [power](float energy) {
+                    return uint8_t(std::min(255.f, 140.f + power * energy));
+                };
+                RGBA8 tint = t.type == Bedrock ? RGBA8{0x704e80_rgb}
+                            : RGBA8{channel(145), channel(109), channel(81), 255};
+                cache.surfaces.emplace_back().Fill(rect, center, texelScale, 0, tint);
+            }
+            // Mineral flecks are emitted as tiny world-anchored quads instead of
+            // atlas pixels, so they never repeat with the zone frame pattern.
+            if (mineral) {
+                float fleckSize = std::max(1.5f, scale * .030f);
+                for (int zone = 1; zone <= 9; ++zone) {
+                    if (!t.HasCircle(zone)) continue;
+                    for (int k = 0; k < 2; ++k) {
+                        uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^
+                                     uint32_t(zone) * 83492791u ^ uint32_t(k) * 2654435761u;
+                        if ((h >> 24) > 150u) continue;
+                        float angle = float(h & 0xffffu) * (6.2831853f / 65536.f);
+                        float radius = .10f + .22f * float((h >> 16) & 0xffu) / 255.f;
+                        auto logic = XY{x, y} + ZoneCenter(zone) +
+                                     XY{std::cos(angle), std::sin(angle)} * (radius / 3.f);
+                        auto screen = tiles.ToScreenPos(logic) + shift;
+                        float fade = .55f + .45f * float((h >> 8) & 3u) / 3.f;
+                        Solid(cache.minerals, screen, {fleckSize, fleckSize},
+                              xx::Premultiply(mineralColor, fade), angle);
+                    }
+                }
             }
         }
     }
@@ -262,7 +318,7 @@ void View::Draw() {
         auto& cache = chunks[id];
         Submit(q, &cave, cache.background);
         Submit(q, &rock, cache.surfaces);
-        Submit(q, &ore, cache.minerals);
+        Submit(q, white, cache.minerals);
     }
     Submit(q, white, lines);
     Submit(q, &drone, drones);

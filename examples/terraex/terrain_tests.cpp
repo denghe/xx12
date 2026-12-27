@@ -35,92 +35,126 @@ uint8_t FrameAlpha(TileAtlas const& atlas, int mask, int x, int y) {
 
 void Atlas() {
     TileAtlas atlas;
+    Check(TileAtlas::tile == 32, "zone frame size");
     Check(atlas.rock.size() == size_t(TileAtlas::width) * TileAtlas::height &&
-          atlas.ore.size() == atlas.rock.size() &&
-          atlas.cave.size() == size_t(TileAtlas::caveWidth) * TileAtlas::caveHeight, "atlas storage sizes");
+          atlas.cave.size() == atlas.rock.size(), "atlas storage sizes");
     Check(TileAtlas::Rect(511).x == (31 * TileAtlas::stride + TileAtlas::extrude) &&
           TileAtlas::Rect(511).y == (15 * TileAtlas::stride + TileAtlas::extrude) &&
           TileAtlas::Rect(511).w == TileAtlas::tile && TileAtlas::Rect(511).h == TileAtlas::tile, "frame addressing");
 
-    for (int mask = 0; mask < 512; ++mask) {
-        auto rect = TileAtlas::Rect(mask);
+    for (int state = 0; state < 512; ++state) {
+        auto rect = TileAtlas::Rect(state);
         Check(rect.x >= 1 && rect.y >= 1 && rect.x + TileAtlas::tile + 1 <= TileAtlas::width &&
-              rect.y + TileAtlas::tile + 1 <= TileAtlas::height, "frame inside atlas with extrusions");
+              rect.y + TileAtlas::tile + 1 <= TileAtlas::height, "zone frame inside atlas with extrusions");
         for (int y = -1; y <= TileAtlas::tile; ++y) for (int x = -1; x <= TileAtlas::tile; ++x) {
             if (x >= 0 && x < TileAtlas::tile && y >= 0 && y < TileAtlas::tile) continue;
             int sx = std::clamp(x, 0, TileAtlas::tile - 1), sy = std::clamp(y, 0, TileAtlas::tile - 1);
             size_t dst = size_t(rect.y + y) * TileAtlas::width + (rect.x + x);
             size_t src = size_t(rect.y + sy) * TileAtlas::width + (rect.x + sx);
-            Check(atlas.rock[dst] == atlas.rock[src] && atlas.ore[dst] == atlas.ore[src],
-                  "rock and ore extruded borders match the frame edge");
-        }
-        int area = 0;
-        for (int y = 0; y < TileAtlas::tile; ++y) for (int x = 0; x < TileAtlas::tile; ++x)
-            area += atlas.rock[size_t(rect.y + y) * TileAtlas::width + rect.x + x].a > 127;
-        if (mask == 0) Check(area == 0, "empty combination is a transparent frame");
-    }
-    for (int mask = 0; mask < 16; ++mask) {
-        auto rect = TileAtlas::CaveRect(mask);
-        Check(rect.x >= 1 && rect.y >= 1 && rect.x + TileAtlas::tile + 1 <= TileAtlas::caveWidth &&
-              rect.y + TileAtlas::tile + 1 <= TileAtlas::caveHeight, "cave frame inside atlas");
-        for (int y = -1; y <= TileAtlas::tile; ++y) for (int x = -1; x <= TileAtlas::tile; ++x) {
-            if (x >= 0 && x < TileAtlas::tile && y >= 0 && y < TileAtlas::tile) continue;
-            int sx = std::clamp(x, 0, TileAtlas::tile - 1), sy = std::clamp(y, 0, TileAtlas::tile - 1);
-            size_t dst = size_t(rect.y + y) * TileAtlas::caveWidth + (rect.x + x);
-            size_t src = size_t(rect.y + sy) * TileAtlas::caveWidth + (rect.x + sx);
-            Check(atlas.cave[dst] == atlas.cave[src], "cave extruded borders match the frame edge");
+            Check(atlas.rock[dst] == atlas.rock[src] && atlas.cave[dst] == atlas.cave[src],
+                  "rock and cave extruded borders match the zone frame edge");
         }
     }
 
-    // Every present circle's centre is solid, in every combination.
-    for (int mask = 0; mask < 512; ++mask) for (int zone = 1; zone <= 9; ++zone) {
-        if (!(mask & (1 << (zone - 1)))) continue;
-        auto c = ZoneCenter(zone);
-        int x = std::clamp(int(c.x * TileAtlas::tile), 0, TileAtlas::tile - 1);
-        int y = std::clamp(int(c.y * TileAtlas::tile), 0, TileAtlas::tile - 1);
-        Check(FrameAlpha(atlas, mask, x, y) > 200, "present circle centre is opaque");
-    }
-    auto centerPixel = [&](int zone) {
-        auto c = ZoneCenter(zone);
-        return std::pair{std::clamp(int(c.x * TileAtlas::tile), 0, TileAtlas::tile - 1),
-                         std::clamp(int(c.y * TileAtlas::tile), 0, TileAtlas::tile - 1)};
-    };
-    for (int zone : {8, 6, 5, 3, 2, 1}) {
-        auto [x, y] = centerPixel(zone);
-        Check(FrameAlpha(atlas, 511, x, y) > 200, "full frame opaque at all circle centres");
-    }
-    {
-        auto [x9, y9] = centerPixel(9);
-        Check(FrameAlpha(atlas, 255, x9, y9) < 64, "255 leaves the missing 9 corner open");
-        auto [x7, y7] = centerPixel(7);
-        auto [x4, y4] = centerPixel(4);
-        Check(FrameAlpha(atlas, 439, x7, y7) < 64 && FrameAlpha(atlas, 439, x4, y4) < 64,
-              "439 leaves the missing 7 and 4 circles open");
-        auto [x5, y5] = centerPixel(5);
-        Check(FrameAlpha(atlas, 439, x5, y5) > 200, "439 keeps the centre circle");
-    }
-    // Area 511 > 255 > 439 and adding a circle never shrinks the frame.
+    // Zone frame semantics: bit 4 is the own site; other bits are its 8 neighbours.
     std::array<int, 512> area{};
-    for (int mask = 0; mask < 512; ++mask) area[mask] = FrameArea(atlas, mask);
-    Check(area[0] == 0 && area[511] > area[255] && area[255] > area[439] &&
-          area[511] > TileAtlas::tile * TileAtlas::tile * 9 / 10, "combination areas follow the circles");
-    for (int mask = 0; mask < 512; ++mask) for (int zone = 1; zone <= 9; ++zone) {
-        if (mask & (1 << (zone - 1))) continue;
-        Check(area[mask | (1 << (zone - 1))] >= area[mask], "adding a circle never removes coverage");
-    }
-    for (int mask = 0; mask < 512; ++mask) {
-        auto rect = TileAtlas::Rect(mask);
-        int orePixels = 0;
+    for (int state = 0; state < 512; ++state) area[state] = FrameArea(atlas, state);
+    Check(area[0] == 0, "empty lattice window is a transparent frame");
+    {
+        auto rect = TileAtlas::Rect(0);
+        for (int y = 0; y < TileAtlas::tile; ++y) for (int x = 0; x < TileAtlas::tile; ++x)
+            Check(atlas.cave[size_t(rect.y + y) * TileAtlas::width + rect.x + x].a == 0,
+                  "empty cave window is a transparent frame");
+        rect = TileAtlas::Rect(511);
+        int caveArea = 0;
         for (int y = 0; y < TileAtlas::tile; ++y) for (int x = 0; x < TileAtlas::tile; ++x) {
-            auto ore = atlas.ore[size_t(rect.y + y) * TileAtlas::width + rect.x + x];
-            auto rock = atlas.rock[size_t(rect.y + y) * TileAtlas::width + rect.x + x];
-            if (ore.a) {
-                ++orePixels;
-                Check(rock.a > 127, "ore flecks stay inside the rock coverage");
-            }
+            auto const& c = atlas.cave[size_t(rect.y + y) * TileAtlas::width + rect.x + x];
+            caveArea += c.a > 127;
+            Check(c.a == 255, "full cave window is opaque");
         }
-        Check(orePixels * 2 <= area[mask], "ore layer is sparse");
+        Check(caveArea == TileAtlas::tile * TileAtlas::tile, "full cave window fills the sub-square");
     }
+    Check(area[511] == TileAtlas::tile * TileAtlas::tile, "all nine lattice sites make an opaque zone frame");
+    Check(FrameAlpha(atlas, 511, 0, 0) == 255 && FrameAlpha(atlas, 511, 31, 31) == 255, "opaque corners in the filled window");
+    {
+        constexpr int onlyCentre = 1 << 4;
+        Check(area[onlyCentre] > 720 && area[onlyCentre] < 880, "single centre site fills its inscribed disc");
+        Check(FrameAlpha(atlas, onlyCentre, 16, 16) > 200, "single centre site is opaque at the middle");
+        Check(FrameAlpha(atlas, onlyCentre, 0, 0) < 64 && FrameAlpha(atlas, onlyCentre, 31, 31) < 64,
+              "single centre site leaves the sub-square corners open");
+        for (int bit = 0; bit < 9; ++bit) {
+            if (bit == 4) continue;
+            int state = 1 << bit;
+            Check(FrameAlpha(atlas, state, 16, 16) < 64, "neighbour-only lattice window stays open at the centre");
+        }
+    }
+    Check(area[511] > area[0], "empty window has less coverage than a full window");
+    for (int state = 0; state < 512; ++state) for (int bit = 0; bit < 9; ++bit) {
+        if (state & (1 << bit)) continue;
+        Check(area[state | (1 << bit)] >= area[state], "adding a lattice site never removes coverage");
+    }
+}
+
+void NeighbourZones() {
+    TileAtlas atlas;
+    Terrain w;
+    w.Set(31, 31, Rock);
+    w.Set(32, 31, Rock); // crosses the 31/32 chunk boundary
+    w.Refresh();
+    // Middle-right zone of the left tile and middle-left zone of the right tile.
+    uint16_t sL = w.ZoneState(31 * 3 + 2, 31 * 3 + 1);
+    uint16_t sR = w.ZoneState(32 * 3 + 0, 31 * 3 + 1);
+    Check(sL == 511 && sR == 511, "adjacent full tiles give a filled 3x3 lattice window at the seam");
+    // The left column of the same tile cannot see the right neighbour.
+    Check(w.ZoneState(31 * 3 + 0, 31 * 3 + 1) == 438, "outer column misses the lattice sites outside the tile");
+    Check(LocalZoneState(AllCircles, 2, 1) == 219 && LocalZoneState(AllCircles, 1, 1) == 511,
+          "local-only zone state ignores adjacent tiles");
+    Check(w.ZoneState(0, 0) == 0, "empty lattice window has state 0");
+
+    // On the shared boundary the neighbour-aware frame shows interior rock, while
+    // the local-only frame shows the exposed outline at the same pixel.
+    auto pixel = [&](int state, int x, int y) {
+        auto rect = TileAtlas::Rect(state);
+        return atlas.rock[size_t(rect.y + y) * TileAtlas::width + rect.x + x];
+    };
+    auto seamNeighbour = pixel(511, 31, 16);
+    auto seamLocal = pixel(219, 31, 16);
+    Check(FrameAlpha(atlas, 219, 31, 16) > 200, "local-only flat side stays opaque at the sub-square edge");
+    int bodySum = seamNeighbour.r + seamNeighbour.g + seamNeighbour.b;
+    int edgeSum = seamLocal.r + seamLocal.g + seamLocal.b;
+    Check(bodySum > edgeSum + 80, "neighbour-aware seam turns the exposed outline into interior rock");
+    // Left boundary of the right tile is also interior (state 511 covers both sides).
+    Check(pixel(511, 0, 16).a == 255 && pixel(511, 31, 16).a == 255, "both sides of the seam are opaque");
+
+    // Removing a circle clears its lattice bit in windows on both sides of the seam.
+    w.Damage(32, 31, MaxHealth(Rock), 7); // site (96, 93)
+    sL = w.ZoneState(31 * 3 + 2, 31 * 3 + 1);
+    sR = w.ZoneState(32 * 3 + 0, 31 * 3 + 1);
+    Check(sL == (511 ^ (1 << 2)) && sR == (511 ^ (1 << 1)),
+          "removed seam circle clears the matching lattice bit in both windows");
+
+    // A corner lattice site only enters the windows of the touching zone.
+    Terrain c;
+    c.Set(31, 31, Rock);
+    c.Set(32, 32, Rock);
+    c.Refresh();
+    Check(c.ZoneState(31 * 3 + 2, 31 * 3 + 2) == (27 | (1 << 8)),
+          "diagonal tiles share a corner lattice site");
+    Check(c.ZoneState(31 * 3 + 1, 31 * 3 + 1) == 511, "corner site stays out of non-touching zone windows");
+    // An empty (cave) cell still draws its corner zones when solid circles from
+    // two neighbouring tiles bridge across that corner.
+    Terrain e;
+    e.Set(31, 30, Rock);
+    e.Set(30, 31, Rock);
+    e.Refresh();
+    uint16_t corner = e.ZoneState(31 * 3 + 0, 31 * 3 + 0);
+    Check(corner == 78, "empty cell corner window sees the two neighbouring tiles");
+    Check(FrameArea(atlas, corner) > 0, "empty cell corner zone carries the bridging outline fragment");
+    uint16_t ground = e.GroundZoneState(31 * 3 + 0, 31 * 3 + 0);
+    Check(ground == 78, "space cell corner window sees the two neighbouring ground tiles");
+    Check(FrameArea(atlas, ground) > 0, "space cell corner zone carries the bottom-layer bridging fragment");
+    Terrain allSpace;
+    Check(allSpace.GroundZoneState(0, 0) == 0, "all-space ground window is empty");
 }
 
 void Basics() {
@@ -454,6 +488,7 @@ void FixedStep() {
 
 int main() {
     Atlas();
+    NeighbourZones();
     Basics();
     StrikeFeedback();
     Contacts();

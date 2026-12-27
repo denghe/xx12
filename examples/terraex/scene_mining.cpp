@@ -10,8 +10,8 @@ void SceneMining::Init() {
     world.Generate();
     Home();
     if (game.earsPreview) {
-        // Fixed circle-combination showcase for screenshots: full, corner-cut,
-        // L-shaped, ring, diagonal chain and a cleared cell.
+        // Fixed circle-combination showcase for screenshots; adjacent cells now
+        // merge through the neighbour-aware zone frames.
         for (int y = 29; y <= 33; ++y) for (int x = 29; x <= 33; ++x) world.Set(x, y, Material::Cave);
         for (int y = 30; y <= 32; ++y) for (int x = 30; x <= 32; ++x) world.Set(x, y, Material::Rock);
         world.Refresh();

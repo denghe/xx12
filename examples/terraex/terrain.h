@@ -28,6 +28,41 @@ struct Terrain {
     int Refresh(); // finish one batch before the next geometric query
     uint8_t Mask(int x, int y) const;
 
+    // A 3x3 lattice site sits at the centre of one keypad zone. Sites continue
+    // across tile boundaries, so each zone's 3x3 window spans neighbouring tiles.
+    bool SitePresent(int sx, int sy) const {
+        int tx = sx / 3, col = sx % 3;
+        if (col < 0) { col += 3; --tx; }
+        int ty = sy / 3, row = sy % 3;
+        if (row < 0) { row += 3; --ty; }
+        if (!Inside(tx, ty)) return false;
+        int zone = (2 - row) * 3 + col + 1;
+        return Get(tx, ty).HasCircle(zone);
+    }
+    uint16_t ZoneState(int sx, int sy) const {
+        uint16_t state = 0;
+        int bit = 0;
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx, ++bit)
+            if (SitePresent(sx + dx, sy + dy)) state |= uint16_t(1u << bit);
+        return state;
+    }
+    // The cave/backdrop layer uses the same lattice, but a site is present when
+    // its tile is any non-Space material (asteroid ground).
+    bool GroundPresent(int sx, int sy) const {
+        int tx = sx / 3, col = sx % 3;
+        if (col < 0) { col += 3; --tx; }
+        int ty = sy / 3, row = sy % 3;
+        if (row < 0) { row += 3; --ty; }
+        return Inside(tx, ty) && Get(tx, ty).type != Material::Space;
+    }
+    uint16_t GroundZoneState(int sx, int sy) const {
+        uint16_t state = 0;
+        int bit = 0;
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx, ++bit)
+            if (GroundPresent(sx + dx, sy + dy)) state |= uint16_t(1u << bit);
+        return state;
+    }
+
     // Each remaining circle is its own collision body. A circle visits a candidate once.
     template<class F> void Contacts(xx::XY center, float radius, F&& visit) const {
         int x0 = std::max(0, int(std::floor(center.x - radius)) - 1);
