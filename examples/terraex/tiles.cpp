@@ -48,16 +48,16 @@ uint8_t ClampByte(int v) { return uint8_t(std::clamp(v, 0, 255)); }
 // Flat bodies: zone frames are reused at different lattice offsets, so any
 // per-frame noise/flecks would turn into visible 1/3-cell patchwork.
 xx::RGBA8 RockColor(int depth) {
-    if (depth <= 1) return 0x0c111a_rgb;
-    if (depth <= 3) return 0xa8b8c4_rgb;
-    if (depth <= 5) return 0x768692_rgb;
-    return 0x4c5c6e_rgb;
+    if (depth <= 1) return 0x05080d_rgb;
+    if (depth <= 7) return 0xcfd9df_rgb;
+    if (depth <= 14) return 0x6d7a87_rgb;
+    return 0x1e242d_rgb;
 }
 
 xx::RGBA8 CaveColor(int depth) {
-    if (depth <= 2) return 0x2b2c31_rgb;
-    if (depth <= 6) return 0x171a20_rgb;
-    return 0x0e1219_rgb;
+    if (depth <= 2) return 0x20222a_rgb;
+    if (depth <= 6) return 0x11141a_rgb;
+    return 0x06080c_rgb;
 }
 
 void ComputeDepth(float const* coverage, std::array<uint8_t, EXT * EXT>& depth) {

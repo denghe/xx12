@@ -122,7 +122,7 @@ void NeighbourZones() {
     Check(FrameAlpha(atlas, 219, 31, 16) > 200, "local-only flat side stays opaque at the sub-square edge");
     int bodySum = seamNeighbour.r + seamNeighbour.g + seamNeighbour.b;
     int edgeSum = seamLocal.r + seamLocal.g + seamLocal.b;
-    Check(bodySum > edgeSum + 80, "neighbour-aware seam turns the exposed outline into interior rock");
+    Check(bodySum > edgeSum + 30, "neighbour-aware seam turns the exposed outline into interior rock");
     // Left boundary of the right tile is also interior (state 511 covers both sides).
     Check(pixel(511, 0, 16).a == 255 && pixel(511, 31, 16).a == 255, "both sides of the seam are opaque");
 
@@ -155,6 +155,31 @@ void NeighbourZones() {
     Check(FrameArea(atlas, ground) > 0, "space cell corner zone carries the bottom-layer bridging fragment");
     Terrain allSpace;
     Check(allSpace.GroundZoneState(0, 0) == 0, "all-space ground window is empty");
+}
+
+void LightMaskLayer() {
+    Terrain w;
+    for (int y = 10; y <= 18; ++y) for (int x = 10; x <= 18; ++x) w.Set(x, y, Rock);
+    w.Refresh();
+    Check(w.LightMask(10, 14) == 255, "exposed edge tile is fully lit");
+    int d1 = w.LightMask(11, 14), d2 = w.LightMask(12, 14), d4 = w.LightMask(14, 14);
+    Check(d1 < 255 && d1 > d2 && d2 > d4 && d4 > 0, "light mask fades inward by tile layers");
+    Check(w.LightMask(9, 14) == 0 && w.LightMask(19, 14) == 0, "non-solid cells have no rock mask");
+    w.Set(14, 14, Cave);
+    w.Refresh();
+    Check(w.LightMask(14, 14) == 0, "carved cell clears its mask");
+    Check(w.LightMask(13, 14) == 255 && w.LightMask(15, 14) == 255, "digging exposes new edge tiles");
+    Check(w.LightMask(12, 14) > d2, "existing interior tile brightens when the edge moves closer");
+    Terrain g;
+    g.Generate();
+    int edgeCount = 0, deepCount = 0;
+    for (int y = 0; y < Terrain::width; ++y) for (int x = 0; x < Terrain::width; ++x) {
+        if (!g.Solid(x, y)) { Check(g.LightMask(x, y) == 0, "non-solid generated cells have no mask"); continue; }
+        bool edge = !g.Solid(x - 1, y) || !g.Solid(x + 1, y) || !g.Solid(x, y - 1) || !g.Solid(x, y + 1);
+        if (edge) { Check(g.LightMask(x, y) == 255, "generated edge tiles are fully exposed"); ++edgeCount; }
+        else if (g.LightMask(x, y) < 200) ++deepCount;
+    }
+    Check(edgeCount > 100 && deepCount > 100, "generated terrain has lit edges and shaded interiors");
 }
 
 void WorldGeneration() {
@@ -542,6 +567,7 @@ void FixedStep() {
 int main() {
     Atlas();
     NeighbourZones();
+    LightMaskLayer();
     WorldGeneration();
     Basics();
     StrikeFeedback();

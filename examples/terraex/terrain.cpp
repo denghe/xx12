@@ -208,6 +208,7 @@ void Terrain::Generate() {
         chunks[Id(x, y)].cells[Index(x, y)] = tile;
     }
     for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x) RefreshCell(x, y);
+    UpdateLightMask();
 }
 
 void Terrain::RefreshCell(int x, int y) {
@@ -267,6 +268,45 @@ int Terrain::Damage(int x, int y, int amount, int zone) {
     return DamageBroke;
 }
 
+void Terrain::UpdateLightMask() {
+    size_t total = size_t(width) * width;
+    lightMask.assign(total, 0);
+    // Two-pass 8-neighbour chamfer distance (orthogonal 10, diagonal 14) from
+    // every non-solid tile: 10 = exposed edge layer, larger = deeper inward.
+    constexpr uint16_t Inf = 30000;
+    std::vector<uint16_t> dist(total, Inf);
+    for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x)
+        if (!chunks[Id(x, y)].cells[Index(x, y)].Solid()) dist[y * width + x] = 0;
+    auto relax = [&](int x, int y, int nx, int ny, uint16_t cost) {
+        if (!Inside(nx, ny)) return;
+        uint16_t v = uint16_t(dist[ny * width + nx] + cost);
+        uint16_t& d = dist[y * width + x];
+        if (v < d) d = v;
+    };
+    for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x) {
+        relax(x, y, x - 1, y, 10); relax(x, y, x, y - 1, 10);
+        relax(x, y, x - 1, y - 1, 14); relax(x, y, x + 1, y - 1, 14);
+    }
+    for (int y = width - 1; y >= 0; --y) for (int x = width - 1; x >= 0; --x) {
+        relax(x, y, x + 1, y, 10); relax(x, y, x, y + 1, 10);
+        relax(x, y, x + 1, y + 1, 14); relax(x, y, x - 1, y + 1, 14);
+    }
+    // Each tile inward lowers exposure by a fixed ratio down to a dark floor.
+    // Quantise depth to 1/16 tile for a small lookup table (no per-tile pow).
+    constexpr float decay = .70f, floor = .045f;
+    std::array<uint8_t, 257> ramp{};
+    for (int k = 0; k <= 256; ++k) {
+        float exposure = floor + (1.f - floor) * std::pow(decay, k / 16.f);
+        ramp[k] = uint8_t(std::clamp(exposure, 0.f, 1.f) * 255.f + .5f);
+    }
+    for (size_t i = 0; i < total; ++i) {
+        if (!dist[i]) continue;
+        float depth = std::max(0.f, (float(dist[i]) - 10.f) / 10.f);
+        int key = std::min(256, int(depth * 16.f + .5f));
+        lightMask[i] = ramp[key];
+    }
+}
+
 int Terrain::Refresh() {
     int changed = int(pending.size());
     for (auto [x, y] : pending) {
@@ -276,6 +316,7 @@ int Terrain::Refresh() {
         ++chunk.revision;
     }
     pending.clear();
+    if (changed) UpdateLightMask();
     return changed;
 }
 

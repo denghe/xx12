@@ -28,6 +28,31 @@ struct Terrain {
     int Refresh(); // finish one batch before the next geometric query
     uint8_t Mask(int x, int y) const;
 
+    // Tile-granularity light mask: exposed rock edge = 255, fading inward
+    // toward a near-black floor as BFS depth from non-solid neighbours grows.
+    std::vector<uint8_t> lightMask;
+    uint8_t LightMask(int x, int y) const {
+        return !lightMask.empty() && Inside(x, y) ? lightMask[size_t(y) * width + x] : 0;
+    }
+    // Bilinear sample at a logical cell coordinate (tile centres at +0.5), so
+    // the tile-granularity mask shades smoothly across zone sub-quads. Non-solid
+    // sample neighbours fall back to `fallback` (the shaded tile's own exposure)
+    // so a wall-side zone is not pulled down by the empty cave tile next door.
+    float LightMaskSample(float px, float py, float fallback = 0.f) const {
+        if (lightMask.empty()) return 0.f;
+        float fx = px - .5f, fy = py - .5f;
+        int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
+        float tx = fx - x0, ty = fy - y0;
+        auto at = [&](int x, int y) {
+            if (!Inside(x, y)) return fallback;
+            auto const& tile = chunks[Id(x, y)].cells[Index(x, y)];
+            return tile.Solid() ? float(lightMask[size_t(y) * width + x]) : fallback;
+        };
+        float a = at(x0, y0) * (1.f - tx) + at(x0 + 1, y0) * tx;
+        float b = at(x0, y0 + 1) * (1.f - tx) + at(x0 + 1, y0 + 1) * tx;
+        return (a * (1.f - ty) + b * ty) / 255.f;
+    }
+
     // A 3x3 lattice site sits at the centre of one keypad zone. Sites continue
     // across tile boundaries, so each zone's 3x3 window spans neighbouring tiles.
     bool SitePresent(int sx, int sy) const {
@@ -96,6 +121,7 @@ struct Terrain {
 
 private:
     std::vector<xx::XYi> pending;
+    void UpdateLightMask();
     void RefreshCell(int x, int y);
     void Mark(int x, int y);
 };

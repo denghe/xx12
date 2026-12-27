@@ -94,15 +94,15 @@ xx::Texture Starfield() {
     for (int y = 0; y < w; ++y) for (int x = 0; x < w; ++x) {
         float cloud = std::sin((x + y) * k * 2 + std::cos(k * y * 3)) * .22f + .5f
                     + std::sin(k * (x - 2 * y)) * .16f + std::cos(k * (x + 4 * y)) * .08f;
-        pixels[y * w + x] = {uint8_t(58 + 75 * cloud), uint8_t(24 + 34 * cloud), uint8_t(43 - 18 * cloud), 255};
+        pixels[y * w + x] = {uint8_t(34 + 52 * cloud), uint8_t(15 + 22 * cloud), uint8_t(28 - 12 * cloud), 255};
     }
     for (int i = 0; i < 1900; ++i) {
         int x = random() % w, y = random() % w;
         auto dot = [&](int a, int b) -> RGBA8& { return pixels[((y + b) & 511) * w + ((x + a) & 511)]; };
         if (i < 115) {
-            dot(0, 0) = i % 3 ? 0x95ceff_rgb : 0xffd39b_rgb;
-            dot(0, -1) = dot(0, 1) = dot(-1, 0) = dot(1, 0) = 0x92596a_rgb;
-        } else dot(0, 0) = i % 4 ? 0x80414e_rgb : 0x9a6282_rgb;
+            dot(0, 0) = i % 3 ? 0x79a8d8_rgb : 0xd9b07e_rgb;
+            dot(0, -1) = dot(0, 1) = dot(-1, 0) = dot(1, 0) = 0x6b3d49_rgb;
+        } else dot(0, 0) = i % 4 ? 0x5c2c37_rgb : 0x724358_rgb;
     }
     return Image(pixels.data(), w, w);
 }
@@ -170,7 +170,12 @@ void View::EnsureOverview(Terrain const& world, bool raw) {
             da = oa;
         };
         over(caveLookup[gs]);
-        over(rockLookup[rs]);
+        auto rockPixel = rockLookup[rs];
+        float shade = .32f + .68f * (world.LightMask(sx / 3, sy / 3) / 255.f);
+        rockPixel.r = uint8_t(rockPixel.r * shade);
+        rockPixel.g = uint8_t(rockPixel.g * shade);
+        rockPixel.b = uint8_t(rockPixel.b * shade);
+        over(rockPixel);
         overviewPixels[sy * OS + sx] = da > 0
             ? xx::RGBA8{uint8_t(dr + .5), uint8_t(dg + .5), uint8_t(db + .5), uint8_t(da * 255.0 + .5)}
             : xx::RGBA8{};
@@ -245,6 +250,7 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
             auto& t = chunk.cells[Terrain::Index(x, y)];
             XY p{x + .5f, y + .5f};
             bool solid = t.Solid();
+            float tileExposure = world.LightMask(x, y) / 255.f; // per-tile light mask
             auto origin = tiles.ToScreenPos({x, y});
             auto d = p - light;
             auto shift = shaking ? (ship.ShakeOffset({x, y}) * scale + .5f).Floor() : XY{};
@@ -293,21 +299,25 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
                 if (!state) continue;
                 auto rect = TileAtlas::Rect(state);
                 XY center = origin + shift + XY{(col + .5f) * subQuad, (row + .5f) * subQuad};
-                // Smooth per-zone lighting: constant ambient plus a radial falloff
-                // from the ship's light. Per-cell random light patchwork is gone.
+                // Tile light mask provides edge exposure that fades inward; local
+                // warm ship lamp adds on top so near-ship interiors still pick up
+                // light. Smooth additive glows in PrepareShip fill the pool.
                 XY zoneLogic{x + (col + .5f) / 3.f, y + (row + .5f) / 3.f};
+                float exposure = world.LightMaskSample(zoneLogic.x, zoneLogic.y, tileExposure);
                 auto dz = zoneLogic - light;
-                float power = (ship.drilling ? 1.4f : .94f) / (1 + .13f * Dot(dz, dz));
-                auto channel = [power](float energy) {
-                    return uint8_t(std::min(255.f, 140.f + power * energy));
+                float power = (ship.drilling ? 1.35f : .86f) / (1 + .24f * Dot(dz, dz));
+                auto channel = [exposure, power](float edge, float warm) {
+                    return uint8_t(std::min(255.f, 12.f + exposure * edge + power * warm));
                 };
                 RGBA8 tint = t.type == Bedrock ? RGBA8{0x704e80_rgb}
-                            : RGBA8{channel(145), channel(109), channel(81), 255};
+                            : RGBA8{channel(132, 196), channel(122, 162), channel(110, 120), 255};
                 cache.surfaces.emplace_back().Fill(rect, center, texelScale, 0, tint);
             }
             // Mineral flecks are emitted as tiny world-anchored quads instead of
             // atlas pixels, so they never repeat with the zone frame pattern.
             if (mineral) {
+                float fleckLight = std::clamp(tileExposure * .85f +
+                    (ship.drilling ? 1.35f : .86f) / (1 + .24f * Dot(d, d)) * .65f, .22f, 1.f);
                 float fleckSize = std::max(1.5f, scale * .028f);
                 uint32_t typeSalt = t.type == Crystal ? 0x111u : t.type == Iron ? 0x222u : 0x333u;
                 for (int zone = 1; zone <= 9; ++zone) {
@@ -323,7 +333,7 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
                         auto logic = XY{x, y} + zc +
                                      XY{std::cos(angle), std::sin(angle)} * (radius / 3.f);
                         auto screen = tiles.ToScreenPos(logic) + shift;
-                        float fade = .55f + .45f * float((h2 >> 8) & 3u) / 3.f;
+                        float fade = (.55f + .45f * float((h2 >> 8) & 3u) / 3.f) * fleckLight;
                         float sz = fleckSize * (.75f + .5f * float(h2 & 0xffu) / 255.f);
                         Solid(cache.minerals, screen, {sz, sz}, xx::Premultiply(mineralColor, fade), 0.f);
                     }
@@ -352,8 +362,11 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, xx::Camera const& came
     int frame = ship.ticks / (ship.drilling ? 2 : 9) % 4;
     miner.Fill({0, uint16_t(frame * 16), 28, 16}, center + dir * (.14f * s), s * .096f, pose.heading);
     auto tip = center + dir * (1.45f * s), nozzle = center - dir * (1.22f * s);
-    lights.push_back({tip, s * (ship.drilling ? 1.65f : .66f), {255, 102, 31, 125}, 1.4f});
-    lights.push_back({nozzle, s * 1.35f, {38, 142, 255, 148}, 1.6f});
+    // Broad warm lamp pool: lights the tunnel walls smoothly around the ship.
+    auto lamp = center + dir * (.55f * s);
+    lights.push_back({lamp, s * 7.5f, {255, 190, 125, 58}, 1.0f});
+    lights.push_back({tip, s * (ship.drilling ? 1.9f : .85f), {255, 105, 34, 140}, 1.5f});
+    lights.push_back({nozzle, s * 1.35f, {38, 142, 255, 150}, 1.6f});
     float jet = s * ((ship.thrusting ? 1.08f : .32f) + .055f * std::sin(phase * 5));
     auto flame = [&](float from, float to, float width, RGBA8 color) {
         Solid(motes, nozzle - dir * (jet * (from + to) * .5f), {jet * (to - from), s * width}, color, pose.heading);
@@ -378,14 +391,23 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, xx::Camera const& came
 void View::Prepare(Terrain const& world, Ship const& ship, Ship::Pose pose, xx::Camera const& camera,
                    bool grid, bool raw, Overlay overlay) {
     lights.clear(); motes.clear(); drones.clear();
-    PrepareTerrain(world, ship, camera, pose.position + pose.Forward(), grid, raw, overlay);
+    PrepareTerrain(world, ship, camera, pose.position + pose.Forward() * .75f, grid, raw, overlay);
     // Survey drones hover along the sheltered spur of the landing tunnel.
     constexpr XY route[]{{13, 9.82}, {14.2, 11.1}, {15.9, 12.6}};
     for (int i = 0; i < 3; ++i) {
         float phase = ship.ticks * .019f + i * 2;
         auto p = camera.ToScreenPos(XY{Terrain::landing} + route[i].AddY(.085f * std::sin(phase)));
         drones.emplace_back().Fill(drone.Rect(), p, camera.scale * .107f, .17f * std::cos(phase));
-        lights.push_back({p, .48f * camera.scale, {255, 25, 26, 100}, 1.3f + .3f * std::sin(phase)});
+        lights.push_back({p, .55f * camera.scale, {255, 30, 28, 120}, 1.35f + .3f * std::sin(phase)});
+        lights.push_back({p, 1.9f * camera.scale, {255, 36, 28, 34}, .8f});
+    }
+    // Distant atmosphere beacons: an ember glow in the upper chamber and a cool
+    // lamp near the corridor bend, like the colored pools in the reference shot.
+    {
+        auto ember = camera.ToScreenPos(XY{Terrain::landing} + XY{18.5f, 4.2f});
+        lights.push_back({ember, 4.6f * camera.scale, {255, 110, 40, 52}, 1.0f});
+        auto cool = camera.ToScreenPos(XY{Terrain::landing} + XY{10.6f, 6.9f});
+        lights.push_back({cool, 3.0f * camera.scale, {64, 150, 255, 34}, .85f});
     }
     PrepareShip(ship, pose, camera);
 }
