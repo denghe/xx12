@@ -95,9 +95,6 @@ bool InsideBody(float wx, float wy) {
 }
 
 Material CellMaterial(int x, int y) {
-    float dx = float(x - 128), dy = float(y - 128);
-    float r = std::sqrt(dx * dx + dy * dy);
-    if (r < 9) return Bedrock;
     // Mineral seams; solid rock is carved into cave channels per lattice site.
     float u = x + 4 * std::sin(y * .17f), v = y + 3 * std::cos(x * .13f);
     float vein = std::sin(u * .74f + v * .42f) + std::cos(v * .83f - u * .29f);
@@ -106,14 +103,28 @@ Material CellMaterial(int x, int y) {
     return Rock;
 }
 
-// Fissure/cave carving is evaluated at the 1/3-cell lattice sites too, so the
-// internal cave channels are rounded at zone granularity instead of forming
-// whole-cell staircases.
+// Sparse hairline stone cracks evaluated at the 1/3-cell lattice sites: only
+// a few long meandering fissures cross the asteroid instead of a dense
+// channel network, so most of the interior stays solid rock. Thresholds are
+// scaled by the local field gradient (perpendicular half-width in cells), and
+// kept above the lattice half-diagonal (~0.236 cell), so every crack stays
+// continuous through the 1/3-cell sampling instead of breaking into segments.
 bool InsideFissure(float wx, float wy) {
-    float u = wx + 5.f * std::sin(wy * .13f + .4f), v = wy + 4.f * std::cos(wx * .11f + .8f);
-    float a = std::sin(u * .17f) + std::cos(v * .21f);
-    float width = .125f + .055f * std::sin(wx * .23f + wy * .19f + 1.7f);
-    return std::abs(a) < width;
+    float u = wx + 7.f * std::sin(wy * .061f + .9f) + 2.f * std::sin(wy * .17f + 2.1f);
+    float v = wy + 6.f * std::sin(wx * .053f + .4f) + 1.8f * std::sin(wx * .15f + 1.7f);
+    float uy = 7.f * .061f * std::cos(wy * .061f + .9f) + 2.f * .17f * std::cos(wy * .17f + 2.1f);
+    float vx = 6.f * .053f * std::cos(wx * .053f + .4f) + 1.8f * .15f * std::cos(wx * .15f + 1.7f);
+    float argA = u * .068f + .8f * std::sin(v * .047f);
+    float ca = .8f * .047f * std::cos(v * .047f);
+    float ax = .068f + ca * vx;
+    float ay = .068f * uy + ca;
+    float argB = v * .058f + .7f * std::sin(u * .043f + 1.3f);
+    float cb = .7f * .043f * std::cos(u * .043f + 1.3f);
+    float bx = .058f * vx + cb;
+    float by = .058f + cb * uy;
+    float halfWidth = .34f + .05f * std::sin(wx * .13f + wy * .11f + .9f);
+    return std::abs(std::sin(argA)) < halfWidth * std::sqrt(ax * ax + ay * ay) ||
+           std::abs(std::sin(argB)) < halfWidth * std::sqrt(bx * bx + by * by);
 }
 
 float SegmentDist2(float px, float py, float ax, float ay, float bx, float by) {
@@ -195,10 +206,7 @@ void Terrain::Generate() {
             Material m = InsideAnnex(x + .5f, y + .5f) ? Rock : CellMaterial(x, y);
             if (m == Cave) m = Rock; // fissures are site-based, never a cell material
             tile.ground = body;
-            if (m == Bedrock) {
-                tile.type = Bedrock;
-                tile.circles = body; // the core is never fissured or carved
-            } else if (!solid) {
+            if (!solid) {
                 tile.type = Cave;
             } else {
                 tile.type = m;
@@ -246,7 +254,6 @@ int Terrain::Damage(int x, int y, int amount, int zone) {
     if (!Solid(x, y) || amount <= 0 || zone < 1 || zone > 9) return 0;
     auto& chunk = chunks[Id(x, y)];
     auto& tile = chunk.cells[Index(x, y)];
-    if (tile.type == Bedrock) return 0;
     uint16_t bit = CircleBit(zone);
     if (!(tile.circles & bit)) return 0;
     int health = int(MaxHealth(tile.type)) - tile.damage[zone - 1];
@@ -269,41 +276,60 @@ int Terrain::Damage(int x, int y, int amount, int zone) {
 }
 
 void Terrain::UpdateLightMask() {
-    size_t total = size_t(width) * width;
-    lightMask.assign(total, 0);
-    // Two-pass 8-neighbour chamfer distance (orthogonal 10, diagonal 14) from
-    // every non-solid tile: 10 = exposed edge layer, larger = deeper inward.
+    // Lighting runs at the 1/3-cell zone lattice using actual circle occupancy,
+    // so thin cracks through partially filled tiles light both sides equally.
+    constexpr int N = maskSide;
+    size_t total = size_t(N) * N;
+    std::vector<uint8_t> present(total, 0);
+    for (int ty = 0; ty < width; ++ty) for (int tx = 0; tx < width; ++tx) {
+        auto const& tile = chunks[Id(tx, ty)].cells[Index(tx, ty)];
+        if (!tile.circles) continue;
+        for (int row = 0; row < 3; ++row) for (int col = 0; col < 3; ++col) {
+            int zone = (2 - row) * 3 + col + 1;
+            if (tile.HasCircle(zone)) present[size_t(ty * 3 + row) * N + (tx * 3 + col)] = 1;
+        }
+    }
+    // Two-pass 8-neighbour chamfer distance (orthogonal 10, diagonal 14) on
+    // both sides: rock -> nearest empty site, and empty -> nearest rock site.
     constexpr uint16_t Inf = 30000;
-    std::vector<uint16_t> dist(total, Inf);
-    for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x)
-        if (!chunks[Id(x, y)].cells[Index(x, y)].Solid()) dist[y * width + x] = 0;
-    auto relax = [&](int x, int y, int nx, int ny, uint16_t cost) {
-        if (!Inside(nx, ny)) return;
-        uint16_t v = uint16_t(dist[ny * width + nx] + cost);
-        uint16_t& d = dist[y * width + x];
-        if (v < d) d = v;
+    auto chamfer = [&](std::vector<uint16_t>& d, bool rockSources) {
+        d.assign(total, Inf);
+        for (size_t i = 0; i < total; ++i)
+            if ((present[i] != 0) == rockSources) d[i] = 0;
+        auto relax = [&](int x, int y, int nx, int ny, uint16_t cost) {
+            if (unsigned(nx) >= unsigned(N) || unsigned(ny) >= unsigned(N)) return;
+            uint16_t v = uint16_t(d[size_t(ny) * N + nx] + cost);
+            uint16_t& cur = d[size_t(y) * N + x];
+            if (v < cur) cur = v;
+        };
+        for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+            relax(x, y, x - 1, y, 10); relax(x, y, x, y - 1, 10);
+            relax(x, y, x - 1, y - 1, 14); relax(x, y, x + 1, y - 1, 14);
+        }
+        for (int y = N - 1; y >= 0; --y) for (int x = N - 1; x >= 0; --x) {
+            relax(x, y, x + 1, y, 10); relax(x, y, x, y + 1, 10);
+            relax(x, y, x + 1, y + 1, 14); relax(x, y, x - 1, y + 1, 14);
+        }
     };
-    for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x) {
-        relax(x, y, x - 1, y, 10); relax(x, y, x, y - 1, 10);
-        relax(x, y, x - 1, y - 1, 14); relax(x, y, x + 1, y - 1, 14);
-    }
-    for (int y = width - 1; y >= 0; --y) for (int x = width - 1; x >= 0; --x) {
-        relax(x, y, x + 1, y, 10); relax(x, y, x, y + 1, 10);
-        relax(x, y, x + 1, y + 1, 14); relax(x, y, x - 1, y + 1, 14);
-    }
-    // Each tile inward lowers exposure by a fixed ratio down to a dark floor.
-    // Quantise depth to 1/16 tile for a small lookup table (no per-tile pow).
-    constexpr float decay = .70f, floor = .045f;
-    std::array<uint8_t, 257> ramp{};
-    for (int k = 0; k <= 256; ++k) {
-        float exposure = floor + (1.f - floor) * std::pow(decay, k / 16.f);
-        ramp[k] = uint8_t(std::clamp(exposure, 0.f, 1.f) * 255.f + .5f);
-    }
+    std::vector<uint16_t> toEmpty, toRock;
+    chamfer(toEmpty, false);
+    chamfer(toRock, true);
+    // Linear falloff measured from the actual rock boundary. One lattice step
+    // is 1/3 cell; a site centre sits half a lattice step from the boundary.
+    constexpr float falloffCells = 7.f;
+    lightMask.assign(total, 255);
     for (size_t i = 0; i < total; ++i) {
-        if (!dist[i]) continue;
-        float depth = std::max(0.f, (float(dist[i]) - 10.f) / 10.f);
-        int key = std::min(256, int(depth * 16.f + .5f));
-        lightMask[i] = ramp[key];
+        float exposure = 1.f;
+        if (present[i]) {
+            if (toEmpty[i] < Inf) {
+                float depthCells = ((float(toEmpty[i]) - 10.f) / 10.f + .5f) / 3.f;
+                exposure = 1.f - depthCells / falloffCells;
+            }
+        } else if (toRock[i] < Inf) {
+            float outCells = ((float(toRock[i]) - 10.f) / 10.f + .5f) / 3.f;
+            exposure = 1.f + outCells / falloffCells;
+        }
+        lightMask[i] = int16_t(std::lround(exposure * 255.f));
     }
 }
 

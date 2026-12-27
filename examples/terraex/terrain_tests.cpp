@@ -161,14 +161,14 @@ void LightMaskLayer() {
     Terrain w;
     for (int y = 10; y <= 18; ++y) for (int x = 10; x <= 18; ++x) w.Set(x, y, Rock);
     w.Refresh();
-    Check(w.LightMask(10, 14) == 255, "exposed edge tile is fully lit");
-    int d1 = w.LightMask(11, 14), d2 = w.LightMask(12, 14), d4 = w.LightMask(14, 14);
-    Check(d1 < 255 && d1 > d2 && d2 > d4 && d4 > 0, "light mask fades inward by tile layers");
+    int d0 = w.LightMask(10, 14), d1 = w.LightMask(11, 14), d2 = w.LightMask(12, 14), d4 = w.LightMask(14, 14);
+    Check(d0 == 237 && d1 == 200 && d2 == 164 && d4 == 91,
+          "tile-centre light mask falls linearly over 7 tiles from the rock boundary");
     Check(w.LightMask(9, 14) == 0 && w.LightMask(19, 14) == 0, "non-solid cells have no rock mask");
     w.Set(14, 14, Cave);
     w.Refresh();
     Check(w.LightMask(14, 14) == 0, "carved cell clears its mask");
-    Check(w.LightMask(13, 14) == 255 && w.LightMask(15, 14) == 255, "digging exposes new edge tiles");
+    Check(w.LightMask(13, 14) > 0 && w.LightMask(13, 14) > d4, "digging exposes new edge tiles");
     Check(w.LightMask(12, 14) > d2, "existing interior tile brightens when the edge moves closer");
     Terrain g;
     g.Generate();
@@ -176,16 +176,27 @@ void LightMaskLayer() {
     for (int y = 0; y < Terrain::width; ++y) for (int x = 0; x < Terrain::width; ++x) {
         if (!g.Solid(x, y)) { Check(g.LightMask(x, y) == 0, "non-solid generated cells have no mask"); continue; }
         bool edge = !g.Solid(x - 1, y) || !g.Solid(x + 1, y) || !g.Solid(x, y - 1) || !g.Solid(x, y + 1);
-        if (edge) { Check(g.LightMask(x, y) == 255, "generated edge tiles are fully exposed"); ++edgeCount; }
+        if (edge) { Check(g.LightMask(x, y) >= 230, "generated edge tiles stay near full exposure"); ++edgeCount; }
         else if (g.LightMask(x, y) < 200) ++deepCount;
     }
     Check(edgeCount > 100 && deepCount > 100, "generated terrain has lit edges and shaded interiors");
+    Terrain thick;
+    for (int y = 80; y <= 159; ++y) for (int x = 80; x <= 159; ++x) thick.Set(x, y, Rock);
+    thick.Refresh();
+    Check(thick.LightMask(120, 120) == 0, "thick rock interior reaches zero exposure (pure black)");
+    Check(thick.LightMaskSample(80.f, 120.5f) > .995f, "rock boundary samples as full brightness");
+    Check(thick.LightMaskSample(79.5f, 120.5f) > .995f,
+          "cave-side zone fragments near the wall also sample full brightness");
+    Check(std::abs(thick.LightMaskSample(86.f, 120.5f) - 1.f / 7.f) < .02f,
+          "light is linear one tile before the dark boundary");
+    Check(thick.LightMaskSample(87.f, 120.5f) <= .005f,
+          "light is pure black exactly 7 tiles from the rock boundary");
 }
 
 void WorldGeneration() {
     Terrain w;
     w.Generate();
-    Check(w.Get(128, 128).type == Bedrock, "main meteorite core is bedrock");
+    Check(w.Get(128, 128).ground != 0, "main meteorite core belongs to the asteroid body");
     int partialGround = 0, partialCircles = 0, solidCount = 0, spaceCount = 0, cornerSolid = 0;
     uint16_t sampleGround = 0;
     int sx = -1, sy = -1;
@@ -286,7 +297,7 @@ void Basics() {
         Check(t.Get(q.x, q.y).mask == 0, "neighbour masks refresh after the cell is cleared");
     }
 
-    // Material health, partial damage on different circles, resets and bedrock.
+    // Material health, partial damage on different circles, and resets.
     Terrain m;
     m.Set(31, 31, Gold);
     m.Refresh();
@@ -302,14 +313,9 @@ void Basics() {
     m.Refresh();
     Check(gold.circles == AllCircles && gold.damage[0] == 0 && gold.damage[1] == 0 && gold.Health(1) == 7,
           "Set restores the nine circles and clears damage");
-    m.Set(31, 31, Bedrock);
-    m.Refresh();
-    for (int zone = 1; zone <= 9; ++zone)
-        Check(m.Damage(31, 31, 255, zone) == 0 && gold.circles == AllCircles && gold.Health(zone) == 255,
-              "bedrock cannot be damaged");
     Check(m.Damage(31, 31, 1, 0) == 0 && m.Damage(31, 31, 1, 10) == 0, "invalid zones are rejected");
 
-    // Shift-brush clears whole cells; bedrock and empty cells are untouched.
+    // Shift-brush clears whole cells.
     Terrain d;
     Ship s;
     for (int x = 20; x <= 45; ++x) d.Set(x, 64, Gold);
@@ -319,13 +325,6 @@ void Basics() {
     Check(s.minerals == minerals + 26 && s.mined == 26, "continuous single-cell brush counts each cell once");
     for (int x = 20; x <= 45; ++x) Check(d.Get(x, 64).type == Cave && d.Get(x, 64).circles == 0,
                                          "continuous single-cell brush clears every cell");
-    Terrain b;
-    b.Set(5, 5, Bedrock);
-    b.Refresh();
-    Ship bs;
-    bs.Dig(b, {5, 5}, {5, 5}, 2);
-    Check(b.Get(5, 5).type == Bedrock && b.Get(5, 5).circles == AllCircles && bs.mined == 0,
-          "brush cannot remove bedrock");
     Terrain r;
     for (int y = 8; y <= 12; ++y) for (int x = 8; x <= 12; ++x) r.Set(x, y, Rock);
     r.Refresh();
@@ -494,10 +493,6 @@ void StationaryDrill() {
     for (int i = 0; i < 3 * Ship::hitInterval; ++i) s.Tick(w, {0, 0, true});
     Check(t.Solid() && t.circles == (initial & uint16_t(~touched)) && s.mined == minedAfter,
           "stationary drill cannot reach the receded circles");
-    w.Set(p.x, p.y, Bedrock);
-    w.Refresh();
-    for (int i = 0; i < 60; ++i) s.Tick(w, {0, 0, true});
-    Check(t.type == Bedrock && t.Health(5) == 255 && s.mined == minedAfter, "drill cannot break bedrock");
 }
 
 void Mining() {

@@ -170,12 +170,16 @@ void View::EnsureOverview(Terrain const& world, bool raw) {
             da = oa;
         };
         over(caveLookup[gs]);
-        auto rockPixel = rockLookup[rs];
-        float shade = .32f + .68f * (world.LightMask(sx / 3, sy / 3) / 255.f);
-        rockPixel.r = uint8_t(rockPixel.r * shade);
-        rockPixel.g = uint8_t(rockPixel.g * shade);
-        rockPixel.b = uint8_t(rockPixel.b * shade);
-        over(rockPixel);
+        if (rockLookup[rs].a) {
+            // Apply the same ambient edge-mask tint as the detailed zone pass so
+            // crossing the zoom threshold does not jump in brightness.
+            auto rockPixel = rockLookup[rs];
+            float exposure = world.LightMaskSite(sx, sy);
+            rockPixel.r = uint8_t(rockPixel.r * (exposure * 132.f) / 255.f + .5f);
+            rockPixel.g = uint8_t(rockPixel.g * (exposure * 122.f) / 255.f + .5f);
+            rockPixel.b = uint8_t(rockPixel.b * (exposure * 110.f) / 255.f + .5f);
+            over(rockPixel);
+        }
         overviewPixels[sy * OS + sx] = da > 0
             ? xx::RGBA8{uint8_t(dr + .5), uint8_t(dg + .5), uint8_t(db + .5), uint8_t(da * 255.0 + .5)}
             : xx::RGBA8{};
@@ -217,10 +221,18 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
     }
     lodMode = false;
     if (changed && grid) {
+        // Per-tile rectangle borders: cyan every tile, amber every 8 tiles,
+        // bright orange on 32-tile chunk borders so cell counts are easy to read.
+        auto borderColor = [S](int v) {
+            if (v % S == 0) return 0xff9f4ee6_rgba;
+            if (v % 8 == 0) return 0xffc05ad0_rgba;
+            return 0x86e3ff96_rgba;
+        };
+        auto borderWidth = [S](int v) { return v % S == 0 || v % 8 == 0 ? 2.f : 1.f; };
         for (int x = x0; x <= x1; ++x) Solid(lines, {tiles.ToScreenPos({x, 0}).x, window.y * .5f},
-            {x % S ? 1 : 2, window.y}, x % S ? 0x73b6d036_rgba : 0xffb154aa_rgba);
+            {borderWidth(x), window.y}, borderColor(x));
         for (int y = y0; y <= y1; ++y) Solid(lines, {window.x * .5f, tiles.ToScreenPos({0, y}).y},
-            {window.x, y % S ? 1 : 2}, y % S ? 0x73b6d036_rgba : 0xffb154aa_rgba);
+            {window.x, borderWidth(y)}, borderColor(y));
     }
     // At rest, an edit only rebuilds visible chunks touched by the change or its neighbours.
     for (int id : visible) {
@@ -303,14 +315,13 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
                 // warm ship lamp adds on top so near-ship interiors still pick up
                 // light. Smooth additive glows in PrepareShip fill the pool.
                 XY zoneLogic{x + (col + .5f) / 3.f, y + (row + .5f) / 3.f};
-                float exposure = world.LightMaskSample(zoneLogic.x, zoneLogic.y, tileExposure);
+                float exposure = world.LightMaskSample(zoneLogic.x, zoneLogic.y);
                 auto dz = zoneLogic - light;
                 float power = (ship.drilling ? 1.35f : .86f) / (1 + .24f * Dot(dz, dz));
                 auto channel = [exposure, power](float edge, float warm) {
-                    return uint8_t(std::min(255.f, 12.f + exposure * edge + power * warm));
+                    return uint8_t(std::min(255.f, exposure * edge + power * warm));
                 };
-                RGBA8 tint = t.type == Bedrock ? RGBA8{0x704e80_rgb}
-                            : RGBA8{channel(132, 196), channel(122, 162), channel(110, 120), 255};
+                RGBA8 tint{channel(132, 196), channel(122, 162), channel(110, 120), 255};
                 cache.surfaces.emplace_back().Fill(rect, center, texelScale, 0, tint);
             }
             // Mineral flecks are emitted as tiny world-anchored quads instead of
@@ -428,10 +439,10 @@ void View::Draw() {
             Submit(q, &rock, cache.surfaces);
             Submit(q, white, cache.minerals);
         }
-        Submit(q, white, lines);
     }
     Submit(q, &drone, drones);
     for (auto& light : lights) q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity);
+    if (!lodMode) Submit(q, white, lines); // grid overlay stays readable above glows
     Submit(q, white, motes);
     *q.Alloc(&craft, 1) = miner;
     if (frame.overlay != Overlay::Off) {

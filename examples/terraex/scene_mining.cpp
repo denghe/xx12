@@ -241,12 +241,12 @@ void SceneMining::UpdateLabels(xx::XYi cell) {
                      statusPos + xx::XY{14, 20} * unit, 17 * unit, 0xfad492_rgb, {0, .5f});
         statusSize = {status.size.x + 28 * unit, 40 * unit};
     }
-    constexpr char const* names[]{"真空", "洞穴", "岩石", "铁矿", "金矿", "晶体", "基岩"};
+    constexpr char const* names[]{"真空", "洞穴", "岩石", "铁矿", "金矿", "晶体"};
     Tile t = Terrain::Inside(cell.x, cell.y) ? world.Get(cell.x, cell.y) : Tile{};
     std::string text = brush ? std::format("笔刷  +/-    半径 {}", radius) : names[int(t.type)];
     if (game.overlay != Overlay::Off && !brush && t.Solid())
         text += std::format("    {} 圆", std::popcount(unsigned(t.circles)));
-    if (game.grid && !brush && t.Solid() && t.type != Material::Bedrock) {
+    if (game.grid && !brush && t.Solid()) {
         auto p = TileGrid(camera).ToLogicPos(game.mousePos) - xx::XY{cell};
         int zone = HitZone(t, p);
         if (zone) text += std::format("    区 {}", zone);

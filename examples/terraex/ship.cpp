@@ -78,7 +78,6 @@ void Ship::Emit(xx::XY p, xx::XY velocity, Particle::Kind kind) {
 void Ship::Hit(Terrain& world, int x, int y, xx::XY point, int damage, int zone) {
     auto& tile = world.Get(x, y);
     auto material = tile.type;
-    if (material == Material::Bedrock) return;
     int result = world.Damage(x, y, damage, zone);
     if (feedback == Feedback::Dust || feedback == Feedback::Both) {
         for (int i = 0; i < 5; ++i) {
@@ -112,7 +111,6 @@ void Ship::Strike(Terrain& world, xx::XY point) {
 
 void Ship::ClearTile(Terrain& world, int x, int y) {
     auto material = world.Get(x, y).type;
-    if (material == Material::Bedrock) return;
     auto ground = world.Get(x, y).ground;
     world.Set(x, y, Material::Cave);
     world.Get(x, y).ground = ground; // keep the site-granular asteroid edge

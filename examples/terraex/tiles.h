@@ -10,9 +10,9 @@ namespace terraex {
 
 // Coordinates are in cells, +Y down. Bits name solid neighbours, never exposed faces.
 enum Neighbour : uint8_t { Up = 1, Right = 2, Down = 4, Left = 8 };
-enum class Material : uint8_t { Space, Cave, Rock, Iron, Gold, Crystal, Bedrock };
+enum class Material : uint8_t { Space, Cave, Rock, Iron, Gold, Crystal };
 constexpr uint8_t MaxHealth(Material m) {
-    constexpr uint8_t hp[]{0, 0, 4, 7, 9, 12, 255};
+    constexpr uint8_t hp[]{0, 0, 4, 7, 9, 12};
     return hp[int(m)];
 }
 

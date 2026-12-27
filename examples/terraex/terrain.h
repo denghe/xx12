@@ -28,29 +28,39 @@ struct Terrain {
     int Refresh(); // finish one batch before the next geometric query
     uint8_t Mask(int x, int y) const;
 
-    // Tile-granularity light mask: exposed rock edge = 255, fading inward
-    // toward a near-black floor as BFS depth from non-solid neighbours grows.
-    std::vector<uint8_t> lightMask;
+    // Lattice-resolution light mask stored as signed exposure*255 at every
+    // 1/3-cell zone site (N = width*3 per axis). Using actual circle occupancy
+    // makes thin cracks light both sides symmetrically even when a tile retains
+    // some circles. LightMask(x,y) samples the tile centre for tile-level uses.
+    std::vector<int16_t> lightMask;
+    static constexpr int maskSide = width * 3;
     uint8_t LightMask(int x, int y) const {
-        return !lightMask.empty() && Inside(x, y) ? lightMask[size_t(y) * width + x] : 0;
+        if (lightMask.empty() || !Inside(x, y)) return 0;
+        if (!chunks[Id(x, y)].cells[Index(x, y)].Solid()) return 0;
+        size_t idx = size_t(y * 3 + 1) * maskSide + (x * 3 + 1);
+        return uint8_t(std::clamp(int(lightMask[idx]), 0, 255));
     }
-    // Bilinear sample at a logical cell coordinate (tile centres at +0.5), so
-    // the tile-granularity mask shades smoothly across zone sub-quads. Non-solid
-    // sample neighbours fall back to `fallback` (the shaded tile's own exposure)
-    // so a wall-side zone is not pulled down by the empty cave tile next door.
-    float LightMaskSample(float px, float py, float fallback = 0.f) const {
+    float LightMaskSite(int sx, int sy) const {
+        if (lightMask.empty() || unsigned(sx) >= unsigned(maskSide) || unsigned(sy) >= unsigned(maskSide)) return 0.f;
+        return std::clamp(float(lightMask[size_t(sy) * maskSide + sx]) / 255.f, 0.f, 1.f);
+    }
+    // Bilinear sample at a logical cell coordinate; zone sites sit at
+    // x = (sx + .5) / 3. The signed field continues into empty sites (exposure
+    // > 1, clamped after sampling), giving full brightness at the rock
+    // boundary and a linear 7-cell falloff to pure black.
+    float LightMaskSample(float px, float py) const {
         if (lightMask.empty()) return 0.f;
-        float fx = px - .5f, fy = py - .5f;
+        float fx = px * 3.f - .5f, fy = py * 3.f - .5f;
         int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
         float tx = fx - x0, ty = fy - y0;
         auto at = [&](int x, int y) {
-            if (!Inside(x, y)) return fallback;
-            auto const& tile = chunks[Id(x, y)].cells[Index(x, y)];
-            return tile.Solid() ? float(lightMask[size_t(y) * width + x]) : fallback;
+            x = std::clamp(x, 0, maskSide - 1);
+            y = std::clamp(y, 0, maskSide - 1);
+            return float(lightMask[size_t(y) * maskSide + x]);
         };
         float a = at(x0, y0) * (1.f - tx) + at(x0 + 1, y0) * tx;
         float b = at(x0, y0 + 1) * (1.f - tx) + at(x0 + 1, y0 + 1) * tx;
-        return (a * (1.f - ty) + b * ty) / 255.f;
+        return std::clamp((a * (1.f - ty) + b * ty) / 255.f, 0.f, 1.f);
     }
 
     // A 3x3 lattice site sits at the centre of one keypad zone. Sites continue

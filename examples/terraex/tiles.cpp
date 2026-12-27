@@ -55,9 +55,9 @@ xx::RGBA8 RockColor(int depth) {
 }
 
 xx::RGBA8 CaveColor(int depth) {
-    if (depth <= 2) return 0x20222a_rgb;
-    if (depth <= 6) return 0x11141a_rgb;
-    return 0x06080c_rgb;
+    if (depth <= 2) return 0x14161d_rgb;
+    if (depth <= 6) return 0x080a0f_rgb;
+    return 0x000000_rgb;
 }
 
 void ComputeDepth(float const* coverage, std::array<uint8_t, EXT * EXT>& depth) {
