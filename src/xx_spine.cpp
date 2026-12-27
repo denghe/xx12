@@ -4,6 +4,23 @@
 
 namespace xx {
 
+	void SpineToFrames(std::span<Frame> frames, SpinePlayer& player, spine::Animation& clip,
+		float fps, Shared<Texture> const& atlas, UVRect tile, XY offset) {
+		assert(fps > 0 && atlas && tile.w && tile.h);
+		assert(tile.x + tile.w * frames.size() <= atlas->size.x && tile.y + tile.h <= atlas->size.y);
+		auto& skeleton = player.skeleton;
+		for (size_t i = 0; i < frames.size(); ++i) {
+			int x = tile.x + int(i) * tile.w;
+			player.SetPosition(XY{ x + tile.w * .5f, tile.y + tile.h * .5f } + offset);
+			skeleton.setToSetupPose();
+			clip.apply(skeleton, 0, float(i) / fps, false, nullptr, 1, spine::MixBlend_Replace, spine::MixDirection_In);
+			skeleton.updateWorldTransform();
+			player.Draw();
+			frames[i] = Frame(atlas, x, tile.y, tile.w, tile.h);
+			frames[i].spineEventIndex = -1;
+		}
+	}
+
 	// Frame.spineEventIndex indexes outEventDatas.
 	void SpineToFrames(
 		List<Frame>& outFrames

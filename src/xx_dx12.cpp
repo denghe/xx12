@@ -201,9 +201,12 @@ namespace {
         ComPtr<ID3D12DescriptorHeap> rtv, dsv;
         ComPtr<ID3D12RootSignature> computeRoot;
         ComPtr<ID3D12CommandSignature> dispatchSignature;
+        ComPtr<ID3D12CommandSignature> drawSignature;
         ComPtr<IDXGISwapChain1> swapChain;
         ComPtr<IDXGISwapChain3> swapChain3;
-        DX12Texture output[frameCount], scene, target, depth;
+        DX12Texture output[frameCount], scene, target;
+        // Most recently used first. Multipass scenes alternate between several target sizes.
+        std::array<DX12Texture, 4> depthTargets;
         DX12Pipeline compositor, mipmap;
         D3D12_SAMPLER_DESC compositorSampler{};
         std::array<TextureBinding, textureCount> textures;
@@ -219,6 +222,7 @@ namespace {
         HWND hwnd{};
         int backBufferWidth{}, backBufferHeight{};
         bool hdrActive{}, hdrAvailable{}, vsync{}, tearingSupported{}, outputDirty{};
+        float maxFrameRate{};
         double frameInterval{};
         double startupDelay{};
         bool startupPaced{};
@@ -580,7 +584,7 @@ namespace {
         if (!dx->targetDirty && dx->target.resource->state == D3D12_RESOURCE_STATE_RENDER_TARGET) return;
         auto rtv = TargetView(dx->target);
         auto dsv = dx->dsv->GetCPUDescriptorHandleForHeapStart();
-        if (dx->graphics.depth) UseResource(*dx->depth.resource, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        if (dx->graphics.depth) UseResource(*dx->depthTargets.front().resource, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         list->OMSetRenderTargets(1, &rtv, FALSE, dx->graphics.depth ? &dsv : nullptr);
         list->RSSetViewports(1, &dx->viewport);
         auto& d = dx->target.resource->desc;
@@ -696,6 +700,27 @@ void DX12Buffer::Read(void* data, UINT bytes, UINT offset) const {
     Commands()->CopyBufferRegion(read.Get(), 0, src, offset, bytes);
     DX12WaitIdle();
     ReadRows(read.Get(), data, bytes, bytes, bytes, 1);
+}
+
+void DX12BufferReadback::Copy(DX12Buffer const& source, UINT bytes, UINT offset) {
+    CheckBuffer(source, bytes, offset);
+    if (pending) XX_THROW("DX12 buffer readback already pending");
+    if (size != bytes) {
+        buffer = Allocate(BufferDesc(bytes), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+        size = bytes;
+    }
+    auto src = UseResource(*source.resource, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    Commands()->CopyBufferRegion(buffer.Get(), 0, src, offset, bytes);
+    dx->slot->keep.emplace_back(buffer.Get());
+    pending = dx->serial;
+}
+
+bool DX12BufferReadback::TryRead(void* dst, UINT bytes) {
+    if (!pending || Completed() < pending) return false;
+    if (!dst || size != bytes) XX_THROW("Invalid DX12 readback destination");
+    ReadRows(buffer.Get(), dst, bytes, bytes, bytes, 1);
+    pending = 0;
+    return true;
 }
 
 void DX12Buffer::CopyFrom(DX12Buffer const& src, UINT bytes, UINT dstOffset, UINT srcOffset) {
@@ -832,13 +857,25 @@ bool DX12DepthTestSupported() {
 
 bool DX12DepthTestBegin(float clearDepth) {
     if (!DX12DepthTestSupported() || !dx->target) return false;
-    auto target = dx->target.GetDesc(), depth = dx->depth.GetDesc();
+    auto const& target = dx->target.resource->desc;
+    auto& depths = dx->depthTargets;
+    auto match = std::find_if(depths.begin(), depths.end(), [&](DX12Texture const& texture) {
+        if (!texture) return false;
+        auto const& d = texture.resource->desc;
+        return d.Width == target.Width && d.Height == target.Height && d.Format == dx->graphics.depthFormat
+            && d.SampleDesc.Count == target.SampleDesc.Count;
+    });
     auto dsv = dx->dsv->GetCPUDescriptorHandleForHeapStart();
-    if (depth.Width != target.Width || depth.Height != target.Height || depth.SampleDesc.Count != target.SampleDesc.Count) {
-        dx->depth.Init(UINT(target.Width), target.Height, dx->graphics.depthFormat, false, target.SampleDesc.Count);
-        dx->device->CreateDepthStencilView(dx->depth.resource->object.Get(), nullptr, dsv);
+    if (match != depths.begin()) {
+        if (match == depths.end()) {
+            // UseResource keeps evicted allocations alive until their submissions retire.
+            match = depths.end() - 1;
+            match->Init(UINT(target.Width), target.Height, dx->graphics.depthFormat, false, target.SampleDesc.Count);
+        }
+        std::rotate(depths.begin(), match, match + 1);
+        dx->device->CreateDepthStencilView(depths.front().resource->object.Get(), nullptr, dsv);
     }
-    UseResource(*dx->depth.resource, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    UseResource(*depths.front().resource, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     Commands()->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, std::clamp(clearDepth, 0.f, 1.f), 0, 0, nullptr);
     DX12SetDepth(true, true);
     return true;
@@ -1216,6 +1253,24 @@ void DX12Pipeline::SetIndexBuffer(DX12Buffer const& buffer, DXGI_FORMAT format) 
     if (format != DXGI_FORMAT_R16_UINT && format != DXGI_FORMAT_R32_UINT) XX_THROW("Invalid index format");
     impl->indices = { {}, buffer, format == DXGI_FORMAT_R16_UINT ? 2u : 4u };
 }
+void DX12Pipeline::DrawIndirect(DX12Buffer const& arguments, UINT maxCommandCount, UINT offset) {
+    if (!arguments || !maxCommandCount || offset % 4 ||
+        UINT64(offset) + UINT64(maxCommandCount) * sizeof(D3D12_DRAW_ARGUMENTS) > arguments.resource->desc.Width)
+        XX_THROW("Invalid DX12 draw arguments");
+    impl->Prepare(false);
+    if (!dx->drawSignature) {
+        D3D12_INDIRECT_ARGUMENT_DESC argument{};
+        argument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+        D3D12_COMMAND_SIGNATURE_DESC desc{};
+        desc.ByteStride = sizeof(D3D12_DRAW_ARGUMENTS);
+        desc.NumArgumentDescs = 1;
+        desc.pArgumentDescs = &argument;
+        CheckDX(dx->device->CreateCommandSignature(&desc, nullptr, IID_PPV_ARGS(&dx->drawSignature)),
+                "CreateDrawCommandSignature");
+    }
+    auto object = UseResource(*arguments.resource, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+    Commands()->ExecuteIndirect(dx->drawSignature.Get(), maxCommandCount, object, offset, nullptr, 0);
+}
 void DX12Pipeline::SetBuffer(UINT slot, DX12Buffer const& buffer) {
     impl->buffers.at(slot) = buffer;
     impl->bufferSlices.at(slot) = {};
@@ -1366,7 +1421,8 @@ namespace {
         DX12WaitIdle();
         DX12UnbindShaderResources();
         for (auto& slot : dx->slots) slot.keep.clear();
-        dx->target = dx->scene = dx->depth = {};
+        dx->target = dx->scene = {};
+        dx->depthTargets = {};
         for (auto& output : dx->output) output = {};
     }
 
@@ -1535,8 +1591,10 @@ bool DX12Init(void* hwnd, int width, int height, DX12OutputConfig const& config)
     dx->offscreen = config.offscreen;
     dx->clearColor = config.clearColor;
     dx->paperWhiteNits = std::clamp(config.paperWhiteNits, 80.f, 1000.f);
-    if (std::isfinite(config.maxFrameRate) && config.maxFrameRate > 0.f)
-        dx->frameInterval = 1.0 / std::clamp<double>(config.maxFrameRate, 1.0, 1000.0);
+    if (std::isfinite(config.maxFrameRate) && config.maxFrameRate > 0.f) {
+        dx->maxFrameRate = float(std::clamp<double>(config.maxFrameRate, 1.0, 1000.0));
+        dx->frameInterval = 1.0 / dx->maxFrameRate;
+    }
     if (std::isfinite(config.startupDelayMs) && config.startupDelayMs > 0.f)
         dx->startupDelay = std::clamp<double>(config.startupDelayMs, 0.0, 2000.0) / 1000.0;
 
@@ -1708,10 +1766,18 @@ void DX12RefreshOutput() {
 DX12OutputInfo DX12GetOutputInfo() {
     if (!dx) return {};
     return { dx->requestedMode, dx->format, dx->colorSpace, dx->hdrActive, dx->hdrAvailable,
-        dx->vsync, dx->tearingSupported, dx->paperWhiteNits, dx->outputStatus };
+        dx->vsync, dx->tearingSupported, dx->maxFrameRate, dx->paperWhiteNits, dx->outputStatus };
 }
 
 void DX12SetVSync(bool enabled) { dx->vsync = enabled; }
+
+void DX12SetMaxFrameRate(float maxFrameRate) {
+    if (!dx) return;
+    dx->maxFrameRate = std::isfinite(maxFrameRate) && maxFrameRate > 0.f
+        ? float(std::clamp<double>(maxFrameRate, 1.0, 1000.0)) : 0.f;
+    dx->frameInterval = dx->maxFrameRate > 0.f ? 1.0 / dx->maxFrameRate : 0.0;
+    dx->nextFrame = {};
+}
 void DX12SetPaperWhite(float nits) { dx->paperWhiteNits = std::clamp(nits, 80.f, 1000.f); }
 
 

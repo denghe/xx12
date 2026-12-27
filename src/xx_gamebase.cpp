@@ -19,15 +19,19 @@ namespace xx {
         double sampleStart{};
         int32_t frames{}, value{ -1 };
         bool hdr{}, vsync{};
+        float frameLimit{ -1.f };
 
         void SetValue(int32_t value_) {
             auto info = DXGetOutputInfo();
-            if (value_ >= 0 && value == value_ && hdr == info.hdrActive && vsync == info.vsync) return;
+            if (value_ >= 0 && value == value_ && hdr == info.hdrActive && vsync == info.vsync
+                && frameLimit == info.maxFrameRate) return;
             value = value_;
             hdr = info.hdrActive;
             vsync = info.vsync;
-            text.SetText(std::format("FPS: {}  HDR: {}  VSYNC: {}",
-                value < 0 ? "--" : std::to_string(value), hdr ? "ON" : "OFF", vsync ? "ON" : "OFF"));
+            frameLimit = info.maxFrameRate;
+            auto limit = frameLimit > 0.f ? std::format("{}", int(std::lround(frameLimit))) : "OFF";
+            text.SetText(std::format("FPS: {}  HDR: {}  VSYNC: {}  LIMIT: {}",
+                value < 0 ? "--" : std::to_string(value), hdr ? "ON" : "OFF", vsync ? "ON" : "OFF", limit));
             text.SyncDraw();
             background.Fill({ 0, 0, 1, 1 }, { 8, 8 }, text.size + XY{ 16, 8 }, 0, { 0, 0, 0, 192 });
         }
@@ -1343,6 +1347,14 @@ namespace xx {
 				wnd->PollEvents();
 				ApplyPendingWindowResize();
 				if (!wnd->Minimized()) Loop(false);
+				else if (running && !wnd->ShouldClose()) {
+					// No Present to pace the loop. Wake immediately for restore/close.
+#ifdef _WIN32
+					MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+#else
+					SleepSecs(.016);
+#endif
+				}
 			}
 			if (SUCCEEDED(DXGetDevice()->GetDeviceRemovedReason())) OnExit();
 		} catch (...) {

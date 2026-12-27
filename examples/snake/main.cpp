@@ -15,6 +15,7 @@ static int RunApp(int argc, char** argv) {
             auto fps = std::strtol(argv[++i], &end, 10);
             if (end == argv[i] || *end || fps < 0 || fps > 1000) return 1;
             game.maxFps = int(fps);
+            game.frameLimit = game.maxFps > 0;
         } else if (arg == "--resume-capture") {
             game.resumeCapture = true;
         } else if (arg == "--capture" && i + 1 < argc) {

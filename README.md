@@ -45,7 +45,7 @@ All third-party dependencies are vendored and statically integrated—no externa
 | **Input** | Keyboard / mouse + **XInput / DirectInput** gamepads (embedded zstd-compressed `gamecontrollerdb`) |
 | **Physics / Animation / Jobs** | **Box2D**, **Spine 3.8** (`spine-runtimes-cpp-38`), **enkiTS** task scheduler |
 | **Storage & Compression** | **LMDB**, **zstd** (compression & decompression) |
-| **Capture & Debugging** | **F9** captures the DX12 backbuffer (SDR sRGB PNG, HDR lossless JXR or PQ PNG, clipboard `CF_DIB`). **Ctrl+Shift+Tab** opens the in-game console. |
+| **Capture & Debugging** | **F8** captures the DX12 backbuffer (SDR sRGB PNG, HDR lossless JXR or PQ PNG, clipboard `CF_DIB`). **Ctrl+Shift+Tab** opens the in-game console. |
 | **Build Speed** | CMake + Ninja + **Unity Build** + **PCH reuse** + automatic `sccache`/`ccache` detection |
 
 ### 4. Low-Level Flexibility
@@ -186,14 +186,14 @@ Run `build\examples\hello\hello.exe`:
 | `--bmtext-bench` | Stress test drawing every baked glyph × 100 via `ui` `xx::Label` batching |
 
 ### Default Shortcuts
-- **`F8`** shows or hides render FPS in the top-left corner (refreshed every 0.25 seconds).
-- **`F9`** saves the DX12 backbuffer beside the executable (`.jxr` in HDR, `.png` in SDR) and copies an SDR image to the clipboard.
+- **`F8`** saves the DX12 backbuffer beside the executable (`.jxr` in HDR, `.png` in SDR) and copies an SDR image to the clipboard.
+- **`F9`** shows or hides render FPS in the top-left corner (refreshed every 0.25 seconds).
 - **`F10`** toggles VSync.
 - **`F11`** switches the game between HDR and SDR. The game uses SDR when HDR is unavailable. The Windows display setting stays unchanged.
 - **`Ctrl+Shift+Tab`**: Toggle the in-game console.
 - **`Esc`**: Return to the main menu / exit from the main menu.
 
-Set `GameBase::defaultFPSKey`, `defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it. `GameBase::captureCopyToClipboard` (default `true`) controls whether the `F9` screenshot is also copied to the clipboard; set it to `false` to save files only.
+Set `GameBase::defaultFPSKey`, `defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it. `GameBase::captureCopyToClipboard` (default `true`) controls whether the `F8` screenshot is also copied to the clipboard; set it to `false` to save files only.
 
 ---
 

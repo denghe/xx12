@@ -45,7 +45,7 @@
 | **输入** | 键盘 / 鼠标 + **XInput / DirectInput** 手柄（内置 zstd 压缩的 `gamecontrollerdb`） |
 | **物理 / 动画 / 并发** | **Box2D**、**Spine 3.8**（`spine-runtimes-cpp-38`）、**enkiTS** 任务调度器 |
 | **存储与压缩** | **LMDB**、**zstd**（压缩/解压缩） |
-| **截图与调试** | **F9** 直读 DX12 后缓冲区截图（SDR sRGB PNG、HDR 无损 JXR 或 PQ PNG、剪贴板 `CF_DIB`）。**Ctrl+Shift+Tab** 打开内建控制台。 |
+| **截图与调试** | **F8** 直读 DX12 后缓冲区截图（SDR sRGB PNG、HDR 无损 JXR 或 PQ PNG、剪贴板 `CF_DIB`）。**Ctrl+Shift+Tab** 打开内建控制台。 |
 | **构建速度** | CMake + Ninja + **Unity Build** + **PCH 复用** + 自动启用 `sccache`/`ccache` |
 
 ### 4. 足够的底层灵活度
@@ -507,14 +507,14 @@ Preset 的输出目录分别是 `cmake-build-debug` 和 `cmake-build-release`。
 | `--bmtext-bench` | 系统字体全部已烘焙字形 × 100 遍的 `Label` 合批压测 |
 
 ### 常用默认快捷键
-- **`F8`** 显示 / 隐藏左上角的渲染 FPS（每 0.25 秒刷新一次）。
-- **`F9`** 截图并保存到 EXE 同目录（HDR 存 `.jxr`，SDR 存 `.png`），同时将 SDR 图像复制到剪贴板。
+- **`F8`** 截图并保存到 EXE 同目录（HDR 存 `.jxr`，SDR 存 `.png`），同时将 SDR 图像复制到剪贴板。
+- **`F9`** 显示 / 隐藏左上角的渲染 FPS（每 0.25 秒刷新一次）。
 - **`F10`** 开关垂直同步（VSync）。
 - **`F11`** 切换游戏的 HDR 和 SDR 输出。HDR 不可用时使用 SDR，Windows 显示设置保持不变。
 - **`Ctrl+Shift+Tab`**：显示 / 隐藏内建控制台。
 - **`Esc`**：返回主菜单 / 在主菜单退出。
 
-可通过 `GameBase::defaultFPSKey`、`defaultCaptureKey`、`defaultVSyncKey` 和 `defaultHDRKey` 修改对应快捷键，设为 `0` 可单独禁用。`GameBase::captureCopyToClipboard`（默认 `true`）控制 `F9` 截图是否同时复制到剪贴板；设为 `false` 时只保存文件，不修改剪贴板。
+可通过 `GameBase::defaultFPSKey`、`defaultCaptureKey`、`defaultVSyncKey` 和 `defaultHDRKey` 修改对应快捷键，设为 `0` 可单独禁用。`GameBase::captureCopyToClipboard`（默认 `true`）控制 `F8` 截图是否同时复制到剪贴板；设为 `false` 时只保存文件，不修改剪贴板。
 
 ---
 

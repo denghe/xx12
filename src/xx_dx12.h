@@ -60,6 +60,7 @@ namespace xx {
         bool hdrAvailable{};
         bool vsync{};
         bool tearingSupported{};
+        float maxFrameRate{};       // Active runtime pacing cap in FPS; 0 means uncapped.
         float paperWhiteNits{ 203.f };
         std::string status;
     };
@@ -74,6 +75,9 @@ namespace xx {
     bool DX12SetOutputMode(DX12OutputMode mode);
     DX12OutputInfo DX12GetOutputInfo();
     void DX12SetVSync(bool enabled);
+    // Change the optional CPU pacing cap at runtime.  Zero (or a non-positive
+    // / non-finite value) disables pacing; positive values are clamped to 1..1000 FPS.
+    void DX12SetMaxFrameRate(float maxFrameRate);
     void DX12SetPaperWhite(float nits);
     enum class BlendFactor : uint8_t {
         Zero,
@@ -234,6 +238,21 @@ namespace xx {
         void CopyFrom(DX12Buffer const& src, UINT bytes, UINT dstOffset = 0, UINT srcOffset = 0);
     };
 
+    // One render-thread readback per object. Copy records the snapshot here in the
+    // command stream; TryRead consumes it once the normal submission fence retires.
+    struct DX12BufferReadback {
+        DX12BufferReadback() = default;
+        DX12BufferReadback(DX12BufferReadback const&) = delete;
+        DX12BufferReadback& operator=(DX12BufferReadback const&) = delete;
+        void Copy(DX12Buffer const& source, UINT bytes, UINT srcOffset = 0);
+        bool TryRead(void* dst, UINT bytes);
+        void Discard() { pending = 0; }
+    private:
+        Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+        UINT size{};
+        UINT64 pending{};
+    };
+
     struct DX12Bytecode {
         void const* data{};
         size_t size{};
@@ -295,6 +314,8 @@ namespace xx {
         void SetConstants(UINT slot, void const* data, UINT byteSize, bool setVertex = true, bool setPixel = true);
         void Bind(D3D_PRIMITIVE_TOPOLOGY topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         void Draw(UINT vertexCount, UINT instanceCount = 1, UINT firstVertex = 0);
+        // Execute consecutive D3D12_DRAW_ARGUMENTS at a DWORD-aligned byte offset.
+        void DrawIndirect(DX12Buffer const& arguments, UINT maxCommandCount = 1, UINT offset = 0);
         void DrawIndexed(UINT indexCount, UINT instanceCount = 1, UINT startIndex = 0);
         void Reset();
     private:
@@ -349,6 +370,7 @@ namespace xx {
     inline bool DXSetOutputMode(DXOutputMode mode) { return DX12SetOutputMode(mode); }
     inline DXOutputInfo DXGetOutputInfo() { return DX12GetOutputInfo(); }
     inline void DXSetVSync(bool enabled) { DX12SetVSync(enabled); }
+    inline void DXSetMaxFrameRate(float maxFrameRate) { DX12SetMaxFrameRate(maxFrameRate); }
     inline void DXSetPaperWhite(float nits) { DX12SetPaperWhite(nits); }
     inline void DXCompose() { DX12Compose(); }
     inline auto DXGetOutputTexture() { return DX12GetOutputTexture(); }

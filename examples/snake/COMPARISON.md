@@ -31,6 +31,7 @@
 | 暂停亮度 | `python build/snake-prism-qa/shots.py panels`、`python build/snake-prism-qa/check.py panels` | 确认框在 10%、100%、1000% 下保持一致；普通暂停面板的棋盘区域按亮度变化。 |
 | 蜕皮时序 | `python build/snake-prism-qa/shots.py sweep`、`python build/snake-prism-qa/check.py sweep` | 0～800 ms 固定时刻序列已生成；800 ms 终点不再混入 840 ms 的后续状态。 |
 | 空白检查 | `git diff --check -- examples/snake` | 通过。 |
+| 帧率控制热键 | `python build/snake-fkey-check/check.py`（隐藏桌面注入 F7/F9/F10） | 默认 `VSYNC: OFF`、`LIMIT: OFF`（FPS 约 6000+）；F10 开启后 `LIMIT: 120`、FPS 120；F7 切换 `VSYNC: ON/OFF`；F10 再按恢复 `LIMIT: OFF`；`--max-fps 60` 显示 `LIMIT: 60`、FPS 60。 |
 
 ## 未验证
 
@@ -59,3 +60,4 @@
 | 草地测试夹具 | 原版光照固定场景默认采用 800% 草地尺寸，第一关流程采用 20%；QA 已分开设置。 | 直接比较旧截图会产生大面积草地差异，不能代表正式程序差异。 |
 | 植被动画实现 | 烘焙帧可复现 Spine 动画，但与原版运行时骨骼在任意时间点的浮点插值可能存在细微差异。 | 草地整体布局、覆盖、根部排序和动画节奏已验证，细节像素可能变化。 |
 | 窗口/设备行为 | 窗口 DPI、HDR、手柄型号和音频设备恢复尚未完成全矩阵验证。 | 这些平台差异不影响已通过的 CPU 规则和存档测试。 |
+| 帧率控制热键 | 移植版默认关闭 VSync、不限帧；F7 开关 VSync，F10 开关限帧（默认 120 FPS）。原版无这些热键且默认帧率策略不同。 | 仅影响移植版运行时的帧率与垂直同步控制。 |

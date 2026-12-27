@@ -14,6 +14,12 @@ namespace xx {
 		float floatValue{};
 	};
 
+	// Bake an event-free clip into one row of the currently bound atlas.
+	// Sample i at i / fps, leaving the player on the last pose. Offset is the
+	// skeleton origin relative to the tile center; keep source pages alive until flush.
+	void SpineToFrames(std::span<Frame> frames, SpinePlayer& player, spine::Animation& clip,
+		float fps, Shared<Texture> const& atlas, UVRect firstTile, XY offset);
+
 	// Frame.spineEventIndex indexes outEventDatas; currently only .skel files are supported.
 	void SpineToFrames(
 		List<Frame>& outFrames
