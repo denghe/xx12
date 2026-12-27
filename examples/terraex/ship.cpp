@@ -3,113 +3,229 @@
 
 namespace terraex {
 namespace {
-constexpr float dt = 1.f/SimulationClock::hz;
+constexpr float dt = 1.f / SimulationClock::hz;
+constexpr float tau = std::numbers::pi_v<float> * 2;
+auto const rigs = [] {
+    constexpr std::array<Circle, 4> hull{{
+        {{-.56f, 0}, .64f}, {{.25f, 0}, .55f},
+        {{.92f, 0}, .46f}, {{1.38f, 0}, .30f}
+    }};
+    std::array<Ship::Rig, Ship::angles> result{};
+    for (int i = 0; i < Ship::angles; ++i) {
+        float a = tau * i / Ship::angles;
+        xx::XY d{std::cos(a), std::sin(a)};
+        auto& rig = result[i];
+        rig.forward = d;
+        for (size_t j = 0; j < hull.size(); ++j) {
+            auto c = hull[j];
+            rig.hull[j] = {d * c.center.x, c.radius};
+        }
+    }
+    return result;
+}();
 }
 
-void Ship::Spawn() {
-    pose = previous = {xx::XY{Terrain::landing}+xx::XY{5.585f,11.43f},2.24f};
+Ship::Rig const& Ship::Pose::Circles() const {
+    int i = int(std::round(heading * (angles / tau))) % angles;
+    return rigs[i < 0 ? i + angles : i];
+}
+
+void Ship::SetFeedback(Feedback mode) {
+    feedback = mode;
+    shakes.clear();
+    std::erase_if(particles, [](auto& p) { return p.kind == Particle::Dust; });
+}
+
+xx::XY Ship::ShakeOffset(xx::XYi cell) const {
+    constexpr xx::XY offsets[]{{-1, 0}, {1, -1}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 0}, {0, 0}};
+    static_assert(std::size(offsets) == hitInterval);
+    for (auto& s : shakes) if (s.cell == cell) return offsets[ticks - s.start] * .027f;
+    return {};
+}
+
+void Ship::Spawn(Terrain const& world) {
+    // Start at the landing slope and settle against the circle lattice so the
+    // first simulation step does not nudge the ship.
+    pose = previous = {xx::XY{Terrain::landing} + xx::XY{5.666f, 11.303f}, 2.24f};
+    Resolve(world);
+    previous = pose;
     speed = 0;
     cooldown = 0;
     drilling = thrusting = false;
     particles.clear();
+    shakes.clear();
 }
 
 Ship::Pose Ship::Interpolate(float fraction) const {
-    return {previous.position + (pose.position-previous.position)*fraction,
-            previous.heading + (pose.heading-previous.heading)*fraction};
+    return {previous.position + (pose.position - previous.position) * fraction,
+            previous.heading + (pose.heading - previous.heading) * fraction};
 }
 
 float Ship::Random() {
-    seed = 1664525u*seed + 1013904223u;
-    return (seed >> 8)*(1.f/16777216);
+    seed = 1664525u * seed + 1013904223u;
+    return (seed >> 8) * (1.f / 16777216);
 }
 
 void Ship::Emit(xx::XY p, xx::XY velocity, Particle::Kind kind) {
     if (particles.size() >= 768) return;
-    bool dust = kind == Particle::Debris;
-    float spread = dust ? 4.f : kind == Particle::Spark ? 8.f : 2.1f;
-    velocity += (xx::XY{Random(),Random()}-.5f)*spread;
-    particles.push_back({p,velocity,Random()*6.28f,(dust ? .14f : .052f)*(.6f+Random()),
-                         int((dust ? 47 : 25)*(.5f+Random())),kind});
+    bool debris = kind == Particle::Debris, dust = kind == Particle::Dust;
+    float spread = debris ? 4.f : dust ? 1.45f : 2.1f;
+    velocity += (xx::XY{Random(), Random()} - .5f) * spread;
+    particles.push_back({p, velocity, Random() * tau, (debris ? .14f : dust ? .115f : .052f) * (.6f + Random()),
+                         int((debris ? 47 : dust ? 36 : 25) * (.5f + Random())), kind});
 }
 
-void Ship::Hit(Terrain& world, int x, int y, xx::XY point, int damage) {
-    auto material = world.Get(x,y).type;
-    bool broken = world.Damage(x,y,damage);
-    for (int i = 0; i < 4; ++i) Emit(point,{},Particle::Spark);
-    if (!broken) return;
+void Ship::Hit(Terrain& world, int x, int y, xx::XY point, int damage, int zone) {
+    auto& tile = world.Get(x, y);
+    auto material = tile.type;
+    if (material == Material::Bedrock) return;
+    int result = world.Damage(x, y, damage, zone);
+    if (feedback == Feedback::Dust || feedback == Feedback::Both) {
+        for (int i = 0; i < 5; ++i) {
+            auto jitter = (xx::XY{Random(), Random()} - .5f) * .32f;
+            Emit(point + jitter, {0, -.55f}, Particle::Dust);
+        }
+    }
+    bool cleared = (result & DamageCleared) != 0;
+    if (!cleared && (feedback == Feedback::Shake || feedback == Feedback::Both)) {
+        std::erase_if(shakes, [&](auto& s) { return s.cell == xx::XYi{x, y}; });
+        shakes.push_back({{x, y}, ticks});
+    }
+    if (!(result & DamageBroke)) return;
+    int debris = cleared ? 9 : 6;
+    for (int i = 0; i < debris; ++i) Emit(point, {}, Particle::Debris);
+    if (cleared) {
+        ++mined;
+        minerals += material != Material::Rock;
+    }
+}
+
+void Ship::Strike(Terrain& world, xx::XY point) {
+    xx::XYi cell = point.Floor();
+    if (!world.Solid(cell.x, cell.y)) return;
+    auto local = point - xx::XY{cell};
+    int zone = HitZone(world.Get(cell.x, cell.y), local);
+    if (!zone) return;
+    Hit(world, cell.x, cell.y, xx::XY{cell} + ZoneCenter(zone), 1, zone);
+    world.Refresh();
+}
+
+void Ship::ClearTile(Terrain& world, int x, int y) {
+    auto material = world.Get(x, y).type;
+    if (material == Material::Bedrock) return;
+    world.Set(x, y, Material::Cave);
     ++mined;
     minerals += material != Material::Rock;
-    for (int i = 0; i < 9; ++i) Emit(point,{},Particle::Debris);
+    auto point = xx::XY{x + .5f, y + .5f};
+    if (feedback == Feedback::Dust || feedback == Feedback::Both) {
+        for (int i = 0; i < 5; ++i) {
+            auto jitter = (xx::XY{Random(), Random()} - .5f) * .32f;
+            Emit(point + jitter, {0, -.55f}, Particle::Dust);
+        }
+    }
+    for (int i = 0; i < 9; ++i) Emit(point, {}, Particle::Debris);
 }
 
 void Ship::Dig(Terrain& world, xx::XYi from, xx::XYi to, int radius) {
-    auto d = to-from;
-    int steps = std::max(std::abs(d.x),std::abs(d.y));
+    auto d = to - from;
+    int steps = std::max(std::abs(d.x), std::abs(d.y));
     for (int i = 0; i <= steps; ++i) {
-        auto p = xx::XY{from} + xx::XY{d}*(float(i)/std::max(steps,1));
+        auto p = xx::XY{from} + xx::XY{d} * (float(i) / std::max(steps, 1));
         int cx = int(std::round(p.x)), cy = int(std::round(p.y));
         for (int y = -radius; y <= radius; ++y) for (int x = -radius; x <= radius; ++x) {
-            if (x*x+y*y > radius*radius || !world.Solid(cx+x,cy+y)) continue;
-            if (world.Get(cx+x,cy+y).type != Material::Bedrock)
-                Hit(world,cx+x,cy+y,{cx+x+.5f,cy+y+.5f},255);
+            if (x * x + y * y > radius * radius || !world.Solid(cx + x, cy + y)) continue;
+            ClearTile(world, cx + x, cy + y);
         }
     }
     world.Refresh();
 }
 
 bool Ship::Resolve(Terrain const& world) {
-    auto dir = pose.Forward();
-    for (int pass = 0; pass < 10; ++pass) {
+    auto& hull = pose.Circles().hull;
+    auto deepestContact = [&] {
         Contact deepest;
         for (auto body : hull) {
-            auto center = pose.position + dir*body.offset;
-            world.Contacts(center,body.radius,[&](int, int, Contact const& hit) {
+            auto center = pose.position + body.center;
+            world.Contacts(center, body.radius, [&](int, int, Contact const& hit) {
                 if (hit.depth > deepest.depth) deepest = hit;
             });
         }
+        return deepest;
+    };
+    for (int pass = 0; pass < 10; ++pass) {
+        auto deepest = deepestContact();
         if (deepest.depth < .00003f) return true;
-        pose.position += deepest.normal*(deepest.depth+.00002f);
+        pose.position += deepest.normal * (deepest.depth + .00002f);
     }
-    return false;
+    // Tight circle-lattice channels can pinch two hull circles from opposite sides:
+    // single-contact relaxation then leaves a tiny residual. Do not freeze the ship
+    // for a negligible overlap; only reject a deep penetration.
+    return deepestContact().depth < .01f;
+}
+
+void Ship::Drill(Terrain& world) {
+    // Resolve leaves a small separation. Allow for that and floating point
+    // rounding when testing the same circles at the resolved position.
+    constexpr float skin = .05f;
+    struct Strike { int x, y; uint8_t zone; Contact hit; };
+    // Every remaining circle is its own collision/damage zone.
+    std::array<Strike, 32> strikes;
+    int count{};
+    for (auto& cutter : pose.Circles().Cutters()) {
+        auto center = pose.position + cutter.center;
+        world.Contacts(center, cutter.radius + skin, [&](int x, int y, Contact hit) {
+            for (int i = 0; i < count; ++i) {
+                auto& s = strikes[i];
+                if (s.x != x || s.y != y || s.zone != hit.zone) continue;
+                if (hit.depth > s.hit.depth) s.hit = hit;
+                return;
+            }
+            if (count < int(strikes.size())) strikes[count++] = {x, y, hit.zone, hit};
+        });
+    }
+    if (!count) return;
+    cooldown = hitInterval;
+    for (int i = 0; i < count; ++i) {
+        auto& [x, y, zone, hit] = strikes[i];
+        Hit(world, x, y, hit.point, 1, zone);
+    }
+    if (world.Refresh()) Resolve(world);
 }
 
 void Ship::Tick(Terrain& world, Input input) {
     previous = pose;
     ++ticks;
+    std::erase_if(shakes, [&](auto& s) { return ticks - s.start >= hitInterval; });
     for (auto& p : particles) {
-        p.position += p.velocity*dt;
+        if (p.kind == Particle::Dust) {
+            auto swirl = xx::XY{-p.velocity.y, p.velocity.x};
+            p.velocity += swirl * (p.size < .11f ? -.067f : .067f);
+            p.size += .0018f;
+        }
+        p.position += p.velocity * dt;
         p.velocity *= .982f;
         p.rotation += .08f;
         --p.life;
     }
     std::erase_if(particles, [](auto& p) { return p.life <= 0; });
 
-    pose.heading += input.turn * (1.1f*std::numbers::pi_v<float>*dt);
+    pose.heading += input.turn * (1.1f * std::numbers::pi_v<float> * dt);
     auto dir = pose.Forward();
-    float target = input.thrust*(input.thrust < 0 ? 4.f : 7.f);
-    speed += std::clamp(target-speed,-18*dt,18*dt);
-    pose.position += dir*(speed*dt);
-    pose.position.x = std::clamp(pose.position.x,1.5f,Terrain::width-1.5f);
-    pose.position.y = std::clamp(pose.position.y,1.5f,Terrain::width-1.5f);
-    // Resolve all three circles before querying the wider cutting head. The
-    // normal correction preserves tangential motion on an oblique approach.
+    float target = input.thrust * (input.thrust < 0 ? 4.f : 7.f);
+    speed += std::clamp(target - speed, -18 * dt, 18 * dt);
+    pose.position += dir * (speed * dt);
+    pose.position.x = std::clamp(pose.position.x, 1.5f, Terrain::width - 1.5f);
+    pose.position.y = std::clamp(pose.position.y, 1.5f, Terrain::width - 1.5f);
+    // Normal correction preserves tangential motion on an oblique approach.
     if (!Resolve(world)) { pose = previous; dir = pose.Forward(); speed = 0; }
     drilling = input.drill || input.thrust > 0;
     thrusting = input.thrust > 0 && speed > 0;
     if (cooldown) --cooldown;
-    if (drilling && !cooldown) {
-        auto center = pose.position + dir*cutter.offset;
-        world.Contacts(center,cutter.radius,[&](int x, int y, Contact const& hit) {
-            Hit(world,x,y,hit.point,1);
-            cooldown = hitInterval;
-        });
-        if (world.Refresh()) Resolve(world);
-    }
-    if (thrusting || ticks%4 == 0) {
-        auto nozzle = pose.position - dir*1.12f;
-        Emit(nozzle,-dir*(thrusting ? 6.f : 1.7f),Particle::Exhaust);
-        if (thrusting) Emit(nozzle,-dir*8.f,Particle::Exhaust);
+    if (drilling && !cooldown) Drill(world);
+    if (thrusting || ticks % 4 == 0) {
+        auto nozzle = pose.position - dir * 1.12f;
+        Emit(nozzle, -dir * (thrusting ? 6.f : 1.7f), Particle::Exhaust);
+        if (thrusting) Emit(nozzle, -dir * 8.f, Particle::Exhaust);
     }
 }
 

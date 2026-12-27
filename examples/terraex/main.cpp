@@ -15,7 +15,9 @@ static int RunApp(int argc, char** argv) {
             if (file.empty()) return 1;
             game.capturePath = std::u8string(file.begin(),file.end());
         } else if (arg == "--demo") game.demo = true;
+        else if (arg == "--ears") game.earsPreview = true;
         else if (arg == "--grid") game.grid = true;
+        else if (arg == "--collision") game.overlay = terraex::Overlay::All;
         else if (arg == "--raw") game.raw = true;
         else if (arg == "--no-hud") game.hud = false;
         else return 1;

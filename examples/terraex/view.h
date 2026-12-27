@@ -11,41 +11,47 @@ struct TileGrid {
     xx::XY origin;
     float scale;
     explicit TileGrid(xx::Camera const& camera)
-        : origin((camera.ToScreenPos({})+.5f).Floor()), scale(camera.scale) {}
-    xx::XY ToScreenPos(xx::XY p) const { return origin+p*scale; }
-    xx::XY ToLogicPos(xx::XY p) const { return (p-origin)/scale; }
+        : origin((camera.ToScreenPos({}) + .5f).Floor()), scale(camera.scale) {}
+    xx::XY ToScreenPos(xx::XY p) const { return origin + p * scale; }
+    xx::XY ToLogicPos(xx::XY p) const { return (p - origin) / scale; }
     xx::XYi CellAt(xx::XY p) const { return ToLogicPos(p).Floor(); }
 };
 
 struct View {
     struct Glow { xx::XY pos; float radius; xx::RGBA8 color; float intensity; };
+    struct Ring { xx::XY pos; float radius, inner; xx::RGBA8 color; };
     using Batch = std::vector<xx::Shader_QuadData>;
     xx::Texture sky, cave, rock, ore, craft, drone;
     Batch motes, drones, lines;
     std::vector<Glow> lights;
+    std::vector<Ring> hullRings;
     xx::Shader_QuadData miner{};
     xx::XY skyScale{}, skyOffset{};
 
     void Init();
     void Prepare(Terrain const& world, Ship const& ship, Ship::Pose pose,
-                 xx::Camera const& camera, bool grid, bool raw);
-    void Draw(bool hud);
+                 xx::Camera const& camera, bool grid, bool raw, Overlay overlay);
+    void Draw();
 
 private:
     struct ChunkView {
         uint64_t revision{};
-        Batch background, surfaces, minerals, bars;
+        bool shaking{};
+        Batch background, surfaces, minerals;
+        std::vector<Ring> rings;
     };
-    std::array<ChunkView,Terrain::cols*Terrain::cols> chunks;
+    std::array<ChunkView, Terrain::cols * Terrain::cols> chunks;
     std::vector<int> visible;
     struct TerrainFrame {
         xx::XY from{}, window{}, light{};
         float scale{};
         bool drilling{}, grid{}, raw{};
+        Overlay overlay{};
+        xx::XYi hovered{};
         bool operator==(TerrainFrame const&) const = default;
     } frame;
-    void PrepareTerrain(Terrain const& world, xx::Camera const& camera,
-                        xx::XY light, bool drilling, bool grid, bool raw);
+    void PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera const& camera,
+                        xx::XY light, bool grid, bool raw, Overlay overlay);
     void PrepareShip(Ship const& ship, Ship::Pose pose, xx::Camera const& camera);
 };
 
