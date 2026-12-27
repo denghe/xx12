@@ -99,15 +99,21 @@ enum class Overlay { Off, Nearby, All };
 // composition is exact: adjacent sub-quads sample the same global closed field.
 struct TileAtlas {
     static constexpr int tile = 32, extrude = 1, stride = tile + 2 * extrude;
-    static constexpr int cols = 32, rows = 16;
+    static constexpr int edgePixels = 8; // stepped rock pixels per zone axis
+    static constexpr int cols = 32, rowsPerVariant = 16, variants = 1;
+    static constexpr int rows = rowsPerVariant * variants;
     static constexpr int width = cols * stride, height = rows * stride;
     // Both layers are 512-frame zone atlases with the same geometry: rock uses
     // the circle lattice, cave uses the ground lattice (tile type != Space).
+    // Rock R/A retain the full-resolution depth/coverage for the overview.
+    // G stores the stepped contour: 0 outside, 1 on the lip, 255 in the body.
+    // B packs the offset to the exposed lip (low/high nibble: x/y biased by 8).
     std::vector<xx::RGBA8> rock, cave;
     // Per-state average colour/alpha, used by the zoomed-out overview texture.
     std::array<xx::RGBA8, 512> rockLookup{}, caveLookup{};
-    static constexpr xx::UVRect Rect(int state) {
-        return {uint16_t(state % cols * stride + extrude), uint16_t(state / cols * stride + extrude), tile, tile};
+    static constexpr xx::UVRect Rect(int state, int variant = 0) {
+        int frame = (variant % variants) * 512 + state;
+        return {uint16_t(frame % cols * stride + extrude), uint16_t(frame / cols * stride + extrude), tile, tile};
     }
     TileAtlas();
 };

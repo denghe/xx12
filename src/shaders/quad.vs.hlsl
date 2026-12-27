@@ -32,6 +32,9 @@ struct O {
     nointerpolation uint2 texInfo : TEXCOORD3;
     nointerpolation uint2 modeExtra : TEXCOORD4;
     nointerpolation uint2 packedRect : TEXCOORD5;
+    float2 local : TEXCOORD6;
+    nointerpolation float4 exParam : TEXCOORD7;
+    nointerpolation float2 exExtra : TEXCOORD8;
 };
 
 O main(I i) {
@@ -47,9 +50,11 @@ O main(I i) {
     float colorMult = 1.0;
     uint addColor = 0u;
     float2 uv;
+    float4 exParam = 0.0;
+    float2 exExtra = 0.0;
 
     float2 invSize = 0.0;
-    if (mode < 4u) {
+    if (mode < 4u || mode == 9u) {
         uint w, h;
         textures[NonUniformResourceIndex(srv)].GetDimensions(w, h);
         invSize = 1.0 / float2(w, h);
@@ -62,17 +67,19 @@ O main(I i) {
         }
         colorMult = ex.colorMult;
         addColor = ex.addColor;
+        exParam = float4(asfloat(ex.param.x), asfloat(ex.param.y), asfloat(ex.param.z), asfloat(ex.param.w));
+        exExtra = ex.anchor;
         if (mode == 3u) {
             float2 tiling = asfloat(ex.param.xy);
             float2 offset = asfloat(ex.param.zw);
             uv = i.corner * tiling + offset;
-        } else if (mode >= 4u) {
+        } else if (mode >= 4u && mode != 9u) {
             uv = i.corner;
         } else {
             uv = (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
         }
     } else {
-        uv = (mode >= 4u) ? i.corner : (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
+        uv = (mode >= 4u && mode != 9u) ? i.corner : (float2(i.rect.xy) + i.corner * float2(i.rect.zw)) * invSize;
     }
 
     float2 wh = i.posScale.zw * float2(i.rect.zw);
@@ -91,5 +98,8 @@ O main(I i) {
     o.texInfo = uint2(srv, samp);
     o.modeExtra = uint2(mode, extraIdx);
     o.packedRect = uint2(i.rect.x | (i.rect.y << 16), i.rect.z | (i.rect.w << 16));
+    o.local = i.corner;
+    o.exParam = exParam;
+    o.exExtra = exExtra;
     return o;
 }

@@ -67,12 +67,14 @@ float Ship::Random() {
 }
 
 void Ship::Emit(xx::XY p, xx::XY velocity, Particle::Kind kind) {
-    if (particles.size() >= 768) return;
+    if (particles.size() >= 1024) return;
     bool debris = kind == Particle::Debris, dust = kind == Particle::Dust;
-    float spread = debris ? 4.f : dust ? 1.45f : 2.1f;
+    float spread = debris ? 4.f : dust ? 1.45f : 2.8f;
     velocity += (xx::XY{Random(), Random()} - .5f) * spread;
-    particles.push_back({p, velocity, Random() * tau, (debris ? .14f : dust ? .115f : .052f) * (.6f + Random()),
-                         int((debris ? 47 : dust ? 36 : 25) * (.5f + Random())), kind});
+    float size = debris ? .14f * (.6f + Random()) : dust ? .115f * (.6f + Random()) :
+                 .075f * (.5f + 1.1f * Random());
+    particles.push_back({p, velocity, Random() * tau, size,
+                         int((debris ? 47 : dust ? 36 : 34) * (.5f + Random())), kind});
 }
 
 void Ship::Hit(Terrain& world, int x, int y, xx::XY point, int damage, int zone) {
@@ -222,10 +224,20 @@ void Ship::Tick(Terrain& world, Input input) {
     thrusting = input.thrust > 0 && speed > 0;
     if (cooldown) --cooldown;
     if (drilling && !cooldown) Drill(world);
-    if (thrusting || ticks % 4 == 0) {
+    if (thrusting) {
         auto nozzle = pose.position - dir * 1.12f;
-        Emit(nozzle, -dir * (thrusting ? 6.f : 1.7f), Particle::Exhaust);
-        if (thrusting) Emit(nozzle, -dir * 8.f, Particle::Exhaust);
+        xx::XY side{-dir.y, dir.x};
+        for (int i = 0; i < 4; ++i) {
+            float fan = (Random() - .5f) * 2.f;
+            xx::XY velocity = -dir * (2.6f + 6.5f * Random()) + side * (fan * 5.2f);
+            Emit(nozzle - dir * (.05f + .28f * Random()), velocity, Particle::Exhaust);
+        }
+        if (ticks % 3 == 0) {
+            xx::XY velocity = -dir * (1.4f + 2.2f * Random()) + xx::XY{Random() - .5f, Random() - .5f} * 1.6f;
+            Emit(nozzle, velocity, Particle::Dust);
+        }
+    } else if (ticks % 4 == 0) {
+        Emit(pose.position - dir * 1.12f, -dir * 1.5f, Particle::Exhaust);
     }
 }
 

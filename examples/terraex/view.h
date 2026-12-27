@@ -21,13 +21,13 @@ struct View {
     struct Glow { xx::XY pos; float radius; xx::RGBA8 color; float intensity; };
     struct Ring { xx::XY pos; float radius, inner; xx::RGBA8 color; };
     using Batch = std::vector<xx::Shader_QuadData>;
-    xx::Texture sky, cave, rock, craft, drone;
+    xx::Texture sky, cave, rock, craft, gem;
     xx::Texture overview;
     std::vector<xx::RGBA8> overviewPixels;
     std::array<xx::RGBA8, 512> rockLookup{}, caveLookup{};
     uint64_t overviewSignature = ~0ull;
     bool lodMode{};
-    Batch motes, drones, lines;
+    Batch motes, gems, lines;
     std::vector<Glow> lights;
     std::vector<Ring> hullRings;
     xx::Shader_QuadData miner{};
@@ -44,6 +44,7 @@ private:
         uint64_t signature{};
         bool shaking{};
         Batch background, surfaces, minerals;
+        std::vector<xx::Shader_QuadExtra> surfaceExtras;
         std::vector<Ring> rings;
     };
     std::array<ChunkView, Terrain::cols * Terrain::cols> chunks;

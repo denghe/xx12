@@ -15,6 +15,7 @@ namespace xx {
         RoundRect = 6,  // Rounded rectangle with optional border (SDF)
         Glow = 7,       // Soft radial glow / falloff halo
         GoldenRays = 8, // Radiating rays + center glow + per-ray flicker
+        Masked = 9,     // Textured quad with world-anchored procedural grain/speckle
     };
 
     enum class QuadAnchorMode : uint32_t {

@@ -153,7 +153,7 @@ bool InsideAnnex(float wx, float wy) {
 }
 
 // Carved cave space around the ship berth, entry corridor, upper chamber,
-// exit mouth and the three survey-drone alcoves. Every shape is evaluated at
+// exit mouth and the three gem-ore alcoves. Every shape is evaluated at
 // the 1/3-cell lattice sites, so walls get rounded 9-site contours.
 bool InsideCarve(float wx, float wy) {
     float a = wx - Terrain::landing.x, b = wy - Terrain::landing.y;
@@ -163,16 +163,16 @@ bool InsideCarve(float wx, float wy) {
     if (InCapsule(a, b, 6.1f, 10.9f, 12.1f, 4.9f, 1.82f)) return true;
     if (InCircle(a, b, 13.5f, 3.5f, 3.7f)) return true;                    // upper chamber
     if (InCapsule(a, b, 13.5f, 3.5f, 28.0f, 3.0f, 2.1f)) return true;     // exit mouth to space
-    // Survey drones: carve the lattice sites actually occupied by each drone
-    // sprite (12x10 texels * 0.107 cell = 1.284 x 1.07 cells) plus a small
-    // hover margin, quantised to the 1/3-cell 9-site lattice.
-    static constexpr float drones[3][2]{{13.0f, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
-    for (auto& d : drones) {
+    // Gem ore clusters: carve the lattice sites occupied by each 2-3 gem
+    // cluster sprite (16x12 texels * 0.082 cell = 1.31 x 0.98 cells) plus a
+    // small margin, quantised to the 1/3-cell 9-site lattice.
+    static constexpr float gems[3][2]{{13.0f, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
+    for (auto& d : gems) {
         if (std::abs(a - d[0]) <= .82f && std::abs(b - d[1]) <= .715f) return true;
     }
-    if (InCapsule(a, b, drones[0][0], drones[0][1], drones[1][0], drones[1][1], .55f)) return true;
-    if (InCapsule(a, b, drones[1][0], drones[1][1], drones[2][0], drones[2][1], .55f)) return true;
-    if (InCapsule(a, b, 10.8f, 6.2f, drones[0][0], drones[0][1], .55f)) return true; // spur to corridor
+    if (InCapsule(a, b, gems[0][0], gems[0][1], gems[1][0], gems[1][1], .55f)) return true;
+    if (InCapsule(a, b, gems[1][0], gems[1][1], gems[2][0], gems[2][1], .55f)) return true;
+    if (InCapsule(a, b, 10.8f, 6.2f, gems[0][0], gems[0][1], .55f)) return true; // spur to corridor
     return false;
 }
 } // namespace
@@ -187,24 +187,73 @@ void Terrain::Generate() {
         c.dirty.reset();
         ++c.revision;
     }
+    constexpr int N = maskSide;
+    std::vector<uint8_t> groundGrid(size_t(N) * N, 0), rockGrid(size_t(N) * N, 0);
     for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x) {
-        auto variation = unsigned(x * 331 + y * 419 + x * y * 137) % 32;
-        Tile tile{};
-        tile.light = uint8_t(115 + variation);
-        uint16_t body = 0, solid = 0;
         for (int zone = 1; zone <= 9; ++zone) {
             auto c = ZoneCenter(zone);
             float wx = x + c.x, wy = y + c.y;
             bool annex = InsideAnnex(wx, wy);
             if (!InsideBody(wx, wy) && !annex) continue;
-            body |= CircleBit(zone);
-            if (!InsideCarve(wx, wy) && (annex || !InsideFissure(wx, wy))) solid |= CircleBit(zone);
+            int col = (zone - 1) % 3, row = 2 - (zone - 1) / 3;
+            size_t gi = size_t(y * 3 + row) * N + (x * 3 + col);
+            groundGrid[gi] = 1;
+            if (!InsideCarve(wx, wy) && (annex || !InsideFissure(wx, wy))) rockGrid[gi] = 1;
+        }
+    }
+    // Morphological cleanup on the 1/3-cell lattice: remove tiny isolated
+    // rock specks (<=2 sites) and fill single-site pinholes so they cannot be
+    // amplified into bright dots or dark boxes by the wide bevel.
+    {
+        std::vector<uint8_t> seen(size_t(N) * N, 0);
+        std::vector<int> stack, comp;
+        for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+            int start = y * N + x;
+            if (!rockGrid[start] || seen[start]) continue;
+            stack.clear(); comp.clear();
+            stack.push_back(start); seen[start] = 1;
+            while (!stack.empty()) {
+                int i = stack.back(); stack.pop_back(); comp.push_back(i);
+                int cx = i % N, cy = i / N;
+                for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                    if (!dx && !dy) continue;
+                    int nx = cx + dx, ny = cy + dy;
+                    if (unsigned(nx) >= unsigned(N) || unsigned(ny) >= unsigned(N)) continue;
+                    int j = ny * N + nx;
+                    if (rockGrid[j] && !seen[j]) { seen[j] = 1; stack.push_back(j); }
+                }
+            }
+            if (comp.size() <= 2) for (int i : comp) rockGrid[i] = 0;
+        }
+        for (int y = 1; y + 1 < N; ++y) for (int x = 1; x + 1 < N; ++x) {
+            size_t i = size_t(y) * N + x;
+            if (rockGrid[i]) continue;
+            int n = 0;
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx)
+                if (dx || dy) n += rockGrid[size_t(y + dy) * N + (x + dx)];
+            if (n == 8) { rockGrid[i] = 1; groundGrid[i] = 1; }
+        }
+    }
+    for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x) {
+        auto variation = unsigned(x * 331 + y * 419 + x * y * 137) % 32;
+        Tile tile{};
+        tile.light = uint8_t(115 + variation);
+        uint16_t body = 0, solid = 0;
+        for (int row = 0; row < 3; ++row) for (int col = 0; col < 3; ++col) {
+            int zone = (2 - row) * 3 + col + 1;
+            size_t gi = size_t(y * 3 + row) * N + (x * 3 + col);
+            if (groundGrid[gi]) body |= CircleBit(zone);
+            if (rockGrid[gi]) {
+                solid |= CircleBit(zone);
+                body |= CircleBit(zone);
+                groundGrid[gi] = 1;
+            }
         }
         if (!body) {
             tile.type = Space;
         } else {
             Material m = InsideAnnex(x + .5f, y + .5f) ? Rock : CellMaterial(x, y);
-            if (m == Cave) m = Rock; // fissures are site-based, never a cell material
+            if (m == Cave) m = Rock;
             tile.ground = body;
             if (!solid) {
                 tile.type = Cave;
@@ -289,31 +338,50 @@ void Terrain::UpdateLightMask() {
             if (tile.HasCircle(zone)) present[size_t(ty * 3 + row) * N + (tx * 3 + col)] = 1;
         }
     }
-    // Two-pass 8-neighbour chamfer distance (orthogonal 10, diagonal 14) on
-    // both sides: rock -> nearest empty site, and empty -> nearest rock site.
-    constexpr uint16_t Inf = 30000;
-    auto chamfer = [&](std::vector<uint16_t>& d, bool rockSources) {
-        d.assign(total, Inf);
-        for (size_t i = 0; i < total; ++i)
-            if ((present[i] != 0) == rockSources) d[i] = 0;
-        auto relax = [&](int x, int y, int nx, int ny, uint16_t cost) {
-            if (unsigned(nx) >= unsigned(N) || unsigned(ny) >= unsigned(N)) return;
-            uint16_t v = uint16_t(d[size_t(ny) * N + nx] + cost);
-            uint16_t& cur = d[size_t(y) * N + x];
-            if (v < cur) cur = v;
-        };
-        for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
-            relax(x, y, x - 1, y, 10); relax(x, y, x, y - 1, 10);
-            relax(x, y, x - 1, y - 1, 14); relax(x, y, x + 1, y - 1, 14);
+    // Exact Euclidean squared-distance transform (Felzenszwalb 1D envelope
+    // passes over rows then columns) on both sides: rock -> nearest empty site,
+    // empty -> nearest rock site. Eliminates chamfer octagonal quantization so
+    // the cross-zone edge field interpolates into smooth bevel contours.
+    constexpr double Inf = 1e18;
+    auto edt1d = [](std::vector<double>& f, int n, std::vector<int>& v, std::vector<double>& z) {
+        int k = 0;
+        v[0] = 0; z[0] = -1e30; z[1] = 1e30;
+        for (int q = 1; q < n; ++q) {
+            double s;
+            while (true) {
+                int p = v[k];
+                s = ((f[q] + double(q) * q) - (f[p] + double(p) * p)) / (2.0 * (q - p));
+                if (s <= z[k]) --k; else break;
+            }
+            ++k; v[k] = q; z[k] = s; z[k + 1] = 1e30;
         }
-        for (int y = N - 1; y >= 0; --y) for (int x = N - 1; x >= 0; --x) {
-            relax(x, y, x + 1, y, 10); relax(x, y, x, y + 1, 10);
-            relax(x, y, x + 1, y + 1, 14); relax(x, y, x - 1, y + 1, 14);
+        k = 0;
+        for (int q = 0; q < n; ++q) {
+            while (z[k + 1] < q) ++k;
+            int p = v[k]; double d = double(q - p);
+            f[q] = d * d + f[p];
         }
     };
-    std::vector<uint16_t> toEmpty, toRock;
-    chamfer(toEmpty, false);
-    chamfer(toRock, true);
+    auto edt = [&](bool rockSources) {
+        std::vector<double> d(total), col(N);
+        std::vector<int> v(N); std::vector<double> z(N + 1);
+        for (int y = 0; y < N; ++y) {
+            auto row = d.begin() + size_t(y) * N;
+            for (int x = 0; x < N; ++x) row[x] = (present[y * N + x] != 0) == rockSources ? 0.0 : Inf;
+            // transform row in-place via temp f copy
+            std::vector<double> rowv(row, row + N);
+            edt1d(rowv, N, v, z);
+            std::copy(rowv.begin(), rowv.end(), row);
+        }
+        for (int x = 0; x < N; ++x) {
+            for (int y = 0; y < N; ++y) col[y] = d[size_t(y) * N + x];
+            edt1d(col, N, v, z);
+            for (int y = 0; y < N; ++y) d[size_t(y) * N + x] = col[y];
+        }
+        return d;
+    };
+    auto toEmpty2 = edt(false);
+    auto toRock2 = edt(true);
     // Linear falloff measured from the actual rock boundary. One lattice step
     // is 1/3 cell; a site centre sits half a lattice step from the boundary.
     constexpr float falloffCells = 7.f;
@@ -321,13 +389,13 @@ void Terrain::UpdateLightMask() {
     for (size_t i = 0; i < total; ++i) {
         float exposure = 1.f;
         if (present[i]) {
-            if (toEmpty[i] < Inf) {
-                float depthCells = ((float(toEmpty[i]) - 10.f) / 10.f + .5f) / 3.f;
-                exposure = 1.f - depthCells / falloffCells;
+            if (toEmpty2[i] < Inf * 0.5) {
+                float depthCells = (float(std::sqrt(toEmpty2[i])) - .5f) / 3.f;
+                exposure = 1.f - std::max(0.f, depthCells) / falloffCells;
             }
-        } else if (toRock[i] < Inf) {
-            float outCells = ((float(toRock[i]) - 10.f) / 10.f + .5f) / 3.f;
-            exposure = 1.f + outCells / falloffCells;
+        } else if (toRock2[i] < Inf * 0.5) {
+            float outCells = (float(std::sqrt(toRock2[i])) - .5f) / 3.f;
+            exposure = 1.f + std::max(0.f, outCells) / falloffCells;
         }
         lightMask[i] = int16_t(std::lround(exposure * 255.f));
     }

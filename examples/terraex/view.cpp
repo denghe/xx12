@@ -1,4 +1,5 @@
 #include "view.h"
+#include <bit>
 
 namespace terraex {
 using namespace xx::literals;
@@ -58,15 +59,42 @@ xx::Texture Miner() {
     return Image(data.data(), 28, 64);
 }
 
-xx::Texture Drone() {
-    constexpr std::string_view rows[]{
-        "....####....", "..##+ss+##..", ".#--++++--#.", "#r#-####-#r#",
-        "#o#-#rW#-#o#", ".#--#rr#--#.", "..#+----+#..", "..#-####-#..",
-        "..#r#..#r#..", "...#....#..."
+xx::Texture GemCluster() {
+    // Three clusters of 2-3 conjoined faceted ore gems (dark blue stones with
+    // glowing red cores), laid out horizontally as 3 frames of 16x12 pixels.
+    constexpr int W = 16, H = 12, Frames = 3;
+    constexpr std::string_view rows[Frames][H]{
+        {
+            ".....######.....", "...##bbbbbb##...", "..#bbccccccbb#..", ".#bbccddddccbb#.",
+            ".#bbcddddddcbb#.", ".#bbcddRRddccb#.", ".#bccdRWRRdccb#.", ".#bbcdRRRRdcbb#.",
+            "..#bbcdRRdcbb#..", "...#bbccccbb#...", "....##bbbb##....", "......####......"
+        },
+        {
+            "...###...###....", "..#bbb###bbb#...", ".#bbccbbbccbb#..", ".#bbcdbbcddccb#.",
+            ".#bbcdRddRdcb#..", ".#bccdWddRdcb#..", ".#bbcdRRdRccb#..", "..#bbcdddccbb#..",
+            "...#bbccccbb#...", "....##bbbb##....", "......####......", "................"
+        },
+        {
+            "....#######.....", "...#bbbbbbb##...", "..#bbcccccccbb#.", ".#bbccddddccbb#.",
+            ".#bbcddRRddccb#.", ".#bccdRWRRdccb#.", ".#bbcdRRRRdcbb#.", "..#bbcdRRdcbb#..",
+            "...#bbddddbb#...", "....##bbbb##....", "......####......", "................"
+        }
     };
-    std::array<RGBA8, 120> data{};
-    for (int y = 0; y < 10; ++y) for (int x = 0; x < 12; ++x) data[y * 12 + x] = Ink(rows[y][x]);
-    return Image(data.data(), 12, 10);
+    auto gemInk = [](char c) -> RGBA8 {
+        switch (c) {
+        case '#': return 0x080f17_rgb;
+        case 'b': return 0x1b3042_rgb;
+        case 'c': return 0x31556b_rgb;
+        case 'd': return 0x122333_rgb;
+        case 'R': return 0xd93443_rgb;
+        case 'W': return 0xffb5ad_rgb;
+        default: return {};
+        }
+    };
+    std::array<RGBA8, W * H * Frames> data{};
+    for (int f = 0; f < Frames; ++f) for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x)
+        data[y * (W * Frames) + f * W + x] = gemInk(rows[f][y][x]);
+    return Image(data.data(), W * Frames, H);
 }
 
 void Solid(View::Batch& batch, XY center, XY size, RGBA8 color, float angle = 0) {
@@ -82,6 +110,12 @@ uint32_t Hash32(uint32_t x) {
 
 void Submit(xx::Shader_Quad& q, xx::Texture* texture, View::Batch const& batch) {
     if (!batch.empty()) std::copy(batch.begin(), batch.end(), q.Alloc(texture, int(batch.size())));
+}
+
+void SubmitMasked(xx::Shader_Quad& q, xx::Texture* texture, View::Batch const& batch,
+                  std::vector<xx::Shader_QuadExtra> const& extras) {
+    for (size_t i = 0; i < batch.size(); ++i)
+        *q.Alloc(texture, 1, xx::QuadMode::Masked, xx::QuadAnchorMode::Center, &extras[i]) = batch[i];
 }
 
 // Warm open space behind the much darker excavated rock. Stable in world space.
@@ -115,7 +149,7 @@ void View::Init() {
     sky = Starfield();
     cave = Image(atlas.cave.data(), TileAtlas::width, TileAtlas::height);
     craft = Miner();
-    drone = Drone();
+    gem = GemCluster();
     rockLookup = atlas.rockLookup;
     caveLookup = atlas.caveLookup;
     constexpr int OS = Terrain::width * 3;
@@ -255,7 +289,7 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
         cache.shaking = shaking;
         cache.signature = signature;
         cache.background.clear();
-        cache.surfaces.clear(); cache.minerals.clear();
+        cache.surfaces.clear(); cache.surfaceExtras.clear(); cache.minerals.clear();
         cache.rings.clear();
         int right = std::min((cx + 1) * S, x1), bottom = std::min((cy + 1) * S, y1);
         for (int y = std::max(cy * S, y0); y < bottom; ++y) for (int x = std::max(cx * S, x0); x < right; ++x) {
@@ -276,7 +310,9 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
             for (int row = 0; row < 3; ++row) for (int col = 0; col < 3; ++col) {
                 uint16_t gs = world.GroundZoneState(x * 3 + col, y * 3 + row);
                 if (!gs) continue;
-                auto rect = TileAtlas::Rect(gs);
+                int sx = x * 3 + col, sy = y * 3 + row;
+                int variant = int(Hash32(uint32_t(sx) * 0x9e3779b1u ^ uint32_t(sy) * 0x85ebca77u) % TileAtlas::variants);
+                auto rect = TileAtlas::Rect(gs, variant);
                 XY center = origin + XY{(col + .5f) * subQuad, (row + .5f) * subQuad};
                 cache.background.emplace_back().Fill(rect, center, texelScale, 0);
             }
@@ -309,7 +345,9 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
             for (int row = 0; row < 3; ++row) for (int col = 0; col < 3; ++col) {
                 uint16_t state = zoneStates[row * 3 + col];
                 if (!state) continue;
-                auto rect = TileAtlas::Rect(state);
+                int sx = x * 3 + col, sy = y * 3 + row;
+                int variant = int(Hash32(uint32_t(sx) * 0x9e3779b1u ^ uint32_t(sy) * 0x85ebca77u) % TileAtlas::variants);
+                auto rect = TileAtlas::Rect(state, variant);
                 XY center = origin + shift + XY{(col + .5f) * subQuad, (row + .5f) * subQuad};
                 // Tile light mask provides edge exposure that fades inward; local
                 // warm ship lamp adds on top so near-ship interiors still pick up
@@ -323,6 +361,13 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
                 };
                 RGBA8 tint{channel(132, 196), channel(122, 162), channel(110, 120), 255};
                 cache.surfaces.emplace_back().Fill(rect, center, texelScale, 0, tint);
+                xx::Shader_QuadExtra extra{};
+                // World pixel origin, zone width and atlas texels per rock pixel.
+                extra.param[0] = std::bit_cast<uint32_t>(float(sx * TileAtlas::edgePixels));
+                extra.param[1] = std::bit_cast<uint32_t>(float(sy * TileAtlas::edgePixels));
+                extra.param[2] = std::bit_cast<uint32_t>(float(TileAtlas::edgePixels));
+                extra.param[3] = std::bit_cast<uint32_t>(float(TileAtlas::tile / TileAtlas::edgePixels));
+                cache.surfaceExtras.push_back(extra);
             }
             // Mineral flecks are emitted as tiny world-anchored quads instead of
             // atlas pixels, so they never repeat with the zone frame pattern.
@@ -372,45 +417,68 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, xx::Camera const& came
     float phase = ship.ticks * .025f;
     int frame = ship.ticks / (ship.drilling ? 2 : 9) % 4;
     miner.Fill({0, uint16_t(frame * 16), 28, 16}, center + dir * (.14f * s), s * .096f, pose.heading);
-    auto tip = center + dir * (1.45f * s), nozzle = center - dir * (1.22f * s);
+    auto nozzle = center - dir * (1.22f * s);
     // Broad warm lamp pool: lights the tunnel walls smoothly around the ship.
     auto lamp = center + dir * (.55f * s);
     lights.push_back({lamp, s * 7.5f, {255, 190, 125, 58}, 1.0f});
-    lights.push_back({tip, s * (ship.drilling ? 1.9f : .85f), {255, 105, 34, 140}, 1.5f});
     lights.push_back({nozzle, s * 1.35f, {38, 142, 255, 150}, 1.6f});
-    float jet = s * ((ship.thrusting ? 1.08f : .32f) + .055f * std::sin(phase * 5));
-    auto flame = [&](float from, float to, float width, RGBA8 color) {
-        Solid(motes, nozzle - dir * (jet * (from + to) * .5f), {jet * (to - from), s * width}, color, pose.heading);
+    // Wide candle-flame plume behind the nozzle: layered tapered tongues plus
+    // soft blue/white glow, followed by a dense fan of exhaust sparks.
+    float L = s * (ship.thrusting ? 1.75f : .46f) * (1.f + .035f * std::sin(phase * 5));
+    float W = s * (ship.thrusting ? 1.05f : .36f);
+    auto tongue = [&](float lenF, float widF, RGBA8 color) {
+        float tl = L * lenF, tw = W * widF;
+        constexpr float ts[5]{.10f, .28f, .47f, .66f, .83f};
+        constexpr float ws[5]{.70f, 1.00f, .86f, .56f, .22f};
+        constexpr float ls[5]{.32f, .36f, .34f, .32f, .24f};
+        for (int i = 0; i < 5; ++i)
+            Solid(motes, nozzle - dir * (tl * ts[i]), {tl * ls[i], tw * ws[i]}, color, pose.heading);
     };
-    flame(0, .48f, .36f, 0x269fff_rgb);
-    flame(.48f, .8f, .25f, 0x46bfff_rgb);
-    flame(.8f, 1, .13f, 0x6de7ff_rgb);
-    flame(0, .42f, .23f, 0xeeffff_rgb);
-    flame(.42f, .73f, .12f, 0xadfaff_rgb);
+    if (ship.thrusting) {
+        tongue(1.0f, 1.0f, 0x2b8ef0_rgb);
+        tongue(.84f, .76f, 0x4fc4ff_rgb);
+        tongue(.64f, .56f, 0xa8f0ff_rgb);
+        tongue(.46f, .38f, 0xffffff_rgb);
+        lights.push_back({nozzle - dir * (L * .18f), s * 1.22f, {38, 125, 255, 115}, 1.35f});
+        lights.push_back({nozzle - dir * (L * .14f), s * .86f, {90, 200, 255, 140}, 1.5f});
+        lights.push_back({nozzle - dir * (L * .10f), s * .56f, {235, 250, 255, 200}, 1.2f});
+    } else {
+        tongue(.95f, .85f, 0x2b97f0_rgb);
+        tongue(.52f, .44f, 0xb9f4ff_rgb);
+    }
     for (auto& p : ship.particles) {
         auto pos = camera.ToScreenPos(p.position);
-        float fade = std::min(1.f, p.life * .085f);
+        float fade = std::min(1.f, p.life * (p.kind == P::Exhaust ? .06f : .085f));
         float size = s * p.size * fade;
-        auto color = p.kind == P::Debris ? (p.size > .14f ? 0x676976_rgb : 0xa79a8e_rgb) :
-                     p.kind == P::Dust ? (p.size > .14f ? 0xad9785_rgb : 0xead3b5_rgb) : 0xacfbff_rgb;
-        if (p.kind == P::Dust) fade *= .56f;
-        if (p.kind == P::Exhaust) lights.push_back({pos, size * 4.5f, {28, 151, 255, 120}, 1.8f});
-        Solid(motes, pos, {size * 1.35f, size}, xx::Premultiply(color, fade), p.rotation);
+        RGBA8 color;
+        if (p.kind == P::Debris) color = p.size > .14f ? 0x676976_rgb : 0xa79a8e_rgb;
+        else if (p.kind == P::Dust) color = p.size > .14f ? 0xad9785_rgb : 0xead3b5_rgb;
+        else {
+            int bucket = int(p.rotation * 1.9f) % 5;
+            color = p.size > .085f ? (bucket == 0 ? 0xbef6ff_rgb : 0xf2ffff_rgb) :
+                    bucket == 0 ? 0x49adff_rgb : bucket == 1 ? 0x7fdcff_rgb : 0xd0f8ff_rgb;
+        }
+        if (p.kind == P::Dust) fade *= .62f;
+        if (p.kind == P::Exhaust && p.size > .07f)
+            lights.push_back({pos, size * 3.6f, {60, 175, 255, 90}, 1.6f});
+        Solid(motes, pos, {size * 1.15f, size * 1.15f}, xx::Premultiply(color, fade), p.rotation);
     }
 }
 
 void View::Prepare(Terrain const& world, Ship const& ship, Ship::Pose pose, xx::Camera const& camera,
                    bool grid, bool raw, Overlay overlay) {
-    lights.clear(); motes.clear(); drones.clear();
+    lights.clear(); motes.clear(); gems.clear();
     PrepareTerrain(world, ship, camera, pose.position + pose.Forward() * .75f, grid, raw, overlay);
-    // Survey drones hover along the sheltered spur of the landing tunnel.
+    // Static 2-3 gem ore clusters embedded along the sheltered spur.
     constexpr XY route[]{{13, 9.82}, {14.2, 11.1}, {15.9, 12.6}};
     for (int i = 0; i < 3; ++i) {
-        float phase = ship.ticks * .019f + i * 2;
-        auto p = camera.ToScreenPos(XY{Terrain::landing} + route[i].AddY(.085f * std::sin(phase)));
-        drones.emplace_back().Fill(drone.Rect(), p, camera.scale * .107f, .17f * std::cos(phase));
-        lights.push_back({p, .55f * camera.scale, {255, 30, 28, 120}, 1.35f + .3f * std::sin(phase)});
-        lights.push_back({p, 1.9f * camera.scale, {255, 36, 28, 34}, .8f});
+        auto p = camera.ToScreenPos(XY{Terrain::landing} + route[i]);
+        float s = camera.scale * .078f;
+        xx::UVRect frame{uint16_t(i * 16), 0, 16, 12};
+        gems.emplace_back().Fill(frame, p, s, (i - 1) * .12f);
+        lights.push_back({p + XY{-1.6f, 0.6f} * s, .30f * camera.scale, {255, 40, 34, 100}, 1.1f});
+        lights.push_back({p + XY{1.8f, 1.6f} * s, .30f * camera.scale, {255, 46, 36, 95}, 1.05f});
+        lights.push_back({p, 1.5f * camera.scale, {255, 36, 28, 26}, .85f});
     }
     // Distant atmosphere beacons: an ember glow in the upper chamber and a cool
     // lamp near the corridor bend, like the colored pools in the reference shot.
@@ -436,11 +504,11 @@ void View::Draw() {
         for (int id : visible) {
             auto& cache = chunks[id];
             Submit(q, &cave, cache.background);
-            Submit(q, &rock, cache.surfaces);
+            SubmitMasked(q, &rock, cache.surfaces, cache.surfaceExtras);
             Submit(q, white, cache.minerals);
         }
     }
-    Submit(q, &drone, drones);
+    Submit(q, &gem, gems);
     for (auto& light : lights) q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity);
     if (!lodMode) Submit(q, white, lines); // grid overlay stays readable above glows
     Submit(q, white, motes);

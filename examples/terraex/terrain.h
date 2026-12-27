@@ -44,6 +44,12 @@ struct Terrain {
         if (lightMask.empty() || unsigned(sx) >= unsigned(maskSide) || unsigned(sy) >= unsigned(maskSide)) return 0.f;
         return std::clamp(float(lightMask[size_t(sy) * maskSide + sx]) / 255.f, 0.f, 1.f);
     }
+    // Signed distance from the rock boundary in cells (clamped at 0 outside).
+    float LightDepthSite(int sx, int sy) const {
+        if (lightMask.empty() || unsigned(sx) >= unsigned(maskSide) || unsigned(sy) >= unsigned(maskSide)) return 0.f;
+        float exposure = float(lightMask[size_t(sy) * maskSide + sx]) / 255.f;
+        return std::max(0.f, (1.f - exposure) * 7.f);
+    }
     // Bilinear sample at a logical cell coordinate; zone sites sit at
     // x = (sx + .5) / 3. The signed field continues into empty sites (exposure
     // > 1, clamped after sampling), giving full brightness at the rock

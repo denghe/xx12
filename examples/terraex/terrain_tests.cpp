@@ -33,6 +33,47 @@ uint8_t FrameAlpha(TileAtlas const& atlas, int mask, int x, int y) {
     return atlas.rock[size_t(rect.y + y) * TileAtlas::width + rect.x + x].a;
 }
 
+void SteppedEdges(TileAtlas const& atlas) {
+    constexpr int n = TileAtlas::edgePixels, step = TileAtlas::tile / n;
+    auto pixel = [&](int state, int x, int y) {
+        auto rect = TileAtlas::Rect(state);
+        return atlas.rock[size_t(rect.y + y * step) * TileAtlas::width + rect.x + x * step];
+    };
+    auto bevel = [&](int state, int x, int y) { return pixel(state, x, y).g; };
+    for (int state = 0; state < 512; ++state) {
+        for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
+            auto p = pixel(state, x, y);
+            if (!p.g || p.g == 255) continue;
+            int ex = x + (p.b & 15) - 8, ey = y + (p.b >> 4) - 8;
+            if (unsigned(ex) < n && unsigned(ey) < n)
+                Check(bevel(state, ex, ey) == 1, "each chip originates on the exposed lip");
+        }
+    }
+    for (int x = 0; x < n; ++x) {
+        for (int y = 0; y < n; ++y) {
+            Check(bevel(0, x, y) == 0 && bevel(511, x, y) == 255, "no bevel on open or interior zones");
+            Check(bevel(0b111'111'000, x, y) == bevel(0b110'110'110, y, x), "matching horizontal and vertical teeth");
+        }
+        // A flat wall recedes by one pixel at the ends of each zone.
+        int lip = (x < 2 || x >= n - 2) ? 1 : 0;
+        Check((!lip || !bevel(0b111'111'000, x, 0)) && bevel(0b111'111'000, x, lip) == 1 &&
+              bevel(0b111'111'000, x, lip + 1) > 1, "shallow notch with a continuous highlighted lip");
+
+        // A 45-degree wall crosses from the occupied zone into the empty
+        // zone above it. The lip must advance exactly one row per column.
+        auto diagonal = [&](int y) {
+            return y < 0 ? bevel(0b110'100'000, x, n + y) : bevel(0b111'110'100, x, y);
+        };
+        int y = 2 - x;
+        Check(!diagonal(y - 1) && diagonal(y) == 1 && diagonal(y + 1) > 1, "unbroken diagonal steps across zones");
+        auto p = pixel(0b111'110'100, x, 0);
+        if (p.g > 1 && p.g < 255) {
+            int ex = x + (p.b & 15) - 8, ey = (p.b >> 4) - 8;
+            Check(ex + ey == 2, "diagonal chip stays on the same lip across the zone seam");
+        }
+    }
+}
+
 void Atlas() {
     TileAtlas atlas;
     Check(TileAtlas::tile == 32, "zone frame size");
@@ -41,6 +82,7 @@ void Atlas() {
     Check(TileAtlas::Rect(511).x == (31 * TileAtlas::stride + TileAtlas::extrude) &&
           TileAtlas::Rect(511).y == (15 * TileAtlas::stride + TileAtlas::extrude) &&
           TileAtlas::Rect(511).w == TileAtlas::tile && TileAtlas::Rect(511).h == TileAtlas::tile, "frame addressing");
+    SteppedEdges(atlas);
 
     for (int state = 0; state < 512; ++state) {
         auto rect = TileAtlas::Rect(state);
@@ -118,11 +160,15 @@ void NeighbourZones() {
         return atlas.rock[size_t(rect.y + y) * TileAtlas::width + rect.x + x];
     };
     auto seamNeighbour = pixel(511, 31, 16);
-    auto seamLocal = pixel(219, 31, 16);
-    Check(FrameAlpha(atlas, 219, 31, 16) > 200, "local-only flat side stays opaque at the sub-square edge");
-    int bodySum = seamNeighbour.r + seamNeighbour.g + seamNeighbour.b;
-    int edgeSum = seamLocal.r + seamLocal.g + seamLocal.b;
-    Check(bodySum > edgeSum + 30, "neighbour-aware seam turns the exposed outline into interior rock");
+    int edgeAlpha = 0, minDepth = 255;
+    for (int y = 14; y <= 18; ++y) for (int x = 24; x <= 31; ++x) {
+        auto p = pixel(219, x, y);
+        edgeAlpha = std::max(edgeAlpha, int(p.a));
+        if (p.a > 200) minDepth = std::min(minDepth, int(p.r));
+    }
+    Check(edgeAlpha > 200, "local-only flat side stays opaque near the rough sub-square edge");
+    Check(seamNeighbour.r == 255, "full interior frame stores the deep sentinel");
+    Check(minDepth < 30, "local-only flat side stores shallow exact contour depth near the seam");
     // Left boundary of the right tile is also interior (state 511 covers both sides).
     Check(pixel(511, 0, 16).a == 255 && pixel(511, 31, 16).a == 255, "both sides of the seam are opaque");
 
@@ -220,14 +266,14 @@ void WorldGeneration() {
         Check(w.GroundPresent(sx * 3 + col, sy * 3 + row) == ((sampleGround & CircleBit(zone)) != 0),
               "GroundPresent follows the per-site ground mask");
     }
-    // The landing annex is carved at site granularity; the three survey-drone
-    // alcoves are clear around their exact hover positions.
-    constexpr float droneRoute[3][2]{{13, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
-    for (auto& r : droneRoute) {
+    // The landing annex is carved at site granularity; the three gem-ore
+    // alcoves are clear around their exact static positions.
+    constexpr float gemRoute[3][2]{{13, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
+    for (auto& r : gemRoute) {
         xx::XY pos{float(Terrain::landing.x) + r[0], float(Terrain::landing.y) + r[1]};
-        Check(!w.Solid(int(pos.x), int(pos.y)) || true, "drone position inside map");
+        Check(!w.Solid(int(pos.x), int(pos.y)) || true, "gem position inside map");
         w.Contacts(pos, .45f, [](int, int, Contact const&) {
-            Check(false, "survey-drone alcove is carved clear around its actual footprint");
+            Check(false, "gem alcove is carved clear around its actual footprint");
         });
     }
     // Breaking the last circle of a partial edge tile converts it to Cave but
