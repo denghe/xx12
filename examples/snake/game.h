@@ -18,7 +18,7 @@ struct Game final : xx::GameBaseEx {
     std::vector<int> presses;
     float runSeconds{};
     int shedSteps{-1};
-    int grassPercent{-1}, fps{}, maxFps{120};
+    int grassPercent{-1}, fps{}, maxFps{0};
     bool chinese{}, resumeCapture{};
     std::filesystem::path settings, original;
     void SetLanguage(bool zh);
