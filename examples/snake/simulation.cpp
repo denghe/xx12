@@ -189,6 +189,7 @@ void Simulation::Space() {
 
 void Simulation::Menu() {
     turns.clear();
+    frozenMenu = mode == Mode::Frozen;
     if (mode == Mode::Playing || mode == Mode::Frozen) mode = Mode::Paused;
     else if (mode == Mode::Paused) mode = Mode::Frozen;
 }

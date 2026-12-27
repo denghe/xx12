@@ -16,12 +16,21 @@ constexpr Preference options[]{ {L"Display",L"ScenePercent"}, {L"Game",L"SpeedPe
 
 void ScenePlay::Init(uint32_t seed) {
     sim.board.Init(seed,1,0);
+    VisualSettings visual;
     if (game.capturePath.empty() || game.resumeCapture) {
         auto path = game.settings.empty() ? std::filesystem::path{} : game.settings.parent_path()/L"snake"/L"progress.mdb";
         progress.Open(path,sim,game.original/L"progress.mdb",game.resumeCapture);
         hud.saveFailed = progress.Failed();
     }
     if (!game.settings.empty()) {
+        auto display = [&](wchar_t const* key, int& setting, int maximum = 200) {
+            int value = int(GetPrivateProfileIntW(L"Display",key,setting,game.settings.c_str()));
+            if (value >= 0 && value <= maximum) setting = value;
+        };
+        display(L"PrismSpeedPercent",visual.flow,400);
+        display(L"AppleGlowPercent",visual.radius);
+        display(L"AppleGlowBrightnessPercent",visual.power);
+        display(L"SnakeGlowPercent",visual.aura);
         for (int i = 0; i < int(std::size(options)); ++i) {
             auto [section,key] = options[i];
             auto range = i == 4 ? Slider{0,0,1} : sliders[i];
@@ -51,7 +60,7 @@ void ScenePlay::Init(uint32_t seed) {
         sim.ToggleSafety();
         sim.Space();
     }
-    view.Init(game.capturePath.empty() ? seed : 8317u);
+    view.Init(game.capturePath.empty() ? seed : 8317u,visual);
     OnResize(false);
 }
 
@@ -172,7 +181,7 @@ void ScenePlay::Move(int ms, Direction dir, bool press) {
     if (!events.ate) game.Play(events.turned ? Turn : Tick,b.head);
     else {
         constexpr Cue eat[]{EatWhite,EatGreen,EatBlue,EatPurple,EatOrange,EatRed};
-        view.Pickup(b.head,events.meal);
+        view.Pickup(b.head,events.meal,events.shed);
         game.Play(eat[events.meal],b.head);
         if (events.shed) game.Play(Shed,b.head);
         if (events.bonus || sim.mode == Mode::Cleared) game.Play(Bonus,b.head);
@@ -314,17 +323,23 @@ void ScenePlay::Handle(int key) {
 }
 
 void ScenePlay::Update() {
-    fraction += std::clamp(double(game.delta)*1000.,0.,double(maxFrameMs));
-    int ms = int(fraction);
-    fraction -= ms;
+    fraction += std::max(0.,double(game.delta)*1000.);
+    int elapsed = int(fraction);
+    fraction -= elapsed;
+    int ms = std::min(elapsed,maxFrameMs);
     stepped = false;
     if (!game.mouse[GLFW_MOUSE_BUTTON_LEFT]) mouseKey = 0;
     hud.hover = game.mouseInWindow ? view.Hit(game.mousePos) : 0;
     if (hud.hover) game.uiCursor = game.uiCursor_hand;
     previewDelay = std::max(0,previewDelay-ms);
     if (!game.presses.empty() || !game.joys.len) hud.pad = false;
-    if (game.focused && !game.GameInputBlocked()) {
-        ReadPad();
+    bool input = game.focused && !game.GameInputBlocked();
+    if (input) ReadPad();
+    // Advance the previous frame first so a new pickup starts at age zero.
+    bool freezing = input && sim.mode == Mode::Playing && std::any_of(game.presses.begin(),game.presses.end(),
+        [](int key) { return key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER; });
+    if (!freezing) view.Advance(sim,elapsed);
+    if (input) {
         // Rewind owns the frame, including a tap released before Update.
         bool tap = hud.confirm < 0 && std::any_of(game.presses.begin(),game.presses.end(),IsUndo);
         bool held = hud.confirm < 0 && (game.keyboard[GLFW_KEY_Q] || game.keyboard[GLFW_KEY_E] ||
@@ -360,7 +375,7 @@ void ScenePlay::Update() {
     }
     hud.preview = mouseKey == MenuFirst+Brightness;
     if (!IsSlider(mouseKey-MenuFirst)) Save();
-    view.Prepare(game,sim,hud,ms);
+    view.Prepare(game,sim,hud);
 }
 
 } // namespace snake

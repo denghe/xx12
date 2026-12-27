@@ -1,6 +1,7 @@
 #include "simulation.h"
 #include "progress.h"
 #include "menu.h"
+#include "visuals.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -203,14 +204,16 @@ void Steering() {
     s.Space();
     auto frozen = b;
     Advance(s,1200);
-    Check(b == frozen, "freeze stops movement");
+    Check(b == frozen && s.ClockFrozen(), "freeze stops movement and animation");
     s.Menu();
     s.Press(Right);
-    Check(b == frozen && s.mode == Mode::Paused, "directions cannot close menu");
+    Check(b == frozen && s.mode == Mode::Paused && s.ClockFrozen(), "frozen menu retains the frame");
     s.Menu();
     s.Space();
     Advance(s,300);
     Check(b.direction == Left, "freeze clears queued input");
+    s.Menu();
+    Check(s.mode == Mode::Paused && !s.ClockFrozen(), "menu entered from play animates");
     s.Reset();
     s.ToggleSafety();
     s.speed = 200;
@@ -393,6 +396,26 @@ void Shedding() {
     Check(b.stage == endlessStage && !b.score && s.best && b.length == 5, "retry current stage");
 }
 
+void AnimationTiming() {
+    Board board;
+    AnimationClock time;
+    time.Advance(90,200,board);
+    Check(time.ms == 90 && time.flow == 100000, "only prism speed uses the frame cap");
+    time.Advance(50,0,board);
+    Check(time.ms == 140 && time.flow == 100000, "zero prism speed keeps other animation running");
+    board.stage = endlessStage;
+    board.sheds = 1;
+    time.Advance(50,100,board);
+    Check(time.flow == 155000, "endless flow follows level");
+    board.sheds = 99;
+    time.Advance(50,400,board);
+    Check(time.flow == 1355000, "endless flow capped at six times base speed");
+    board.stage = 6;
+    time.flow = AnimationClock::period - 1000;
+    time.Advance(2,100,board);
+    Check(time.flow == 1000, "fixed-stage flow wraps at one period");
+}
+
 void Sliders() {
     for (auto& slider : sliders) {
         Check(slider.Thumb(slider.minimum) == -160 && slider.Thumb(slider.maximum) == 160, "slider bounds");
@@ -408,6 +431,7 @@ void Sliders() {
 } // namespace
 
 int main() {
+    AnimationTiming();
     Sliders();
     Opening();
     History();

@@ -78,6 +78,7 @@ struct Simulation {
     void Reset();
     void Space();
     void Menu();
+    bool ClockFrozen() const { return mode == Mode::Frozen || (mode == Mode::Paused && frozenMenu); }
     void ToggleSafety();
     bool Undo();
     int StepsLeft() const { return int(history.size()); }
@@ -95,7 +96,7 @@ private:
     std::deque<Direction> turns;
     Direction blocked{None};
     int elapsed{};        // Hundredths of a millisecond at the base pace.
-    bool moving{}, firstRepeat{};
+    bool moving{}, firstRepeat{}, frozenMenu{};
 
     void Stop();
     Step Move(Direction dir);

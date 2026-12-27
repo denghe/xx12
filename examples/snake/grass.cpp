@@ -1,6 +1,9 @@
 #include "grass.h"
 #include "xx_framebuffer.h"
 #include "xx_spine.h"
+#include "grass.vs.h"
+#include "grass.ps.h"
+#include "grass.depth.h"
 #include <random>
 
 namespace snake {
@@ -58,6 +61,17 @@ void Grass::Bake() {
 
 void Grass::Init(uint32_t seed) {
     Bake();
+    // Resolve four samples per design pixel. The two passes share the same
+    // instance buffer; a MAX pass keeps the frontmost root through overlaps.
+    color.Make({cols*72,rows*72});
+    depth.texture.Init(cols*72,rows*72,DXGI_FORMAT_R16_UNORM,true);
+    depth.size = color.size;
+    auto init = [&](xx::DXPipeline& pipeline, xx::DX12Bytecode ps) {
+        pipeline.Init(grass_vs,ps,{xx::DX12Binding::SRV(0),xx::DX12Binding::Texture(1),xx::DX12Binding::Sampler(1)});
+    };
+    init(foliage,grass_ps);
+    init(roots,grass_depth);
+    instances.Init(20000*sizeof(Blade));
     lastPercent = -1;
     std::mt19937 rng(seed);
     auto unit = [&] { return float(rng() >> 8)/16777216.f; };
@@ -81,21 +95,14 @@ void Grass::Init(uint32_t seed) {
         float y = place(cell/(cols+2),r.h*size,rows+2);
         xx::XY base{x+(flip < 0 ? r.w*size : 0)-r.x*size*flip,y+(r.y+r.h)*size};
         float phase = unit(), rate = (.65f+.55f*unit())/r.duration;
-        float light = (.8f+.4f*unit())*124;
-        float hue = (phase-.5f)*1.25f;
-        xx::RGBA8 tint{uint8_t(light*(.94f-hue)),uint8_t(light),uint8_t(light*(.82f+hue)),235};
-        plants.push_back({base,size,flip,{phase,rate,layer},tint});
+        plants.push_back({base,size,flip,{phase,rate,layer},.8f+.4f*unit()});
     }
 }
 
-void Grass::Layout(int percent, xx::XY origin, float scale) {
+void Grass::Layout(int percent) {
     lastPercent = percent;
-    lastOrigin = origin;
-    lastScale = scale;
-    for (auto& bucket : buckets) {
-        bucket.quads.clear();
-        bucket.animations.clear();
-    }
+    blades.clear();
+    animations.clear();
     if (!percent) return;
     for (auto const& p : plants) {
         auto const& r = rigs[p.animation.layer];
@@ -105,36 +112,54 @@ void Grass::Layout(int percent, xx::XY origin, float scale) {
         float half = tile*.5f*zoom;
         if (center.x < -half || center.x >= cols*36+half || center.y < -half || center.y >= rows*36+half) continue;
         float root = p.base.y + r.root*size;
-        int row = std::clamp(int(std::ceil(root/36))-1,0,rows);
-        auto& bucket = buckets[row];
-        bucket.animations.push_back(p.animation);
-        bucket.quads.emplace_back().Fill({},origin+center*scale,{zoom*scale*p.flip,zoom*scale},0,p.tint);
+        animations.push_back(p.animation);
+        blades.push_back({center,{tile*zoom*p.flip,tile*zoom},0,(root+36)/((rows+2)*36),
+                          p.light,(p.animation.phase-.5f)*.2f});
     }
 }
 
-void Grass::Prepare(int percent, uint64_t clock, xx::XY origin, float scale) {
-    if (lastPercent != percent || lastOrigin != origin || lastScale != scale) Layout(percent,origin,scale);
+void Grass::Prepare(int percent, uint64_t clock) {
+    if (lastPercent != percent) Layout(percent);
     else if (lastClock == clock) return;
     lastClock = clock;
     if (!percent) return;
     double elapsed = clock*.001;
-    for (auto& bucket : buckets) {
-        for (size_t i = 0; i < bucket.animations.size(); ++i) {
-            auto const& a = bucket.animations[i];
-            auto const& r = rigs[a.layer];
-            double cycle = a.phase + elapsed*a.rate;
-            size_t frame = size_t((cycle-std::floor(cycle))*(r.duration*sampleRate));
-            bucket.quads[i].texRect = r.frames[frame].uvRect;
-        }
+    for (size_t i = 0; i < animations.size(); ++i) {
+        auto const& a = animations[i];
+        auto const& r = rigs[a.layer];
+        double cycle = a.phase + elapsed*a.rate;
+        size_t frame = size_t((cycle-std::floor(cycle))*(r.duration*sampleRate));
+        auto uv = r.frames[frame].uvRect;
+        blades[i].tile = uv.x | (uint32_t(uv.y)<<16);
     }
 }
 
-void Grass::Draw(int row, xx::Shader_QuadExtra const* exposure) const {
-    auto const& list = buckets[row].quads;
-    if (list.empty()) return;
-    auto dst = xx::GameBase::instance->Quad().Alloc(atlas.pointer,int(list.size()),xx::QuadMode::Normal,
-                                                    xx::QuadAnchorMode::Center,exposure);
-    std::copy(list.begin(),list.end(),dst);
+void Grass::Draw() {
+    auto& game = *xx::GameBase::instance;
+    auto target = xx::DX12GetRenderTarget();
+    D3D12_RECT rect{};
+    D3D12_VIEWPORT viewport{};
+    bool scissor = xx::DX12GetScissor(rect,viewport);
+    if (!blades.empty()) instances.Upload(blades.data(),UINT(blades.size()*sizeof(Blade)));
+    auto pass = [&](xx::Texture& output, xx::DXPipeline& pipeline, xx::BlendState blend) {
+        xx::DX12BindRenderTarget(output.texture);
+        xx::DX12Clear(xx::RGBA8_Zero);
+        if (blades.empty()) return;
+        xx::DX12SetBlend(blend);
+        pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        pipeline.SetBuffer(0,instances);
+        xx::DXBindTexture(1,*atlas);
+        pipeline.Draw(4,UINT(blades.size()));
+        ++game.drawCall;
+        game.drawVerts += int(blades.size())*6;
+    };
+    pass(color,foliage,{});
+    pass(depth,roots,{xx::BlendFactor::One,xx::BlendFactor::One,xx::BlendOp::Max});
+    xx::DX12SetBlend(game.blend);
+    xx::DX12BindRenderTarget(target);
+    xx::DX12Viewport(viewport);
+    xx::DX12SetScissorRect(rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top);
+    xx::DX12SetScissorEnabled(scissor);
 }
 
 } // namespace snake

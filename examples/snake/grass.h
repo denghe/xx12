@@ -6,8 +6,9 @@ namespace snake {
 
 struct Grass {
     void Init(uint32_t seed);
-    void Prepare(int percent, uint64_t clock, xx::XY origin, float scale);
-    void Draw(int row, xx::Shader_QuadExtra const* exposure) const;
+    void Prepare(int percent, uint64_t clock);
+    void Draw();
+    xx::Texture color, depth;
 
 private:
     static constexpr int sampleRate = 60, tile = 80, fit = 60, species = 6;
@@ -24,21 +25,24 @@ private:
         xx::XY base;
         float size, flip;
         Animation animation;
-        xx::RGBA8 tint;
+        float light;
     };
-    struct Bucket {
-        std::vector<xx::Shader_QuadData> quads;
-        std::vector<Animation> animations;
+    struct Blade {
+        xx::XY center, span;
+        uint32_t tile;
+        float root, light, hue;
     };
+    static_assert(sizeof(Blade) == 32);
     std::vector<Plant> plants;
+    std::vector<Blade> blades;
+    std::vector<Animation> animations;
     xx::Shared<xx::Texture> atlas;
-    std::array<Bucket,rows+1> buckets;
+    xx::DXPipeline foliage, roots;
+    xx::DX12Buffer instances;
     int lastPercent{-1};
     uint64_t lastClock{};
-    xx::XY lastOrigin{};
-    float lastScale{};
     void Bake();
-    void Layout(int percent, xx::XY origin, float scale);
+    void Layout(int percent);
 };
 
 } // namespace snake

@@ -7,25 +7,25 @@ using xx::XY;
 using xx::RGBA8;
 constexpr RGBA8 mint = 0x349971_rgb, gold = 0xa09369_rgb, cream = 0x8f968a_rgb;
 constexpr RGBA8 muted = 0x4f626c_rgb, coral = 0x992d35_rgb, ink = 0x040d13_rgb;
-constexpr RGBA8 palette[]{0xffffff_rgb,0x69ff3b_rgb,0x429cff_rgb,0xc455ff_rgb,0xff911c_rgb,0xff3647_rgb};
+constexpr RGBA8 palette[]{0xffffff_rgb,0x66ff29_rgb,0x309cff_rgb,0xc254ff_rgb,0xff8f17_rgb,0xff2938_rgb};
 constexpr float quarter = std::numbers::pi_v<float> * .5f;
-constexpr int tile = 64, sheetWidth = 16 * tile;
-constexpr int appleRow = 14, cellSize = 36;
+constexpr int tile = 64;
 
 XY Center(int cell) { return {64 + 36 * (cell % cols), 128 + 36 * (cell / cols)}; }
-xx::UVRect Frame(int row, int frame) { return {uint16_t(frame*tile),uint16_t(row*tile),tile,tile}; }
+float Fade(float t, float start) {
+    float u = std::clamp((t-start)/(1-start),0.f,1.f);
+    return 1-u*u*(3-2*u);
+}
 
-struct Shape { int row; int turn; };
-Shape BodyShape(unsigned links) {
-    switch (links) {
-    case 3: return {5,0};
-    case 6: return {10,0};
-    case 9: return {11,0};
-    case 12: return {12,0};
-    case 5: return {4,0};
-    case 10: return {4,1};
-    default: return {6,int(std::countr_zero(links) % 4)};
-    }
+RGBA8 FoodColor(RGBA8 c, int brightness, float alpha) {
+    auto channel = [brightness](float v) {
+        v /= 255;
+        v = v <= .04045f ? v/12.92f : std::pow((v+.055f)/1.055f,2.4f);
+        v = std::min(1.f,v*.54f*(brightness*.01f));
+        v = v <= .0031308f ? v*12.92f : 1.055f*std::pow(v,1/2.4f)-.055f;
+        return uint8_t(std::lround(v*255));
+    };
+    return xx::Premultiply({channel(c.r),channel(c.g),channel(c.b),255},alpha);
 }
 
 // Match the original SDR scene transfer before applying user exposure.
@@ -74,136 +74,28 @@ xx::Texture MakeFlags() {
     return xx::LoadTexture(pixels.data(),w*2,h*3,xx::TextureFormat::RGBA8);
 }
 
-float ShellNoise(uint32_t x, uint32_t y, uint32_t seed) {
-    auto h = x * 0x9e3779b9u ^ y * 0x85ebca6bu ^ seed;
-    h = (h ^ (h >> 16)) * 0x7feb352du;
-    return ((h ^ (h >> 15)) & 255) / 255.f;
-}
-
-int TornEdge(int x, int y, unsigned broken) {
-    int depth = cellSize;
-    for (int dir = 0; dir < 4; ++dir) {
-        if (!(broken & (1 << dir))) continue;
-        int across = dir%2 ? x : y, along = dir%2 ? y : x;
-        int notch = int(ShellNoise(across/2,dir,27)*4);
-        depth = std::min(depth,(dir >= Left ? along : cellSize-1-along) - 3 - notch);
-    }
-    return depth;
-}
-
-xx::Texture MakeAtlas(xx::STBImage const& src, xx::STBImage const& mask) {
-    if (src.w != sheetWidth || src.h != sheetWidth || src.comp != 4 || mask.comp != 4 || mask.Size() != src.Size())
-        throw std::runtime_error("Invalid Snake atlas");
-    constexpr int height = (appleRow+12)*tile;
-    std::vector<RGBA8> pixels(sheetWidth*height);
-    for (int i = 0; i < sheetWidth*appleRow*tile; ++i) {
-        int row = i / (sheetWidth*tile);
-        auto p = src.At(i);
-        if (!p.a) continue;
-        if (row == 7 || row == 8) {
-            for (int level = White; level <= Red; ++level) {
-                auto c = p;
-                if (level != Red && p.r > p.g && p.b > p.g * .75f) {
-                    float shade = (.76f * p.r + .24f * p.g) / 255;
-                    float shine = std::max(0.f,p.g / 255.f - .32f);
-                    auto tint = [&](int v) { return uint8_t(v * shade * (1-shine) + 255 * shine); };
-                    auto tone = palette[level];
-                    c = {tint(tone.r),tint(tone.g),tint(tone.b),p.a};
-                }
-                auto food = [](uint8_t v) { return uint8_t(std::max(0.f,(v+14)*.7735f-14)); };
-                pixels[i + (appleRow-7 + 2*level)*tile*sheetWidth] = xx::Premultiply({food(c.r),food(c.g),food(c.b),c.a},1.f);
-            }
-        } else if (row != 13 && row != 9 && (mask.At(i).a || mask.At(i).r)) {
-            if (mask.At(i).r) p.r = p.g = p.b = 255;
-            else p.r = p.b = p.g;
-        }
-        auto shade = [row](uint8_t channel) {
-            float v = channel/255.f;
-            return SceneChannel(row == 13 ? v+.4f*v*(1-v) : v);
-        };
-        if (row != 13 && row != 9 && mask.At(i).r) p = {218,231,231,p.a};
-        else p = {shade(p.r),shade(p.g),shade(p.b),p.a};
-        pixels[i] = xx::Premultiply(p,1.f);
-    }
-    return xx::LoadTexture(pixels.data(),sheetWidth,height,xx::TextureFormat::RGBA8);
-}
 } // namespace
 
-void View::PrepareShells() {
-    // Ignore the countdown until a segment actually changes appearance.
-    if (pending == skin) return;
-    skin.swap(pending);
-    for (auto& row : shellQuads) row.clear();
-    if (skin.empty()) return;
-    constexpr int stride = 16*cellSize;
-    int height = (int(skin.size())+15)/16*cellSize;
-    std::vector<RGBA8> pixels(stride*height);
-    for (int slot = 0; slot < int(skin.size()); ++slot) {
-        auto& s = skin[slot];
-        uint16_t u = slot%16*cellSize, v = slot/16*cellSize;
-        shellQuads[s.cell/cols].emplace_back().Fill({u,v,cellSize,cellSize},Screen(Center(s.cell)),scale);
-        auto [row,turn] = BodyShape(s.links);
-        for (int y = 0; y < cellSize; ++y) for (int x = 0; x < cellSize; ++x) {
-            int depth = TornEdge(x,y,s.broken);
-            if (depth < 0) continue;
-            int tx = (turn%2 ? y : x), ty = (turn%2 ? x : y);
-            if (turn >= 2) tx = cellSize-1-tx;
-            tx = (2*tx+1)*tile/(2*cellSize);
-            ty = (2*ty+1)*tile/(2*cellSize) + row*tile;
-            int index = ty*sheetWidth+tx;
-            auto p = art.At(index);
-            if (!p.a) continue;
-            float shade = (.25f*p.r+.55f*p.g+.20f*p.b)/255;
-            auto& dest = pixels[(v+y)*stride+u+x];
-            if (s.edible) {
-                float grain = ShellNoise(tx/4,ty/4,s.cell);
-                float pearl = std::clamp(.22f+.76f*shade+.12f*(grain-.5f),0.f,1.f);
-                if (grain < .09f) pearl *= .66f;
-                if (depth < 2) pearl = 1;
-                else if (depth < 4) pearl *= .38f;
-                auto gray = SceneChannel(pearl*.72f);
-                dest = {gray,gray,gray,255};
-                continue;
-            }
-            // Mottling follows board pixels through bends. Skulls stay upright.
-            unsigned px = s.cell%cols*cellSize+x, py = s.cell/cols*cellSize+y;
-            auto seed = uint32_t(s.id)<<24;
-            float speck = ShellNoise(px/2,py/2,seed);
-            float patch = ShellNoise(px/7,py/7,seed)*.6f + speck*.4f;
-            struct RGB { float r,g,b; };
-            constexpr RGB sulfur{1,.94f,.055f}, tar{.072f,.066f,.085f};
-            RGB color = patch > .70f ? sulfur : patch > .55f ? RGB{.59f,.55f,.12f} :
-                        patch > .32f ? RGB{.33f,.32f,.29f} : tar;
-            float gain = .46f + .6f*shade;
-            if (shade < .2f) { color = {.54f,.50f,.18f}; gain = 1; }
-            if (materials.At(index).r) { color = sulfur; gain = .38f+.48f*speck; }
-            if (s.skull && row != 6 && x >= 7 && x < 29 && y >= 7 && y < 29) {
-                constexpr unsigned skull[]{0x07c,0x0fe,0x1ff,0x199,0x199,0x1ef,0x0fe,0x054,0x054};
-                bool inside = x >= 9 && x < 27 && y >= 9 && y < 27;
-                color = inside && (skull[(y-9)/2] & (1u<<((x-9)/2))) ? sulfur : tar;
-                gain = 1;
-            }
-            if (depth < 4) { color = depth < 2 ? sulfur : tar; gain = 1; }
-            dest = xx::Premultiply({SceneChannel(color.r*gain),SceneChannel(color.g*gain),SceneChannel(color.b*gain),p.a},1.f);
-        }
-    }
-    if (shells.size.y == height) shells.texture.Upload(pixels.data(),stride*sizeof(RGBA8));
-    else shells = xx::LoadTexture(pixels.data(),stride,height,xx::TextureFormat::RGBA8);
-}
-
-void View::Init(uint32_t seed) {
-    grass.Init(seed);
-    numbers.Emplace()->FillSystemFont(128,std::u32string_view{U"0123456789./%x+"},L"Consolas");
+void View::Init(uint32_t seed, VisualSettings settings) {
+    flowPercent = settings.flow;
+    numbers.Emplace()->FillSystemFont(128,std::u32string_view{U"0123456789./%x+Lv"},L"Consolas");
     if (!numbers->Get(U'0')) numbers = xx::GameBase::instance->uiDefaults.font;
     flags = MakeFlags();
-    xx::STBImage background;
+    xx::STBImage background, art, materials;
     background.Fill(Resource(L"CANVAS"));
     if (background.comp != 3) throw std::runtime_error("Invalid Snake canvas");
-    for (int i = 0; i < background.len; ++i) background[i] = SceneChannel(background[i]/255.f);
-    canvas = xx::LoadTexture(background.buf,background.w,background.h,xx::TextureFormat::RGB8);
     art.Fill(Resource(L"SPRITES"));
     materials.Fill(Resource(L"MATERIALS"));
-    atlas = MakeAtlas(art,materials);
+    boardView.Init(seed,settings,background,art,materials);
+    // The border and HUD icons use pre-exposed textures.
+    for (int i = 0; i < background.len; ++i) background[i] = SceneChannel(background[i]/255.f);
+    canvas = xx::LoadTexture(background.buf,background.w,background.h,xx::TextureFormat::RGB8);
+    auto icons = &art.At(7*tile*art.w);
+    for (int i = 0; i < tile*art.w; ++i) {
+        auto& p = icons[i];
+        p = xx::Premultiply({SceneChannel(p.r/255.f),SceneChannel(p.g/255.f),SceneChannel(p.b/255.f),p.a},1.f);
+    }
+    atlas = xx::LoadTexture(icons,art.w,tile,xx::TextureFormat::RGBA8);
     xx::STBImage image;
     image.Fill(Resource(L"PIXELS"));
     if (image.comp != 1 || image.w != 96 || image.h != 48) throw std::runtime_error("Invalid Snake font");
@@ -215,8 +107,7 @@ void View::Init(uint32_t seed) {
 void View::Layout(Game& game) {
     scale = game.scale;
     origin = (game.windowSize - game.designSize*scale)*.5f;
-    clipOrigin = Screen({46,110});
-    clipSize = XY{cols*36,rows*36}*scale;
+    boardView.Layout(game,Screen({46,110}));
     board.Fill({40,104,1200,624},Screen({640,416}),scale);
     icons.clear();
     icons.emplace_back().Fill({46,14,48,44},Screen({70,52}),scale);
@@ -230,73 +121,79 @@ void View::Layout(Game& game) {
         ++index;
     }
     displayed.reset();
-    skin.clear();
-    for (auto& row : shellQuads) row.clear();
     buttons.clear();
 }
 
 void View::ClearEffects() {
     for (auto& pop : pickups) pop.age = 720;
+    frame.shedAge = 800;
+    frame.lossAge = 0;
     cursor = 0;
 }
 
-void View::Pickup(int cell, Tier tier) {
+void View::Pickup(int cell, Tier tier, bool shed) {
+    if (shed) frame.shedAge = 0;
     auto& p = pickups[cursor++ % pickups.size()];
     p.age = 0;
     p.cell = cell;
     p.tier = tier;
-    p.text.SetEx(numbers,std::format("+{}",1<<tier),{},26,palette[tier]);
+    auto score = std::format("+{}",1<<tier);
+    for (auto& t : p.text) t.SetEx(numbers,score,{},32);
 }
 
-void View::PrepareBoard(Simulation const& sim) {
-    auto& b = sim.board;
+void View::Advance(Simulation const& sim, int ms) {
+    if (sim.ClockFrozen()) return;
+    frame.time.Advance(ms,flowPercent,sim.board);
+    frame.lossAge = sim.mode == Mode::Lost ? std::min(999,frame.lossAge+ms) : 0;
+    frame.shedAge = std::min(800,frame.shedAge+ms);
+    for (auto& p : pickups) if (p.age < 720) p.age = std::min(720,p.age+ms);
+}
+
+void View::PrepareEffects(Board const& b, Hud const& h) {
     sprites.clear();
-    for (auto& row : occupants) row.clear();
-    pending.clear();
-    auto loop = [&](int n, int fps) { return int(clock*fps/1000%n); };
-    auto add = [&](Quads& list, int row, int frame, XY pos, float size = 36, int turn = 0, RGBA8 color = xx::RGBA8_White) {
-        // Match the bends and shed skin: highlights stay on top or on the left.
-        XY zoom{size*scale/tile};
-        if (turn == Down || turn == Left) zoom.y = -zoom.y;
-        list.emplace_back().Fill(Frame(row,frame),Screen(pos),zoom,turn*quarter,color);
-    };
-    add(sprites,7,loop(12,12),{794,51},36);
-    for (int j = 0; j < b.stage; ++j) add(occupants[b.trees[j]/cols+1],13,loop(16,8),Center(b.trees[j]),108);
-    auto& meal = pickups[(cursor + pickups.size()-1)%pickups.size()];
-    bool glint = clock % 3000 >= 2250;
-    for (int i = 0; i < cellCount; ++i) {
-        auto& c = b.cells[i];
-        if (c.kind == Kind::Apple) {
-            add(occupants[i/cols],appleRow+2*c.tier+int(glint),loop(12,glint ? 16 : 12),Center(i));
-        } else if (c.kind == Kind::Skin) {
-            pending.push_back({i,c.links,uint8_t(c.links & ~b.Links(i)),c.skinId,!c.decay,c.age%3 == 2});
-        } else if (c.kind == Kind::Body) {
-            RGBA8 color = b.stage == endlessStage ? palette[(c.age+loop(6,5))%6] : palette[b.stage-1];
-            if (b.stage == 1) color = {uint8_t(135 + 120*c.age/b.length),uint8_t(222 + 33*c.age/b.length),uint8_t(242 + 13*c.age/b.length),255};
-            if (i == b.head) {
-                int row = sim.mode == Mode::Lost ? 3 : meal.age < 400 ? 2 : sim.mode == Mode::Ready ? 0 : 1;
-                int frame = row == 3 ? lossAge*16/1000 : row == 2 ? meal.age/50 : loop(8,row ? 12 : 8);
-                add(occupants[b.DrawRow(i)],row,frame,Center(i),36,b.direction,color);
-            } else {
-                auto [row,turn] = BodyShape(b.Links(i));
-                add(occupants[b.DrawRow(i)],row,(loop(8,12)+b.length-c.age)%8,Center(i),36,turn,color);
-            }
-        }
-    }
-    PrepareShells();
+    levelBoxes.clear();
+    float zoom = 36*scale/tile;
+    sprites.emplace_back().Fill({uint16_t(frame.time.ms*12/1000%12*tile),0,tile,tile},Screen({794,51}),zoom);
+    if (h.mode != Mode::Playing && h.mode != Mode::Frozen) return;
+    constexpr auto shadow = 0x090f1a_rgb;
     for (auto& p : pickups) {
         if (p.age >= 720) continue;
         float t = p.age/720.f;
-        if (p.age < 500) add(sprites,9,p.age*24/1000,Center(p.cell));
         auto pos = Center(p.cell);
-        pos.x = std::clamp(pos.x,74.f,1206.f);
-        pos.y += (pos.y < 200 ? 1 : -1) * (26 + 48*t*(2-t));
-        p.text.pos = Screen(pos);
-        p.text.scale = scale;
-        p.text.color = xx::Premultiply(palette[p.tier],1-t*t);
-        p.text.colorMult = exposure.colorMult;
-        p.text.SyncDraw();
+        float half = p.tier < Orange ? 18.f : 27.f;
+        pos.x = std::clamp(pos.x,48+half,1232-half);
+        float y = std::max(pos.y-23,123.f);
+        pos.y = std::round(y-std::min(60.f,y-112)*t*(2-t)) + 11;
+        float alpha = Fade(t,.18f);
+        auto border = FoodColor(shadow,h.brightness,alpha);
+        constexpr XY offset[]{{2,0},{-2,0},{0,2},{0,-2},{0,0}};
+        for (int i = 0; i < 5; ++i) {
+            auto& text = p.text[i];
+            text.pos = Screen(pos+offset[i]);
+            text.scale = scale;
+            text.color = i == 4 ? FoodColor(palette[p.tier],h.brightness,alpha) : border;
+            text.SyncDraw();
+        }
     }
+    if (frame.shedAge >= 800) return;
+    float t = frame.shedAge/800.f, alpha = Fade(t,.58f);
+    float w = h.level < 10 ? 84.f : h.level < 100 ? 100.f : 116.f;
+    auto pos = Center(b.head);
+    pos.x = std::clamp(pos.x,48+w*.5f,1232-w*.5f);
+    pos.y += std::round((pos.y < 256 ? 1 : -1)*(54+60*t*(2-t)));
+    auto accent = FoodColor(palette[std::min(h.level-1,int(Red))],h.brightness,alpha);
+    levelBoxes.push_back({Screen(pos),XY{w,36}*scale,0,0,FoodColor(shadow,h.brightness,.82f*alpha)});
+    XY arrow = pos.AddX(w*.5f-15);
+    levelBoxes.push_back({Screen(arrow),XY{3,18}*scale,0,0,accent});
+    for (int i : {-1,1}) levelBoxes.push_back({Screen(arrow.Add(i*4,-4)),XY{11,3}*scale,0,0,accent,{},i*quarter*.5f});
+    if (popupLevel != h.level) {
+        popupLevel = h.level;
+        levelUp.SetEx(numbers,std::format("Lv.{}",h.level),{},26);
+    }
+    levelUp.pos = Screen(pos.AddX(-10));
+    levelUp.color = accent;
+    levelUp.scale = scale;
+    levelUp.SyncDraw();
 }
 
 int View::Hit(XY mouse) const {
@@ -307,7 +204,7 @@ int View::Hit(XY mouse) const {
     return 0;
 }
 
-void View::Prepare(Game& game, Simulation const& sim, Hud hud, int ms) {
+void View::Prepare(Game& game, Simulation const& sim, Hud hud) {
     auto& b = sim.board;
     hud.mode = sim.mode;
     hud.stage = b.stage;
@@ -328,33 +225,32 @@ void View::Prepare(Game& game, Simulation const& sim, Hud hud, int ms) {
         hud.hdrAvailable = output.hdrAvailable;
         hud.hdr = output.hdrActive;
     }
-    if (sim.mode != Mode::Frozen) {
-        clock += ms;
-        for (auto& p : pickups) if (p.age < 720) p.age += ms;
-    }
-    lossAge = sim.mode == Mode::Lost ? std::min(999,lossAge+ms) : 0;
+    frame.dimmed = sim.mode == Mode::Paused && !hud.preview;
     if (!displayed || *displayed != hud) {
-        exposure.colorMult = std::pow(hud.brightness*.01f,1.f/2.4f);
+        exposure.colorMult = std::pow(hud.brightness*.01f,1.f/2.4f) * (frame.dimmed ? .40f : 1.f);
         BuildHud(game,b,hud);
         displayed = hud;
     }
-    grass.Prepare(game.grassPercent < 0 ? b.GrassPercent() : game.grassPercent,clock,clipOrigin,scale);
-    PrepareBoard(sim);
+    auto& meal = pickups[(cursor + pickups.size()-1)%pickups.size()];
+    frame.mealAge = meal.age;
+    frame.mealCell = meal.cell;
+    boardView.Prepare(sim,game.grassPercent,hud.brightness,frame);
+    PrepareEffects(b,hud);
 }
 
 void View::BuildHud(Game& game, Board const& b, Hud const& h) {
     boxes.clear();
     labels.clear();
     buttons.clear();
-    panelBox = panelLabel = 0;
+    float gain = exposure.colorMult;
     auto label = [&](XY at, std::string_view text, float size, RGBA8 color = cream, float anchor = .5f) {
         auto& t = labels.emplace_back();
-        t.colorMult = exposure.colorMult;
+        t.colorMult = gain;
         t.SetEx(game.uiDefaults.font,text,Screen(at),size*scale,color,{anchor,.5f});
     };
     auto number = [&](XY at, std::string_view text, float em, RGBA8 color, float anchor = 0) {
         auto& t = labels.emplace_back();
-        t.colorMult = exposure.colorMult;
+        t.colorMult = gain;
         t.SetEx(numbers,text,Screen(at),em*scale,color,{anchor,.5f});
     };
     auto box = [&](XY pos, XY size, float radius, RGBA8 color, RGBA8 border = {}, float width = 0) {
@@ -462,16 +358,19 @@ void View::BuildHud(Game& game, Board const& b, Hud const& h) {
         label(p.AddY(-36),cleared ? tr("关卡通过","Stage cleared") : tr("游戏结束","Game over"),40,cleared ? mint : coral);
         button(GLFW_KEY_SPACE,p.Add(-96,37),{194,48},std::format("{}   {}",h.pad ? "B" : tr("空格","Space"),action),true,19);
         button(GLFW_KEY_Q,p.Add(96,37),{164,48},std::format("{}   {}",h.pad ? "A" : "Q",tr("回退","Rewind")));
-    } else if (menu) {
+    }
+
+    // The dialog uses unattenuated UI colors, even during a brightness preview.
+    panelBox = boxes.size();
+    panelLabel = labels.size();
+    if (menu) {
         buttons.clear();
-        panelBox = boxes.size();
-        panelLabel = labels.size();
-        if (!h.preview) box({640,400},{1280,800},0,0x000000a8_rgba);
-        constexpr auto paper = 0x8f968a_rgb, green = 0x349971_rgb, line = 0x132a31_rgb;
-        constexpr auto panel = 0x040912_rgb, dim = 0x4f626c_rgb, dark = 0x020308_rgb;
-        constexpr auto red = 0x992d35_rgb, amber = 0x997429_rgb;
-        constexpr auto on = 0x6d9e85_rgb, off = 0xa09369_rgb;
-        box({640,400},{760,456},16,h.confirm >= 0 ? 0x010302_rgb : panel,0x1e5e45_rgb,2);
+        gain = 1.f;
+        constexpr auto paper = 0xf0fae8_rgb, green = 0x63ffc2_rgb, line = 0x2e545e_rgb;
+        constexpr auto panel = 0x121d2b_rgb, dim = 0x8fabba_rgb, dark = 0x090f1a_rgb;
+        constexpr auto red = 0xff5966_rgb, amber = 0xffc752_rgb;
+        constexpr auto on = 0xb1ffdc_rgb, off = 0xffe3a9_rgb;
+        box({640,400},{760,456},16,h.confirm >= 0 ? 0x05070b_rgb : panel,0x40a67e_rgb,2);
         if (h.confirm >= 0) {
             bool restart = h.confirm == Restart, defaults = h.confirm == Defaults;
             box({640,416},{680,264},14,panel,dim,2);
@@ -490,8 +389,8 @@ void View::BuildHud(Game& game, Board const& b, Hud const& h) {
             return;
         }
 
-        box({839,436},{358,380},14,0x071219_rgb);
-        box({839,423},{358,354},0,0x071219_rgb);
+        box({839,436},{358,380},14,0x1a2b38_rgb);
+        box({839,423},{358,354},0,0x1a2b38_rgb);
         box({640,245},{756,2},0,line);
         box({660,428},{2,368},0,line);
         for (float x : {304.5f,321.5f}) box({x,208},{9,30},0,green);
@@ -525,13 +424,13 @@ void View::BuildHud(Game& game, Board const& b, Hud const& h) {
             bool selected = h.focus && h.selected == i, hover = h.hover == MenuFirst+i;
             if (selected) {
                 XY size = slider ? XY{368,54} : XY{w+24,50};
-                box(p,size,5,0x031c20_rgb,green,2);
+                box(p,size,5,0x0b3d45_rgb,green,2);
                 box(p.AddX(3-size.x*.5f),{6,size.y-4},2,green);
             }
             if (slider) {
                 int value = i == Brightness ? h.brightness : i == Speed ? h.speed : i == Effects ? h.effects : h.music;
                 auto tint = i == Speed ? amber : i == Music ? red : green;
-                auto tone = i == Speed ? off : i == Music ? 0xc6857b_rgb : on;
+                auto tone = i == Speed ? off : i == Music ? 0xffb0a5_rgb : on;
                 label(p.Add(-160,-11),captions[i],22,paper,0);
                 number(p.Add(160,-11),i == Speed ? std::format("{:.2f}x",value/100.f) : std::format("{}%",value),22,tone,1);
                 if (selected) {
@@ -543,7 +442,7 @@ void View::BuildHud(Game& game, Board const& b, Hud const& h) {
                 int mark = track.Thumb(i == Speed ? value*b.Pace()/100 : track.initial);
                 p.y += 10;
                 hit(MenuFirst+i,p,{340,28});
-                box(p,{320,6},3,0x21292e_rgb);
+                box(p,{320,6},3,0x455259_rgb);
                 if (thumb > -160) box(p.AddX((thumb-160)*.5f),{160+thumb,6},3,tint);
                 for (int j = 0; j < 3; ++j) box(p.Add(mark,7+j),{3+2*j,1},0,tint);
                 box(p.AddX(thumb),{16,20},4,hover ? tone : paper);
@@ -553,8 +452,8 @@ void View::BuildHud(Game& game, Board const& b, Hud const& h) {
                 hit(MenuFirst+i,p,size);
                 bool active = selected || hover;
                 auto tint = i == Exit ? red : i == Restart && !active ? amber : green;
-                auto border = active ? tint : i == Exit ? 0x631c21_rgb : i == Restart ? 0x634b19_rgb : 0x206348_rgb;
-                box(p,size,8,active ? (i == Exit ? 0x27090d_rgb : 0x071e15_rgb) : 0x030d13_rgb,border,1.5f);
+                auto border = active ? tint : i == Exit ? 0xad3c45_rgb : i == Restart ? 0xad8738_rgb : 0x43ad84_rgb;
+                box(p,size,8,active ? (i == Exit ? 0x45181c_rgb : 0x1b4534_rgb) : 0x0e242e_rgb,border,1.5f);
                 label(p,captions[i],21,active || i == Restart ? paper : tint);
             } else {
                 bool enabled = i == Safety ? h.safety : i == Fullscreen ? h.fullscreen : i == Sound ? !h.mute : i == VSync ? h.vsync : h.hdr;
@@ -562,7 +461,7 @@ void View::BuildHud(Game& game, Board const& b, Hud const& h) {
                 if (!unavailable) hit(MenuFirst+i,p,{w,34});
                 label(p.AddX(-w/2),captions[i],22,hover ? green : paper,0);
                 auto badge = p.AddX(w/2-37);
-                box(badge,{74,32},16,unavailable ? 0x132129_rgb : enabled ? 0x071e15_rgb : 0x1e1505_rgb);
+                box(badge,{74,32},16,unavailable ? 0x242b2f_rgb : enabled ? 0x194030_rgb : 0x403215_rgb);
                 label(badge,unavailable ? tr("不可用","N/A") : enabled ? tr("开","On") : tr("关","Off"),20,unavailable ? paper : enabled ? on : off);
             }
         }
@@ -581,26 +480,26 @@ void View::Draw() {
     submit(canvas,icons);
     submit(font,logo);
     submit(flags,flagQuads);
-    scissor.DirectDrawTo(clipOrigin,clipSize,[&] {
-        for (int row = 0; row < rows; ++row) {
-            grass.Draw(row,extra);
-            submit(shells,shellQuads[row]);
-            submit(atlas,occupants[row]);
-        }
-        grass.Draw(rows,extra);
-    });
+    boardView.Draw();
     submit(atlas,sprites);
-    for (auto& p : pickups) if (p.age < 720) p.text.DrawCached();
     auto& q = xx::GameBase::instance->Quad();
-    auto layer = [&](size_t firstBox, size_t endBox, size_t firstLabel, size_t endLabel) {
+    if (displayed && (displayed->mode == Mode::Playing || displayed->mode == Mode::Frozen)) {
+        for (size_t i = 0; i < pickups.size(); ++i) {
+            auto& p = pickups[(cursor+i)%pickups.size()];
+            if (p.age < 720) for (auto& text : p.text) text.DrawCached();
+        }
+        for (auto& box : levelBoxes) q.DrawRoundRect(box.pos,box.size,0,box.fill,0,{},.5f,box.radians);
+        if (!levelBoxes.empty()) levelUp.DrawCached();
+    }
+    auto layer = [&](size_t firstBox, size_t endBox, size_t firstLabel, size_t endLabel, float gain) {
         for (size_t i = firstBox; i < endBox; ++i) {
             auto& box = boxes[i];
-            q.DrawRoundRect(box.pos,box.size,box.radius,box.fill,box.width,box.edge,.5f,box.radians,exposure.colorMult);
+            q.DrawRoundRect(box.pos,box.size,box.radius,box.fill,box.width,box.edge,.5f,box.radians,gain);
         }
         for (size_t i = firstLabel; i < endLabel; ++i) labels[i].DrawCached();
     };
-    layer(0,panelBox,0,panelLabel);
-    layer(panelBox,boxes.size(),panelLabel,labels.size());
+    layer(0,panelBox,0,panelLabel,exposure.colorMult);
+    layer(panelBox,boxes.size(),panelLabel,labels.size(),1.f);
 }
 
 } // namespace snake

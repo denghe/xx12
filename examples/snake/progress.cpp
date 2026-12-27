@@ -209,6 +209,7 @@ void Progress::Open(std::filesystem::path const& file, Simulation& sim,
             }
             if (history.size() != r.count) continue;
             sim.Stop();
+            sim.frozenMenu = false;
             sim.events = {};
             sim.board = boards[index];
             sim.best = r.best;
