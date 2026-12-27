@@ -257,7 +257,6 @@ void Game::Init() {
     windowSize = nativeSize_ ? XY{ 700, 600 } : XY{ 1050, 900 };
     clearColor = { 12, 16, 22, 255 };
     hiddenWindow = false;
-    outputConfig.vsync = true;
 
     Load();
 }

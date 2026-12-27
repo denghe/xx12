@@ -49,7 +49,7 @@ constexpr RGBA8 badRed{ 255, 123, 123, 255 };
 // Every character drawn by the code-generated UI. The font is rasterized at
 // 192 px once, so text stays sharp at any window scale (including 4K).
 static constexpr char kUiGlyphs[] = R"GLYPHS( !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~
-·←↑→↓。一人仅任住作借停克关具典军况出击分动十单南卡双只各同向命回地坦基好始字存完小左开式得态意戏或战手择指按损控摇操敌方时明暂杆柄标格模步毁游火点状生用盘确移空经继续菜认说车返退选通道键鼠是否会保当前进度不？取消（），：)GLYPHS";
+·←↑→↓。一人仅任住作借停克关具典军况出击分动十单南卡双只各同向命回地坦基好始字存完小左开式得态意戏或战手择指按损控摇操敌方时明暂杆柄标格模步毁游火点状生用盘确移空经继续菜认说车返退选通道键鼠是否会保当前进度不？取消（），：截图限帧)GLYPHS";
 
 struct App final : xx::GameBase {
     tank::Game game;
@@ -93,8 +93,7 @@ struct App final : xx::GameBase {
         designSize = {480,270};
         windowSize = designSize * (replay.empty() ? 3.f : 1.f);
         clearColor = {0,0,0,255};
-        outputConfig.mode = xx::DX12OutputMode::SDR;
-        outputConfig.vsync = replay.empty();
+        if (!replay.empty()) outputConfig.mode = xx::DX12OutputMode::SDR;
         autoLoadSysFont = false;
         game.rng.seed(std::random_device{}());
         game.waitForStart = replay.empty();
@@ -620,9 +619,11 @@ struct App final : xx::GameBase {
         };
         playerCard(0, 84, 139, ui::gold);
         playerCard(1, 146, 201, ui::cyan);
-        addText("F9 状态", 8, 216, 8, ui::muted, { 0.f, 0.f });
-        addText("F10 同步", 8, 231, 8, ui::muted, { 0.f, 0.f });
-        addText("F11 HDR", 8, 246, 8, ui::muted, { 0.f, 0.f });
+        addText("F7 同步", 8, 207, 8, ui::muted, { 0.f, 0.f });
+        addText("F8 截图", 8, 219, 8, ui::muted, { 0.f, 0.f });
+        addText("F9 状态", 8, 231, 8, ui::muted, { 0.f, 0.f });
+        addText("F10 限帧 120", 8, 243, 8, ui::muted, { 0.f, 0.f });
+        addText("F11 HDR", 8, 255, 8, ui::muted, { 0.f, 0.f });
 
         // Right controls guide.
         addText("操作指南", 328, 8, 13, ui::gold, { 0.f, 0.f });

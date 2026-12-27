@@ -9,7 +9,6 @@ void Game::Init() {
     designSize = windowSize = {1280, 800};
     minSize = {320, 216};
     clearColor = {21, 14, 9, 255};
-    outputConfig.vsync = true;
     if (!capturePath.empty()) {
         outputConfig.mode = xx::DX12OutputMode::SDR;
     }

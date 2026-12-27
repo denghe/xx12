@@ -871,7 +871,7 @@ namespace xx {
             return;
         }
         if (!fpsOverlay) {
-            constexpr auto chars = U" FPSHDRVYNCO:0123456789-"sv;
+            constexpr auto chars = U"FPS HDR VSYNC LIMIT:ON OFF 0123456789-"sv;
             auto font = uiDefaults.font;
             if (!font || !std::all_of(chars.begin(), chars.end(), [&](char32_t c) { return font->Get(c); })) {
 #ifdef _WIN32
@@ -954,6 +954,16 @@ namespace xx {
 			if (action_ == GLFW_PRESS && rendererReady) {
 				outputConfig.vsync = !DXGetOutputInfo().vsync;
 				DXSetVSync(outputConfig.vsync);
+				reportOutputChange = true;
+			}
+			return;
+		}
+		if (defaultFrameLimitKey && key_ == defaultFrameLimitKey) {
+			if (action_ == GLFW_PRESS && rendererReady) {
+				auto rate = DXGetOutputInfo().maxFrameRate;
+				if (rate > 0.f) resumeFrameRate = rate;
+				outputConfig.maxFrameRate = rate > 0.f ? 0.f : resumeFrameRate;
+				DXSetMaxFrameRate(outputConfig.maxFrameRate);
 				reportOutputChange = true;
 			}
 			return;
@@ -1400,7 +1410,8 @@ namespace xx {
             reportOutputChange = false;
             auto info = DXGetOutputInfo();
             CoutN("VSync=", info.vsync ? "on" : "off", " output=", DXOutputModeName(info.requested),
-                " active=", info.hdrActive ? "HDR" : "SDR", " status=", info.status);
+                " active=", info.hdrActive ? "HDR" : "SDR", " status=", info.status,
+                " FrameLimit=", info.maxFrameRate > 0.f ? std::format("{}", info.maxFrameRate) : "off");
         }
         Clear(clearColor);
         BlendFunc();

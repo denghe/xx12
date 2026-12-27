@@ -40,8 +40,6 @@ struct App : xx::GameBase {
         title = "Zoo Keeper";
         designSize = minSize = {350, 360};
         windowSize = {700, 720};
-        outputConfig.vsync = true;
-        outputConfig.mode = xx::DXOutputMode::SDR;
         clearColor = {49, 41, 27, 255};
         loadScores();
     }

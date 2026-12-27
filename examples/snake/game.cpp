@@ -20,9 +20,6 @@ void Game::Init() {
     designSize = windowSize = {1280,800};
     minSize = {720,450};
     clearColor = 0x03070d_rgb;
-    outputConfig.vsync = false;
-    defaultVSyncKey = GLFW_KEY_F7;
-    outputConfig.maxFrameRate = frameLimit ? float(maxFps) : 0.f;
     if (!capturePath.empty()) outputConfig.mode = xx::DXOutputMode::SDR;
     sysFontChars = U"关卡等级长度得分最高速度无尽方向移动转向菜单暂停空格开始继续下一重试回退步全屏安全模式开关";
     sysFontChars += U"游戏结束通过已暂停重新本局确定取消返回声音按住松手停止后选择调整确认从第一关退出？";
@@ -116,19 +113,9 @@ void Game::Update() {
     }
 }
 
-void Game::ToggleFrameLimit() {
-    frameLimit = !frameLimit;
-    if (frameLimit && maxFps <= 0) maxFps = 120;
-    float rate = frameLimit ? float(maxFps) : 0.f;
-    outputConfig.maxFrameRate = rate;
-    xx::DXSetMaxFrameRate(rate);
-    CoutN("FrameLimit=", rate > 0.f ? std::to_string(int(rate)) : "off");
-}
-
 void Game::Draw() { scene->Draw(); }
 void Game::OnKeyDown(int key, int, bool repeat) {
     if (repeat) return;
-    if (key == GLFW_KEY_F10) return ToggleFrameLimit();
     presses.push_back(key);
 }
 void Game::OnMouseDown(int button, int) {

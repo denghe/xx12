@@ -507,14 +507,17 @@ Preset 的输出目录分别是 `cmake-build-debug` 和 `cmake-build-release`。
 | `--bmtext-bench` | 系统字体全部已烘焙字形 × 100 遍的 `Label` 合批压测 |
 
 ### 常用默认快捷键
+示例正常启动时，HDR 模式为 `Auto`，垂直同步关闭，不限帧，状态栏隐藏。指定启动参数可覆盖这些默认值。
+
+- **`F7`** 开关垂直同步（VSync），与限帧开关相互独立。
 - **`F8`** 截图并保存到 EXE 同目录（HDR 存 `.jxr`，SDR 存 `.png`），同时将 SDR 图像复制到剪贴板。
-- **`F9`** 显示 / 隐藏左上角的渲染 FPS（每 0.25 秒刷新一次）。
-- **`F10`** 开关垂直同步（VSync）。
+- **`F9`** 显示 / 隐藏左上角的渲染帧率、实际 HDR 状态、VSync 和限帧值（每 0.25 秒刷新一次）。
+- **`F10`** 在不限帧与 120 FPS 上限之间切换。若之前启用了自定义上限，再次开启时恢复该值。
 - **`F11`** 切换游戏的 HDR 和 SDR 输出。HDR 不可用时使用 SDR，Windows 显示设置保持不变。
 - **`Ctrl+Shift+Tab`**：显示 / 隐藏内建控制台。
 - **`Esc`**：返回主菜单 / 在主菜单退出。
 
-可通过 `GameBase::defaultFPSKey`、`defaultCaptureKey`、`defaultVSyncKey` 和 `defaultHDRKey` 修改对应快捷键，设为 `0` 可单独禁用。`GameBase::captureCopyToClipboard`（默认 `true`）控制 `F8` 截图是否同时复制到剪贴板；设为 `false` 时只保存文件，不修改剪贴板。
+可通过 `GameBase::defaultVSyncKey`、`defaultCaptureKey`、`defaultFPSKey`、`defaultFrameLimitKey` 和 `defaultHDRKey` 修改对应快捷键，设为 `0` 可单独禁用。`GameBase::captureCopyToClipboard`（默认 `true`）控制 `F8` 截图是否同时复制到剪贴板；设为 `false` 时只保存文件，不修改剪贴板。
 
 ---
 

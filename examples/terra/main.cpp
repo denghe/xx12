@@ -30,7 +30,6 @@ struct Game final : xx::GameBase {
                             Terrain::width, Terrain::height);
         designSize = windowSize = { 1280, 720 };
         clearColor = 0x191528_rgb;
-        outputConfig.vsync = true;
         sysFontChars = U"正在重建地图失败，请启以读取原存档保存检查磁盘和目录无法打开世界版本加载首次生成需要一些时间左键挖掘缺少或损坏运行";
         for (char32_t c = 32; c < 127; ++c) sysFontChars += c;
         for (auto const& material : materials) sysFontChars += xx::StringU8ToU32(material.name);

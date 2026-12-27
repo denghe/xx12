@@ -10,7 +10,6 @@ void Game::Init() {
     designSize = windowSize = {1280,720};
     minSize = {720,540};
     clearColor = 0x040918_rgb;
-    outputConfig.vsync = true;
     sysFontChars = U"真空外虚地表星图超大星体起点挖掘正在加载重建星域无法打开存档保存失败请检查磁盘目录和版本素材缺失或损坏可挖至半径单格最飞船移动钻进空格已用时秒方向键左摇杆";
     sysFontChars += U"开始采矿调节退出返回菜单与实时预览速度每秒伤害预计钻穿耗时参数已保存未修改还原默认取消确定上次设置";
     sysFontChars += U"将替换当前的全部进度此操作不可撤销继续请检查文件权限，。？退转尖跟随手柄切驾驶";

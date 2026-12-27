@@ -84,7 +84,6 @@ struct StartKitGame final : GameBase {
         title = "xx12 AI startkit";
         designSize = windowSize = { 640, 360 };
         clearColor = { 9, 14, 28, 255 };
-        outputConfig.vsync = true;
         hiddenWindow = false;
 
         bullets.Emplace(Bullet{ { 16, 170 }, { 180, 0 } });

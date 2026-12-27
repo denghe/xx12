@@ -79,7 +79,6 @@ void Game::Init() {
     designSize = minSize = { cStageW, cStageH };
     windowSize = { 1000, 750 };
     clearColor = { 2, 5, 12, 255 };
-    outputConfig.vsync = !campaignTest && !headless;
     if (headless || campaignTest) outputConfig.maxFrameRate = 60.f;
 #if defined(_WIN32)
     wchar_t* local = nullptr; size_t localLen = 0;
@@ -126,7 +125,7 @@ void Game::Init() {
         };
     }
     if (!startupProbe.empty()) {
-        outputConfig.vsync = true; // Match manual launches on the hidden desktop.
+        outputConfig.vsync = true; // Keep the isolated startup probe's original presentation settings.
         outputConfig.maxFrameRate = 0;
         if (startupProbe.find("sdr") != std::string::npos) outputConfig.mode = xx::DXOutputMode::SDR;
         if (startupProbe.find("ascii") != std::string::npos)

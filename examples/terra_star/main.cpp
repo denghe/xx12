@@ -116,7 +116,6 @@ struct Game final : xx::GameBase {
         title = std::format("Terra Star  |  {} × {} 格  |  左键圆形挖掘 · 右键平移 · 滚轮缩放 · +/- 调半径（长按加速） · F5 保存 · Del 重建星域 · Esc 退出", W, W);
         designSize = windowSize = {1280,720};
         clearColor = 0x040918_rgb;
-        outputConfig.vsync = true;
         sysFontChars = U"真空外虚地表星图超大星体起点挖掘正在加载重建星域无法打开存档保存失败请检查磁盘目录和版本素材缺失或损坏可挖至半径单格最";
         sysFontChars += U"已用时秒";
         for (auto step : LoadingBar::steps) sysFontChars += xx::StringU8ToU32(step);

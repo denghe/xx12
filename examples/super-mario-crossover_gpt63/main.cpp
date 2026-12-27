@@ -186,8 +186,6 @@ struct App final : xx::GameBase {
         designSize = {smc::width,smc::height};
         minSize = {640,360};
         windowSize = {1280,720};
-        outputConfig.vsync = true;
-        outputConfig.mode = xx::DXOutputMode::Auto;
         clearColor = {0,0,0,255};
         auto frames = data(2), levels = data(3);
         scene.read(frames);

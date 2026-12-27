@@ -27,9 +27,10 @@ disconnecting the gamepad brings back the keyboard hints.
 | Pause | P or Enter | Start |
 | Return to title from selection or pause | Esc | B |
 | Toggle sound | M | Back / View |
+| Toggle VSync | F7 | |
 | Screenshot | F8 | |
-| Toggle FPS display | F9 | |
-| Toggle VSync | F10 | |
+| Toggle FPS, HDR, VSync and frame cap display | F9 | |
+| Toggle 120 FPS render cap | F10 | |
 | Toggle HDR output | F11 | |
 
 F8 saves a timestamped screenshot beside the executable and copies an SDR image

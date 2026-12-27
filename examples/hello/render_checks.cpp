@@ -300,6 +300,10 @@ struct RenderChecks : GameBase {
     }
 
     void CheckOutputShortcuts() {
+        auto initial = DXGetOutputInfo();
+        CHECK(initial.requested == DXOutputMode::Auto && !initial.vsync && initial.maxFrameRate == 0.f);
+        CHECK(defaultVSyncKey == GLFW_KEY_F7 && defaultFrameLimitKey == GLFW_KEY_F10);
+        CHECK(defaultHDRKey == GLFW_KEY_F11);
         auto press = [&](int key) {
             HandleKey(key, GLFW_PRESS, 0);
             CHECK(!keyboard[key]);
@@ -315,10 +319,10 @@ struct RenderChecks : GameBase {
         HandleKey(GLFW_KEY_F9, GLFW_PRESS, 0);
         CHECK(keyboard[GLFW_KEY_F9] && !showFPS);
         HandleKey(GLFW_KEY_F9, GLFW_RELEASE, 0);
-        defaultFPSKey = GLFW_KEY_F7;
-        press(GLFW_KEY_F7);
+        defaultFPSKey = GLFW_KEY_F6;
+        press(GLFW_KEY_F6);
         CHECK(showFPS);
-        press(GLFW_KEY_F7);
+        press(GLFW_KEY_F6);
         CHECK(!showFPS);
         defaultFPSKey = GLFW_KEY_F9;
         HandleKey(GLFW_KEY_F12, GLFW_PRESS, 0);
@@ -329,19 +333,44 @@ struct RenderChecks : GameBase {
         CHECK(captureRequested && !showFPS);
         captureRequested = false;
 
-        auto initial = DXGetOutputInfo();
+        auto checkPacing = [&](bool vsync, float limit) {
+            auto info = DXGetOutputInfo();
+            CHECK(info.vsync == vsync && outputConfig.vsync == vsync);
+            CHECK(info.maxFrameRate == limit && outputConfig.maxFrameRate == limit);
+            CHECK(info.requested == initial.requested && !captureRequested && !showFPS);
+        };
+        checkPacing(false, 0.f);
+        press(GLFW_KEY_F7);
+        checkPacing(true, 0.f);
         press(GLFW_KEY_F10);
-        CHECK(DXGetOutputInfo().vsync != initial.vsync && !captureRequested);
+        checkPacing(true, 120.f);
+        press(GLFW_KEY_F7);
+        checkPacing(false, 120.f);
         press(GLFW_KEY_F10);
-        CHECK(DXGetOutputInfo().vsync == initial.vsync);
+        checkPacing(false, 0.f);
+
+        defaultFrameLimitKey = 0;
+        HandleKey(GLFW_KEY_F10, GLFW_PRESS, 0);
+        CHECK(keyboard[GLFW_KEY_F10]);
+        HandleKey(GLFW_KEY_F10, GLFW_RELEASE, 0);
+        checkPacing(false, 0.f);
+        defaultFrameLimitKey = GLFW_KEY_F6;
+        DXSetMaxFrameRate(60.f);
+        press(GLFW_KEY_F6);
+        checkPacing(false, 0.f);
+        defaultFrameLimitKey = GLFW_KEY_F10;
+        press(GLFW_KEY_F10);
+        checkPacing(false, 60.f);
         for (bool hdr : { !initial.hdrActive, initial.hdrActive }) {
             press(GLFW_KEY_F11);
             DXRefreshOutput();
             auto info = DXGetOutputInfo();
             CHECK(info.requested == (hdr ? DXOutputMode::HDR : DXOutputMode::SDR));
             CHECK(info.hdrActive == (hdr && info.hdrAvailable));
-            CHECK(info.vsync == initial.vsync && !captureRequested);
+            CHECK(info.vsync == initial.vsync && info.maxFrameRate == 60.f && !captureRequested);
         }
+        press(GLFW_KEY_F10);
+        CHECK(DXGetOutputInfo().maxFrameRate == 0.f);
     }
 
     void GfxInit() override {

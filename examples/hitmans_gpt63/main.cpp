@@ -112,9 +112,6 @@ struct Game final : GameBase, hit::Audio {
         windowSize={640.f*windowScale,360.f*windowScale};
         clearColor={0,0,0,255};
         autoLoadSysFont=false;
-        outputConfig.mode=xx::DXOutputMode::Auto;
-        outputConfig.vsync=true;
-        outputConfig.maxFrameRate=0.f; // No engine-side cap; VSync is the only presentation limiter.
     }
     void GfxInit() override {
         if (SUCCEEDED(XAudio2Create(&engine)) && SUCCEEDED(engine->CreateMasteringVoice(&master))) master->GetVoiceDetails(&output);

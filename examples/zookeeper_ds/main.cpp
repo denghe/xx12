@@ -67,7 +67,8 @@ static int32_t RunApp(int argc, char** argv) {
 				"        gameover[:score], gameover_hi[:score]\n"
 				"Controls: Left click a tile then an adjacent tile to swap; click the special panel to use it.\n"
 				"          HUD buttons: sound on/off, pause, quit.\n"
-				"Esc pauses, resumes, goes back or quits from the title.  F8 screenshot, F9 FPS, F10 VSync, F11 HDR, Ctrl+Shift+Tab console.");
+				"Esc pauses, resumes, goes back or quits from the title.\n"
+				"F7 VSync, F8 screenshot, F9 status, F10 120 FPS cap, F11 HDR, Ctrl+Shift+Tab console.");
 			return 0;
 		}
 		else {

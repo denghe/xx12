@@ -72,8 +72,8 @@ static int32_t RunApp(int argc, char** argv) {
 		}
 		else if (arg == "--help") {
 			gg.CoutN("examples_window [--auto|--sdr|--hdr] [--vsync] [--seconds N]\n"
-				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
-				"Esc in the menu exits.\n"
+				"Defaults: Auto, VSync off, uncapped, paper white 203 nits, main menu.\n"
+				"Esc in the menu exits. F7 VSync, F8 screenshot, F9 status, F10 120 FPS cap, F11 HDR.\n"
 				"Ctrl+Shift+Tab shows or hides the in-game console.");
 			return 0;
 		}

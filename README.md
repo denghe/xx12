@@ -186,14 +186,17 @@ Run `build\examples\hello\hello.exe`:
 | `--bmtext-bench` | Stress test drawing every baked glyph × 100 via `ui` `xx::Label` batching |
 
 ### Default Shortcuts
+The examples start with HDR set to `Auto`, VSync off, no frame cap and the status overlay hidden. Explicit launch options can override these defaults.
+
+- **`F7`** toggles VSync independently of the frame cap.
 - **`F8`** saves the DX12 backbuffer beside the executable (`.jxr` in HDR, `.png` in SDR) and copies an SDR image to the clipboard.
-- **`F9`** shows or hides render FPS in the top-left corner (refreshed every 0.25 seconds).
-- **`F10`** toggles VSync.
+- **`F9`** shows or hides render FPS, active HDR, VSync and the frame cap in the top-left corner (refreshed every 0.25 seconds).
+- **`F10`** toggles the render cap between unlimited and 120 FPS. If a custom cap was active, it restores that rate.
 - **`F11`** switches the game between HDR and SDR. The game uses SDR when HDR is unavailable. The Windows display setting stays unchanged.
 - **`Ctrl+Shift+Tab`**: Toggle the in-game console.
 - **`Esc`**: Return to the main menu / exit from the main menu.
 
-Set `GameBase::defaultFPSKey`, `defaultCaptureKey`, `defaultVSyncKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it. `GameBase::captureCopyToClipboard` (default `true`) controls whether the `F8` screenshot is also copied to the clipboard; set it to `false` to save files only.
+Set `GameBase::defaultVSyncKey`, `defaultCaptureKey`, `defaultFPSKey`, `defaultFrameLimitKey` or `defaultHDRKey` to rebind the corresponding shortcut. A value of `0` disables it. `GameBase::captureCopyToClipboard` (default `true`) controls whether the `F8` screenshot is also copied to the clipboard; set it to `false` to save files only.
 
 ---
 

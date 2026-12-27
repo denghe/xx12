@@ -124,7 +124,6 @@ void Game::Init() {
     windowSize = nativeSize_ ? XY{ 650, 400 } : XY{ 975, 600 };
     if (!nativeSize_ && devWinW_ > 0 && devWinH_ > 0) windowSize = { float(devWinW_), float(devWinH_) };
     clearColor = { 0, 0, 0, 255 };
-    outputConfig.vsync = true;
     LoadSave();
     ResetGuns();
 }

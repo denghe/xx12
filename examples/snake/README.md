@@ -15,7 +15,7 @@ cmake --build build --config Release --target snake snake_tests -j 8
 
 也可以使用 `cmake -S examples/snake -B build/snake-standalone` 单独配置。图片、图标、19 个音效和 24 首背景音乐均嵌入程序。音频由原项目的合成代码导出并编码为 24 kbps Opus。
 
-默认关闭垂直同步且不限帧。按 `F7` 开关垂直同步；按 `F10` 开关限帧（默认关闭，开启后为 120 FPS；若用 `--max-fps` 指定过上限则沿用该值，再按恢复不限帧）。可用 `snake.exe --max-fps 144` 指定初始上限（整数，1～1000），`--max-fps 0` 为不限帧（默认）。菜单里的垂直同步开关只控制 VSync。按 `F9` 可查看 FPS、HDR、VSYNC 与 LIMIT 状态。最小化时暂停渲染并等待窗口消息。
+默认使用 HDR `Auto`，关闭垂直同步且不限帧。可用 `snake.exe --max-fps 144` 指定初始上限（整数，1～1000），`--max-fps 0` 为不限帧（默认）。`F10` 重新开启限帧时会恢复自定义上限。菜单里的垂直同步开关只控制 VSync。最小化时暂停渲染并等待窗口消息。
 
 背景音乐在后台解码，每首播放三次。第三遍播放期间预解码下一首，主线程在当前曲目结束且新曲目就绪后切换。
 
@@ -29,7 +29,8 @@ cmake --build build --config Release --target snake snake_tests -j 8
 | Q / E / 退格 | 回退一步，长按连续回退。回退后停在棋盘上，保留本次运行的最高分和安全模式。 |
 | Esc | 打开或收起菜单。收起后按空格或方向键继续。菜单内用上下选择、左右调速、回车确认。 |
 | F / M / P | 切换全屏、切换静音、截图。 |
-| F7 / F10 | 切换垂直同步 / 开关 120 FPS 限帧。 |
+| F7 / F8 / F9 | 切换垂直同步、截图、显示或隐藏 FPS / HDR / VSYNC / LIMIT 状态。 |
+| F10 / F11 | 开关渲染限帧（默认上限 120 FPS）、切换 HDR / SDR 输出。 |
 
 可点击底栏按键。手柄用十字键或左摇杆控制方向，B 或 Start 开始或打开菜单，X 暂停，A 回退或确认，Y 切换全屏，Back 截图。
 

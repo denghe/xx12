@@ -18,18 +18,16 @@ struct Game final : xx::GameBaseEx {
     std::vector<int> presses;
     float runSeconds{};
     int shedSteps{-1};
-    int grassPercent{-1}, fps{}, maxFps{0};
-    bool chinese{}, resumeCapture{}, frameLimit{};
+    int grassPercent{-1};
+    bool chinese{}, resumeCapture{};
     std::filesystem::path settings, original;
     void SetLanguage(bool zh);
-    void Stat() override { fps = int(std::lround(drawFPS / drawFPSTimePool)); }
     std::filesystem::path capturePath;
     bool failed{};
 
     void Init() override;
     void GfxInit() override;
     void UpdateMusic();
-    void ToggleFrameLimit();
     void Update() override;
     void Draw() override;
     void OnKeyDown(int key, int mods, bool repeat) override;

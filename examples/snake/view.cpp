@@ -217,7 +217,6 @@ void View::Prepare(Game& game, Simulation const& sim, Hud hud) {
     hud.safety = sim.safety;
     hud.mute = game.mute;
     hud.chinese = game.chinese;
-    hud.fps = game.fps;
     hud.fullscreen = game.isFullScreen;
     if (sim.mode == Mode::Paused) {
         auto output = xx::DXGetOutputInfo();
@@ -266,7 +265,6 @@ void View::BuildHud(Game& game, Board const& b, Hud const& h) {
 
     bool zh = h.chinese;
     auto tr = [zh](char const* cn, char const* en) { return zh ? cn : en; };
-    number({12,18},std::to_string(h.fps),18,0x6d9e85_rgb);
     label({354,32},tr("关卡","Stage"),21,cream,0);
     number({422,32},std::format("{}/7",h.stage),22,gold);
     for (int i = 0; i < endlessStage; ++i) {

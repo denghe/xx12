@@ -18,7 +18,6 @@ struct View {
         int brightness{100}, effects{100}, music{20};
         int hover{}, selected{}, confirm{-1};
         bool accept{}, chinese{}, focus{}, saveFailed{};
-        int fps{};
         bool operator==(Hud const&) const = default;
     };
     void Init(uint32_t seed, VisualSettings settings);
