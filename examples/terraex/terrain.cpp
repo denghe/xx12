@@ -1,4 +1,5 @@
 #include "terrain.h"
+#include "gems.h"
 #include <array>
 #include <string_view>
 
@@ -163,17 +164,10 @@ bool InsideCarve(float wx, float wy) {
     if (InCapsule(a, b, 6.1f, 10.9f, 12.1f, 4.9f, 1.82f)) return true;
     if (InCircle(a, b, 13.5f, 3.5f, 3.7f)) return true;                    // upper chamber
     if (InCapsule(a, b, 13.5f, 3.5f, 28.0f, 3.0f, 2.1f)) return true;     // exit mouth to space
-    // Gem ore clusters: carve the lattice sites occupied by each 2-3 gem
-    // cluster sprite (16x12 texels * 0.082 cell = 1.31 x 0.98 cells) plus a
-    // small margin, quantised to the 1/3-cell 9-site lattice.
-    static constexpr float gems[3][2]{{13.0f, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
-    for (auto& d : gems) {
-        if (std::abs(a - d[0]) <= .82f && std::abs(b - d[1]) <= .715f) return true;
-    }
-    if (InCapsule(a, b, gems[0][0], gems[0][1], gems[1][0], gems[1][1], .55f)) return true;
-    if (InCapsule(a, b, gems[1][0], gems[1][1], gems[2][0], gems[2][1], .55f)) return true;
-    if (InCapsule(a, b, 10.8f, 6.2f, gems[0][0], gems[0][1], .55f)) return true; // spur to corridor
-    return false;
+    // A narrow diagonal seam joins the ore to the entrance corridor.
+    return InCapsule(a, b, 10.8f, 6.2f, 12.83f, 9.83f, .38f) ||
+           InCapsule(a, b, 12.83f, 9.83f, 15.33f, 12.33f, .53f) ||
+           InCapsule(a, b, 15.5f, 12.5f, 16.67f, 11.33f, .51f);
 }
 } // namespace
 
@@ -199,6 +193,18 @@ void Terrain::Generate() {
             size_t gi = size_t(y * 3 + row) * N + (x * 3 + col);
             groundGrid[gi] = 1;
             if (!InsideCarve(wx, wy) && (annex || !InsideFissure(wx, wy))) rockGrid[gi] = 1;
+        }
+    }
+    // Clear the ore silhouettes with a one-pixel margin against the bevel.
+    static_assert(GemVein::pixelsPerCell % 3 == 0);
+    constexpr int pixelsPerSite = GemVein::pixelsPerCell / 3;
+    for (auto& cluster : GemVein::clusters) {
+        for (int y = 0; y < GemVein::height; ++y) for (int x = 0; x < GemVein::width; ++x) {
+            if (cluster.rows[y][x] == '.') continue;
+            int px = cluster.offset.x + x, py = cluster.offset.y + y;
+            for (int sy = (py - 1) / pixelsPerSite; sy <= (py + 1) / pixelsPerSite; ++sy)
+                for (int sx = (px - 1) / pixelsPerSite; sx <= (px + 1) / pixelsPerSite; ++sx)
+                    rockGrid[(landing.y * 3 + sy) * N + landing.x * 3 + sx] = 0;
         }
     }
     // Morphological cleanup on the 1/3-cell lattice: remove tiny isolated

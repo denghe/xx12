@@ -7,8 +7,8 @@ constexpr float dt = 1.f / SimulationClock::hz;
 constexpr float tau = std::numbers::pi_v<float> * 2;
 auto const rigs = [] {
     constexpr std::array<Circle, 4> hull{{
-        {{-.56f, 0}, .64f}, {{.25f, 0}, .55f},
-        {{.92f, 0}, .46f}, {{1.38f, 0}, .30f}
+        {{.54f - Ship::nozzleOffset, 0}, .54f}, {{.12f, 0}, .47f},
+        {{.78f, 0}, .68f}, {{1.34f, 0}, .34f}
     }};
     std::array<Ship::Rig, Ship::angles> result{};
     for (int i = 0; i < Ship::angles; ++i) {
@@ -49,9 +49,9 @@ void Ship::Spawn(Terrain const& world) {
     pose = previous = {xx::XY{Terrain::landing} + xx::XY{5.433f, 10.623f}, 2.24f};
     Resolve(world);
     previous = pose;
-    speed = 0;
+    speed = exhaust = 0;
     cooldown = 0;
-    drilling = thrusting = false;
+    drilling = false;
     particles.clear();
     shakes.clear();
 }
@@ -73,6 +73,11 @@ void Ship::Emit(xx::XY p, xx::XY velocity, Particle::Kind kind) {
     velocity += (xx::XY{Random(), Random()} - .5f) * spread;
     float size = debris ? .14f * (.6f + Random()) : dust ? .115f * (.6f + Random()) :
                  .075f * (.5f + 1.1f * Random());
+    if (kind == Particle::Exhaust) {
+        float scale = std::lerp(.4f, 1.f, exhaust);
+        velocity *= scale;
+        size *= scale;
+    }
     particles.push_back({p, velocity, Random() * tau, size,
                          int((debris ? 47 : dust ? 36 : 34) * (.5f + Random())), kind});
 }
@@ -142,6 +147,25 @@ void Ship::Dig(Terrain& world, xx::XYi from, xx::XYi to, int radius) {
     world.Refresh();
 }
 
+float Ship::DrillAdvance(Terrain const& world, float step) const {
+    // Stop at the first cutter contact along the heading. Resolving a forward
+    // overlap along a slanted rock normal each tick would steer the ship sideways.
+    auto& rig = pose.Circles();
+    xx::XY side{-rig.forward.y, rig.forward.x};
+    for (auto& cutter : rig.Cutters()) {
+        auto center = pose.position + cutter.center;
+        float radius = cutter.radius + CircleRadius;
+        world.Contacts(center, cutter.radius + step, [&](int x, int y, Contact const& hit) {
+            auto delta = xx::XY{x, y} + ZoneCenter(hit.zone) - center;
+            float ahead = Dot(delta, rig.forward), lateral = Dot(delta, side);
+            if (ahead <= 0 || std::abs(lateral) >= radius) return;
+            float distance = ahead - std::sqrt(radius * radius - lateral * lateral);
+            step = std::min(step, std::max(0.f, distance - .00002f));
+        });
+    }
+    return step;
+}
+
 bool Ship::Resolve(Terrain const& world) {
     auto& hull = pose.Circles().hull;
     auto deepestContact = [&] {
@@ -166,9 +190,9 @@ bool Ship::Resolve(Terrain const& world) {
 }
 
 void Ship::Drill(Terrain& world) {
-    // Resolve leaves a small separation. Allow for that and floating point
-    // rounding when testing the same circles at the resolved position.
-    constexpr float skin = .05f;
+    // Include the next step of cutter travel when advancing, keeping the
+    // shorter contact tolerance for a stationary drill.
+    float skin = .05f + std::max(0.f, speed) * dt;
     struct Strike { int x, y; uint8_t zone; Contact hit; };
     // Every remaining circle is its own collision/damage zone.
     std::array<Strike, 32> strikes;
@@ -213,31 +237,38 @@ void Ship::Tick(Terrain& world, Input input) {
 
     pose.heading += input.turn * (1.1f * std::numbers::pi_v<float> * dt);
     auto dir = pose.Forward();
-    float target = input.thrust * (input.thrust < 0 ? 4.f : 7.f);
+    float target = input.thrust * (input.thrust < 0 ? 4.f : maxForwardSpeed);
     speed += std::clamp(target - speed, -18 * dt, 18 * dt);
-    pose.position += dir * (speed * dt);
+    drilling = input.drill || input.thrust > 0;
+    float step = speed * dt;
+    if (drilling && !input.turn && step > 0) step = DrillAdvance(world, step);
+    pose.position += dir * step;
     pose.position.x = std::clamp(pose.position.x, 1.5f, Terrain::width - 1.5f);
     pose.position.y = std::clamp(pose.position.y, 1.5f, Terrain::width - 1.5f);
-    // Normal correction preserves tangential motion on an oblique approach.
+    // Keep normal correction for steering, reversing and hull contacts.
     if (!Resolve(world)) { pose = previous; dir = pose.Forward(); speed = 0; }
-    drilling = input.drill || input.thrust > 0;
-    thrusting = input.thrust > 0 && speed > 0;
     if (cooldown) --cooldown;
     if (drilling && !cooldown) Drill(world);
-    if (thrusting) {
-        auto nozzle = pose.position - dir * 1.12f;
+
+    // Measure travel after collisions. Smooth the short bursts between rock hits.
+    float travel = Dot(pose.position - previous.position, dir) / dt;
+    float forward = std::clamp(travel, 0.f, std::max(0.f, speed));
+    exhaust = std::lerp(exhaust, forward / maxForwardSpeed, .1f);
+    auto nozzle = pose.position - dir * nozzleOffset;
+    int sparks = int(4 * exhaust + .5f);
+    if (sparks) {
         xx::XY side{-dir.y, dir.x};
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < sparks; ++i) {
             float fan = (Random() - .5f) * 2.f;
             xx::XY velocity = -dir * (2.6f + 6.5f * Random()) + side * (fan * 5.2f);
-            Emit(nozzle - dir * (.05f + .28f * Random()), velocity, Particle::Exhaust);
+            Emit(nozzle - dir * (.05f + .28f * exhaust * Random()), velocity, Particle::Exhaust);
         }
         if (ticks % 3 == 0) {
             xx::XY velocity = -dir * (1.4f + 2.2f * Random()) + xx::XY{Random() - .5f, Random() - .5f} * 1.6f;
-            Emit(nozzle, velocity, Particle::Dust);
+            Emit(nozzle, velocity * exhaust, Particle::Dust);
         }
     } else if (ticks % 4 == 0) {
-        Emit(pose.position - dir * 1.12f, -dir * 1.5f, Particle::Exhaust);
+        Emit(nozzle, -dir * 1.5f, Particle::Exhaust);
     }
 }
 

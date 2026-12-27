@@ -18,29 +18,7 @@ struct I {
     nointerpolation uint2 texInfo : TEXCOORD3;
     nointerpolation uint2 modeExtra : TEXCOORD4;
     nointerpolation uint2 packedRect : TEXCOORD5;
-    float2 local : TEXCOORD6;
-    nointerpolation float4 exParam : TEXCOORD7;
-    nointerpolation float2 exExtra : TEXCOORD8;
 };
-
-float Hash21(float2 p) {
-    uint2 q = uint2(max(floor(p), 0.0));
-    uint h = q.x * 374761393u ^ q.y * 668265263u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    h ^= h >> 16;
-    return float(h & 0xFFFFFFu) / 16777215.0;
-}
-
-float VNoise(float2 p) {
-    float2 c = floor(p);
-    float2 f = p - c;
-    f = f * f * (3.0 - 2.0 * f);
-    float a = Hash21(c);
-    float b = Hash21(c + float2(1.0, 0.0));
-    float d = Hash21(c + float2(0.0, 1.0));
-    float e = Hash21(c + float2(1.0, 1.0));
-    return lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
-}
 
 float4 UnpackRGBA8(uint p) {
     return float4(
@@ -62,59 +40,13 @@ float4 main(I i) : SV_TARGET {
     uint extraIndex = max(i.modeExtra.y, 1u) - 1u;
     float3 addRgb = UnpackRGBA8(i.addColor).rgb;
 
-    if (mode < 4u || mode == 9u) {
+    if (mode < 4u) {
         Texture2D tex = textures[NonUniformResourceIndex(i.texInfo.x)];
         SamplerState samp = samplers[NonUniformResourceIndex(i.texInfo.y)];
 
         if (mode == 0u) {
             float4 c = i.color * tex.Sample(samp, i.uv);
             return float4(c.rgb * i.colorMult + addRgb * c.a, c.a);
-        }
-
-        if (mode == 9u) {
-            // Green is the baked pixel-art contour: zero outside, increasing
-            // inward. Bevel, weathering and stipple share one world pixel grid.
-            uint2 local = uint2(clamp(floor(i.local * i.exParam.z), 0.0, i.exParam.z - 1.0));
-            uint2 origin = uint2(i.packedRect.x & 0xFFFFu, i.packedRect.x >> 16);
-            float2 contour = tex.Load(int3(origin + local * uint(i.exParam.w), 0)).gb;
-            float depth = contour.x;
-            if (depth == 0.0) return 0.0;
-            uint2 pixel = uint2(i.exParam.xy) + local;
-            float3 body = float3(0.156, 0.17, 0.19);
-            float grain = 0.82 + 0.18 * Hash21(pixel >> 3) + 0.18 * VNoise(pixel * 0.08);
-            // Offset alternate rows and columns of the sparse square stipple.
-            uint2 cell = pixel >> 2;
-            uint2 spot = 1u + (cell.yx & 1u) * uint2(2u, 1u);
-            if (all((pixel & 3u) == spot)) {
-                float fleck = Hash21(cell + 41u);
-                grain += fleck < 0.08 ? -0.24 : 0.54 + 0.42 * fleck;
-            }
-            float3 base = body * grain;
-            if (depth < 1.0) {
-                // All pixels behind one exposed lip share its chip. Vary the
-                // spacing in patches, and keep the dark tips inside the bevel.
-                uint packed = uint(contour.y * 255.0 + 0.5);
-                float2 edge = float2(pixel) + float2(packed & 15u, packed >> 4) - 8.0;
-                float wear = VNoise(edge * 0.16 + 31.0);
-                float density = lerp(0.07, 0.36, smoothstep(0.24, 0.78, wear));
-                float split = saturate(1.0 - Hash21(edge + 79.0) / density);
-                if (split > 0.0 && depth < 0.01) return 0.0;
-
-                float face = VNoise((pixel + 0.5) * 0.32 + 11.0);
-                float facet = smoothstep(0.28, 0.72, face);
-                float lip = 1.0 - depth;
-                float relief = lip * (0.40 + 0.60 * lip) * (0.52 + 0.48 * facet);
-                float band = floor(relief * 8.0 + 0.5) / 8.0;
-                float3 bevel = lerp(body, float3(0.94, 1.0, 1.10), band);
-                if (split > 0.0) {
-                    float cut = 0.62 * split * split;
-                    bevel *= lerp(0.06, 1.0, smoothstep(cut, cut + 0.18, depth));
-                }
-                base = lerp(bevel, base, smoothstep(0.74, 1.0, depth));
-            }
-            float alpha = i.color.a;
-            float3 rgb = i.color.rgb * base * alpha;
-            return float4(rgb * i.colorMult + addRgb * alpha, alpha);
         }
 
         if (mode == 1u) {

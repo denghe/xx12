@@ -38,9 +38,11 @@ struct Ship {
     };
     struct Shake { xx::XYi cell; int start; };
     static constexpr int hitInterval = 8;
+    static constexpr float nozzleOffset = 1.02f;
+    static constexpr float maxForwardSpeed = 7.f;
     Pose pose{}, previous{};
-    float speed{};
-    bool drilling{}, thrusting{};
+    float speed{}, exhaust{}; // exhaust tracks forward travel, normalized to 0..1
+    bool drilling{};
     int ticks{}, mined{}, minerals{};
     std::vector<Particle> particles;
     std::vector<Shake> shakes;
@@ -61,6 +63,7 @@ private:
     void Hit(Terrain& world, int x, int y, xx::XY point, int damage, int zone);
     void ClearTile(Terrain& world, int x, int y);
     void Drill(Terrain& world);
+    float DrillAdvance(Terrain const& world, float step) const;
     bool Resolve(Terrain const& world);
 };
 

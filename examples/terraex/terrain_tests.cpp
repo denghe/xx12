@@ -1,4 +1,5 @@
 #include "view.h"
+#include "gems.h"
 #include <array>
 #include <bit>
 #include <cstdio>
@@ -266,15 +267,23 @@ void WorldGeneration() {
         Check(w.GroundPresent(sx * 3 + col, sy * 3 + row) == ((sampleGround & CircleBit(zone)) != 0),
               "GroundPresent follows the per-site ground mask");
     }
-    // The landing annex is carved at site granularity; the three gem-ore
-    // alcoves are clear around their exact static positions.
-    constexpr float gemRoute[3][2]{{13, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
-    for (auto& r : gemRoute) {
-        xx::XY pos{float(Terrain::landing.x) + r[0], float(Terrain::landing.y) + r[1]};
-        Check(!w.Solid(int(pos.x), int(pos.y)) || true, "gem position inside map");
-        w.Contacts(pos, .45f, [](int, int, Contact const&) {
-            Check(false, "gem alcove is carved clear around its actual footprint");
+    // Check the central clearance and every occupied pixel, including outlying facets.
+    for (auto& cluster : GemVein::clusters) {
+        auto center = xx::XY{Terrain::landing} + cluster.Center();
+        w.Contacts(center, .45f, [](int, int, Contact const&) {
+            Check(false, "gem alcove is clear around its center");
         });
+        for (int y = 0; y < GemVein::height; ++y) {
+            for (int x = 0; x < GemVein::width; ++x) {
+                if (cluster.rows[y][x] == '.') continue;
+                auto p = xx::XY{Terrain::landing} +
+                         (xx::XY{cluster.offset} + xx::XY{x, y} + .5f) / float(GemVein::pixelsPerCell);
+                Check(w.GroundPresent(int(p.x * 3), int(p.y * 3)), "ore stays inside the asteroid");
+                w.Contacts(p, .707107f / GemVein::pixelsPerCell, [](int, int, Contact const&) {
+                    Check(false, "rock does not overlap any visible ore pixel");
+                });
+            }
+        }
     }
     // Breaking the last circle of a partial edge tile converts it to Cave but
     // keeps its site-granular ground silhouette.
@@ -497,8 +506,8 @@ void Rotation() {
         }
         Check(rig.hull.size() == 4 && rig.Cutters().size() == 2 && rig.Cutters().data() == &rig.hull[2],
               "the two drill circles are part of the four physical circles");
-        Check(rig.hull[2].radius == .46f && rig.hull[3].radius == .30f,
-              "drill circles match the visible drill head");
+        Check(rig.hull[2].radius > std::max(rig.hull[0].radius, rig.hull[1].radius) &&
+              rig.hull[2].radius > rig.hull[3].radius, "drill shoulder clears a path wider than the hull");
     }
 }
 
@@ -574,6 +583,59 @@ void Mining() {
     }
 }
 
+void StraightDrilling() {
+    // Start outside a solid slab. Vary the entry angle and the alignment with
+    // the 1/3-cell lattice, including a diagonal across a chunk boundary.
+    struct Run { float heading, y; };
+    constexpr Run runs[]{{0, 32.5f}, {0, 32.f}, {.37f, 31.9f}, {-.785398f, 35.125f}};
+    for (auto [heading, y] : runs) {
+        Terrain w;
+        for (int row = 20; row < 45; ++row)
+            for (int x = 32; x < 44; ++x) w.Set(x, row, Rock);
+        w.Refresh();
+        Ship s;
+        s.pose = {{30.f, y}, heading};
+        auto start = s.pose.position, dir = s.pose.Forward();
+        xx::XY side{-dir.y, dir.x};
+        float progress{};
+        int lastMove{};
+        for (int i = 1; i <= 10 * SimulationClock::hz && progress < 6.f; ++i) {
+            s.Tick(w, {1});
+            auto delta = s.pose.position - start;
+            progress = Dot(delta, dir);
+            Check(std::abs(Dot(delta, side)) < .001f, "cutters stay on heading across a slanted wall");
+            if (Dot(s.pose.position - s.previous.position, dir) > .0001f) lastMove = i;
+            Check(i - lastMove <= MaxHealth(Rock) * Ship::hitInterval, "hull never jams behind the drill");
+            for (auto c : s.pose.Circles().hull)
+                w.Contacts(s.pose.position + c.center, c.radius, [](int, int, Contact h) {
+                    Check(h.depth < .011f, "straight drilling keeps all circles outside the rock");
+                });
+        }
+        Check(progress >= 6.f && s.mined > 0, "straight drilling makes sustained progress through solid rock");
+    }
+}
+
+void Exhaust() {
+    Terrain w;
+    Ship s;
+    s.pose = {{20.f, 32.5f}, 0};
+    for (int i = 0; i < 80; ++i) s.Tick(w, {.5f});
+    Check(std::abs(s.exhaust - .5f) < .01f, "half speed produces an intermediate plume");
+    for (int i = 0; i < 80; ++i) s.Tick(w, {1});
+    Check(s.exhaust > .99f && s.exhaust <= 1.f, "full speed produces the largest plume");
+    for (int i = 0; i < 30; ++i) s.Tick(w, {});
+    Check(s.exhaust > .2f && s.exhaust < .7f, "coasting shrinks the plume gradually");
+    for (int i = 0; i < 90; ++i) s.Tick(w, {});
+    Check(s.exhaust < .001f, "stopping returns to idle");
+
+    w.Set(32, 32, Crystal);
+    w.Refresh();
+    s.pose = {{30.32f, 32.5f}, 0};
+    for (int i = 0; i < 60; ++i) s.Tick(w, {1});
+    Check(s.speed == Ship::maxForwardSpeed && s.exhaust < .01f,
+          "a blocked drill cannot produce a full-speed plume");
+}
+
 void Steering() {
     Terrain w;
     Ship s;
@@ -616,8 +678,10 @@ int main() {
     Rotation();
     Drill();
     StationaryDrill();
+    StraightDrilling();
     Mining();
     Steering();
+    Exhaust();
     FixedStep();
-    std::puts("terraex: atlas, circles, damage, contacts, feedback, rotation, drilling, brush, chunks, steering and clock passed");
+    std::puts("terraex: atlas, circles, damage, contacts, feedback, rotation, drilling, brush, chunks, steering, exhaust and clock passed");
 }
