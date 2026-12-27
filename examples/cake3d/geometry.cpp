@@ -348,11 +348,11 @@ void AddCylinder(Mesh& mesh, Float3 start, Float3 end, float radius, Float3 colo
                {.generateNormals = false});
     auto addCap = [&](Float3 center, float size, float sign) {
         uint32_t id = uint32_t(mesh.vertices.size());
-        mesh.vertices.emplace_back(center, rotation.y * sign, 0, 0, color);
+        mesh.vertices.emplace_back(center, rotation.y * sign, 0.0f, 0.0f, color);
         for (int i = 0; i <= 6; ++i) {
             float angle = sign * tau * i / 6;
             Float3 edge = center + rotation.Apply({std::sin(angle) * size, 0, std::cos(angle) * size});
-            mesh.vertices.emplace_back(edge, rotation.y * sign, 0, 0, color);
+            mesh.vertices.emplace_back(edge, rotation.y * sign, 0.0f, 0.0f, color);
             if (i > 0) {
                 mesh.indices.insert(mesh.indices.end(), {id, id + i, id + i + 1});
             }
@@ -620,10 +620,10 @@ void AddPineShoot(SceneAssets& assets, Random& rng, Float3 start, Float3 end, fl
             color = {0.103f, 0.166f, 0.044f};
         }
         auto id = uint32_t(needles.vertices.size());
-        needles.vertices.emplace_back(base - side, normal, 0, 0, color * 0.51f);
-        needles.vertices.emplace_back(base + side, normal, 0, 0, color * 0.51f);
-        needles.vertices.emplace_back(tip + side * 0.28f, normal, 0, 0, color * 1.12f);
-        needles.vertices.emplace_back(tip - side * 0.17f, normal, 0, 0, color * 1.12f);
+        needles.vertices.emplace_back(base - side, normal, 0.0f, 0.0f, color * 0.51f);
+        needles.vertices.emplace_back(base + side, normal, 0.0f, 0.0f, color * 0.51f);
+        needles.vertices.emplace_back(tip + side * 0.28f, normal, 0.0f, 0.0f, color * 1.12f);
+        needles.vertices.emplace_back(tip - side * 0.17f, normal, 0.0f, 0.0f, color * 1.12f);
         AddQuad(needles, id, id + 1, id + 2, id + 3);
     }
 }
