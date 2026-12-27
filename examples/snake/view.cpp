@@ -255,7 +255,10 @@ void View::PrepareBoard(Simulation const& sim) {
     pending.clear();
     auto loop = [&](int n, int fps) { return int(clock*fps/1000%n); };
     auto add = [&](Quads& list, int row, int frame, XY pos, float size = 36, int turn = 0, RGBA8 color = xx::RGBA8_White) {
-        list.emplace_back().Fill(Frame(row,frame),Screen(pos),size*scale/tile,turn*quarter,color);
+        // Match the bends and shed skin: highlights stay on top or on the left.
+        XY zoom{size*scale/tile};
+        if (turn == Down || turn == Left) zoom.y = -zoom.y;
+        list.emplace_back().Fill(Frame(row,frame),Screen(pos),zoom,turn*quarter,color);
     };
     add(sprites,7,loop(12,12),{794,51},36);
     for (int j = 0; j < b.stage; ++j) add(occupants[b.trees[j]/cols+1],13,loop(16,8),Center(b.trees[j]),108);

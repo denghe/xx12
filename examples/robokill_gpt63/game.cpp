@@ -1185,7 +1185,7 @@ void Game::Update() {
                     device->RemoveDevice();
             });
         }
-        // Keep automated F9 captures in the isolated test profile and off the clipboard.
+        // Keep automated F8 captures in the isolated test profile and off the clipboard.
         if (captureRequested) {
             captureRequested = false;
             delayUpdates.Emplace([this] {

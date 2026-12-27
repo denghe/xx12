@@ -1,59 +1,70 @@
 #include "grass.h"
 #include "xx_framebuffer.h"
-#include "xx_spine38.h"
+#include "xx_spine.h"
 #include <random>
 
 namespace snake {
 
-// Sample the original weighted Spine meshes once, sharing one idle animation
-// atlas across the entire meadow. Keep the root offset for each pose.
-void Grass::Bake(int layer) {
-    auto resource = [layer](int i) { return Resource(MAKEINTRESOURCEW(300+layer*3+i)); };
-    auto text = resource(0), binary = resource(1);
-    auto image = xx::LoadTexture(resource(2),true);
-    image.SetParm(xx::TextureFilter::Linear);
-    spine::Atlas atlas(reinterpret_cast<char const*>(text.buf),int(text.len),"",nullptr,false);
-    if (atlas.getPages().size() != 1) throw std::runtime_error("Expected single-page plant atlas");
-    atlas.getPages()[0]->setRendererObject(&image);
-    spine::SkeletonBinary reader(&atlas);
-    std::unique_ptr<spine::SkeletonData> data(reader.readSkeletonData(binary.buf,int(binary.len)));
-    if (!data) throw std::runtime_error("Invalid plant skeleton");
-    xx::SpinePlayer player(data.get());
-    auto& skeleton = player.skeleton;
-    auto idle = player.FindAnimation("idle");
-    if (!idle || idle->getDuration() <= 0) throw std::runtime_error("Missing plant idle clip");
-    Rig& r = rigs[layer];
-    r.duration = idle->getDuration();
-    skeleton.updateWorldTransform();
-    spine::Vector<float> scratch;
-    skeleton.getBounds(r.x,r.y,r.w,r.h,scratch);
-    if (r.w <= 0 || r.h <= 0) throw std::runtime_error("Empty plant");
-    r.center = {r.x+r.w*.5f,-r.y-r.h*.5f};
-    float zoom = fit/std::max(r.w,r.h);
-    player.SetUsePremultipliedAlpha(true).SetScale({zoom,-zoom});
-    for (int i = 0; i < phases; ++i) {
-        xx::XY center{(i+.5f)*tile,(layer+.5f)*tile};
-        auto pos = center - r.center*zoom;
-        player.SetPosition(pos);
-        skeleton.setToSetupPose();
-        idle->apply(skeleton,0,r.duration*i/phases,false,nullptr,1,spine::MixBlend_Replace,spine::MixDirection_In);
-        skeleton.updateWorldTransform();
-        r.root[i] = (skeleton.getBones()[0]->getWorldY()-pos.y)/zoom;
-        player.Draw();
+void Grass::Bake() {
+    // Keep all six pages alive until the shared render target has been flushed.
+    struct Source {
+        xx::Texture image;
+        std::unique_ptr<spine::Atlas> page;
+        std::unique_ptr<spine::SkeletonData> data;
+        spine::Animation* idle{};
+    } sources[species];
+    int columns{};
+    for (int i = 0; i < species; ++i) {
+        auto& s = sources[i];
+        auto resource = [i](int n) { return Resource(MAKEINTRESOURCEW(300+i*3+n)); };
+        auto text = resource(0), binary = resource(1);
+        s.image = xx::LoadTexture(resource(2),true);
+        s.image.SetParm(xx::TextureFilter::Linear);
+        s.page = std::make_unique<spine::Atlas>(reinterpret_cast<char const*>(text.buf),int(text.len),"",nullptr,false);
+        if (s.page->getPages().size() != 1) throw std::runtime_error("Expected single-page plant atlas");
+        s.page->getPages()[0]->setRendererObject(&s.image);
+        spine::SkeletonBinary reader(s.page.get());
+        s.data.reset(reader.readSkeletonData(binary.buf,int(binary.len)));
+        if (!s.data) throw std::runtime_error("Invalid plant skeleton");
+        s.idle = s.data->findAnimation("idle");
+        if (!s.idle || s.idle->getDuration() <= 0) throw std::runtime_error("Missing plant idle clip");
+        auto& r = rigs[i];
+        r.duration = s.idle->getDuration();
+        int count = int(std::ceil(r.duration*sampleRate)); // [0, duration), no repeated endpoint
+        r.frames.resize(count);
+        columns = std::max(columns,count);
     }
-    xx::GameBase::instance->ShaderEnd(); // submit before releasing the page
+    atlas.Emplace()->Make({tile*columns,tile*species});
+    xx::FrameBuffer{}.Init().DrawTo(atlas,xx::RGBA8_Zero,[&] {
+        for (int i = 0; i < species; ++i) {
+            auto& r = rigs[i];
+            xx::SpinePlayer player(sources[i].data.get());
+            auto& skeleton = player.skeleton;
+            skeleton.updateWorldTransform();
+            spine::Vector<float> scratch;
+            skeleton.getBounds(r.x,r.y,r.w,r.h,scratch);
+            if (r.w <= 0 || r.h <= 0) throw std::runtime_error("Empty plant");
+            r.center = {r.x+r.w*.5f,-r.y-r.h*.5f};
+            float zoom = fit/std::max(r.w,r.h);
+            player.SetUsePremultipliedAlpha(true).SetScale({zoom,-zoom});
+            xx::SpineToFrames(r.frames,player,*sources[i].idle,sampleRate,atlas,
+                              {0,uint16_t(i*tile),tile,tile},-r.center*zoom);
+            // All six idle clips keep root Y fixed, but flower_2 differs from its setup pose.
+            r.root = (skeleton.getRootBone()->getWorldY()-skeleton.getY())/zoom;
+        }
+    });
+    atlas->SetParm(xx::TextureFilter::Linear);
 }
 
 void Grass::Init(uint32_t seed) {
-    frames = xx::FrameBuffer{}.Init().Draw({tile*phases,tile*species},true,xx::RGBA8_Zero,[&] {
-        for (int i = 0; i < species; ++i) Bake(i);
-    });
-    frames->SetParm(xx::TextureFilter::Linear);
+    Bake();
+    lastPercent = -1;
     std::mt19937 rng(seed);
     auto unit = [&] { return float(rng() >> 8)/16777216.f; };
     int layers[32];
     for (int i = 0; i < 32; ++i) layers[i] = i < 28 ? i%4 : 4+i%2;
     std::shuffle(std::begin(layers),std::end(layers),rng);
+    plants.clear();
     plants.reserve(20000);
     for (int i = 0; i < 20000; ++i) {
         int layer = layers[i%32];
@@ -73,38 +84,55 @@ void Grass::Init(uint32_t seed) {
         float light = (.8f+.4f*unit())*124;
         float hue = (phase-.5f)*1.25f;
         xx::RGBA8 tint{uint8_t(light*(.94f-hue)),uint8_t(light),uint8_t(light*(.82f+hue)),235};
-        plants.push_back({base,size,flip,phase,rate,layer,tint});
+        plants.push_back({base,size,flip,{phase,rate,layer},tint});
     }
 }
 
-void Grass::Prepare(int percent, uint64_t clock, xx::XY origin, float scale) {
-    if (lastClock == clock && lastPercent == percent && lastOrigin == origin && lastScale == scale) return;
-    lastClock = clock;
+void Grass::Layout(int percent, xx::XY origin, float scale) {
     lastPercent = percent;
     lastOrigin = origin;
     lastScale = scale;
-    for (auto& list : buckets) list.clear();
+    for (auto& bucket : buckets) {
+        bucket.quads.clear();
+        bucket.animations.clear();
+    }
     if (!percent) return;
-    float elapsed = clock*.001f;
-    for (auto& p : plants) {
-        auto& r = rigs[p.layer];
-        int frame = int((p.phase+elapsed*p.rate)*phases)%phases;
+    for (auto const& p : plants) {
+        auto const& r = rigs[p.animation.layer];
         float size = p.size * (percent*.01f);
         float zoom = size*std::max(r.w,r.h)/fit;
         xx::XY center = p.base + r.center*xx::XY{size*p.flip,size};
         float half = tile*.5f*zoom;
         if (center.x < -half || center.x >= cols*36+half || center.y < -half || center.y >= rows*36+half) continue;
-        float root = p.base.y + r.root[frame]*size;
+        float root = p.base.y + r.root*size;
         int row = std::clamp(int(std::ceil(root/36))-1,0,rows);
-        buckets[row].emplace_back().Fill({uint16_t(frame*tile),uint16_t(p.layer*tile),tile,tile},
-            origin+center*scale,{zoom*scale*p.flip,zoom*scale},0,p.tint);
+        auto& bucket = buckets[row];
+        bucket.animations.push_back(p.animation);
+        bucket.quads.emplace_back().Fill({},origin+center*scale,{zoom*scale*p.flip,zoom*scale},0,p.tint);
     }
 }
 
-void Grass::Draw(int row, xx::Shader_QuadExtra const* exposure) {
-    auto& list = buckets[row];
+void Grass::Prepare(int percent, uint64_t clock, xx::XY origin, float scale) {
+    if (lastPercent != percent || lastOrigin != origin || lastScale != scale) Layout(percent,origin,scale);
+    else if (lastClock == clock) return;
+    lastClock = clock;
+    if (!percent) return;
+    double elapsed = clock*.001;
+    for (auto& bucket : buckets) {
+        for (size_t i = 0; i < bucket.animations.size(); ++i) {
+            auto const& a = bucket.animations[i];
+            auto const& r = rigs[a.layer];
+            double cycle = a.phase + elapsed*a.rate;
+            size_t frame = size_t((cycle-std::floor(cycle))*(r.duration*sampleRate));
+            bucket.quads[i].texRect = r.frames[frame].uvRect;
+        }
+    }
+}
+
+void Grass::Draw(int row, xx::Shader_QuadExtra const* exposure) const {
+    auto const& list = buckets[row].quads;
     if (list.empty()) return;
-    auto dst = xx::GameBase::instance->Quad().Alloc(frames.pointer,int(list.size()),xx::QuadMode::Normal,
+    auto dst = xx::GameBase::instance->Quad().Alloc(atlas.pointer,int(list.size()),xx::QuadMode::Normal,
                                                     xx::QuadAnchorMode::Center,exposure);
     std::copy(list.begin(),list.end(),dst);
 }

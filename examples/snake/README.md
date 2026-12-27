@@ -15,6 +15,10 @@ cmake --build build --config Release --target snake snake_tests -j 8
 
 也可以使用 `cmake -S examples/snake -B build/snake-standalone` 单独配置。图片、图标、19 个音效和 24 首背景音乐均嵌入程序。音频由原项目的合成代码导出并编码为 24 kbps Opus。
 
+默认启用垂直同步，并独立限制渲染帧率为 120 FPS。可用 `snake.exe --max-fps 144` 指定上限（整数，1～1000），`--max-fps 0` 关闭额外限帧。菜单里的垂直同步开关只控制 VSync。最小化时暂停渲染并等待窗口消息。
+
+背景音乐在后台解码，每首播放三次。第三遍播放期间预解码下一首，主线程在当前曲目结束且新曲目就绪后切换。
+
 ## 操作
 
 | 按键 | 功能 |
@@ -36,7 +40,7 @@ cmake --build build --config Release --target snake snake_tests -j 8
 - 前六关分别需要蜕皮 2 至 7 次。过关保留得分，每关增加一棵树，第七关为无尽模式。当前关最多回退 1000 步，回退会一并恢复随机种子。
 - 游戏进度自动保存到 `%LOCALAPPDATA%\xx12\snake\progress.mdb`。启动时会优先恢复移植版自己的进度；该文件为空时，会只读导入 `%LOCALAPPDATA%\PureGpuSnakeResLang\progress.mdb` 中的原版进度，导入后两边独立保存。原版的双检查点、1001 个环形历史槽、校验和、旧版本记录及 `.bin` 历史格式均可读取。准备、暂停、失败、过关、失焦、回退、重新开始和退出都会保存，恢复活动或冻结中的棋局时会先打开暂停菜单。
 - 语言和四个滑块、静音状态保存到 `%LOCALAPPDATA%\xx12\snake.ini`。首次启动会尝试读取原版 `settings.ini`，已有 xx12 设置优先。普通 `--capture` 不读取或写入进度；需要检查存档画面时使用 `--resume-capture`。
-- 草地使用原版六套 Spine 3.8 植物资源，按关卡缩放散布并处理根部排序、棋盘裁剪和植物遮挡。原版光照和距离场效果仍未接入，当前渲染使用 xx12 的精灵缓存和 SDR 颜色映射。
+- 草地使用原版六套 Spine 3.8 植物资源。初始化时按每秒 60 帧采样各自的 `idle` 动画，生成共享图集的 `xx::Frame` 数组，帧数为 `ceil(时长秒数 × 60)`，不重复采样循环终点。当前六套动画均为 2/3 秒，各 40 帧。每株保留独立的起始相位和摇摆速度；草地尺寸或窗口布局变化时重新计算裁剪和根部排序。原版光照和距离场效果仍未接入，当前渲染使用 xx12 的精灵缓存和 SDR 颜色映射。
 - `snake_tests` 检查固定种子的树和落果位置、连续转向、安全阻挡、回退重放、苹果升级、蜕皮、关卡切换、自动存档、原版进度导入、分支保存、历史环绕和损坏检查点恢复。运行 `snake.exe --seconds 1 --capture ready.png` 可静音运行并将退出前的画面保存为 PNG。
 
 [scene_play.cpp](scene_play.cpp) 处理输入、音效和自动保存，[progress.cpp](progress.cpp) 负责原版兼容的 LMDB 进度，[grass.cpp](grass.cpp) 负责 Spine 植物，[view.cpp](view.cpp) 用 xx12 精灵和文字绘制棋盘及中英文界面。

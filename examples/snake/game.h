@@ -1,6 +1,7 @@
 #pragma once
 #include "xx_gamebase.h"
 #include "xx_scenebase.h"
+#include <future>
 
 namespace snake {
 
@@ -12,11 +13,12 @@ enum Cue { Start, Tick, Turn, EatWhite, Bonus, Shed, Ripen, EatGreen, Pause, Res
 struct Game final : xx::GameBaseEx {
     std::array<xx::Shared<xx::SoundSource>, CueCount> effects;
     xx::Shared<xx::SoundSource> music;
-    int track{}, repeats{};
+    std::future<xx::SoundSource> pendingMusic;
+    int track{}, repeats{}, failedTracks{};
     std::vector<int> presses;
     float runSeconds{};
     int shedSteps{-1};
-    int grassPercent{-1}, fps{};
+    int grassPercent{-1}, fps{}, maxFps{120};
     bool chinese{}, resumeCapture{};
     std::filesystem::path settings, original;
     void SetLanguage(bool zh);
@@ -26,6 +28,7 @@ struct Game final : xx::GameBaseEx {
 
     void Init() override;
     void GfxInit() override;
+    void UpdateMusic();
     void Update() override;
     void Draw() override;
     void OnKeyDown(int key, int mods, bool repeat) override;

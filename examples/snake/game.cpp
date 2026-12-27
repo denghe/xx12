@@ -1,6 +1,8 @@
 #include "game.h"
 #include "scene_play.h"
 #include "xx_capture.h"
+#include "xx_log.h"
+#include "xx_opus.h"
 
 namespace snake {
 
@@ -19,6 +21,7 @@ void Game::Init() {
     minSize = {720,450};
     clearColor = 0x03070d_rgb;
     outputConfig.vsync = true;
+    outputConfig.maxFrameRate = float(maxFps);
     if (!capturePath.empty()) outputConfig.mode = xx::DXOutputMode::SDR;
     sysFontChars = U"关卡等级长度得分最高速度无尽方向移动转向菜单暂停空格开始继续下一重试回退步全屏安全模式开关";
     sysFontChars += U"游戏结束通过已暂停重新本局确定取消返回声音按住松手停止后选择调整确认从第一关退出？";
@@ -51,13 +54,28 @@ void Game::SetLanguage(bool zh) {
         std::fprintf(stderr,"Cannot save Snake language preference\n");
 }
 
+namespace {
+constexpr int trackCount = 24;
+
+// Only the embedded resource and task-local buffers are used off the game thread.
+xx::SoundSource DecodeMusic(int index) {
+    auto data = Resource(MAKEINTRESOURCEW(200 + index));
+    xx::List<float> samples;
+    int channels = xx::LoadOpusMemory(samples, data.buf, data.len);
+    xx::SoundSource source;
+    if (channels <= 0 || source.LoadRawWaveInterleaved(samples.buf, samples.len, channels))
+        throw std::runtime_error("Invalid Snake music resource");
+    return source;
+}
+} // namespace
+
 void Game::GfxInit() {
     InitDefaultCursors();
     if (runSeconds) SetMasterVolume(0);
     SetMusicVolume(.2f);
     for (int i = 0; i < CueCount; ++i) effects[i] = LoadSoundSourceFromData(Resource(MAKEINTRESOURCEW(100 + i)));
     auto seed = uint32_t(std::chrono::steady_clock::now().time_since_epoch().count());
-    track = seed % 24;
+    track = seed % trackCount;
     MakeScene<ScenePlay>()->Init(capturePath.empty() ? seed : 3067928073u);
 }
 
@@ -65,14 +83,28 @@ void Game::Play(Cue cue, int cell) {
     PlayAudio(effects[cue], 1.f, float(cell % cols) / 16.f - 1.f);
 }
 
-void Game::Update() {
-    if (!mute && sound.IsEnabled() && !sound.bgm.h) {
-        if (!repeats) music = LoadSoundSourceFromData(Resource(MAKEINTRESOURCEW(200 + track)));
-        if (PlayMusic(music, 1, 0, 1, false) && ++repeats == 3) {
-            track = (track + 1) % 24;
-            repeats = 0;
+void Game::UpdateMusic() {
+    if (mute || !sound.IsEnabled() || failedTracks == trackCount) return;
+    // Keep the current source alive for device recovery while its last play runs.
+    if (!music || repeats == 3) {
+        try {
+            if (!pendingMusic.valid()) pendingMusic = std::async(std::launch::async, DecodeMusic, track);
+            if (sound.bgm.h || pendingMusic.wait_for(0s) != std::future_status::ready) return;
+            music.Emplace(pendingMusic.get());
+            repeats = failedTracks = 0;
+        } catch (std::exception const& e) {
+            XX_LOG_WARNING(std::format("Skipping Snake track {}: {}", track, e.what()));
+            ++failedTracks;
+            track = (track + 1) % trackCount;
+            return;
         }
     }
+    if (!sound.bgm.h && PlayMusic(music, 1, 0, 1, false) && ++repeats == 3)
+        track = (track + 1) % trackCount;
+}
+
+void Game::Update() {
+    UpdateMusic();
     scene->Update();
     presses.clear();
     if (runSeconds > 0 && (runSeconds -= delta) <= 0) {

@@ -27,11 +27,12 @@ disconnecting the gamepad brings back the keyboard hints.
 | Pause | P or Enter | Start |
 | Return to title from selection or pause | Esc | B |
 | Toggle sound | M | Back / View |
-| Screenshot | F9 | |
+| Screenshot | F8 | |
+| Toggle FPS display | F9 | |
 | Toggle VSync | F10 | |
 | Toggle HDR output | F11 | |
 
-F9 saves a timestamped screenshot beside the executable and copies an SDR image
+F8 saves a timestamped screenshot beside the executable and copies an SDR image
 to the clipboard. F11 keeps SDR output when HDR is unavailable.
 
 ## Widescreen edition

@@ -31,7 +31,7 @@ cmake --build build/cake-standalone --target cake3d -j 8
 | `Tab`、`Shift+Tab`、`Enter` | 向前、向后选择按钮，激活所选按钮 |
 | `R`、`F` | 重新上桌、切换无边框全屏。全屏静置后隐藏界面和光标 |
 | `Esc` | 先退出全屏，窗口模式下送出已提起的一勺并回到晃动模式 |
-| `Ctrl+Shift+Tab`、`F9`、`Alt+F4` | 切换引擎控制台、截图、关闭程序 |
+| `Ctrl+Shift+Tab`、`F8`、`Alt+F4` | 切换引擎控制台、截图、关闭程序 |
 
 ## 代码导读
 

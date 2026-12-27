@@ -620,7 +620,7 @@ struct App final : xx::GameBase {
         };
         playerCard(0, 84, 139, ui::gold);
         playerCard(1, 146, 201, ui::cyan);
-        addText("F8 状态", 8, 216, 8, ui::muted, { 0.f, 0.f });
+        addText("F9 状态", 8, 216, 8, ui::muted, { 0.f, 0.f });
         addText("F10 同步", 8, 231, 8, ui::muted, { 0.f, 0.f });
         addText("F11 HDR", 8, 246, 8, ui::muted, { 0.f, 0.f });
 

@@ -10,6 +10,11 @@ static int RunApp(int argc, char** argv) {
         if (arg == "--seconds" && i + 1 < argc) {
             game.runSeconds = std::strtof(argv[++i], nullptr);
             if (!std::isfinite(game.runSeconds) || game.runSeconds <= 0) return 1;
+        } else if (arg == "--max-fps" && i + 1 < argc) {
+            char* end{};
+            auto fps = std::strtol(argv[++i], &end, 10);
+            if (end == argv[i] || *end || fps < 0 || fps > 1000) return 1;
+            game.maxFps = int(fps);
         } else if (arg == "--resume-capture") {
             game.resumeCapture = true;
         } else if (arg == "--capture" && i + 1 < argc) {
