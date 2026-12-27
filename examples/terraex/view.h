@@ -22,11 +22,17 @@ struct View {
     struct Ring { xx::XY pos; float radius, inner; xx::RGBA8 color; };
     using Batch = std::vector<xx::Shader_QuadData>;
     xx::Texture sky, cave, rock, craft, drone;
+    xx::Texture overview;
+    std::vector<xx::RGBA8> overviewPixels;
+    std::array<xx::RGBA8, 512> rockLookup{}, caveLookup{};
+    uint64_t overviewSignature = ~0ull;
+    bool lodMode{};
     Batch motes, drones, lines;
     std::vector<Glow> lights;
     std::vector<Ring> hullRings;
     xx::Shader_QuadData miner{};
-    xx::XY skyScale{}, skyOffset{};
+    xx::XY skyScale{}, skyOffset{}, gridOrigin{};
+    float gridScale{};
 
     void Init();
     void Prepare(Terrain const& world, Ship const& ship, Ship::Pose pose,
@@ -53,6 +59,7 @@ private:
     void PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera const& camera,
                         xx::XY light, bool grid, bool raw, Overlay overlay);
     void PrepareShip(Ship const& ship, Ship::Pose pose, xx::Camera const& camera);
+    void EnsureOverview(Terrain const& world, bool raw);
 };
 
 } // namespace terraex

@@ -11,7 +11,7 @@ struct Game final : xx::GameBaseEx {
     double runSeconds{}, started{};
     bool demo{}, failed{};
     bool earsPreview{};
-    bool grid{}, raw{}, hud{true};
+    bool grid{}, raw{}, hud{true}, fitMap{};
     Overlay overlay{};
     bool leftDown{}, rightDown{};
 

@@ -19,6 +19,7 @@ static int RunApp(int argc, char** argv) {
         else if (arg == "--grid") game.grid = true;
         else if (arg == "--collision") game.overlay = terraex::Overlay::All;
         else if (arg == "--raw") game.raw = true;
+        else if (arg == "--fit") game.fitMap = true;
         else if (arg == "--no-hud") game.hud = false;
         else return 1;
     }

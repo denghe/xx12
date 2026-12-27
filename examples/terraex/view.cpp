@@ -73,6 +73,13 @@ void Solid(View::Batch& batch, XY center, XY size, RGBA8 color, float angle = 0)
     batch.emplace_back().Fill({0, 0, 1, 1}, center, size, angle, color);
 }
 
+uint32_t Hash32(uint32_t x) {
+    x += 0x9e3779b9u;
+    x = (x ^ (x >> 16)) * 0x7feb352du;
+    x = (x ^ (x >> 15)) * 0x846ca68bu;
+    return x ^ (x >> 16);
+}
+
 void Submit(xx::Shader_Quad& q, xx::Texture* texture, View::Batch const& batch) {
     if (!batch.empty()) std::copy(batch.begin(), batch.end(), q.Alloc(texture, int(batch.size())));
 }
@@ -109,6 +116,66 @@ void View::Init() {
     cave = Image(atlas.cave.data(), TileAtlas::width, TileAtlas::height);
     craft = Miner();
     drone = Drone();
+    rockLookup = atlas.rockLookup;
+    caveLookup = atlas.caveLookup;
+    constexpr int OS = Terrain::width * 3;
+    overviewPixels.assign(OS * OS, xx::RGBA8{});
+    overview = Image(overviewPixels.data(), OS, OS);
+    overview.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
+}
+
+// 768 x 768 overview (3 pixels per cell = 9-site granularity) for zoomed-out LOD.
+void View::EnsureOverview(Terrain const& world, bool raw) {
+    constexpr int OS = Terrain::width * 3;
+    constexpr int GW = OS + 2;
+    uint64_t sig = raw ? 0x9e3779b97f4a7c15ull : 0ull;
+    for (auto const& c : world.chunks)
+        sig = (sig ^ (c.revision + 0x9e3779b97f4a7c15ull)) * 1099511628211ull;
+    if (sig == overviewSignature) return;
+    overviewSignature = sig;
+    static std::vector<uint8_t> ground, rock;
+    ground.assign(size_t(GW) * GW, 0);
+    rock.assign(size_t(GW) * GW, 0);
+    for (int ty = 0; ty < Terrain::width; ++ty) for (int tx = 0; tx < Terrain::width; ++tx) {
+        auto const& t = world.Get(tx, ty);
+        if (!t.ground && !t.circles) continue;
+        for (int zone = 1; zone <= 9; ++zone) {
+            int col = (zone - 1) % 3, row = 2 - (zone - 1) / 3;
+            size_t idx = size_t(ty * 3 + row + 1) * GW + (tx * 3 + col + 1);
+            if (t.HasGround(zone)) ground[idx] = 1;
+            if (t.HasCircle(zone)) rock[idx] = 1;
+        }
+    }
+    for (int sy = 0; sy < OS; ++sy) for (int sx = 0; sx < OS; ++sx) {
+        uint16_t gs = 0, rs = 0;
+        int bit = 0;
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx, ++bit) {
+            size_t gi = size_t(sy + 1 + dy) * GW + (sx + 1 + dx);
+            if (ground[gi]) gs |= uint16_t(1u << bit);
+            if (rock[gi]) rs |= uint16_t(1u << bit);
+        }
+        if (raw) {
+            auto const& t = world.Get(sx / 3, sy / 3);
+            rs = t.Solid() ? LocalZoneState(t.circles, sx % 3, sy % 3) : uint16_t(0);
+        }
+        double dr = 0, dg = 0, db = 0, da = 0;
+        auto over = [&](xx::RGBA8 s) {
+            if (!s.a) return;
+            double sa = s.a / 255.0;
+            double oa = sa + da * (1 - sa);
+            if (oa <= 0) return;
+            dr = (s.r * sa + dr * da * (1 - sa)) / oa;
+            dg = (s.g * sa + dg * da * (1 - sa)) / oa;
+            db = (s.b * sa + db * da * (1 - sa)) / oa;
+            da = oa;
+        };
+        over(caveLookup[gs]);
+        over(rockLookup[rs]);
+        overviewPixels[sy * OS + sx] = da > 0
+            ? xx::RGBA8{uint8_t(dr + .5), uint8_t(dg + .5), uint8_t(db + .5), uint8_t(da * 255.0 + .5)}
+            : xx::RGBA8{};
+    }
+    overview.texture.Upload(overviewPixels.data(), OS * 4, 0);
 }
 
 void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera const& camera, XY light,
@@ -117,6 +184,8 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
     constexpr int W = Terrain::width, S = Terrain::side;
     auto window = xx::GameBase::instance->windowSize;
     TileGrid tiles(camera);
+    gridOrigin = tiles.origin;
+    gridScale = tiles.scale;
     auto from = tiles.ToLogicPos({}), to = tiles.ToLogicPos(window);
     float scale = tiles.scale;
     skyOffset = camera.ToLogicPos({}) * .007f;
@@ -133,6 +202,15 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
         for (int cy = y0 / S; cy * S < y1; ++cy) for (int cx = x0 / S; cx * S < x1; ++cx)
             visible.push_back(cy * Terrain::cols + cx);
     }
+    // Far zoom: render the 768x768 9-site overview texture instead of hundreds
+    // of thousands of zone quads. Detailed chunks rebuild automatically when
+    // zooming back in because the cached frame no longer matches.
+    if (scale < 32.f) {
+        lodMode = true;
+        EnsureOverview(world, raw);
+        return;
+    }
+    lodMode = false;
     if (changed && grid) {
         for (int x = x0; x <= x1; ++x) Solid(lines, {tiles.ToScreenPos({x, 0}).x, window.y * .5f},
             {x % S ? 1 : 2, window.y}, x % S ? 0x73b6d036_rgba : 0xffb154aa_rgba);
@@ -230,21 +308,24 @@ void View::PrepareTerrain(Terrain const& world, Ship const& ship, xx::Camera con
             // Mineral flecks are emitted as tiny world-anchored quads instead of
             // atlas pixels, so they never repeat with the zone frame pattern.
             if (mineral) {
-                float fleckSize = std::max(1.5f, scale * .030f);
+                float fleckSize = std::max(1.5f, scale * .028f);
+                uint32_t typeSalt = t.type == Crystal ? 0x111u : t.type == Iron ? 0x222u : 0x333u;
                 for (int zone = 1; zone <= 9; ++zone) {
                     if (!t.HasCircle(zone)) continue;
+                    auto zc = ZoneCenter(zone);
                     for (int k = 0; k < 2; ++k) {
-                        uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^
-                                     uint32_t(zone) * 83492791u ^ uint32_t(k) * 2654435761u;
-                        if ((h >> 24) > 150u) continue;
-                        float angle = float(h & 0xffffu) * (6.2831853f / 65536.f);
-                        float radius = .10f + .22f * float((h >> 16) & 0xffu) / 255.f;
-                        auto logic = XY{x, y} + ZoneCenter(zone) +
+                        uint32_t h = Hash32(uint32_t(x) * 0x9e3779b1u ^ uint32_t(y) * 0x85ebca77u ^
+                                            uint32_t(zone) * 0xc2b2ae3du ^ uint32_t(k) * 0x27d4eb2fu ^ typeSalt);
+                        if ((h & 0xffu) > 70u) continue; // sparse natural scatter: ~27% per token
+                        uint32_t h2 = Hash32(h);
+                        float angle = float(h2 & 0xffffu) * (6.2831853f / 65536.f);
+                        float radius = .08f + .26f * std::sqrt(float((h2 >> 16) & 0xffffu) / 65535.f);
+                        auto logic = XY{x, y} + zc +
                                      XY{std::cos(angle), std::sin(angle)} * (radius / 3.f);
                         auto screen = tiles.ToScreenPos(logic) + shift;
-                        float fade = .55f + .45f * float((h >> 8) & 3u) / 3.f;
-                        Solid(cache.minerals, screen, {fleckSize, fleckSize},
-                              xx::Premultiply(mineralColor, fade), angle);
+                        float fade = .55f + .45f * float((h2 >> 8) & 3u) / 3.f;
+                        float sz = fleckSize * (.75f + .5f * float(h2 & 0xffu) / 255.f);
+                        Solid(cache.minerals, screen, {sz, sz}, xx::Premultiply(mineralColor, fade), 0.f);
                     }
                 }
             }
@@ -314,20 +395,27 @@ void View::Draw() {
     auto& q = game.Quad();
     auto white = game.whiteTex.tex.pointer;
     q.DrawEx(&sky, sky.Rect(), {}, 0, skyScale, 1, skyOffset);
-    for (int id : visible) {
-        auto& cache = chunks[id];
-        Submit(q, &cave, cache.background);
-        Submit(q, &rock, cache.surfaces);
-        Submit(q, white, cache.minerals);
+    if (lodMode) {
+        XY center = gridOrigin + XY{Terrain::width * .5f * gridScale, Terrain::width * .5f * gridScale};
+        XY texel{gridScale / 3.f, gridScale / 3.f};
+        q.DrawEx(&overview, overview.Rect(), center, .5f, texel, 1.f, {}, 0.f, 1.f);
+    } else {
+        for (int id : visible) {
+            auto& cache = chunks[id];
+            Submit(q, &cave, cache.background);
+            Submit(q, &rock, cache.surfaces);
+            Submit(q, white, cache.minerals);
+        }
+        Submit(q, white, lines);
     }
-    Submit(q, white, lines);
     Submit(q, &drone, drones);
     for (auto& light : lights) q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity);
     Submit(q, white, motes);
     *q.Alloc(&craft, 1) = miner;
     if (frame.overlay != Overlay::Off) {
-        for (int id : visible)
-            for (auto& r : chunks[id].rings) q.DrawRing(r.pos, r.radius, r.inner, r.color);
+        if (!lodMode)
+            for (int id : visible)
+                for (auto& r : chunks[id].rings) q.DrawRing(r.pos, r.radius, r.inner, r.color);
         for (auto& r : hullRings) q.DrawRing(r.pos, r.radius, r.inner, r.color);
     }
 }

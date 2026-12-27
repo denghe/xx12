@@ -53,7 +53,9 @@ struct Terrain {
         if (col < 0) { col += 3; --tx; }
         int ty = sy / 3, row = sy % 3;
         if (row < 0) { row += 3; --ty; }
-        return Inside(tx, ty) && Get(tx, ty).type != Material::Space;
+        if (!Inside(tx, ty)) return false;
+        int zone = (2 - row) * 3 + col + 1;
+        return (Get(tx, ty).ground & CircleBit(zone)) != 0;
     }
     uint16_t GroundZoneState(int sx, int sy) const {
         uint16_t state = 0;

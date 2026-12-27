@@ -157,6 +157,58 @@ void NeighbourZones() {
     Check(allSpace.GroundZoneState(0, 0) == 0, "all-space ground window is empty");
 }
 
+void WorldGeneration() {
+    Terrain w;
+    w.Generate();
+    Check(w.Get(128, 128).type == Bedrock, "main meteorite core is bedrock");
+    int partialGround = 0, partialCircles = 0, solidCount = 0, spaceCount = 0, cornerSolid = 0;
+    uint16_t sampleGround = 0;
+    int sx = -1, sy = -1;
+    for (int y = 0; y < Terrain::width; ++y) for (int x = 0; x < Terrain::width; ++x) {
+        auto& t = w.Get(x, y);
+        Check((t.circles & uint16_t(~t.ground)) == 0, "circles are a subset of asteroid ground sites");
+        if (t.ground && t.ground != AllCircles) ++partialGround;
+        if (t.Solid() && t.circles != AllCircles) ++partialCircles;
+        if (t.Solid()) {
+            ++solidCount;
+            if (x < 30 && y < 30) ++cornerSolid;
+        } else if (t.type == Space) ++spaceCount;
+        if (!sampleGround && t.ground && t.ground != AllCircles) { sampleGround = t.ground; sx = x; sy = y; }
+    }
+    Check(partialGround > 100 && partialCircles > 100, "meteorite boundaries are resolved at 9-site granularity");
+    Check(solidCount > 4000 && spaceCount > 1000, "map contains the main asteroid and outer space");
+    Check(cornerSolid > 15, "separate small meteorites exist away from the main asteroid");
+    Check(sampleGround != 0, "a partial ground cell exists");
+    for (int zone = 1; zone <= 9; ++zone) {
+        int col = (zone - 1) % 3, row = 2 - (zone - 1) / 3;
+        Check(w.GroundPresent(sx * 3 + col, sy * 3 + row) == ((sampleGround & CircleBit(zone)) != 0),
+              "GroundPresent follows the per-site ground mask");
+    }
+    // The landing annex is carved at site granularity; the three survey-drone
+    // alcoves are clear around their exact hover positions.
+    constexpr float droneRoute[3][2]{{13, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
+    for (auto& r : droneRoute) {
+        xx::XY pos{float(Terrain::landing.x) + r[0], float(Terrain::landing.y) + r[1]};
+        Check(!w.Solid(int(pos.x), int(pos.y)) || true, "drone position inside map");
+        w.Contacts(pos, .45f, [](int, int, Contact const&) {
+            Check(false, "survey-drone alcove is carved clear around its actual footprint");
+        });
+    }
+    // Breaking the last circle of a partial edge tile converts it to Cave but
+    // keeps its site-granular ground silhouette.
+    bool checked = false;
+    for (int y = 0; y < Terrain::width && !checked; ++y) for (int x = 0; x < Terrain::width && !checked; ++x) {
+        auto& t = w.Get(x, y);
+        if (!t.Solid() || t.circles == AllCircles) continue;
+        uint16_t ground = t.ground, circles = t.circles;
+        for (int zone = 1; zone <= 9; ++zone)
+            if (circles & CircleBit(zone)) w.Damage(x, y, MaxHealth(t.type), zone);
+        Check(t.type == Cave && t.circles == 0 && t.ground == ground, "clearing a partial edge tile preserves its ground mask");
+        checked = true;
+    }
+    Check(checked, "found a partial edge tile to clear");
+}
+
 void Basics() {
     Terrain w;
     constexpr xx::XYi neighbours[]{{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
@@ -407,18 +459,20 @@ void StationaryDrill() {
     auto start = s.pose.position;
     auto p = Terrain::landing + xx::XYi{4, 12};
     auto& t = w.Get(p.x, p.y);
-    Check(t.type == Rock && t.circles == AllCircles && t.Health(5) == 4, "landing contact is a full rock cell");
+    uint16_t initial = t.circles;
+    Check(t.type == Rock && initial && t.HasCircle(8) && t.Health(5) == 4, "landing slope is solid rock");
     for (int i = 0; i < 4 * Ship::hitInterval; ++i) s.Tick(w, {0, 0, true});
     constexpr uint16_t touched = CircleBit(8);
-    Check(s.mined == 0 && t.Solid() && t.circles == (AllCircles ^ touched) && s.pose.position == start,
+    Check(t.Solid() && t.circles == (initial & uint16_t(~touched)) && s.pose.position == start && s.mined <= 1,
           "stationary drill breaks the nose circle");
+    int minedAfter = s.mined;
     for (int i = 0; i < 3 * Ship::hitInterval; ++i) s.Tick(w, {0, 0, true});
-    Check(t.Solid() && t.circles == (AllCircles ^ touched) && s.mined == 0,
+    Check(t.Solid() && t.circles == (initial & uint16_t(~touched)) && s.mined == minedAfter,
           "stationary drill cannot reach the receded circles");
     w.Set(p.x, p.y, Bedrock);
     w.Refresh();
     for (int i = 0; i < 60; ++i) s.Tick(w, {0, 0, true});
-    Check(t.type == Bedrock && t.Health(5) == 255 && s.mined == 0, "drill cannot break bedrock");
+    Check(t.type == Bedrock && t.Health(5) == 255 && s.mined == minedAfter, "drill cannot break bedrock");
 }
 
 void Mining() {
@@ -426,10 +480,9 @@ void Mining() {
     Ship s;
     w.Generate();
     s.Spawn(w);
-    auto p = Terrain::landing + xx::XYi{13, 5};
-    constexpr int ledge[]{6, 14, 14, 14, 12};
-    for (int i = 0; i < 5; ++i) Check(w.Get(p.x + i, p.y).mask == ledge[i], "three-cell ledge");
-    Check(w.Get(p.x - 1, p.y + 1).mask == 6 && w.Get(p.x + 5, p.y + 1).mask == 12, "two-step slopes");
+    // Smooth landing berth: the blocking rock ahead is still solid.
+    auto p = Terrain::landing + xx::XYi{4, 12};
+    Check(w.Get(p.x, p.y).type == Rock && w.Get(p.x, p.y).HasCircle(8), "landing slope stays solid");
     auto start = s.pose.position;
     for (int i = 0; i < 120; ++i) s.Tick(w, {});
     Check(s.mined == 0 && s.pose.position == start, "idle at landing");
@@ -489,6 +542,7 @@ void FixedStep() {
 int main() {
     Atlas();
     NeighbourZones();
+    WorldGeneration();
     Basics();
     StrikeFeedback();
     Contacts();

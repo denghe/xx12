@@ -46,7 +46,7 @@ xx::XY Ship::ShakeOffset(xx::XYi cell) const {
 void Ship::Spawn(Terrain const& world) {
     // Start at the landing slope and settle against the circle lattice so the
     // first simulation step does not nudge the ship.
-    pose = previous = {xx::XY{Terrain::landing} + xx::XY{5.666f, 11.303f}, 2.24f};
+    pose = previous = {xx::XY{Terrain::landing} + xx::XY{5.433f, 10.623f}, 2.24f};
     Resolve(world);
     previous = pose;
     speed = 0;
@@ -113,7 +113,9 @@ void Ship::Strike(Terrain& world, xx::XY point) {
 void Ship::ClearTile(Terrain& world, int x, int y) {
     auto material = world.Get(x, y).type;
     if (material == Material::Bedrock) return;
+    auto ground = world.Get(x, y).ground;
     world.Set(x, y, Material::Cave);
+    world.Get(x, y).ground = ground; // keep the site-granular asteroid edge
     ++mined;
     minerals += material != Material::Rock;
     auto point = xx::XY{x + .5f, y + .5f};

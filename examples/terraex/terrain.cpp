@@ -1,52 +1,168 @@
 #include "terrain.h"
+#include <array>
 #include <string_view>
 
 namespace terraex {
 namespace {
 using enum Material;
 
-// The landing tunnel straddles two chunk boundaries. Only occupancy is authored:
-// the upper ledge at row 5 produces masks 6,14,14,14,12 automatically.
-constexpr std::string_view tunnel[]{
-    "##################..",
-    "################....",
-    "##############.....",
-    "############......",
-    "###########.......",
-    "##########...#####.",
-    "########....#######.",
-    "#######....########.",
-    "######....#########.",
-    "#####....###..####.",
-    "####....####...##.",
-    "####....#####...#.",
-    "#####..#######....",
-    "###############..",
-    "################..",
-    "##################."
+constexpr float TwoPi = 6.28318530717958647692f;
+
+// ---- 9-site meteorite field ------------------------------------------------
+// The asteroid silhouette is evaluated at the 1/3-cell lattice sites, not at
+// whole cells, so boundaries get natural meteorite-like contours instead of
+// blocky cell staircases. Each meteor is an irregular lobed blob with craters.
+struct Meteor {
+    float cx, cy, radius, aspect, cosRot, sinRot;
+    float amp[4], k[4], phase[4];
+    int craters;
+    float craterAngle[5], craterDepth[5], craterWidth[5];
+    float core, bound2;
 };
 
-Material Stratum(int x, int y) {
-    int a = x - Terrain::landing.x, b = y - Terrain::landing.y;
-    if (a >= 0 && unsigned(b) < std::size(tunnel)) {
-        if (unsigned(a) >= tunnel[b].size()) return Space;
-        if (tunnel[b][a] == '.') return Cave;
-        if ((a == 3 && b == 5) || (a == 4 && b == 4) || (a == 3 && b == 4)) return Crystal;
-        if ((a == 14 || a == 15) && b == 7) return Gold;
-        if ((a == 8 || a == 9) && b == 13) return Iron;
-        return Rock;
+float Rnd(uint32_t salt) {
+    uint32_t x = salt * 0x9e3779b9u + 0x85ebca6bu;
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return float(x & 0xffffffu) / 16777215.f;
+}
+
+Meteor MakeMeteor(float cx, float cy, float radius, float aspect, float rot, uint32_t seed, int craters, float core) {
+    Meteor m{};
+    m.cx = cx; m.cy = cy; m.radius = radius; m.aspect = aspect;
+    m.cosRot = std::cos(rot); m.sinRot = std::sin(rot);
+    constexpr float ks[4]{2.f, 3.f, 5.f, 9.f};
+    m.amp[0] = radius * (.06f + .10f * Rnd(seed + 1));
+    m.amp[1] = radius * (.04f + .08f * Rnd(seed + 2));
+    m.amp[2] = radius * (.02f + .06f * Rnd(seed + 3));
+    m.amp[3] = radius * (.01f + .04f * Rnd(seed + 4));
+    for (int i = 0; i < 4; ++i) { m.k[i] = ks[i]; m.phase[i] = Rnd(seed + 10 + i) * TwoPi; }
+    m.craters = std::clamp(craters, 0, 5);
+    for (int i = 0; i < m.craters; ++i) {
+        m.craterAngle[i] = Rnd(seed + 20 + i) * TwoPi;
+        m.craterDepth[i] = radius * (.06f + .16f * Rnd(seed + 30 + i));
+        m.craterWidth[i] = .07f + .16f * Rnd(seed + 40 + i);
     }
-    float dx = float(x - 104), dy = float(y - 128);
+    m.core = core;
+    float maxR = radius;
+    for (int i = 0; i < 4; ++i) maxR += m.amp[i];
+    float b = maxR * std::max(aspect, 1.f) + 2.f;
+    m.bound2 = b * b;
+    return m;
+}
+
+bool InsideMeteor(Meteor const& m, float wx, float wy) {
+    float dx = wx - m.cx, dy = wy - m.cy;
+    float d2 = dx * dx + dy * dy;
+    if (d2 <= m.core * m.core) return true;
+    if (d2 > m.bound2) return false;
+    float lx = (dx * m.cosRot + dy * m.sinRot) / m.aspect;
+    float ly = -dx * m.sinRot + dy * m.cosRot;
+    float r2 = lx * lx + ly * ly;
+    float theta = std::atan2(ly, lx);
+    float R = m.radius;
+    for (int i = 0; i < 4; ++i) R += m.amp[i] * std::sin(m.k[i] * theta + m.phase[i]);
+    for (int i = 0; i < m.craters; ++i) {
+        float diff = theta - m.craterAngle[i];
+        while (diff > 3.14159265f) diff -= TwoPi;
+        while (diff < -3.14159265f) diff += TwoPi;
+        R -= m.craterDepth[i] * std::exp(-(diff * diff) / (2.f * m.craterWidth[i] * m.craterWidth[i]));
+    }
+    return r2 < R * R;
+}
+
+std::array<Meteor, 11> const& Meteors() {
+    static const std::array<Meteor, 11> list = [] {
+        return std::array<Meteor, 11>{
+            MakeMeteor(128.f, 128.f, 86.f, 1.05f, 0.35f, 0xA1B2C3D4u, 5, 62.f),
+            MakeMeteor(14.f, 18.f, 7.0f, 1.35f, 0.5f, 0x1111u, 2, 0.f),
+            MakeMeteor(44.f, 12.f, 5.0f, 1.50f, 0.2f, 0x2222u, 1, 0.f),
+            MakeMeteor(232.f, 22.f, 10.0f, 1.25f, 2.1f, 0x3333u, 3, 0.f),
+            MakeMeteor(243.f, 60.f, 5.5f, 1.50f, 1.1f, 0x4444u, 2, 0.f),
+            MakeMeteor(236.f, 212.f, 9.0f, 1.30f, 0.8f, 0x5555u, 3, 0.f),
+            MakeMeteor(194.f, 243.f, 5.0f, 1.40f, 2.7f, 0x6666u, 1, 0.f),
+            MakeMeteor(36.f, 238.f, 9.0f, 1.25f, 1.7f, 0x7777u, 3, 0.f),
+            MakeMeteor(102.f, 245.f, 4.5f, 1.50f, 0.4f, 0x8888u, 1, 0.f),
+            MakeMeteor(9.f, 180.f, 4.0f, 1.30f, 0.9f, 0x9999u, 1, 0.f),
+            MakeMeteor(214.f, 14.f, 5.5f, 1.40f, 2.3f, 0xAAAAu, 2, 0.f)
+        };
+    }();
+    return list;
+}
+
+bool InsideBody(float wx, float wy) {
+    for (auto const& m : Meteors()) if (InsideMeteor(m, wx, wy)) return true;
+    return false;
+}
+
+Material CellMaterial(int x, int y) {
+    float dx = float(x - 128), dy = float(y - 128);
     float r = std::sqrt(dx * dx + dy * dy);
     if (r < 9) return Bedrock;
-    if (r > 103 + 1.4f * std::sin(y * .22f) + 1.8f * std::cos(x * .19f)) return Space;
-    // Long intersecting fissures, with smaller mineral seams in between.
+    // Mineral seams; solid rock is carved into cave channels per lattice site.
     float u = x + 4 * std::sin(y * .17f), v = y + 3 * std::cos(x * .13f);
-    if (std::abs(std::sin(u * .17f) + std::cos(v * .21f)) < .22f) return Cave;
     float vein = std::sin(u * .74f + v * .42f) + std::cos(v * .83f - u * .29f);
     if (vein < -1.78f) return Iron;
     if (vein > 1.83f) return std::sin(x * .23f - y * .16f) > 0 ? Gold : Crystal;
     return Rock;
+}
+
+// Fissure/cave carving is evaluated at the 1/3-cell lattice sites too, so the
+// internal cave channels are rounded at zone granularity instead of forming
+// whole-cell staircases.
+bool InsideFissure(float wx, float wy) {
+    float u = wx + 5.f * std::sin(wy * .13f + .4f), v = wy + 4.f * std::cos(wx * .11f + .8f);
+    float a = std::sin(u * .17f) + std::cos(v * .21f);
+    float width = .125f + .055f * std::sin(wx * .23f + wy * .19f + 1.7f);
+    return std::abs(a) < width;
+}
+
+float SegmentDist2(float px, float py, float ax, float ay, float bx, float by) {
+    float dx = bx - ax, dy = by - ay;
+    float t = std::clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0.f, 1.f);
+    float qx = ax + t * dx, qy = ay + t * dy;
+    return (px - qx) * (px - qx) + (py - qy) * (py - qy);
+}
+
+bool InCircle(float a, float b, float cx, float cy, float r) {
+    float dx = a - cx, dy = b - cy;
+    return dx * dx + dy * dy <= r * r;
+}
+
+bool InCapsule(float a, float b, float ax, float ay, float bx, float by, float r) {
+    return SegmentDist2(a, b, ax, ay, bx, by) <= r * r;
+}
+
+// Landing annex: a smooth rock lobe attached to the main asteroid east side.
+// Coordinates are local to Terrain::landing (a = x offset, b = y offset).
+bool InsideAnnex(float wx, float wy) {
+    float a = wx - Terrain::landing.x, b = wy - Terrain::landing.y;
+    return InCircle(a, b, 6.8f, 10.4f, 5.4f) || InCircle(a, b, 11.5f, 8.0f, 6.0f) ||
+           InCircle(a, b, 14.0f, 3.8f, 6.2f) || InCircle(a, b, 17.0f, 6.0f, 6.5f) ||
+           InCircle(a, b, 15.0f, 11.0f, 4.2f);
+}
+
+// Carved cave space around the ship berth, entry corridor, upper chamber,
+// exit mouth and the three survey-drone alcoves. Every shape is evaluated at
+// the 1/3-cell lattice sites, so walls get rounded 9-site contours.
+bool InsideCarve(float wx, float wy) {
+    float a = wx - Terrain::landing.x, b = wy - Terrain::landing.y;
+    if (InCircle(a, b, 6.1f, 10.9f, 2.0f)) return true;                    // ship berth
+    // 45-degree entry corridor: axis-aligned / diagonal capsule edges map
+    // directly onto the lattice and render as straight rounded walls.
+    if (InCapsule(a, b, 6.1f, 10.9f, 12.1f, 4.9f, 1.82f)) return true;
+    if (InCircle(a, b, 13.5f, 3.5f, 3.7f)) return true;                    // upper chamber
+    if (InCapsule(a, b, 13.5f, 3.5f, 28.0f, 3.0f, 2.1f)) return true;     // exit mouth to space
+    // Survey drones: carve the lattice sites actually occupied by each drone
+    // sprite (12x10 texels * 0.107 cell = 1.284 x 1.07 cells) plus a small
+    // hover margin, quantised to the 1/3-cell 9-site lattice.
+    static constexpr float drones[3][2]{{13.0f, 9.82f}, {14.2f, 11.1f}, {15.9f, 12.6f}};
+    for (auto& d : drones) {
+        if (std::abs(a - d[0]) <= .82f && std::abs(b - d[1]) <= .715f) return true;
+    }
+    if (InCapsule(a, b, drones[0][0], drones[0][1], drones[1][0], drones[1][1], .55f)) return true;
+    if (InCapsule(a, b, drones[1][0], drones[1][1], drones[2][0], drones[2][1], .55f)) return true;
+    if (InCapsule(a, b, 10.8f, 6.2f, drones[0][0], drones[0][1], .55f)) return true; // spur to corridor
+    return false;
 }
 } // namespace
 
@@ -61,12 +177,34 @@ void Terrain::Generate() {
         ++c.revision;
     }
     for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x) {
-        auto m = Stratum(x, y);
         auto variation = unsigned(x * 331 + y * 419 + x * y * 137) % 32;
         Tile tile{};
-        tile.type = m;
         tile.light = uint8_t(115 + variation);
-        tile.circles = m >= Rock ? AllCircles : 0;
+        uint16_t body = 0, solid = 0;
+        for (int zone = 1; zone <= 9; ++zone) {
+            auto c = ZoneCenter(zone);
+            float wx = x + c.x, wy = y + c.y;
+            bool annex = InsideAnnex(wx, wy);
+            if (!InsideBody(wx, wy) && !annex) continue;
+            body |= CircleBit(zone);
+            if (!InsideCarve(wx, wy) && (annex || !InsideFissure(wx, wy))) solid |= CircleBit(zone);
+        }
+        if (!body) {
+            tile.type = Space;
+        } else {
+            Material m = InsideAnnex(x + .5f, y + .5f) ? Rock : CellMaterial(x, y);
+            if (m == Cave) m = Rock; // fissures are site-based, never a cell material
+            tile.ground = body;
+            if (m == Bedrock) {
+                tile.type = Bedrock;
+                tile.circles = body; // the core is never fissured or carved
+            } else if (!solid) {
+                tile.type = Cave;
+            } else {
+                tile.type = m;
+                tile.circles = solid;
+            }
+        }
         chunks[Id(x, y)].cells[Index(x, y)] = tile;
     }
     for (int y = 0; y < width; ++y) for (int x = 0; x < width; ++x) RefreshCell(x, y);
@@ -95,6 +233,7 @@ void Terrain::Set(int x, int y, Material type) {
     t.type = type;
     t.damage = {};
     t.circles = type >= Rock ? AllCircles : 0;
+    t.ground = type == Space ? 0 : AllCircles;
     ++chunk.revision;
     if (t.Solid() == occupied && outside == (type == Space)) return;
     Mark(x, y);
@@ -115,8 +254,11 @@ int Terrain::Damage(int x, int y, int amount, int zone) {
         return 0;
     }
     if (tile.circles == bit) {
-        // Set() observes the solid-to-cave transition while the last circle is still present.
+        // Clearing the last circle converts the cell to Cave but must keep the
+        // site-granular asteroid body silhouette (ground bits).
+        uint16_t ground = tile.ground;
         Set(x, y, Cave);
+        Get(x, y).ground = ground;
         return DamageBroke | DamageCleared;
     }
     tile.circles &= uint16_t(~bit);

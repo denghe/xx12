@@ -31,6 +31,13 @@ void SceneMining::Init() {
         follow = false;
         SetView({31.5f, 31.5f});
     }
+    if (game.fitMap) {
+        // Fit the whole 256x256 map into the window (overview LOD kicks in below 32 px/cell).
+        float fit = std::clamp(std::floor((std::min(game.windowSize.x, game.windowSize.y) - 48.f) / Terrain::width), 1.f, 24.f);
+        zoom = fit * Game::viewRows / game.windowSize.y;
+        follow = false;
+        SetView({Terrain::width * .5f, Terrain::width * .5f});
+    }
     InitControls();
     OnResize(false);
     PrepareFrame();
@@ -76,7 +83,7 @@ bool SceneMining::UsingControls() const {
 }
 
 void SceneMining::SetView(xx::XY center) {
-    float scale = std::clamp(std::round(game.windowSize.y / Game::viewRows * zoom), 16.f, 192.f);
+    float scale = std::clamp(std::round(game.windowSize.y / Game::viewRows * zoom), 2.f, 384.f);
     center.x = std::clamp(center.x, 0.f, float(Terrain::width));
     center.y = std::clamp(center.y, 0.f, float(Terrain::width));
     auto half = game.windowSize * (.5f / scale);
@@ -98,7 +105,7 @@ void SceneMining::Home() {
 void SceneMining::OnMouseWheel(double, double steps) {
     if (!steps || UsingControls() || (game.console && game.console->visible)) return;
     auto anchor = camera.ToLogicPos(game.mousePos);
-    zoom = std::clamp(zoom * std::pow(1.2f, float(steps)), .15f, 5.f);
+    zoom = std::clamp(zoom * std::pow(1.25f, float(steps)), .02f, 4.f);
     SetView(camera.original);
     SetView(camera.original + anchor - camera.ToLogicPos(game.mousePos));
     follow = false;
