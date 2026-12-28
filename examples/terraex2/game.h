@@ -2,6 +2,9 @@
 #include "view.h"
 #include "xx_bmtext.h"
 #include "xx_gamebase.h"
+#include "xx_ui_checkbox.h"
+#include "xx_ui_label.h"
+#include "xx_ui_slider.h"
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -15,11 +18,23 @@ struct Game final : xx::GameBase {
     std::filesystem::path capturePath;
     double runSeconds{}, started{};
     double initialScale{};
+    bool initialLighting{true};
+    bool initialWeathering{true};
+    int initialLightRange{20};
     bool fitMap{}, failed{};
     bool showHud{true};
     xx::BMText hudText;
     xx::Shader_QuadData hudBg{};
     std::string hudLastStr;
+
+    xx::Shared<xx::Node> ui;
+    xx::Weak<xx::MouseEventHandlerNode> uiPanel;
+    xx::Weak<xx::CheckBox> lightCheck;
+    xx::Weak<xx::Label> lightStateLabel;
+    xx::Weak<xx::CheckBox> weatherCheck;
+    xx::Weak<xx::Label> weatherStateLabel;
+    xx::Weak<xx::Label> lightRangeLabel;
+    xx::Weak<xx::Slider> lightRangeSlider;
 
     Terrain world;
     View view;
@@ -37,6 +52,7 @@ struct Game final : xx::GameBase {
     void Update() override;
     void Draw() override;
     void OnResize(bool) override;
+    void OnExit() override;
     void OnMouseDown(int button, int mods) override;
     void OnMouseUp(int button) override;
     void OnMouseCancel() override;
@@ -45,6 +61,9 @@ struct Game final : xx::GameBase {
 private:
     double BrushWorldRadius() const;
     double FitScale() const;
+    bool PointerOverUI() const;
+    void InitLightUI();
+    void SyncLightLabels();
     void ClampCamera();
     void ZoomTo(double targetScale, xx::XY anchor);
     void Home();

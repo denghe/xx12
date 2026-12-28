@@ -11,11 +11,19 @@ namespace terraex2 {
 struct View {
     static constexpr int PoolSize = 512; // 512 x (128x128 RGBA8 = 64KB) = 32 MB pre-allocated VRAM
     static constexpr int FallbackGrid = Terrain::ChunksPerAxis(Terrain::FallbackLod); // 8x8 = 64
+    static constexpr int MinLightRange = 4;
+    static constexpr int MaxLightRange = 64;
 
     void Init(xx::RGBA8 bgColor);
     void Reset();
+    void SetLighting(bool enabled, int range);
+    void SetWeathering(bool enabled);
     void Prepare(Terrain& world, double camX, double camY, double scale, xx::XY window);
     void Draw();
+
+    bool lightingEnabled{true};
+    bool weatheringEnabled{true};
+    int lightRange{20};
 
     int activeLod{};
     int visibleChunks{};
@@ -33,9 +41,10 @@ private:
     };
 
     struct FallbackSlot {
-        xx::Texture tex;     // Rim-shaded texture used when viewing LOD == FallbackLod
+        xx::Texture tex;     // Shaded texture used when viewing LOD == FallbackLod
         xx::Texture flatTex; // Rim-free smooth Linear silhouette used when streaming finer LODs (no bright block flash)
         uint64_t signature{};
+        uint64_t flatSignature{};
         bool hasTex{};
         bool empty{true};
         bool deepFull{};
@@ -74,13 +83,24 @@ private:
     std::vector<VisibleCell> visibleCells;
     std::vector<ChunkKey> missingBatch;
     std::vector<DrawItem> drawList;
+    struct LightColor {
+        float r, g, b;
+        float grain;
+        float atten; // Smooth 0..1 lighting multiplier for weathered rock mode
+    };
+
     std::array<xx::RGBA8, Terrain::ChunkSize * Terrain::ChunkSize> scratchPixels{};
+    std::array<uint8_t, (Terrain::ChunkSize + 2 * MaxLightRange) * (Terrain::ChunkSize + 2 * MaxLightRange)> distBuf{};
+    std::array<LightColor, MaxLightRange * 3 + 1> lightLut{};
     uint64_t frameCounter{};
 
+    void RebuildLightLut();
+    xx::RGBA8 DeepCoreColor() const;
+    uint64_t StyleSignature() const;
     int AcquireSlot(uint64_t key);
-    void EnsureFallback(Terrain& world);
+    void EnsureFallback(Terrain& world, bool bakeShaded);
     void EmitFallback(int lod, int cx, int cy, float sx0, float sy0, float sw, float sh);
-    void BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3]);
+    void BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx, int cy);
     void BakeFlatPixels(xx::Texture& tex, Terrain::Chunk const* center);
 };
 

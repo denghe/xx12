@@ -10,28 +10,8 @@ using xx::RGBA8;
 
 // Starlit cosmic asteroid basalt palette (premultiplied alpha; 0 = fully transparent starry sky).
 constexpr RGBA8 kTransparent{0, 0, 0, 0};
-
-constexpr RGBA8 kPalette[6]{
-    kTransparent, // 0: empty space (shows parallax starry nebula behind)
-    0x98badc_rgb, // 1: cool starlight outer rim (1px)
-    0x566c88_rgb, // 2: moonlit bevel step 2
-    0x313e54_rgb, // 3: deep-space basalt
-    0x1c2536_rgb, // 4: shadowed asteroid iron
-    0x0e131e_rgb  // 5: abyssal core (matches DeepFull solid quads)
-};
-
-inline RGBA8 ShadePixel(int level, int x, int y) {
-    if (level == 0) return kTransparent;
-    if (level == 5) return kPalette[5];
-    RGBA8 c = kPalette[level];
-    if (level >= 2) {
-        int d = int(((uint32_t(x) * 73u ^ uint32_t(y) * 151u) & 3u)) - 1;
-        c.r = uint8_t(std::clamp(int(c.r) + d * 3, 0, 255));
-        c.g = uint8_t(std::clamp(int(c.g) + d * 3, 0, 255));
-        c.b = uint8_t(std::clamp(int(c.b) + d * 4, 0, 255));
-    }
-    return c;
-}
+constexpr RGBA8 kPitchBlack{0, 0, 0, 255};
+constexpr RGBA8 kUnlitRock = 0x3f526e_rgb; // Uniform ambient basalt when lighting is disabled
 
 inline uint8_t ClampU8(float v) {
     return uint8_t(std::clamp(int(std::lround(v)), 0, 255));
@@ -186,57 +166,27 @@ xx::Texture CreateStarfieldNear() {
     return tex;
 }
 
-inline void Erode4(std::array<std::array<uint64_t, 3>, 136> const& src,
-                   std::array<std::array<uint64_t, 3>, 136>& dst) {
-    dst[0] = {};
-    dst[135] = {};
-    for (int r = 1; r < 135; ++r) {
-        uint64_t p0 = src[r][0], p1 = src[r][1], p2 = src[r][2];
-        uint64_t l0 = (p0 << 1);
-        uint64_t l1 = (p1 << 1) | (p0 >> 63);
-        uint64_t l2 = (p2 << 1) | (p1 >> 63);
-        uint64_t r0 = (p0 >> 1) | (p1 << 63);
-        uint64_t r1 = (p1 >> 1) | (p2 << 63);
-        uint64_t r2 = (p2 >> 1);
-        dst[r][0] = p0 & l0 & r0 & src[r - 1][0] & src[r + 1][0];
-        dst[r][1] = p1 & l1 & r1 & src[r - 1][1] & src[r + 1][1];
-        dst[r][2] = p2 & l2 & r2 & src[r - 1][2] & src[r + 1][2];
-    }
-}
-
-inline void Erode8(std::array<std::array<uint64_t, 3>, 136> const& src,
-                   std::array<std::array<uint64_t, 3>, 136>& dst) {
-    std::array<std::array<uint64_t, 3>, 136> h{};
-    for (int r = 0; r < 136; ++r) {
-        uint64_t p0 = src[r][0], p1 = src[r][1], p2 = src[r][2];
-        uint64_t l0 = (p0 << 1);
-        uint64_t l1 = (p1 << 1) | (p0 >> 63);
-        uint64_t l2 = (p2 << 1) | (p1 >> 63);
-        uint64_t r0 = (p0 >> 1) | (p1 << 63);
-        uint64_t r1 = (p1 >> 1) | (p2 << 63);
-        uint64_t r2 = (p2 >> 1);
-        h[r][0] = p0 & l0 & r0;
-        h[r][1] = p1 & l1 & r1;
-        h[r][2] = p2 & l2 & r2;
-    }
-    dst[0] = {};
-    dst[135] = {};
-    for (int r = 1; r < 135; ++r) {
-        dst[r][0] = h[r][0] & h[r - 1][0] & h[r + 1][0];
-        dst[r][1] = h[r][1] & h[r - 1][1] & h[r + 1][1];
-        dst[r][2] = h[r][2] & h[r - 1][2] & h[r + 1][2];
-    }
-}
-
 inline uint64_t ChunkRowWord(Terrain::Chunk const* c, int row, int half) {
     if (!c || c->kind == Terrain::Kind::Empty) return 0ULL;
     if (c->kind == Terrain::Kind::Full) return ~0ULL;
     return (*c->bits)[size_t(row) * 2 + half];
 }
 
-inline uint64_t ComputeSignature(Terrain::Chunk const* grid[3][3], bool& allFull) {
+inline void UnpackBits(uint8_t* dst, uint64_t bits, int count, uint8_t solidVal) {
+    if (bits == 0ULL) {
+        std::fill_n(dst, count, uint8_t(0));
+    } else if (bits == ~0ULL) {
+        std::fill_n(dst, count, solidVal);
+    } else {
+        for (int i = 0; i < count; ++i) {
+            dst[i] = ((bits >> i) & 1ULL) ? solidVal : uint8_t(0);
+        }
+    }
+}
+
+inline uint64_t ComputeSignature(Terrain::Chunk const* grid[3][3], uint64_t styleSig, bool& allFull) {
     allFull = (grid[1][1] && grid[1][1]->kind == Terrain::Kind::Full);
-    uint64_t sig = 1469598103934665603ULL;
+    uint64_t sig = 1469598103934665603ULL ^ (styleSig * 0x9e3779b97f4a7c15ULL);
     for (int gy = 0; gy < 3; ++gy) {
         for (int gx = 0; gx < 3; ++gx) {
             Terrain::Chunk const* nb = grid[gy][gx];
@@ -252,7 +202,120 @@ inline double Wrap01(double v) {
     return v - std::floor(v);
 }
 
+inline float Smoothstep(float e0, float e1, float x) {
+    float t = std::clamp((x - e0) / (e1 - e0), 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+inline float RockHash21(uint32_t x, uint32_t y) {
+    uint32_t h = x * 374761393u ^ y * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return float(h & 0xFFFFFFu) * (1.f / 16777215.f);
+}
+
+inline float RockVNoise(double x, double y) {
+    double cx = std::floor(x), cy = std::floor(y);
+    float fx = float(x - cx), fy = float(y - cy);
+    fx = fx * fx * (3.f - 2.f * fx);
+    fy = fy * fy * (3.f - 2.f * fy);
+    uint32_t ix = uint32_t(int64_t(cx));
+    uint32_t iy = uint32_t(int64_t(cy));
+    float a = RockHash21(ix, iy);
+    float b = RockHash21(ix + 1u, iy);
+    float d = RockHash21(ix, iy + 1u);
+    float e = RockHash21(ix + 1u, iy + 1u);
+    float ab = a + (b - a) * fx;
+    float de = d + (e - d) * fx;
+    return ab + (de - ab) * fy;
+}
+
+struct BevelOffset {
+    int8_t dx, dy;
+    int8_t lipOx, lipOy;
+    uint8_t d2;
+    bool isExposedLip;
+    float depth;
+};
+
+std::vector<BevelOffset> const& BevelOffsets() {
+    static std::vector<BevelOffset> const table = [] {
+        constexpr int radius = 4;
+        std::vector<BevelOffset> v;
+        v.reserve(68);
+        for (int dy = -radius; dy <= radius; ++dy) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                int d2 = dx * dx + dy * dy;
+                if (d2 == 0 || d2 >= (radius + 1) * (radius + 1)) continue;
+                int lox = dx, loy = dy;
+                if (std::abs(lox) > std::abs(loy)) lox -= std::clamp(lox, -1, 1);
+                else loy -= std::clamp(loy, -1, 1);
+                float inset = std::sqrt(float(d2)) - 1.f;
+                float depth = (1.f + std::floor(inset * (254.f / float(radius)) + 0.5f)) / 255.f;
+                v.push_back({
+                    int8_t(dx), int8_t(dy),
+                    int8_t(lox), int8_t(loy),
+                    uint8_t(d2),
+                    d2 == 1,
+                    depth
+                });
+            }
+        }
+        // Sort by Euclidean distance^2, breaking ties in row-major (dy, dx) order to match TerraEx RockBevel.
+        std::sort(v.begin(), v.end(), [](BevelOffset const& a, BevelOffset const& b) {
+            if (a.d2 != b.d2) return a.d2 < b.d2;
+            if (a.dy != b.dy) return a.dy < b.dy;
+            return a.dx < b.dx;
+        });
+        return v;
+    }();
+    return table;
+}
+
 } // namespace
+
+void View::RebuildLightLut() {
+    int maxD = lightRange * 3;
+    lightLut[0] = {0.f, 0.f, 0.f, 0.f, 0.f};
+    float denom = float(std::max(1, maxD - 3));
+    for (int d = 1; d <= MaxLightRange * 3; ++d) {
+        if (d >= maxD) {
+            lightLut[d] = {0.f, 0.f, 0.f, 0.f, 0.f};
+            continue;
+        }
+        float t = std::clamp(float(d - 3) / denom, 0.f, 1.f);
+        float u = 1.f - t;
+        float rimBoost = (d <= 4) ? (d == 3 ? 1.12f : 1.04f) : 1.f;
+        float r = std::min(255.f, 158.f * std::pow(u, 2.15f) * rimBoost);
+        float g = std::min(255.f, 196.f * std::pow(u, 1.92f) * rimBoost);
+        float b = std::min(255.f, 236.f * std::pow(u, 1.68f) * rimBoost);
+        float grain = 3.2f * std::pow(u, 1.35f);
+        float atten = std::pow(u, 1.55f);
+        lightLut[d] = {r, g, b, grain, atten};
+    }
+}
+
+RGBA8 View::DeepCoreColor() const {
+    return lightingEnabled ? kPitchBlack : kUnlitRock;
+}
+
+uint64_t View::StyleSignature() const {
+    return (uint64_t(lightingEnabled ? 1u : 0u) << 16)
+        | (uint64_t(weatheringEnabled ? 1u : 0u) << 17)
+        | uint64_t(lightRange);
+}
+
+void View::SetLighting(bool enabled, int range) {
+    range = std::clamp(range, MinLightRange, MaxLightRange);
+    bool rangeChanged = (range != lightRange);
+    lightingEnabled = enabled;
+    lightRange = range;
+    if (rangeChanged) RebuildLightLut();
+}
+
+void View::SetWeathering(bool enabled) {
+    weatheringEnabled = enabled;
+}
 
 void View::Init(RGBA8 bgColor) {
     clearColor = bgColor;
@@ -261,6 +324,7 @@ void View::Init(RGBA8 bgColor) {
     starPanFarX = starPanFarY = 0.0;
     starPanNearX = starPanNearY = 0.0;
     hasPrevCam = false;
+    RebuildLightLut();
 
     scratchPixels.fill(kTransparent);
 
@@ -277,6 +341,7 @@ void View::Init(RGBA8 bgColor) {
 
     for (auto& fb : fallbackSlots) {
         fb.signature = 0;
+        fb.flatSignature = 0;
         fb.empty = true;
         fb.deepFull = false;
     }
@@ -297,6 +362,7 @@ void View::Reset() {
     }
     for (auto& fb : fallbackSlots) {
         fb.signature = 0;
+        fb.flatSignature = 0;
         fb.empty = true;
         fb.deepFull = false;
     }
@@ -328,56 +394,264 @@ int View::AcquireSlot(uint64_t key) {
     return victim;
 }
 
-void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3]) {
+void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx, int cy) {
     constexpr int S = Terrain::ChunkSize; // 128
-    std::array<std::array<uint64_t, 3>, 136> p0{}, p1{}, p2{}, p3{}, p4{};
+    if (!lightingEnabled && !weatheringEnabled) {
+        BakeFlatPixels(tex, grid[1][1]);
+        return;
+    }
 
-    for (int r = 0; r < 136; ++r) {
-        int gy = 1, ly = r - 4;
+    static constexpr float kBayer[4]{-0.375f, 0.125f, 0.375f, -0.125f};
+    constexpr float kBodyR = 0.21f, kBodyG = 0.24f, kBodyB = 0.29f;
+    constexpr float kTintR = 192.f, kTintG = 200.f, kTintB = 216.f;
+    uint32_t basePx = uint32_t(cx) * uint32_t(S);
+    uint32_t basePy = uint32_t(cy) * uint32_t(S);
+
+    // Fast path: unlit weathered interior chunk surrounded completely by full rock -> skip Chamfer & bevel scan.
+    if (!lightingEnabled && weatheringEnabled) {
+        bool allFull = true;
+        for (int gy = 0; gy < 3 && allFull; ++gy)
+            for (int gx = 0; gx < 3; ++gx)
+                if (!grid[gy][gx] || grid[gy][gx]->kind != Terrain::Kind::Full) { allFull = false; break; }
+        if (allFull) {
+            for (int y = 0; y < S; ++y) {
+                RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
+                uint32_t py = basePy + uint32_t(y);
+                int bayerRow = (y & 1) << 1;
+                uint32_t cellY = py >> 2;
+                uint32_t spotX = 1u + (cellY & 1u) * 2u;
+                uint32_t pyMod3 = py & 3u;
+                for (int x = 0; x < S; ++x) {
+                    uint32_t px = basePx + uint32_t(x);
+                    float grain = 0.82f + 0.18f * RockHash21(px >> 3, py >> 3) + 0.18f * RockVNoise(double(px) * 0.08, double(py) * 0.08);
+                    uint32_t cellX = px >> 2;
+                    if ((px & 3u) == spotX && pyMod3 == (1u + (cellX & 1u))) {
+                        float fleck = RockHash21(cellX + 41u, cellY + 41u);
+                        grain += (fleck < 0.08f) ? -0.24f : (0.54f + 0.42f * fleck);
+                    }
+                    float bayer = kBayer[bayerRow | (x & 1)];
+                    dstRow[x] = {
+                        ClampU8(kBodyR * grain * kTintR + bayer),
+                        ClampU8(kBodyG * grain * kTintG + bayer),
+                        ClampU8(kBodyB * grain * kTintB + bayer),
+                        255
+                    };
+                }
+            }
+            tex.texture.Upload(scratchPixels.data(), S * 4, 0);
+            return;
+        }
+    }
+
+    int pad = lightingEnabled ? std::clamp(lightRange, MinLightRange, MaxLightRange) : 5;
+    if (weatheringEnabled && pad < 5) pad = 5;
+    uint8_t maxD = lightingEnabled ? uint8_t(std::clamp(lightRange, MinLightRange, MaxLightRange) * 3) : uint8_t(18);
+    int W = S + 2 * pad;
+
+    // 1. Unpack 3x3 chunk neighborhood into compact L1-resident distance buffer.
+    for (int r = 0; r < W; ++r) {
+        int gy = 1, ly = r - pad;
         if (ly < 0) { gy = 0; ly += S; }
         else if (ly >= S) { gy = 2; ly -= S; }
 
+        uint8_t* row = distBuf.data() + size_t(r) * W;
         uint64_t leftHi = ChunkRowWord(grid[gy][0], ly, 1);
         uint64_t midLo = ChunkRowWord(grid[gy][1], ly, 0);
         uint64_t midHi = ChunkRowWord(grid[gy][1], ly, 1);
         uint64_t rightLo = ChunkRowWord(grid[gy][2], ly, 0);
 
-        p0[r][0] = (leftHi >> 60) | (midLo << 4);
-        p0[r][1] = (midLo >> 60) | (midHi << 4);
-        p0[r][2] = (midHi >> 60) | ((rightLo & 0xFULL) << 4);
+        UnpackBits(row, (pad < 64) ? (leftHi >> (64 - pad)) : leftHi, pad, maxD);
+        UnpackBits(row + pad, midLo, 64, maxD);
+        UnpackBits(row + pad + 64, midHi, 64, maxD);
+        UnpackBits(row + pad + S, rightLo, pad, maxD);
     }
 
-    Erode8(p0, p1);
-    Erode4(p1, p2);
-    Erode8(p2, p3);
-    Erode4(p3, p4);
+    // 2. Two-pass Chamfer 3-4 distance-to-air transform (approximate Euclidean, exact across chunk seams).
+    {
+        uint8_t* row0 = distBuf.data();
+        for (int c = 1; c < W; ++c) {
+            if (uint8_t v = row0[c]) {
+                int cand = int(row0[c - 1]) + 3;
+                if (cand < v) row0[c] = uint8_t(cand);
+            }
+        }
+        for (int r = 1; r < W; ++r) {
+            uint8_t* prev = distBuf.data() + size_t(r - 1) * W;
+            uint8_t* row = prev + W;
+            if (uint8_t v = row[0]) {
+                int best = std::min(int(v), std::min(int(prev[0]) + 3, int(prev[1]) + 4));
+                row[0] = uint8_t(best);
+            }
+            for (int c = 1; c < W - 1; ++c) {
+                if (uint8_t v = row[c]) {
+                    int best = v;
+                    int a = int(row[c - 1]) + 3;
+                    int b = int(prev[c]) + 3;
+                    int d1 = int(prev[c - 1]) + 4;
+                    int d2 = int(prev[c + 1]) + 4;
+                    if (a < best) best = a;
+                    if (b < best) best = b;
+                    if (d1 < best) best = d1;
+                    if (d2 < best) best = d2;
+                    row[c] = uint8_t(best);
+                }
+            }
+            if (uint8_t v = row[W - 1]) {
+                int best = std::min(int(v), std::min(int(row[W - 2]) + 3, std::min(int(prev[W - 1]) + 3, int(prev[W - 2]) + 4)));
+                row[W - 1] = uint8_t(best);
+            }
+        }
+    }
+    {
+        uint8_t* rowLast = distBuf.data() + size_t(W - 1) * W;
+        for (int c = W - 2; c >= 0; --c) {
+            if (uint8_t v = rowLast[c]) {
+                int cand = int(rowLast[c + 1]) + 3;
+                if (cand < v) rowLast[c] = uint8_t(cand);
+            }
+        }
+        for (int r = W - 2; r >= pad; --r) {
+            uint8_t* row = distBuf.data() + size_t(r) * W;
+            uint8_t* next = row + W;
+            if (uint8_t v = row[W - 1]) {
+                int best = std::min(int(v), std::min(int(next[W - 1]) + 3, int(next[W - 2]) + 4));
+                row[W - 1] = uint8_t(best);
+            }
+            for (int c = W - 2; c >= 1; --c) {
+                if (uint8_t v = row[c]) {
+                    int best = v;
+                    int a = int(row[c + 1]) + 3;
+                    int b = int(next[c]) + 3;
+                    int d1 = int(next[c - 1]) + 4;
+                    int d2 = int(next[c + 1]) + 4;
+                    if (a < best) best = a;
+                    if (b < best) best = b;
+                    if (d1 < best) best = d1;
+                    if (d2 < best) best = d2;
+                    row[c] = uint8_t(best);
+                }
+            }
+            if (uint8_t v = row[0]) {
+                int best = std::min(int(v), std::min(int(row[1]) + 3, std::min(int(next[0]) + 3, int(next[1]) + 4)));
+                row[0] = uint8_t(best);
+            }
+        }
+    }
 
-    for (int y = 0; y < S; ++y) {
-        int r = y + 4;
-        RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
-        for (int half = 0; half < 2; ++half) {
-            auto extract = [&](std::array<std::array<uint64_t, 3>, 136> const& plane) -> uint64_t {
-                return (plane[r][half] >> 4) | (plane[r][half + 1] << 60);
-            };
-            uint64_t b0 = extract(p0);
-            RGBA8* dst = dstRow + half * 64;
-            if (!b0) {
-                std::fill_n(dst, 64, kTransparent);
-                continue;
+    // 3. Shade center 128x128 tile.
+    if (!weatheringEnabled) {
+        // Smooth distance-falloff lighting mode.
+        for (int y = 0; y < S; ++y) {
+            uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
+            RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
+            int bayerRow = (y & 1) << 1;
+            uint32_t hy = uint32_t(y) * 151u;
+            for (int x = 0; x < S; ++x) {
+                uint8_t d = srcRow[x];
+                if (d == 0) {
+                    dstRow[x] = kTransparent;
+                } else if (d >= maxD) {
+                    dstRow[x] = kPitchBlack;
+                } else {
+                    auto const& lc = lightLut[d];
+                    float bayer = kBayer[bayerRow | (x & 1)];
+                    float gr = (float(((uint32_t(x) * 73u) ^ hy) & 3u) - 1.5f) * lc.grain;
+                    dstRow[x] = {
+                        ClampU8(lc.r + gr + bayer),
+                        ClampU8(lc.g + gr + bayer),
+                        ClampU8(lc.b + gr * 1.15f + bayer),
+                        255
+                    };
+                }
             }
-            uint64_t b4 = extract(p4);
-            if (b4 == ~0ULL) {
-                std::fill_n(dst, 64, kPalette[5]);
-                continue;
-            }
-            uint64_t b1 = extract(p1);
-            uint64_t b2 = extract(p2);
-            uint64_t b3 = extract(p3);
-            int xBase = half * 64;
-            for (int i = 0; i < 64; ++i) {
-                int lvl = int((b0 >> i) & 1ULL) + int((b1 >> i) & 1ULL) +
-                          int((b2 >> i) & 1ULL) + int((b3 >> i) & 1ULL) + int((b4 >> i) & 1ULL);
-                dst[i] = ShadePixel(lvl, xBase + i, y);
+        }
+    } else {
+        // TerraEx-style weathered rock bevel (chipped lip, inward cracks, 8-band faceted rim, stippled body) * lighting.
+        auto const& offsets = BevelOffsets();
+        for (int y = 0; y < S; ++y) {
+            uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
+            RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
+            uint32_t py = basePy + uint32_t(y);
+            int bayerRow = (y & 1) << 1;
+            uint32_t cellY = py >> 2;
+            uint32_t spotX = 1u + (cellY & 1u) * 2u;
+            uint32_t pyMod3 = py & 3u;
+            for (int x = 0; x < S; ++x) {
+                uint8_t d = srcRow[x];
+                if (d == 0) {
+                    dstRow[x] = kTransparent;
+                    continue;
+                }
+                if (lightingEnabled && d >= maxD) {
+                    dstRow[x] = kPitchBlack;
+                    continue;
+                }
+
+                uint32_t px = basePx + uint32_t(x);
+                BevelOffset const* hit = nullptr;
+                float split = 0.f;
+                // Euclidean d2 <= 20 is guaranteed to have Chamfer 3-4 distance d <= 14.
+                if (d <= 14) {
+                    uint8_t const* centerPtr = srcRow + x;
+                    for (auto const& o : offsets) {
+                        if (centerPtr[int(o.dy) * W + int(o.dx)] == 0) {
+                            hit = &o;
+                            break;
+                        }
+                    }
+                    if (hit) {
+                        int64_t ex = int64_t(px) + hit->lipOx;
+                        int64_t ey = int64_t(py) + hit->lipOy;
+                        float wear = RockVNoise(double(ex) * 0.16 + 31.0, double(ey) * 0.16 + 31.0);
+                        float density = 0.07f + (0.36f - 0.07f) * Smoothstep(0.24f, 0.78f, wear);
+                        split = std::clamp(1.f - RockHash21(uint32_t(ex + 79), uint32_t(ey + 79)) / density, 0.f, 1.f);
+                        if (split > 0.f && hit->isExposedLip) {
+                            dstRow[x] = kTransparent;
+                            continue;
+                        }
+                    }
+                }
+
+                float grain = 0.82f + 0.18f * RockHash21(px >> 3, py >> 3) + 0.18f * RockVNoise(double(px) * 0.08, double(py) * 0.08);
+                uint32_t cellX = px >> 2;
+                if ((px & 3u) == spotX && pyMod3 == (1u + (cellX & 1u))) {
+                    float fleck = RockHash21(cellX + 41u, cellY + 41u);
+                    grain += (fleck < 0.08f) ? -0.24f : (0.54f + 0.42f * fleck);
+                }
+                float r = kBodyR * grain;
+                float g = kBodyG * grain;
+                float b = kBodyB * grain;
+
+                if (hit) {
+                    float face = RockVNoise((double(px) + 0.5) * 0.32 + 11.0, (double(py) + 0.5) * 0.32 + 11.0);
+                    float facet = Smoothstep(0.28f, 0.72f, face);
+                    float lip = 1.f - hit->depth;
+                    float relief = lip * (0.40f + 0.60f * lip) * (0.52f + 0.48f * facet);
+                    float band = std::floor(relief * 8.f + 0.5f) / 8.f;
+                    float br = kBodyR + (0.94f - kBodyR) * band;
+                    float bg = kBodyG + (1.00f - kBodyG) * band;
+                    float bb = kBodyB + (1.10f - kBodyB) * band;
+                    if (split > 0.f) {
+                        float cut = 0.62f * split * split;
+                        float crack = 0.06f + 0.94f * Smoothstep(cut, cut + 0.18f, hit->depth);
+                        br *= crack;
+                        bg *= crack;
+                        bb *= crack;
+                    }
+                    float blend = Smoothstep(0.74f, 1.f, hit->depth);
+                    r = br + (r - br) * blend;
+                    g = bg + (g - bg) * blend;
+                    b = bb + (b - bb) * blend;
+                }
+
+                float atten = lightingEnabled ? lightLut[d].atten : 1.f;
+                float bayer = kBayer[bayerRow | (x & 1)];
+                dstRow[x] = {
+                    ClampU8(r * kTintR * atten + bayer),
+                    ClampU8(g * kTintG * atten + bayer),
+                    ClampU8(b * kTintB * atten + bayer),
+                    255
+                };
             }
         }
     }
@@ -386,10 +660,11 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3]) {
 
 void View::BakeFlatPixels(xx::Texture& tex, Terrain::Chunk const* center) {
     constexpr int S = Terrain::ChunkSize;
+    RGBA8 solid = DeepCoreColor();
     if (!center || center->kind == Terrain::Kind::Empty) {
         scratchPixels.fill(kTransparent);
     } else if (center->kind == Terrain::Kind::Full) {
-        scratchPixels.fill(kPalette[5]);
+        scratchPixels.fill(solid);
     } else {
         auto const& bits = *center->bits;
         for (int y = 0; y < S; ++y) {
@@ -400,10 +675,10 @@ void View::BakeFlatPixels(xx::Texture& tex, Terrain::Chunk const* center) {
                 if (!w) {
                     std::fill_n(dst, 64, kTransparent);
                 } else if (w == ~0ULL) {
-                    std::fill_n(dst, 64, kPalette[5]);
+                    std::fill_n(dst, 64, solid);
                 } else {
                     for (int i = 0; i < 64; ++i)
-                        dst[i] = ((w >> i) & 1ULL) ? kPalette[5] : kTransparent;
+                        dst[i] = ((w >> i) & 1ULL) ? solid : kTransparent;
                 }
             }
         }
@@ -411,8 +686,10 @@ void View::BakeFlatPixels(xx::Texture& tex, Terrain::Chunk const* center) {
     tex.texture.Upload(scratchPixels.data(), S * 4, 0);
 }
 
-void View::EnsureFallback(Terrain& world) {
+void View::EnsureFallback(Terrain& world, bool bakeShaded) {
     constexpr int lod = Terrain::FallbackLod;
+    uint64_t styleSig = StyleSignature();
+    uint64_t flatStyle = lightingEnabled ? 0x9e3779b97f4a7c15ULL : 0x517cc1b727220a95ULL;
     for (int cy = 0; cy < FallbackGrid; ++cy) {
         for (int cx = 0; cx < FallbackGrid; ++cx) {
             auto& fb = fallbackSlots[size_t(cy) * FallbackGrid + cx];
@@ -421,6 +698,7 @@ void View::EnsureFallback(Terrain& world) {
                 fb.empty = true;
                 fb.deepFull = false;
                 fb.signature = 0;
+                fb.flatSignature = 0;
                 continue;
             }
             Terrain::Chunk const* grid[3][3]{};
@@ -429,14 +707,20 @@ void View::EnsureFallback(Terrain& world) {
                     grid[dy + 1][dx + 1] = (dx == 0 && dy == 0) ? center : world.FindChunk(lod, cx + dx, cy + dy);
 
             bool allFull = false;
-            uint64_t sig = ComputeSignature(grid, allFull);
+            uint64_t sig = ComputeSignature(grid, styleSig, allFull);
+            bool deepShortcut = allFull && (lightingEnabled || !weatheringEnabled);
             fb.empty = false;
-            fb.deepFull = allFull;
-            if (allFull) {
+            fb.deepFull = deepShortcut;
+            if (deepShortcut) {
                 fb.signature = sig;
+                fb.flatSignature = 0;
                 continue;
             }
-            if (fb.signature != sig) {
+            uint64_t flatSig = (center->revision ^ (uint64_t(center->kind) << 60) ^ flatStyle);
+            if (!flatSig) flatSig = 1;
+            bool needFlat = (fb.flatSignature != flatSig);
+            bool needShaded = bakeShaded && (fb.signature != sig);
+            if (needFlat || needShaded) {
                 if (!fb.hasTex) {
                     fb.tex = xx::LoadTexture(scratchPixels.data(), Terrain::ChunkSize, Terrain::ChunkSize, xx::TextureFormat::RGBA8);
                     fb.tex.SetParm(xx::TextureFilter::Nearest, xx::TextureWrap::Clamp);
@@ -444,10 +728,15 @@ void View::EnsureFallback(Terrain& world) {
                     fb.flatTex.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
                     fb.hasTex = true;
                 }
-                BakePixels(fb.tex, grid);
-                BakeFlatPixels(fb.flatTex, center);
-                fb.signature = sig;
-                ++bakedThisFrame;
+                if (needFlat) {
+                    BakeFlatPixels(fb.flatTex, center);
+                    fb.flatSignature = flatSig;
+                }
+                if (needShaded) {
+                    BakePixels(fb.tex, grid, cx, cy);
+                    fb.signature = sig;
+                    ++bakedThisFrame;
+                }
             }
         }
     }
@@ -467,7 +756,7 @@ void View::EmitFallback(int lod, int cx, int cy, float sx0, float sy0, float sw,
 
     auto white = xx::GameBase::instance->whiteTex.tex.pointer;
     if (fb.deepFull || !fb.hasTex) {
-        drawList.push_back({white, {0, 0, 1, 1}, {sx0, sy0}, {sw, sh}, kPalette[5]});
+        drawList.push_back({white, {0, 0, 1, 1}, {sx0, sy0}, {sw, sh}, DeepCoreColor()});
         return;
     }
 
@@ -529,12 +818,12 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
     skyOffFar = {float(Wrap01(starPanFarX + logDrift * 0.35)), float(Wrap01(starPanFarY - logDrift * 0.25))};
     skyOffNear = {float(Wrap01(starPanNearX - logDrift * 0.85)), float(Wrap01(starPanNearY + logDrift * 0.65))};
 
-    EnsureFallback(world);
-
     // Pick LOD so each 128-cell chunk stays >= 144 screen pixels wide (1.125..2.25 px/cell, <= 448 chunks on 4K < PoolSize).
     int lod = 0;
     while (lod < Terrain::MaxLod && double(Terrain::ChunkWorldSize(lod)) * scale < 144.0) ++lod;
     activeLod = lod;
+
+    EnsureFallback(world, lod == Terrain::FallbackLod);
 
     double chunkWorld = double(Terrain::ChunkWorldSize(lod));
     int nChunks = Terrain::ChunksPerAxis(lod);
@@ -571,6 +860,8 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
 
     auto white = xx::GameBase::instance->whiteTex.tex.pointer;
     constexpr float invChunk = 1.f / float(Terrain::ChunkSize);
+    RGBA8 deepColor = DeepCoreColor();
+    uint64_t styleSig = StyleSignature();
 
     // Fast path for LOD == FallbackLod: draw straight from permanent fallbackSlots (0 LRU pressure).
     if (lod == Terrain::FallbackLod) {
@@ -580,7 +871,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
             ++visibleChunks;
             if (fb.deepFull || !fb.hasTex) {
                 ++visibleDeepFull;
-                drawList.push_back({white, {0, 0, 1, 1}, {cell.sx0, cell.sy0}, {cell.sw, cell.sh}, kPalette[5]});
+                drawList.push_back({white, {0, 0, 1, 1}, {cell.sx0, cell.sy0}, {cell.sw, cell.sh}, deepColor});
             } else {
                 ++visibleMixed;
                 drawList.push_back({
@@ -673,11 +964,11 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
         }
 
         bool allFull = false;
-        uint64_t sig = ComputeSignature(grid, allFull);
-        if (allFull) {
+        uint64_t sig = ComputeSignature(grid, styleSig, allFull);
+        if (allFull && (lightingEnabled || !weatheringEnabled)) {
             ++visibleChunks;
             ++visibleDeepFull;
-            drawList.push_back({white, {0, 0, 1, 1}, {cell.sx0, cell.sy0}, {cell.sw, cell.sh}, kPalette[5]});
+            drawList.push_back({white, {0, 0, 1, 1}, {cell.sx0, cell.sy0}, {cell.sw, cell.sh}, deepColor});
             continue;
         }
 
@@ -689,7 +980,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
             auto& slot = pool[slotIdx];
             slot.lastUsedFrame = frameCounter;
             if (slot.signature != sig) {
-                BakePixels(slot.tex, grid);
+                BakePixels(slot.tex, grid, cell.cx, cell.cy);
                 slot.signature = sig;
                 ++bakedThisFrame;
             }
@@ -704,7 +995,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
                 continue;
             }
             auto& slot = pool[slotIdx];
-            BakePixels(slot.tex, grid);
+            BakePixels(slot.tex, grid, cell.cx, cell.cy);
             slot.signature = sig;
             ++coldBaked;
             ++bakedThisFrame;

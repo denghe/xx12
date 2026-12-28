@@ -23,6 +23,15 @@ static int RunApp(int argc, char** argv) {
             char* end{};
             game.initialScale = std::strtod(argv[++i], &end);
             if (*end || !std::isfinite(game.initialScale) || game.initialScale <= 0) return 1;
+        } else if (arg == "--no-light") {
+            game.initialLighting = false;
+        } else if (arg == "--no-weather") {
+            game.initialWeathering = false;
+        } else if (arg == "--light-range" && i + 1 < argc) {
+            char* end{};
+            long v = std::strtol(argv[++i], &end, 10);
+            if (*end || v < terraex2::View::MinLightRange || v > terraex2::View::MaxLightRange) return 1;
+            game.initialLightRange = int(v);
         } else {
             return 1;
         }
