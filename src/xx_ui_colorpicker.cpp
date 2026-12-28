@@ -316,7 +316,8 @@ namespace xx {
 		};
 		switch (dragging) {
 		case Parts::SV: {
-			auto s = ratioX(svPos, svSize), v = ratioY(svPos, svSize);
+			// The black ramp is transparent at the top and opaque at the bottom.
+			auto s = ratioX(svPos, svSize), v = 1.0 - ratioY(svPos, svSize);
 			if (saturation == s && value == v) return;
 			saturation = s;
 			value = v;
@@ -499,7 +500,7 @@ namespace xx {
 
 		// Markers.
 		auto marker = std::max(4.f, markerSize);
-		auto svCenter = svPos + XY{ (float)saturation * svSize.x, (float)value * svSize.y };
+		auto svCenter = svPos + XY{ (float)saturation * svSize.x, float(1.0 - value) * svSize.y };
 		frame(svCenter - XY{ marker * 0.5f + 2.f, marker * 0.5f + 2.f }, { marker + 4.f, marker + 4.f }, 2.f, markerOutlineColor);
 		frame(svCenter - XY{ marker * 0.5f, marker * 0.5f }, { marker, marker }, 2.f, markerColor);
 		auto barMarker = [&](XY barPos_, XY barSize_, double ratio_) {
