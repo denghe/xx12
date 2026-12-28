@@ -4,6 +4,7 @@
 #include "scene_bench.h"
 #include "scene_bmtext_bench.h"
 #include "ui_gallery.h"
+#include "scene_ui_settings.h"
 
 Game gg;
 
@@ -50,7 +51,8 @@ void Game::Update() {
 			running = false;
 			return;
 		}
-		SwitchScene<SceneMenu>();
+		auto settings = dynamic_cast<SceneUISettings*>(scene.pointer);
+		if (!settings || !settings->Dismiss()) SwitchScene<SceneMenu>();
 	}
 	escapeDown = escape;
 

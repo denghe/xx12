@@ -17,6 +17,7 @@ add_executable(hello WIN32
     scene_ui_basic.cpp
     scene_ui_views.cpp
     scene_ui_window.cpp
+    scene_ui_settings.cpp
     inventory.h
     scene_shaders.cpp
 )

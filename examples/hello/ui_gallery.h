@@ -6,7 +6,7 @@ namespace gallery {
 	using Node = xx::Node;
 	using Font = xx::Shared<xx::BMFont>;
 
-	enum class Page { Basic, Views, Windows };
+	enum class Page { Basic, Views, Windows, Settings };
 	enum Theme : int { Orbit, Alpine, Arcade, Bloom, Forge, Tide, Realm, Vector, Loot };
 	void CaptureNext();
 	xx::Frame Resource(wchar_t const* name, xx::TextureFilter filter = xx::TextureFilter::Linear);
@@ -15,7 +15,8 @@ namespace gallery {
 		Layers, Sliders, Grid, Windows, Back, Console, Code, Reset,
 		Pointer, Text, List, CheckBox, Rows, Picker, Star, Badge,
 		Dot, Check, Pulse, Plus, Chevron, Mountain, Planet, Alien,
-		Blossom, Gear, Sailboat, Crown, Ship, Heart, Gem, Coin
+		Blossom, Gear, Sailboat, Crown, Ship, Heart, Gem, Coin,
+		Headphones, Sound, Muted, Accessibility, Monitor, Gamepad, TV, Keyboard
 	};
 
 	struct Palette {
@@ -63,10 +64,12 @@ namespace gallery {
 			return data[IsGameSkin() ? 1 + theme - Realm : 0];
 		}
 		virtual void Build() = 0;
+		void Rebuild();
 		void Header(Page page);
 		xx::Frame Symbol(Icon icon) const;
 		xx::Image& Glyph(Node& parent, XY center, float size, Icon icon, Color color);
-		Box& Panel(XY pos, XY size);
+		Box& Panel(Node& parent, XY pos, XY size);
+		Box& Panel(XY pos, XY size) { return Panel(*ui, pos, size); }
 		void Section(Node& parent, XY pos, Icon icon, std::string_view name);
 		xx::LabelButton& Button(Node& parent, XY origin, XY size, std::string_view caption,
 			xx::LabelButtonDefaults const& style, float fontSize = 17);

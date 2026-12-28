@@ -79,7 +79,7 @@ static int32_t RunApp(int argc, char** argv) {
 		}
 		else if (arg == "--help") {
 			gg.CoutN("hello [--auto|--sdr|--hdr] [--vsync] [--seconds N] [--ui-capture DIR]\n"
-				"--ui-capture DIR exports the three UI scenes in each theme as SDR PNGs and exits.\n"
+				"--ui-capture DIR exports all UI Gallery pages in each theme as SDR PNGs and exits.\n"
 				"Defaults: Auto, VSync off, uncapped, paper white 203 nits, main menu.\n"
 				"Esc in the menu exits. F7 VSync, F8 screenshot, F9 status, F10 120 FPS cap, F11 HDR.\n"
 				"Ctrl+Shift+Tab shows or hides the in-game console.");

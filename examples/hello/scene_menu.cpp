@@ -4,6 +4,7 @@
 #include "scene_ui_basic.h"
 #include "scene_ui_views.h"
 #include "scene_ui_window.h"
+#include "scene_ui_settings.h"
 #include "scene_bmtext_bench.h"
 #include "scene_shaders.h"
 
@@ -29,7 +30,8 @@ void SceneMenu::Init() {
 	addButton(-360, -135, "UI Basic Controls", [] { gg.SwitchScene<SceneUIBasic>(); });
 	addButton(-360, -69, "UI Views (Scroll/Log/Color)", [] { gg.SwitchScene<SceneUIViews>(); });
 	addButton(-360, -3, "UI Windows (Inventory)", [] { gg.SwitchScene<SceneUIWindow>(); });
-	addButton(-360, 63, "BMText Stress (x100)", [] { gg.SwitchScene<SceneBMTextBench>(); });
+	addButton(-360, 63, "UI Settings", [] { gg.SwitchScene<SceneUISettings>(); });
+	addButton(-360, 129, "BMText Stress (x100)", [] { gg.SwitchScene<SceneBMTextBench>(); });
 
 	// Column 2: Shaders (1-7)
 	addHeader(0, "Shader Tests (1-7)");

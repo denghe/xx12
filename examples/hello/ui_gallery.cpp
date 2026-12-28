@@ -4,6 +4,7 @@
 #include "scene_ui_basic.h"
 #include "scene_ui_views.h"
 #include "scene_ui_window.h"
+#include "scene_ui_settings.h"
 #include "ui_gallery.h"
 #include "xx_capture.h"
 #include <windows.h>
@@ -82,8 +83,11 @@ namespace {
 	// Column order in ui/game-skins.png. Fixed-size borders surround a 4px stretchable center.
 	enum SkinCell { Field, Primary, Secondary, PanelFrame, Thumb };
 	xx::S9Cfg GameSurface(xx::Frame const& atlas, int theme, SkinCell cell) {
-		return { { atlas.tex, cell * 48, (theme - Realm) * 48, 48, 48 },
-			1, cell == Thumb ? xx::UVRect{ 0, 0, 48, 48 } : xx::UVRect{ 22, 22, 4, 4 } };
+		// Duplicate edge texels isolate neighbors when a scaled edge falls on a pixel center.
+		constexpr int size = 48, extrude = 1, padding = 1;
+		constexpr int stride = size + 2 * extrude + padding, inset = padding + extrude;
+		return { { atlas.tex, cell * stride + inset, (theme - Realm) * stride + inset, size, size, .5f, extrude },
+			1, cell == Thumb ? xx::UVRect{ 0, 0, size, size } : xx::UVRect{ 22, 22, 4, 4 } };
 	}
 
 	struct FramedPanel : Box {
@@ -117,7 +121,8 @@ namespace {
 	constexpr PageInfo pages[]{
 		{ "Controls", "Basic controls", "basic", Icon::Sliders, [] { gg.SwitchScene<SceneUIBasic>(); } },
 		{ "Views", "Data views", "views", Icon::Grid, [] { gg.SwitchScene<SceneUIViews>(); } },
-		{ "Windows", "Inventory", "window", Icon::Windows, [] { gg.SwitchScene<SceneUIWindow>(); } }
+		{ "Windows", "Inventory", "window", Icon::Windows, [] { gg.SwitchScene<SceneUIWindow>(); } },
+		{ "Settings", "Settings", "settings", Icon::Gear, [] { gg.SwitchScene<SceneUISettings>(); } }
 	};
 }
 
@@ -156,16 +161,16 @@ xx::Image& Gallery::Glyph(Node& parent, XY center, float size, Icon icon, Color 
 	return Image(parent, center - size * .5f, size, Symbol(icon), color);
 }
 
-Box& Gallery::Panel(XY pos, XY size) {
+Box& Gallery::Panel(Node& parent, XY pos, XY size) {
 	auto offset = theme == Arcade || theme == Tide || IsGameSkin() ? XY{ 5, 5 } : XY{ 0, 4 };
-	Rect(*ui, pos + offset, size, p.shadow, p.panelRadius);
+	Rect(parent, pos + offset, size, p.shadow, p.panelRadius);
 	if (IsGameSkin()) {
-		auto& panel = *ui->Make<FramedPanel>();
+		auto& panel = *parent.Make<FramedPanel>();
 		auto const& frame = skin.window.background;
 		panel.background.Set(frame.frame, frame.center, frame.textureScale, frame.color);
-		return panel.InitDerived<FramedPanel>(ui->z + 2, pos, 0, 1, size);
+		return panel.InitDerived<FramedPanel>(parent.z + 2, pos, 0, 1, size);
 	}
-	auto& panel = Rect(*ui, pos, size, p.panel, p.panelRadius, p.stroke, theme == Tide ? p.ink : p.divider);
+	auto& panel = Rect(parent, pos, size, p.panel, p.panelRadius, p.stroke, theme == Tide ? p.ink : p.divider);
 	panel.z += 1;
 	if (theme == Forge) {
 		Rect(panel, {}, { 56, 4 }, p.accent);
@@ -319,7 +324,10 @@ void Gallery::Init() {
 }
 
 void Gallery::Update() {
-	if (theme == gg.uiTheme) return;
+	if (theme != gg.uiTheme) Rebuild();
+}
+
+void Gallery::Rebuild() {
 	// Rebuild outside the input callback, retaining the scene's sample data.
 	gg.SetUIKeyboardHandler({});
 	gg.uiHandler.Reset();
@@ -389,6 +397,7 @@ void Gallery::Header(Page page) {
 	auto y = page == Page::Windows ? 709.f : 759.f;
 	Glyph(*ui, { 67, y }, 21, Icon::Code, p.muted);
 	Text(*ui, { 89, y }, 16, std::format("scene_ui_{}.cpp", current.file), p.muted, { 0, .5f }, mono);
+	if (page == Page::Settings) return; // Settings provides its own defaults and apply actions.
 	auto& reset = Button(*ui, { 1096, y - 20 }, { 128, 40 }, "Reset", quiet);
 	Glyph(reset, { 20, 20 }, 19, Icon::Reset, p.muted);
 	reset.onClicked = current.open;
