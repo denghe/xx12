@@ -10,7 +10,7 @@ namespace terraex2 {
 using namespace xx::literals;
 
 void Game::Init() {
-    title = "TerraEx2 (1073741824x1073741824 星空)  |  左键破坏  右键/中键拖动  滚轮缩放(Shift加速)  +/- 笔刷  R 重置  Home 返回  F 全图  H 信息  Esc 退出";
+    title = "TerraEx2 (1073741824x1073741824 星空)  |  左键破坏  右键/中键拖动  滚轮缩放(Shift加速)  1-5 缩放档位  +/- 笔刷  R 重置  Home 返回  F 全图  H 信息  Esc 退出";
     auto monitor = xx::SystemWindow::PrimaryMonitorSize();
     int w = std::min(1600, std::max(960, monitor.width - 128));
     int h = std::min(960, std::max(600, monitor.height - 160));
@@ -29,6 +29,15 @@ void Game::ClampCamera() {
     camY = std::clamp(camY, 0.0, double(Terrain::MapSize));
 }
 
+void Game::ZoomTo(double targetScale, xx::XY anchor) {
+    auto [wx, wy] = ScreenToWorld(anchor);
+    scale = std::clamp(targetScale, minScale, maxScale);
+    camX = wx - (double(anchor.x) - double(windowSize.x) * 0.5) / scale;
+    camY = wy - (double(anchor.y) - double(windowSize.y) * 0.5) / scale;
+    lastDigPos.reset();
+    ClampCamera();
+}
+
 void Game::Home() {
     camX = world.homeX;
     camY = world.homeY;
@@ -37,13 +46,25 @@ void Game::Home() {
     ClampCamera();
 }
 
+double Game::FitScale() const {
+    double margin = std::max(32.0, std::min(double(windowSize.x), double(windowSize.y)) * 0.06);
+    return std::clamp((std::min(double(windowSize.x), double(windowSize.y)) - margin) / double(Terrain::MapSize), minScale, maxScale);
+}
+
 void Game::FitWholeMap() {
     camX = double(Terrain::MapSize) * 0.5;
     camY = double(Terrain::MapSize) * 0.5;
-    double margin = std::max(32.0, std::min(double(windowSize.x), double(windowSize.y)) * 0.06);
-    scale = (std::min(double(windowSize.x), double(windowSize.y)) - margin) / double(Terrain::MapSize);
+    scale = FitScale();
     lastDigPos.reset();
     ClampCamera();
+}
+
+void Game::SetScalePreset(int slot) {
+    double t = std::clamp(double(slot - 1) / 4.0, 0.0, 1.0);
+    double fit = FitScale();
+    double targetScale = (slot <= 1) ? maxScale : (slot >= 5 ? fit : maxScale * std::pow(fit / maxScale, t));
+    xx::XY anchor = mousePos.IsOutOfEdge(windowSize) ? windowSize * 0.5f : mousePos;
+    ZoomTo(targetScale, anchor);
 }
 
 std::pair<double, double> Game::ScreenToWorld(xx::XY p) const {
@@ -60,6 +81,8 @@ double Game::BrushWorldRadius() const {
 }
 
 void Game::GfxInit() {
+    InitDefaultCursors();
+    uiCursorScale = 1.5f;
     view.Init(clearColor);
     world.Reset();
 #ifdef _WIN32
@@ -82,6 +105,7 @@ void Game::GfxInit() {
 }
 
 void Game::OnResize(bool) {
+    hudLastStr.clear();
     ClampCamera();
 }
 
@@ -107,13 +131,9 @@ void Game::OnMouseCancel() {
 
 void Game::OnMouseWheel(double, double steps) {
     if (!steps || (console && console->visible)) return;
-    auto [wx, wy] = ScreenToWorld(mousePos);
     bool fast = keyboard[GLFW_KEY_LEFT_SHIFT] || keyboard[GLFW_KEY_RIGHT_SHIFT];
     double factor = fast ? 1.65 : 1.30;
-    scale = std::clamp(scale * std::pow(factor, steps), minScale, maxScale);
-    camX = wx - (double(mousePos.x) - double(windowSize.x) * 0.5) / scale;
-    camY = wy - (double(mousePos.y) - double(windowSize.y) * 0.5) / scale;
-    ClampCamera();
+    ZoomTo(scale * std::pow(factor, steps), mousePos);
 }
 
 void Game::Update() {
@@ -132,6 +152,12 @@ void Game::Update() {
     if (enabled && keyboard[GLFW_KEY_F].Once()) FitWholeMap();
     if (enabled && keyboard[GLFW_KEY_H].Once()) showHud = !showHud;
     if (enabled) {
+        for (int slot = 1; slot <= 5; ++slot) {
+            if (keyboard[GLFW_KEY_1 + (slot - 1)].Once() || keyboard[GLFW_KEY_KP_1 + (slot - 1)].Once()) {
+                SetScalePreset(slot);
+                break;
+            }
+        }
         int adjust = int(keyboard[GLFW_KEY_EQUAL].Once()) - int(keyboard[GLFW_KEY_MINUS].Once());
         if (adjust) brushLevel = std::clamp(brushLevel + adjust, 0, 8);
     }
@@ -158,6 +184,7 @@ void Game::Update() {
 
     world.TrimCache();
     showBrush = enabled && !drag && inWindow && (leftDown || keyboard[GLFW_KEY_LEFT_SHIFT] || keyboard[GLFW_KEY_RIGHT_SHIFT]);
+    UpdateCursor();
     PrepareFrame();
 
     if (runSeconds > 0 && xx::PlatformTime() - started >= runSeconds) {
@@ -165,6 +192,22 @@ void Game::Update() {
             failed = xx::CaptureBackbuffer(true, capturePath, true, false).savedFile.empty();
         });
         running = false;
+    }
+}
+
+void Game::UpdateCursor() {
+    uiCursorVisible = true;
+    bool blocked = !focused || (console && console->visible);
+    if (blocked) {
+        uiCursor = uiCursor_arrow;
+        return;
+    }
+    if (panning) {
+        uiCursor = uiCursor_move;
+    } else if (showBrush) {
+        uiCursor = uiCursor_crosshair;
+    } else {
+        uiCursor = uiCursor_arrow;
     }
 }
 
@@ -189,8 +232,9 @@ void Game::PrepareFrame() {
         if (hudLastStr != buf) {
             hudLastStr = buf;
             hudText.SetText(hudLastStr);
+            hudText.pos = {16.f, windowSize.y - hudText.size.y - 12.f};
             hudText.SyncDraw();
-            hudBg.Fill({0, 0, 1, 1}, {8.f, 42.f}, hudText.size + xx::XY{16.f, 8.f}, 0.f, {0, 0, 0, 192});
+            hudBg.Fill({0, 0, 1, 1}, {8.f, hudText.pos.y - 4.f}, hudText.size + xx::XY{16.f, 8.f}, 0.f, {0, 0, 0, 192});
         }
     }
 }

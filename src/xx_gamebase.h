@@ -128,6 +128,7 @@ namespace xx {
         Frame uiCursor;                                     // Reset to the arrow before UI updates; when tex is non-null, hide the system cursor and draw this frame.
         Frame uiCursor_arrow, uiCursor_hand, uiCursor_crosshair, uiCursor_move;
         bool uiCursorVisible{ true };                       // False hides both the system and software cursors.
+        float uiCursorScale{ 1.f };                         // Extra multiplier applied when drawing the software cursor.
         void InitDefaultCursors();                          // Optional, call in GfxInit or supply custom frames.
         Frame whiteTex;
 

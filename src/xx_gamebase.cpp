@@ -1431,7 +1431,7 @@ namespace xx {
         DrawFPSOverlay();
         SetMousePointerVisible(uiCursorVisible && !uiCursor.tex);
         if (uiCursorVisible && uiCursor.tex && mouseInWindow) {
-            Quad().DrawFrame(uiCursor, mousePos, std::max(1.f, scale));
+            Quad().DrawFrame(uiCursor, mousePos, std::max(1.f, scale) * uiCursorScale);
         }
         ShaderEnd();
         if (traceLoop) {

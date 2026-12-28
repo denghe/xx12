@@ -44,9 +44,13 @@ struct Game final : xx::GameBase {
 
 private:
     double BrushWorldRadius() const;
+    double FitScale() const;
     void ClampCamera();
+    void ZoomTo(double targetScale, xx::XY anchor);
     void Home();
     void FitWholeMap();
+    void SetScalePreset(int slot); // 1: maxScale, 5: fitScale, 2..4: log-interpolated (cursor-anchored)
+    void UpdateCursor();
     void PrepareFrame();
     std::pair<double, double> ScreenToWorld(xx::XY p) const;
 };
