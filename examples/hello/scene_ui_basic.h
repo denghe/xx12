@@ -1,12 +1,10 @@
 #pragma once
-#include "pch.h"
+#include "ui_gallery.h"
 
-struct SceneUIBasic : xx::SceneBase {
-	int32_t clicks{};
-	xx::Weak<xx::Label> statusLabel;
-	xx::Weak<xx::Label> sliderLabel;
-	xx::Weak<xx::Label> ddLabel;
-	xx::Weak<xx::Label> inputLabel;
-
-	void Init();
+struct SceneUIBasic : gallery::Gallery {
+	int32_t points{}, role{};
+	std::string name;
+	double power{ .5 }, boost{};
+	bool badge{ true };
+	void Build() override;
 };

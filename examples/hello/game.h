@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "pch.h"
 
 struct Game : xx::GameBaseEx {
@@ -11,6 +11,10 @@ struct Game : xx::GameBaseEx {
 	int32_t benchThreads{ 0 }; // 0 = auto (capped by Shader_Quad::cMaxParallelWorkers)
 	int32_t benchQuads{ 100000 };
 	float benchQuadSize{ 2.f };
+	int32_t uiTheme{}; // Keep the gallery selection across scenes.
+	std::filesystem::path uiCaptureDir;
+	int32_t uiCaptureIndex{};
+	bool uiCaptureFailed{};
 
 	void Init() override;
 	void GfxInit() override;

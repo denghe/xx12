@@ -16,6 +16,13 @@ static int32_t RunApp(int argc, char** argv) {
 		else if (arg == "--hdr") gg.outputConfig.mode = xx::DXOutputMode::HDR;
 		else if (arg == "--auto") gg.outputConfig.mode = xx::DXOutputMode::Auto;
 		else if (arg == "--vsync") gg.outputConfig.vsync = true;
+		else if (arg == "--ui-capture") {
+			if (++i >= argc || !argv[i][0]) {
+				gg.CoutN("--ui-capture requires an output directory");
+				return 1;
+			}
+			gg.uiCaptureDir = std::u8string_view(reinterpret_cast<char8_t const*>(argv[i]));
+		}
 		else if (arg == "--bench") {
 			gg.benchMode = true;
 			gg.outputConfig.vsync = false;
@@ -71,7 +78,8 @@ static int32_t RunApp(int argc, char** argv) {
 			}
 		}
 		else if (arg == "--help") {
-			gg.CoutN("examples_window [--auto|--sdr|--hdr] [--vsync] [--seconds N]\n"
+			gg.CoutN("hello [--auto|--sdr|--hdr] [--vsync] [--seconds N] [--ui-capture DIR]\n"
+				"--ui-capture DIR exports the three UI scenes in each theme as SDR PNGs and exits.\n"
 				"Defaults: Auto, VSync off, uncapped, paper white 203 nits, main menu.\n"
 				"Esc in the menu exits. F7 VSync, F8 screenshot, F9 status, F10 120 FPS cap, F11 HDR.\n"
 				"Ctrl+Shift+Tab shows or hides the in-game console.");
@@ -82,10 +90,12 @@ static int32_t RunApp(int argc, char** argv) {
 			return 1;
 		}
 	}
-	gg.CoutN(std::format("Output request={} vsync={} white={:.0f} nits start=menu seconds={:.2f}",
+	if (!gg.uiCaptureDir.empty()) gg.outputConfig.mode = xx::DXOutputMode::SDR;
+	gg.CoutN(std::format("Output request={} vsync={} white={:.0f} nits seconds={:.2f}",
 		xx::DXOutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
 		gg.outputConfig.paperWhiteNits, gg.runSeconds));
-	return gg.Run();
+	auto result = gg.Run();
+	return gg.uiCaptureFailed ? 1 : result;
 }
 
 #if defined(_WIN32)

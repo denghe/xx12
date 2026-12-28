@@ -1,93 +1,111 @@
 #include "pch.h"
-#include "game.h"
-#include "scene_menu.h"
 #include "scene_ui_basic.h"
 
-void SceneUIBasic::Init() {
-	ui.Emplace()->InitRoot(gg.scale);
+using namespace gallery;
 
-	ui->Make<xx::Label>()->Init(1, { 40, 30 }, 0, 32).SetText("UI Basic: LabelButton / TextInput / Slider / DropDownList");
-	auto& escHint = *ui->Make<xx::Label>();
-	escHint.screenAnchor = xx::ScreenAnchor::BottomLeft;
-	escHint.Init(1, { 40, -36 }, 0, 16).SetText("Esc: Back to Main Menu");
+void SceneUIBasic::Build() {
+	Header(Page::Basic);
+	auto& controls = Panel({ 56, 198 }, { 704, 518 });
+	for (float y : { 128.f, 251.f, 390.f }) Rect(controls, { 30, y }, { 644, 1 }, p.divider);
 
-	// Back button
-	auto& back = *ui->Make<xx::LabelButton>();
-	back.screenAnchor = xx::ScreenAnchor::TopRight;
-	back.Init(2, { -40, 30 }, { 1, 0 }, 20, "Back").onClicked = [] { gg.SwitchScene<SceneMenu>(); };
-
-	// 1. LabelButton
-	ui->Make<xx::Label>()->Init(1, { 40, 100 }, 0, 22).SetText("1. LabelButton");
-	statusLabel = ui->Make<xx::Label>();
-	statusLabel->Init(1, { 420, 148 }, { 0, 0.5f }, 20).SetText("Clicks: 0");
-
-	auto& btn1 = ui->Make<xx::LabelButton>()->Init(2, { 40, 132 }, 0, 20, "Click Me");
-	btn1.onClicked = [this] {
-		++clicks;
-		if (auto l = statusLabel.Lock()) l->SetText(std::format("Clicks: {}", clicks));
-	};
-
-	auto& btn2 = ui->Make<xx::LabelButton>()->Init(2, { 180, 132 }, 0, 20, { 140, 44 }, "Fixed Size");
-	btn2.onClicked = [this] {
-		clicks += 10;
-		if (auto l = statusLabel.Lock()) l->SetText(std::format("Clicks: {}", clicks));
-	};
-
-	auto& btnDisabled = ui->Make<xx::LabelButton>()->Init(2, { 330, 132 }, 0, 20, "Off");
-	btnDisabled.enabled = false;
-
-	// 2. TextInput
-	ui->Make<xx::Label>()->Init(1, { 40, 220 }, 0, 22).SetText("2. TextInput");
-	inputLabel = ui->Make<xx::Label>();
-	inputLabel->Init(1, { 420, 272 }, { 0, 0.5f }, 20).SetText("Value: ");
-
-	auto& ti = ui->Make<xx::TextInput>()->Init(2, { 40, 252 }, 0, { 350, 40 }, 22);
-	ti.SetPlaceholder("Type text here...");
-	ti.onChanged = [this](std::string const& s) {
-		if (auto l = inputLabel.Lock()) l->SetText("Value: " + s);
-	};
-
-	auto& tiReadOnly = ui->Make<xx::TextInput>()->Init(2, { 40, 304 }, 0, { 350, 40 }, 20);
-	tiReadOnly.readOnly = true;
-	tiReadOnly.SetText("Read-only TextInput");
-
-	// 3. Slider
-	ui->Make<xx::Label>()->Init(1, { 40, 390 }, 0, 22).SetText("3. Slider");
-	sliderLabel = ui->Make<xx::Label>();
-	sliderLabel->Init(1, { 420, 442 }, { 0, 0.5f }, 20).SetText("Slider: 0.50");
-
-	auto& s1 = ui->Make<xx::Slider>()->Init(2, { 40, 426 }, 0, { 350, 32 }, 0.5);
-	s1.insetLeft = s1.insetRight = 10.f;
-	s1.FillTrans();
-	s1.callbackWhenBlockMoving = true;
-	s1.onChanged = [this](double v) {
-		if (auto l = sliderLabel.Lock()) l->SetText(std::format("Slider: {:.2f}", v));
-	};
-
-	auto& s0 = ui->Make<xx::Slider>()->Init(2, { 40, 470 }, 0, { 350, 32 }, 0.0);
-	s0.insetLeft = s0.insetRight = 10.f;
-	s0.FillTrans();
-	s0.callbackWhenBlockMoving = true;
-	s0.onChanged = [this](double v) {
-		if (auto l = sliderLabel.Lock()) l->SetText(std::format("Slider(0): {:.2f}", v));
-	};
-
-	// 4. DropDownList
-	ui->Make<xx::Label>()->Init(1, { 40, 540 }, 0, 22).SetText("4. DropDownList");
-	ddLabel = ui->Make<xx::Label>();
-	ddLabel->Init(1, { 420, 594 }, { 0, 0.5f }, 20).SetText("Selected: 0 (Alpha)");
-
-	auto& dd = ui->Make<xx::DropDownList>()->InitBegin(3, { 40, 574 }, 0, { 300, 40 });
-	dd.items.Emplace(U"Alpha");
-	dd.items.Emplace(U"Beta");
-	dd.items.Emplace(U"Gamma");
-	dd.items.Emplace(U"Delta");
-	dd.items.Emplace(U"Epsilon");
-	dd.items.Emplace(U"Zeta");
-	dd.InitEnd(0);
-	dd.onSelectedIndexChanged = [this, &dd](int32_t idx) {
-		if (auto l = ddLabel.Lock()) {
-			l->SetText(std::format("Selected: {} ({} items)", idx, dd.items.len));
+	// Wire ordinary controls to a live player card. Keep dynamic text in the engine's CJK font.
+	auto& card = Panel({ 784, 198 }, { 440, 518 });
+	Image(card, {}, { 440, 248 }, art);
+	auto& tag = Rect(card, { 20, 18 }, { 134, 30 }, 0x10182D_rgb, p.radius);
+	tag.z = card.z + 3;
+	Glyph(tag, { 16, 15 }, 10, Icon::Dot, 0x70F3CE_rgb);
+	Text(tag, { 30, 15 }, 15, "LIVE PREVIEW", xx::RGBA8_White, { 0, .5f }, mono);
+	auto& displayName = Text(card, { 28, 293 }, 30, "", p.ink);
+	auto updateName = [this, &displayName](std::string const& value) {
+		name = value;
+		auto text = name.empty() ? std::u32string(U"Nova") : xx::StringU8ToU32(name);
+		auto count = xx::Label::Calc(30, 238, text).len;
+		if (count < text.size()) {
+			text.resize(xx::Label::Calc(30, 210, text).len);
+			text += U"...";
 		}
+		displayName.SetText(text);
 	};
+	updateName(name);
+	auto& score = Text(card, { 411, 293 }, 31, std::to_string(points), p.accent, { 1, .5f }, heading);
+	Text(card, { 411, 331 }, 16, "Points", p.muted, { 1, .5f });
+	auto& emblem = Glyph(card, { 39, 331 }, 24, Icon::Badge, p.second);
+	auto& roleName = Text(card, { 59, 331 }, 17, "", p.muted);
+	auto toggle = [this, &emblem, &roleName](bool checked) {
+		badge = checked;
+		emblem.visible = checked;
+		roleName.position.x = checked ? 59.f : 28.f;
+		roleName.FillTrans();
+	};
+	toggle(badge);
+	Rect(card, { 28, 365 }, { 384, 1 }, p.divider);
+
+	Section(controls, { 30, 36 }, Icon::Pointer, "LabelButton");
+	auto add = [this, &score](int delta) {
+		points += delta;
+		score.SetText(std::to_string(points));
+	};
+	Button(controls, { 30, 60 }, { 204, 44 }, "+1 point", primary).onClicked = [add] { add(1); };
+	Button(controls, { 250, 60 }, { 204, 44 }, "+10 points", secondary).onClicked = [add] { add(10); };
+	auto disabled = skin.labelButton;
+	disabled.textColor = p.muted;
+	disabled.onStateChanged = nullptr;
+	auto& off = Button(controls, { 470, 60 }, { 204, 44 }, "Disabled", disabled);
+	off.enabled = false;
+	off.FillTransRecursive();
+
+	Section(controls, { 30, 162 }, Icon::Text, "TextInput");
+	auto& input = controls.Make<xx::TextInput>()->Init(8, { 30, 185 }, 0, { 314, 44 }, 17, skin.textInput);
+	input.SetText(name).SetPlaceholder("Enter a display name");
+	input.onChanged = updateName;
+	auto& id = controls.Make<xx::TextInput>()->Init(8, { 360, 185 }, 0, { 314, 44 }, 17, skin.textInput);
+	id.readOnly = true;
+	id.SetColor(p.muted).SetText("ID  0042    /    Read only");
+
+	Section(controls, { 30, 285 }, Icon::Sliders, "Slider");
+	auto meter = [&](float x, float y, std::string_view title, double& value, Color color) {
+		Text(controls, { x, 321 }, 16, title, p.muted);
+		auto& number = Text(controls, { x + 314, 321 }, 17, "", color, { 1, .5f }, mono);
+		Text(card, { 28, y }, 17, title, p.ink);
+		auto& track = Rect(card, { 115, y - 5 }, { 296, 10 }, p.edge, p.radius ? 5.f : 0.f);
+		auto& fill = Rect(track, {}, track.size, color, track.radius);
+		auto& slider = Slider(controls, { x, 338 }, 314, value, color);
+		slider.onChanged = [&value, &number, &fill](double v) {
+			value = v;
+			number.SetText(std::format("{:.0f}%", v * 100));
+			fill.size.x = float(v) * 296;
+			fill.FillTrans();
+		};
+		slider.onChanged(value);
+	};
+	meter(30, 411, "Power", power, p.accent);
+	meter(360, 468, "Boost", boost, p.second);
+
+	Section(controls, { 30, 425 }, Icon::List, "DropDownList");
+	auto& list = controls.Make<xx::DropDownList>()->InitBegin(8, { 30, 450 }, 0, { 314, 44 }, skin);
+	for (auto item : { U"Scout", U"Pilot", U"Engineer", U"Medic", U"Ranger", U"Navigator" }) list.items.Emplace(item);
+	list.RefArrow().color = p.muted;
+	list.InitEnd(role);
+	list.onSelectedIndexChanged = [this, &list, &roleName](int32_t index) {
+		role = index;
+		roleName.SetText(list.items[index]);
+	};
+	list.onSelectedIndexChanged(role);
+
+	Section(controls, { 360, 425 }, Icon::CheckBox, "CheckBox");
+	auto& check = controls.Make<xx::CheckBox>()->BeginInit(8, { 360, 450 }, 0, { 220, 44 }, badge);
+	check.SetDefaults(skin.checkBox);
+	auto& mark = check.RefCheckMark();
+	mark.position = { 2, 12 };
+	mark.size = 20;
+	mark.color = p.onAccent;
+	mark.z = check.z + 2;
+	auto& tile = Rect(check, { 0, 10 }, 24, p.field, p.radius * .5f, p.stroke, p.accent);
+	Text(check, { 36, 22 }, 17, "Show badge", p.ink);
+	check.onValueChanged = [this, &tile, toggle](bool value) {
+		tile.fill = value ? p.accent : p.field;
+		toggle(value);
+	};
+	check.onValueChanged(badge);
+	check.Commit();
 }

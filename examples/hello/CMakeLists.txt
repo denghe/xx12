@@ -1,14 +1,21 @@
+set(hello_ui_assets ui/orbit.png ui/alpine.png ui/arcade.png ui/icons.png)
+list(TRANSFORM hello_ui_assets PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+set_source_files_properties(ui.rc PROPERTIES OBJECT_DEPENDS "${hello_ui_assets}")
 add_executable(hello WIN32
     main.cpp
     game.cpp
     scene_menu.cpp
     scene_bench.cpp
     scene_bmtext_bench.cpp
+    ui_gallery.cpp
+    ui.rc
+    ${hello_ui_assets}
     scene_ui_basic.cpp
     scene_ui_views.cpp
     scene_ui_window.cpp
     scene_shaders.cpp
 )
+target_include_directories(hello PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 target_link_libraries(hello PRIVATE
     xx12::xx12

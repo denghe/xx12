@@ -1,10 +1,12 @@
 #pragma once
-#include "pch.h"
+#include "ui_gallery.h"
 
-struct SceneUIViews : xx::SceneBase {
-	int32_t logSeq{};
-	xx::Weak<xx::LogView> logView;
-	xx::Weak<xx::Label> colorLabel;
-
-	void Init();
+struct SceneUIViews : gallery::Gallery {
+	int32_t logSeq{ 20 }, logCount{ 20 };
+	xx::RGBA8 color{ 100, 180, 255, 255 };
+	xx::Weak<xx::ScrollView> routeView;
+	static constexpr float rowHeight = 62;
+	void OnMouseWheel(double xoffset, double yoffset) override;
+	void Build() override;
+	void Append(xx::LogView& log, int32_t id);
 };

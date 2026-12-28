@@ -3,6 +3,7 @@
 #include "scene_menu.h"
 #include "scene_bench.h"
 #include "scene_bmtext_bench.h"
+#include "ui_gallery.h"
 
 Game gg;
 
@@ -25,12 +26,14 @@ void Game::GfxInit() {
 		panel, bar, block, whiteTex, whiteTex, arrowDown, whiteTex);
 
 	// init entry scene
+	if (!uiCaptureDir.empty()) return;
 	if (bmtextBenchMode) SwitchScene<SceneBMTextBench>();
 	else if (benchMode) SwitchScene<SceneBench>();
 	else SwitchScene<SceneMenu>();
 }
 
 void Game::Update() {
+	if (!uiCaptureDir.empty()) return gallery::CaptureNext();
 	if (!runClockStarted) {
 		runClockStarted = true;
 		runStartTime = time;

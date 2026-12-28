@@ -1,4 +1,4 @@
-﻿#include "pch.h"
+#include "pch.h"
 #include "game.h"
 #include "scene_menu.h"
 #include "scene_ui_basic.h"
@@ -25,10 +25,10 @@ void SceneMenu::Init() {
 	};
 
 	// Column 1: UI & Bench
-	addHeader(-360, "UI & Stress Tests");
-	addButton(-360, -135, "UI Basic", [] { gg.SwitchScene<SceneUIBasic>(); });
+	addHeader(-360, "UI Gallery & Stress Tests");
+	addButton(-360, -135, "UI Basic Controls", [] { gg.SwitchScene<SceneUIBasic>(); });
 	addButton(-360, -69, "UI Views (Scroll/Log/Color)", [] { gg.SwitchScene<SceneUIViews>(); });
-	addButton(-360, -3, "UI Window", [] { gg.SwitchScene<SceneUIWindow>(); });
+	addButton(-360, -3, "UI Windows & Taskbar", [] { gg.SwitchScene<SceneUIWindow>(); });
 	addButton(-360, 63, "BMText Stress (x100)", [] { gg.SwitchScene<SceneBMTextBench>(); });
 
 	// Column 2: Shaders (1-7)

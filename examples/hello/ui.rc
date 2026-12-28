@@ -1,0 +1,4 @@
+ORBIT  RCDATA "ui/orbit.png"
+ALPINE RCDATA "ui/alpine.png"
+ARCADE RCDATA "ui/arcade.png"
+ICONS  RCDATA "ui/icons.png"

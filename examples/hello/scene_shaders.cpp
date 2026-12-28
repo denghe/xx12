@@ -538,25 +538,14 @@ void SceneShaderSpine::Draw() {
 }
 
 // -----------------------------------------------------------------------------
-// 12. Shader_Quad SDF Uber (Ring / Sector / RoundRect / Glow) + QuadGoldenRays
+// 12. Shader_Quad SDF Uber (Ring / Sector / RoundRect / Glow)
 // -----------------------------------------------------------------------------
 void SceneShaderQuadSDF::Init() {
-	SetupShaderHud(ui, "Shader_Quad SDF Uber", "Standalone QuadGoldenRays behind single-batch procedural Ring, Sector, RoundRect, and Glow");
+	SetupShaderHud(ui, "Shader_Quad SDF Uber", "Single-batch procedural Ring, Sector, RoundRect, and Glow");
 }
 void SceneShaderQuadSDF::Update() { t += gg.delta; }
 void SceneShaderQuadSDF::Draw() {
 	float s = gg.scale;
-	// Ambient rotating golden rays behind the glow/center showcase (params from xx2 scene_shader_radiate_golden_rays)
-	auto& rays = gg.QuadGoldenRays();
-	xx::XY raysPos = xx::XY{ gg.size.x * 0.5f, gg.size.y * 0.52f } * s;
-	float raysRadius = gg.size.y * 0.5f * s;
-	rays.Draw(raysPos, -t, raysRadius,
-		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
-		12.f, 2.f, 1.1f, 0.5f, 0.1f, 2.0f, 1.0f, 1.0f);
-	rays.Draw(raysPos, t, raysRadius,
-		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
-		24.f, 2.f, 1.1f, 0.1f, 0.1f, 2.0f, 1.0f, 1.0f);
-
 	auto& q = gg.Quad();
 
 	float yTop = gg.size.y * 0.38f;
