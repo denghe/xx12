@@ -1,4 +1,5 @@
 #pragma once
+#include "gpu_particles.h"
 #include "ship.h"
 #include "terrain.h"
 #include "xx_gamebase.h"
@@ -20,8 +21,11 @@ struct View {
     void SetLighting(bool enabled, int range);
     void SetWeathering(bool enabled);
     void Prepare(Terrain& world, double camX, double camY, double scale, xx::XY window);
-    void PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window, bool showOverlay);
+    void PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
+                     bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps);
     void Draw();
+
+    GpuParticleSystem::Stats const& GpuStats() const { return gpuParticles.GetStats(); }
 
     bool lightingEnabled{true};
     bool weatheringEnabled{true};
@@ -84,10 +88,15 @@ private:
     xx::Texture skyNear;
     xx::Texture craftTex;
     xx::Texture vfxAtlas;
+    GpuParticleSystem gpuParticles;
+    GpuParticleSystem::FrameInput gpuFrame{};
+    bool gpuFrameActive{};
+    Ship::ParticleMode particleMode{Ship::ParticleMode::GpuQuarterRt};
     xx::Shader_QuadData shipQuad{};
     bool hasShipQuad{};
-    std::vector<xx::Shader_QuadData> vfxBack;   // damaged tile cracks + swirling dust puffs (vfxAtlas)
-    std::vector<xx::Shader_QuadData> vfxFront;  // faceted rock boulders, shards, velocity sparks, embers (vfxAtlas)
+    std::vector<xx::Shader_QuadData> vfxBack;   // damaged tile cracks + swirling dust & back sandstorm clouds (vfxAtlas)
+    std::vector<xx::Shader_QuadData> vfxFront;  // faceted rock boulders, grit sprays, shards, velocity sparks, embers (vfxAtlas)
+    std::vector<xx::Shader_QuadData> vfxHaze;   // foreground billowing sandstorm veil (vfxAtlas)
     std::vector<xx::Shader_QuadData> shipMotes; // engine plume + exhaust motes (whiteTex)
     std::vector<GlowItem> shipLights;
     std::vector<RingItem> shipRings;

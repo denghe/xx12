@@ -25,22 +25,53 @@ static int RunApp(int argc, char** argv) {
             if (*end || !std::isfinite(game.initialScale) || game.initialScale <= 0) return 1;
         } else if (arg == "--ship-scale" && i + 1 < argc) {
             char* end{};
-            game.initialShipScale = std::strtod(argv[++i], &end);
-            if (*end || !std::isfinite(game.initialShipScale) || game.initialShipScale < terraex2::Ship::MinSizeScale
-                || game.initialShipScale > terraex2::Ship::MaxSizeScale) return 1;
+            double v = std::strtod(argv[++i], &end);
+            if (*end || !std::isfinite(v) || v < terraex2::Ship::MinSizeScale
+                || v > terraex2::Ship::MaxSizeScale) return 1;
+            game.cliShipScale = v;
+        } else if (arg == "--ship-speed" && i + 1 < argc) {
+            char* end{};
+            double v = std::strtod(argv[++i], &end);
+            if (*end || !std::isfinite(v) || v < terraex2::Ship::MinSpeedScale
+                || v > terraex2::Ship::MaxSpeedScale) return 1;
+            game.cliShipSpeed = v;
+        } else if (arg == "--vfx-style" && i + 1 < argc) {
+            terraex2::Ship::VfxStyle st{};
+            if (!terraex2::Ship::ParseVfxStyle(argv[++i], st)) return 1;
+            game.cliVfxStyle = st;
+        } else if (arg == "--particle-mode" && i + 1 < argc) {
+            terraex2::Ship::ParticleMode pm{};
+            if (!terraex2::Ship::ParseParticleMode(argv[++i], pm)) return 1;
+            game.cliParticleMode = pm;
+        } else if (arg == "--open-vfx-menu") {
+            game.openVfxMenuOnStart = true;
+        } else if (arg == "--open-vfx-panel") {
+            game.cliOpenVfxPanel = true;
+        } else if (arg == "--close-vfx-panel") {
+            game.cliOpenVfxPanel = false;
+        } else if (arg == "--config" && i + 1 < argc) {
+            std::string_view file = argv[++i];
+            if (file.empty()) return 1;
+            game.configPath = std::u8string(file.begin(), file.end());
+        } else if (arg == "--no-load-config") {
+            game.noLoadConfig = true;
+        } else if (arg == "--no-save-config") {
+            game.noSaveConfig = true;
+        } else if (arg == "--save-config") {
+            game.saveConfigOnStart = true;
         } else if (arg == "--demo") {
             game.demoMode = true;
         } else if (arg == "--overlay") {
-            game.showOverlay = true;
+            game.cliShowOverlay = true;
         } else if (arg == "--no-light") {
-            game.initialLighting = false;
+            game.cliLighting = false;
         } else if (arg == "--no-weather") {
-            game.initialWeathering = false;
+            game.cliWeathering = false;
         } else if (arg == "--light-range" && i + 1 < argc) {
             char* end{};
             long v = std::strtol(argv[++i], &end, 10);
             if (*end || v < terraex2::View::MinLightRange || v > terraex2::View::MaxLightRange) return 1;
-            game.initialLightRange = int(v);
+            game.cliLightRange = int(v);
         } else {
             return 1;
         }

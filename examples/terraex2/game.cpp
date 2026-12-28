@@ -121,10 +121,46 @@ double SliderToShipScale(double v) {
     return std::clamp(s, Ship::MinSizeScale, Ship::MaxSizeScale);
 }
 
+double ShipSpeedToSlider(double s) {
+    double clamped = std::clamp(s, Ship::MinSpeedScale, Ship::MaxSpeedScale);
+    return std::log(clamped / Ship::MinSpeedScale) / std::log(Ship::MaxSpeedScale / Ship::MinSpeedScale);
+}
+
+double SliderToShipSpeed(double v) {
+    double t = std::clamp(v, 0.0, 1.0);
+    double s = Ship::MinSpeedScale * std::pow(Ship::MaxSpeedScale / Ship::MinSpeedScale, t);
+    if (s < 2.0) s = std::round(s * 20.0) * 0.05;
+    else s = std::round(s * 10.0) * 0.1;
+    return std::clamp(s, Ship::MinSpeedScale, Ship::MaxSpeedScale);
+}
+
+std::string_view VfxStyleShortName(Ship::VfxStyle style) {
+    switch (style) {
+    case Ship::VfxStyle::Sandstorm: return "沙暴漫天";
+    case Ship::VfxStyle::Molten:    return "熔岩爆裂";
+    case Ship::VfxStyle::Crystal:   return "晶石迸溅";
+    case Ship::VfxStyle::Classic:   return "经典碎石";
+    case Ship::VfxStyle::Minimal:   return "极简轻量";
+    default:                        return "沙暴漫天";
+    }
+}
+
+std::string FormatParamLabel(VfxParamDesc const& d, float value) {
+    if (d.isPercent) {
+        return std::format("{}: {:.2f} ({:.0f}%)", d.label, value, value * 100.f);
+    }
+    return std::format("{}: {:.2f}x", d.label, value);
+}
+
+std::string FileNameUtf8(std::filesystem::path const& p) {
+    auto u8 = p.filename().u8string();
+    return std::string(u8.begin(), u8.end());
+}
+
 } // namespace
 
 void Game::Init() {
-    title = "TerraEx2 (1073741824x1073741824 星空)  |  WASD/方向键/左键驾驶  空格钻进  Shift+左键笔刷  右键拖动  滚轮缩放  1-5 档位  L 光照  E 风化  C 轮廓  R 重置  Home 聚焦  F 全图  H 界面";
+    title = "TerraEx2 (1073741824x1073741824 星空)  |  WASD/方向键/左键驾驶  空格钻进  Shift+左键笔刷  右键拖动  滚轮缩放  1-5 档位  V 切特效  P 参数面板  L 光照  E 风化  C 轮廓  R 重置  Home 聚焦  F 全图  H 界面";
     auto monitor = xx::SystemWindow::PrimaryMonitorSize();
     int w = std::min(1600, std::max(960, monitor.width - 128));
     int h = std::min(960, std::max(600, monitor.height - 160));
@@ -201,8 +237,179 @@ double Game::BrushWorldRadius() const {
 }
 
 bool Game::PointerOverUI() const {
+    auto vfx = vfxStyleList.Lock();
+    if (vfx && vfx->IsOpen()) return true;
+    auto pm = particleModeList.Lock();
+    if (pm && pm->IsOpen()) return true;
     auto panel = uiPanel.Lock();
-    return panel && panel->IsShown() && panel->PosInArea(mousePos);
+    if (panel && panel->IsShown() && panel->PosInArea(mousePos)) return true;
+    auto vp = vfxPanel.Lock();
+    if (vp && vp->IsShown() && vp->PosInArea(mousePos)) return true;
+    return false;
+}
+
+AppSettings Game::SnapshotSettings() const {
+    AppSettings s{};
+    s.lighting = view.lightingEnabled;
+    s.lightRange = view.lightRange;
+    s.weathering = view.weatheringEnabled;
+    s.showOverlay = showOverlay;
+    s.shipScale = ship.sizeScale;
+    s.shipSpeed = ship.speedScale;
+    s.vfxStyle = ship.vfxStyle;
+    s.particleMode = particleMode;
+    s.vfxPanelOpen = vfxPanelOpen;
+    s.vfxParams = ship.vfxParams;
+    s.Clamp();
+    return s;
+}
+
+void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
+    AppSettings clean = s;
+    clean.Clamp();
+    view.SetLighting(clean.lighting, clean.lightRange);
+    view.SetWeathering(clean.weathering);
+    showOverlay = clean.showOverlay;
+    double oldScale = ship.sizeScale;
+    if (adjustCamera) {
+        ship.SetSizeScale(world, clean.shipScale);
+        if (followShip && std::abs(ship.sizeScale - oldScale) > 1e-6) {
+            scale = std::clamp(scale * (oldScale / ship.sizeScale), minScale, maxScale);
+            camOffset *= (ship.sizeScale / oldScale);
+            ClampCamera();
+        }
+    } else {
+        ship.sizeScale = clean.shipScale;
+    }
+    ship.SetSpeedScale(clean.shipSpeed);
+    ship.vfxParams = clean.vfxParams;
+    if (adjustCamera) ship.SetVfxStyle(clean.vfxStyle);
+    else ship.vfxStyle = clean.vfxStyle;
+    particleMode = clean.particleMode;
+    ship.SetUseGpuParticles(particleMode == Ship::ParticleMode::GpuQuarterRt);
+    vfxPanelOpen = clean.vfxPanelOpen;
+}
+
+void Game::SetVfxStatus(std::string msg, xx::RGBA8 color) {
+    vfxStatusStr = std::move(msg);
+    if (auto l = vfxStatusLabel.Lock()) {
+        l->SetText(vfxStatusStr);
+        l->SetColor(color);
+    }
+}
+
+void Game::SyncSaveButtonText() {
+    if (auto btn = quickSaveBtn.Lock()) {
+        btn->SetTextFTR(settingsDirty ? "存盘 *" : "存盘");
+    }
+}
+
+void Game::MarkSettingsDirty() {
+    if (syncingUi) return;
+    settingsDirty = true;
+    SyncSaveButtonText();
+    SetVfxStatus("有未保存修改 (点击存盘保存)", {246, 214, 138, 255});
+}
+
+bool Game::SaveSettingsNow(bool updateStatus) {
+    if (noSaveConfig || configPath.empty()) {
+        settingsDirty = false;
+        SyncSaveButtonText();
+        return false;
+    }
+    bool ok = SnapshotSettings().Save(configPath);
+    if (ok) {
+        settingsDirty = false;
+        SyncSaveButtonText();
+        if (updateStatus) {
+            SetVfxStatus(std::format("已存盘: {}", FileNameUtf8(configPath)), {146, 232, 186, 255});
+        }
+    } else if (updateStatus) {
+        SetVfxStatus("存盘失败!", {255, 138, 132, 255});
+    }
+    return ok;
+}
+
+void Game::SetVfxPanelOpen(bool open, bool markDirty) {
+    vfxPanelOpen = open;
+    if (auto vp = vfxPanel.Lock()) {
+        vp->SetVisibleRecursive(showHud && vfxPanelOpen);
+    }
+    if (auto btn = vfxPanelToggleBtn.Lock()) {
+        btn->SetTextFTR(vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
+    }
+    if (markDirty) MarkSettingsDirty();
+}
+
+void Game::SetParticleMode(Ship::ParticleMode mode, bool markDirty) {
+    if (uint8_t(mode) >= uint8_t(Ship::ParticleMode::Count)) mode = Ship::ParticleMode::GpuQuarterRt;
+    if (particleMode == mode) return;
+    particleMode = mode;
+    ship.SetUseGpuParticles(mode == Ship::ParticleMode::GpuQuarterRt);
+    if (auto dd = particleModeList.Lock()) {
+        if (dd->selectedIndex != int32_t(mode)) dd->SetSelectedIndex(int32_t(mode));
+    }
+    if (markDirty) MarkSettingsDirty();
+}
+
+void Game::SyncVfxParamControls() {
+    bool prevSync = syncingUi;
+    syncingUi = true;
+    auto const& vp = ship.ActiveVfxParams();
+    if (auto t = vfxPanelTitle.Lock()) {
+        t->SetText(std::format("参数调节 - {}", VfxStyleShortName(ship.vfxStyle)));
+    }
+    for (size_t i = 0; i < kVfxParamDescs.size(); ++i) {
+        auto const& d = kVfxParamDescs[i];
+        float val = d.constAccessor(vp);
+        if (auto lbl = vfxParamLabels[i].Lock()) {
+            lbl->SetText(FormatParamLabel(d, val));
+        }
+        if (auto sl = vfxParamSliders[i].Lock()) {
+            sl->SetValue(d.ToSlider(val));
+            sl->FillTrans();
+        }
+    }
+    syncingUi = prevSync;
+}
+
+void Game::SyncAllControlsFromState() {
+    bool prevSync = syncingUi;
+    syncingUi = true;
+    if (auto cb = lightCheck.Lock()) {
+        cb->SetValue(view.lightingEnabled);
+        cb->FillTransRecursive();
+    }
+    if (auto cb = weatherCheck.Lock()) {
+        cb->SetValue(view.weatheringEnabled);
+        cb->FillTransRecursive();
+    }
+    if (auto cb = overlayCheck.Lock()) {
+        cb->SetValue(showOverlay);
+        cb->FillTransRecursive();
+    }
+    if (auto sl = lightRangeSlider.Lock()) {
+        sl->SetValue(LightRangeToSlider(view.lightRange));
+        sl->FillTrans();
+    }
+    if (auto sl = shipSizeSlider.Lock()) {
+        sl->SetValue(ShipScaleToSlider(ship.sizeScale));
+        sl->FillTrans();
+    }
+    if (auto sl = shipSpeedSlider.Lock()) {
+        sl->SetValue(ShipSpeedToSlider(ship.speedScale));
+        sl->FillTrans();
+    }
+    if (auto dd = vfxStyleList.Lock()) {
+        dd->SetSelectedIndex(int32_t(ship.vfxStyle));
+    }
+    if (auto dd = particleModeList.Lock()) {
+        dd->SetSelectedIndex(int32_t(particleMode));
+    }
+    SyncLightLabels();
+    SyncVfxParamControls();
+    SetVfxPanelOpen(vfxPanelOpen, false);
+    syncingUi = prevSync;
 }
 
 void Game::SyncLightLabels() {
@@ -234,12 +441,25 @@ void Game::SyncLightLabels() {
         else
             l->SetText(std::format("飞船尺寸: {}x{} 格 ({:.0f}x)", w, len, ship.sizeScale));
     }
+    if (auto l = shipSpeedLabel.Lock()) {
+        double maxCellsPerSec = Ship::BaseMaxForwardSpeed * ship.sizeScale * ship.speedScale;
+        l->SetText(std::format("飞船移速: {:.2f}x ({:.0f} 格/秒)", ship.speedScale, maxCellsPerSec));
+    }
+    if (auto l = vfxStyleLabel.Lock()) {
+        l->SetText("碎裂特效:");
+    }
+    if (auto l = particleModeLabel.Lock()) {
+        l->SetText("粒子渲染 (G切换):");
+    }
 }
 
 void Game::InitLightUI() {
 #ifdef _WIN32
     constexpr std::u32string_view kUiChars =
-        U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=% 光照效果距离开关格岩石风化飞船尺寸物理碰撞环";
+        U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=%_<>!* ，"
+        U"光照效果距离开关格岩石风化飞船尺寸物理碰撞环移速秒碎裂特效沙暴漫天浓雾熔爆火花余烬晶迸溅青蓝屑经典均衡极简轻量低销"
+        U"展开参数收起存盘已调节密度持续时间范围透明前景强震屏冲击保重置当前新读档默认载入修改自动中失败未找到文件并从恢复有点"
+        U"粒子渲染模拟瓦片早退直画原版基准切换";
     xx::Shared<xx::BMFont> uiFont;
     uiFont.Emplace()->FillSystemFont(32, kUiChars, L"Microsoft YaHei");
 #else
@@ -247,8 +467,15 @@ void Game::InitLightUI() {
 #endif
     auto trackBg = xx::MakeRoundedS9(24, 5.f, 1.f, {16, 22, 34, 245}, {68, 88, 118, 255});
     auto panelBg = xx::MakeRoundedS9(32, 8.f, 1.f, {10, 15, 26, 212}, {74, 98, 132, 224});
+    auto subPanelBg = xx::MakeRoundedS9(32, 8.f, 1.f, {10, 15, 26, 224}, {96, 128, 172, 234});
     auto bar = xx::MakeRoundedS9(16, 3.f, 0.f, {92, 166, 255, 255}, {92, 166, 255, 255});
+    auto fogBar = xx::MakeRoundedS9(16, 3.f, 0.f, {236, 184, 96, 255}, {236, 184, 96, 255});
+    auto sparkBar = xx::MakeRoundedS9(16, 3.f, 0.f, {248, 132, 88, 255}, {248, 132, 88, 255});
     auto thumb = xx::MakeRoundedS9(24, 7.f, 1.f, {226, 238, 255, 255}, {114, 154, 204, 255});
+    auto ddBg = xx::MakeRoundedS9(24, 5.f, 1.f, {15, 24, 38, 245}, {76, 102, 138, 255});
+    auto ddPopupBg = xx::MakeRoundedS9(24, 6.f, 1.f, {11, 18, 30, 248}, {86, 116, 156, 255});
+    auto btnBg = xx::MakeRoundedS9(24, 5.f, 1.f, {22, 34, 54, 242}, {88, 124, 172, 255});
+    auto accentBtnBg = xx::MakeRoundedS9(24, 5.f, 1.f, {30, 62, 102, 246}, {118, 176, 244, 255});
     auto cb0 = MakeCheckBoxIcon(false);
     auto cb1 = MakeCheckBoxIcon(true);
 
@@ -267,11 +494,41 @@ void Game::InitLightUI() {
     uiDefaults.slider.onStateChanged = [](xx::Slider& c, xx::UIState s) {
         c.SetColorMult(s == xx::UIState::Disabled ? 0.5f : s == xx::UIState::Highlight ? 1.2f : 1.f);
     };
+    uiDefaults.dropDownList.background = ddBg;
+    uiDefaults.dropDownList.popup = ddPopupBg;
+    uiDefaults.dropDownList.paddings = xx::Paddings{5, 10, 5, 10};
+    uiDefaults.dropDownList.font = uiFont;
+    uiDefaults.dropDownList.textColor = {224, 240, 255, 255};
+    uiDefaults.dropDownList.icon = xx::MakeChevronDownFrame();
+    uiDefaults.dropDownList.colorMult = 1.f;
+    uiDefaults.dropDownList.onStateChanged = [](xx::DropDownList& list, xx::UIState s) {
+        list.SetColorMult(s == xx::UIState::Disabled ? 0.5f : s == xx::UIState::Highlight ? 1.25f : 1.f);
+    };
+    uiDefaults.dropDownListItem.paddings = xx::Paddings{6, 10, 6, 10};
+    uiDefaults.dropDownListItem.font = uiFont;
+    uiDefaults.dropDownListItem.icon = whiteTex;
+    uiDefaults.dropDownListItem.textColor = {220, 236, 255, 255};
+    uiDefaults.dropDownListItem.markerColor = {0, 0, 0, 0};
+    uiDefaults.dropDownListItem.selectedMarkerColor = {255, 196, 98, 255};
+    uiDefaults.dropDownListItem.colorMult = 1.f;
+    uiDefaults.dropDownListItem.hoverBackgroundBrightness = 0.14f;
+    uiDefaults.labelButton.background = btnBg;
+    uiDefaults.labelButton.paddings = xx::Paddings{4, 10, 4, 10};
+    uiDefaults.labelButton.font = uiFont;
+    uiDefaults.labelButton.textColor = {226, 240, 255, 255};
+    uiDefaults.labelButton.colorMult = 1.f;
+    uiDefaults.labelButton.onStateChanged = [](xx::LabelButton& b, xx::UIState s) {
+        b.SetColorMult(s == xx::UIState::Disabled ? 0.5f : s == xx::UIState::Highlight ? 1.25f : 1.f);
+    };
+
+    auto accentBtnCfg = uiDefaults.labelButton;
+    accentBtnCfg.background = accentBtnBg;
+    accentBtnCfg.textColor = {244, 250, 255, 255};
 
     ui.Emplace()->InitRoot();
     auto panel = ui->Make<LightPanel>();
     panel->screenAnchor = xx::ScreenAnchor::TopRight;
-    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, 242.f}, panelBg);
+    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, 472.f}, panelBg);
     uiPanel = panel;
 
     auto cb = panel->Make<xx::CheckBox>();
@@ -279,6 +536,7 @@ void Game::InitLightUI() {
     cb->onValueChanged = [this](bool on) {
         view.SetLighting(on, view.lightRange);
         SyncLightLabels();
+        MarkSettingsDirty();
     };
     lightCheck = cb;
 
@@ -291,6 +549,7 @@ void Game::InitLightUI() {
     wcb->onValueChanged = [this](bool on) {
         view.SetWeathering(on);
         SyncLightLabels();
+        MarkSettingsDirty();
     };
     weatherCheck = wcb;
 
@@ -303,6 +562,7 @@ void Game::InitLightUI() {
     ocb->onValueChanged = [this](bool on) {
         showOverlay = on;
         SyncLightLabels();
+        MarkSettingsDirty();
     };
     overlayCheck = ocb;
 
@@ -324,6 +584,7 @@ void Game::InitLightUI() {
         if (range != view.lightRange) {
             view.SetLighting(view.lightingEnabled, range);
             SyncLightLabels();
+            MarkSettingsDirty();
         }
     };
     lightRangeSlider = slider;
@@ -348,22 +609,205 @@ void Game::InitLightUI() {
                 ClampCamera();
             }
             SyncLightLabels();
+            MarkSettingsDirty();
         }
     };
     shipSizeSlider = shipSl;
 
+    auto spdLbl = panel->Make<xx::Label>();
+    spdLbl->Init(11, {14.f, 240.f}, {0.f, 0.5f}, 16.f, {158, 232, 204, 255});
+    shipSpeedLabel = spdLbl;
+
+    auto spdSl = panel->Make<xx::Slider>();
+    spdSl->Init(12, {14.f, 256.f}, {0.f, 0.f}, {256.f, 28.f}, ShipSpeedToSlider(ship.speedScale));
+    spdSl->insetLeft = spdSl->insetRight = 10.f;
+    spdSl->FillTrans();
+    spdSl->callbackWhenBlockMoving = true;
+    spdSl->onChanged = [this](double v) {
+        double nextSpd = SliderToShipSpeed(v);
+        if (std::abs(nextSpd - ship.speedScale) > 1e-6) {
+            ship.SetSpeedScale(nextSpd);
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    shipSpeedSlider = spdSl;
+
+    auto vfxLbl = panel->Make<xx::Label>();
+    vfxLbl->Init(11, {14.f, 298.f}, {0.f, 0.5f}, 16.f, {255, 198, 134, 255});
+    vfxStyleLabel = vfxLbl;
+
+    auto vfxDd = panel->Make<xx::DropDownList>();
+    vfxDd->InitBegin(14, {14.f, 314.f}, {0.f, 0.f}, {256.f, 36.f}, uiDefaults);
+    vfxDd->items.Emplace(U"沙暴漫天 (浓雾碎石)");
+    vfxDd->items.Emplace(U"熔岩爆裂 (火花余烬)");
+    vfxDd->items.Emplace(U"晶石迸溅 (青蓝晶屑)");
+    vfxDd->items.Emplace(U"经典碎石 (均衡特效)");
+    vfxDd->items.Emplace(U"极简轻量 (低开销)");
+    vfxDd->InitEnd(int32_t(ship.vfxStyle));
+    vfxDd->onSelectedIndexChanged = [this](int32_t idx) {
+        if (idx >= 0 && idx < int32_t(Ship::VfxStyle::Count)) {
+            ship.SetVfxStyle(Ship::VfxStyle(idx));
+            SyncVfxParamControls();
+            MarkSettingsDirty();
+        }
+    };
+    vfxStyleList = vfxDd;
+
+    auto pmLbl = panel->Make<xx::Label>();
+    pmLbl->Init(11, {14.f, 362.f}, {0.f, 0.5f}, 16.f, {134, 224, 255, 255});
+    particleModeLabel = pmLbl;
+
+    auto pmDd = panel->Make<xx::DropDownList>();
+    pmDd->InitBegin(13, {14.f, 378.f}, {0.f, 0.f}, {256.f, 36.f}, uiDefaults);
+    pmDd->items.Emplace(U"GPU-A: CS模拟+1/4RT");
+    pmDd->items.Emplace(U"CPU 直画 (原版基准)");
+    pmDd->InitEnd(int32_t(particleMode));
+    pmDd->onSelectedIndexChanged = [this](int32_t idx) {
+        if (idx >= 0 && idx < int32_t(Ship::ParticleMode::Count)) {
+            SetParticleMode(Ship::ParticleMode(idx), true);
+        }
+    };
+    particleModeList = pmDd;
+
+    auto toggleBtn = panel->Make<xx::LabelButton>();
+    toggleBtn->Init(12, {14.f, 424.f}, {0.f, 0.f}, 15.f, {168.f, 34.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
+    toggleBtn->onClicked = [this] {
+        SetVfxPanelOpen(!vfxPanelOpen, true);
+    };
+    vfxPanelToggleBtn = toggleBtn;
+
+    auto saveBtn = panel->Make<xx::LabelButton>();
+    saveBtn->Init(12, {190.f, 424.f}, {0.f, 0.f}, 15.f, {80.f, 34.f}, "存盘", accentBtnCfg);
+    saveBtn->onClicked = [this] {
+        SaveSettingsNow(true);
+    };
+    quickSaveBtn = saveBtn;
+
+    // Secondary per-VFX parameter tuning panel docked to the left of the primary panel.
+    auto sub = ui->Make<LightPanel>();
+    sub->screenAnchor = xx::ScreenAnchor::TopRight;
+    sub->Init(10, {-310.f, 16.f}, {1.f, 0.f}, {296.f, 558.f}, subPanelBg);
+    vfxPanel = sub;
+
+    auto subTitle = sub->Make<xx::Label>();
+    subTitle->Init(11, {14.f, 24.f}, {0.f, 0.5f}, 16.5f, {255, 212, 140, 255});
+    vfxPanelTitle = subTitle;
+
+    auto closeBtn = sub->Make<xx::LabelButton>();
+    closeBtn->Init(12, {282.f, 12.f}, {1.f, 0.f}, 13.5f, {52.f, 24.f}, "收起");
+    closeBtn->onClicked = [this] {
+        SetVfxPanelOpen(false, true);
+    };
+    vfxCloseBtn = closeBtn;
+
+    auto fogSliderCfg = uiDefaults.slider;
+    fogSliderCfg.bar = fogBar;
+    auto sparkSliderCfg = uiDefaults.slider;
+    sparkSliderCfg.bar = sparkBar;
+
+    auto const& activeVp = ship.ActiveVfxParams();
+    for (size_t i = 0; i < kVfxParamDescs.size(); ++i) {
+        auto const& d = kVfxParamDescs[i];
+        float rowY = 44.f + float(i) * 44.f;
+        bool isFog = (i >= 4 && i <= 7);
+        bool isSpark = (i >= 8);
+        xx::RGBA8 lblColor = isFog   ? xx::RGBA8{248, 218, 158, 255}
+                           : isSpark ? xx::RGBA8{255, 192, 148, 255}
+                                     : xx::RGBA8{198, 222, 246, 255};
+        auto const& slCfg = isFog ? fogSliderCfg : isSpark ? sparkSliderCfg : uiDefaults.slider;
+
+        auto lbl = sub->Make<xx::Label>();
+        lbl->Init(11, {14.f, rowY + 8.f}, {0.f, 0.5f}, 14.5f, lblColor);
+        vfxParamLabels[i] = lbl;
+
+        auto sl = sub->Make<xx::Slider>();
+        sl->Init(12, {14.f, rowY + 18.f}, {0.f, 0.f}, {268.f, 22.f}, d.ToSlider(d.constAccessor(activeVp)), slCfg);
+        sl->insetLeft = sl->insetRight = 10.f;
+        sl->FillTrans();
+        sl->callbackWhenBlockMoving = true;
+        sl->onChanged = [this, i](double v) {
+            auto const& desc = kVfxParamDescs[i];
+            float& field = desc.accessor(ship.ActiveVfxParams());
+            float nextVal = desc.FromSlider(v);
+            if (std::abs(nextVal - field) > 1e-4f) {
+                field = nextVal;
+                if (auto l = vfxParamLabels[i].Lock()) {
+                    l->SetText(FormatParamLabel(desc, field));
+                }
+                MarkSettingsDirty();
+            }
+        };
+        vfxParamSliders[i] = sl;
+    }
+
+    auto subReset = sub->Make<xx::LabelButton>();
+    subReset->Init(12, {14.f, 490.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重置当前");
+    subReset->onClicked = [this] {
+        ship.ResetActiveVfxParams();
+        SyncVfxParamControls();
+        MarkSettingsDirty();
+        SetVfxStatus("已重置当前特效 (未存盘)", {246, 214, 138, 255});
+    };
+    vfxResetBtn = subReset;
+
+    auto subReload = sub->Make<xx::LabelButton>();
+    subReload->Init(12, {152.f, 490.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重新读档");
+    subReload->onClicked = [this] {
+        AppSettings loaded{};
+        if (AppSettings::Load(configPath, loaded)) {
+            ApplySettings(loaded, true);
+            settingsDirty = false;
+            SyncSaveButtonText();
+            SyncAllControlsFromState();
+            SetVfxStatus(std::format("已从 {} 恢复", FileNameUtf8(configPath)), {146, 232, 186, 255});
+        } else {
+            SetVfxStatus("未找到存档文件", {255, 190, 128, 255});
+        }
+    };
+    vfxReloadBtn = subReload;
+
+    auto statusLbl = sub->Make<xx::Label>();
+    statusLbl->Init(11, {14.f, 540.f}, {0.f, 0.5f}, 13.5f, {158, 186, 218, 255});
+    vfxStatusLabel = statusLbl;
+
     SyncLightLabels();
+    SyncVfxParamControls();
+    if (!vfxStatusStr.empty()) {
+        statusLbl->SetText(vfxStatusStr);
+    }
     panel->FillTransRecursive();
+    sub->FillTransRecursive();
+    sub->SetVisibleRecursive(showHud && vfxPanelOpen);
 }
 
 void Game::GfxInit() {
     InitDefaultCursors();
     uiCursorScale = 1.5f;
-    view.SetLighting(initialLighting, initialLightRange);
-    view.SetWeathering(initialWeathering);
+    if (configPath.empty()) configPath = DefaultSettingsPath();
+    AppSettings cfg{};
+    bool loadedFromDisk = false;
+    if (!noLoadConfig) {
+        loadedFromDisk = AppSettings::Load(configPath, cfg);
+    }
+    if (cliLighting) cfg.lighting = *cliLighting;
+    if (cliLightRange) cfg.lightRange = *cliLightRange;
+    if (cliWeathering) cfg.weathering = *cliWeathering;
+    if (cliShowOverlay) cfg.showOverlay = *cliShowOverlay;
+    if (cliShipScale) cfg.shipScale = *cliShipScale;
+    if (cliShipSpeed) cfg.shipSpeed = *cliShipSpeed;
+    if (cliVfxStyle) cfg.vfxStyle = *cliVfxStyle;
+    if (cliParticleMode) cfg.particleMode = *cliParticleMode;
+    if (cliOpenVfxPanel) cfg.vfxPanelOpen = *cliOpenVfxPanel;
+    cfg.Clamp();
+
+    ApplySettings(cfg, false);
+    vfxStatusStr = loadedFromDisk
+        ? std::format("存档: {} (已载入)", FileNameUtf8(configPath))
+        : std::format("存档: {} (默认)", FileNameUtf8(configPath));
+
     view.Init(clearColor);
     world.Reset();
-    ship.sizeScale = std::clamp(initialShipScale, Ship::MinSizeScale, Ship::MaxSizeScale);
     ship.Spawn(world);
 #ifdef _WIN32
     constexpr std::u32string_view kHudChars = U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+= ";
@@ -375,6 +819,12 @@ void Game::GfxInit() {
     hudText.anchor = 0;
 #endif
     InitLightUI();
+    if (saveConfigOnStart) {
+        SaveSettingsNow(true);
+    }
+    if (openVfxMenuOnStart) {
+        if (auto vfx = vfxStyleList.Lock()) vfx->PopList();
+    }
     if (fitMap) FitWholeMap();
     else Home();
     if (initialScale > 0.0) {
@@ -454,7 +904,30 @@ void Game::Update() {
     }
     if (enabled && keyboard[GLFW_KEY_H].Once()) {
         showHud = !showHud;
+        if (!showHud) {
+            if (auto vfx = vfxStyleList.Lock()) vfx->CloseList();
+            if (auto pm = particleModeList.Lock()) pm->CloseList();
+        }
         if (auto p = uiPanel.Lock()) p->SetVisibleRecursive(showHud);
+        if (auto vp = vfxPanel.Lock()) vp->SetVisibleRecursive(showHud && vfxPanelOpen);
+    }
+    if (enabled && keyboard[GLFW_KEY_G].Once()) {
+        int nextIdx = (int(particleMode) + 1) % int(Ship::ParticleMode::Count);
+        SetParticleMode(Ship::ParticleMode(nextIdx), true);
+    }
+    if (enabled && keyboard[GLFW_KEY_P].Once()) {
+        if (!showHud) {
+            showHud = true;
+            if (auto p = uiPanel.Lock()) p->SetVisibleRecursive(true);
+        }
+        SetVfxPanelOpen(!vfxPanelOpen, true);
+    }
+    if (enabled && keyboard[GLFW_KEY_V].Once()) {
+        int nextIdx = (int(ship.vfxStyle) + 1) % int(Ship::VfxStyle::Count);
+        ship.SetVfxStyle(Ship::VfxStyle(nextIdx));
+        if (auto vfx = vfxStyleList.Lock()) vfx->SetSelectedIndex(nextIdx);
+        SyncVfxParamControls();
+        MarkSettingsDirty();
     }
     if (enabled && keyboard[GLFW_KEY_L].Once()) {
         if (auto cb = lightCheck.Lock()) cb->SetValueEx(!cb->value);
@@ -546,6 +1019,7 @@ void Game::Update() {
 
     world.TrimCache();
     showBrush = brushMode;
+    pendingSimSteps += uint32_t(std::max(0, steps));
     UpdateCursor();
     PrepareFrame();
 
@@ -569,9 +1043,51 @@ void Game::UpdateCursor() {
     auto ocb = overlayCheck.Lock();
     auto sl = lightRangeSlider.Lock();
     auto ssl = shipSizeSlider.Lock();
+    auto spd = shipSpeedSlider.Lock();
+    auto vfx = vfxStyleList.Lock();
+    auto pm = particleModeList.Lock();
+    auto tbtn = vfxPanelToggleBtn.Lock();
+    auto qsave = quickSaveBtn.Lock();
+    auto cbtn = vfxCloseBtn.Lock();
+    auto rbtn = vfxResetBtn.Lock();
+    auto lbtn = vfxReloadBtn.Lock();
+    bool overVfxItem = false;
+    if (vfx && vfx->IsOpen()) {
+        for (int32_t i = 0; i < vfx->items.len; ++i) {
+            if (auto* item = vfx->ItemsAt(i); item && item->highLight) {
+                overVfxItem = true;
+                break;
+            }
+        }
+    }
+    bool overPmItem = false;
+    if (pm && pm->IsOpen()) {
+        for (int32_t i = 0; i < pm->items.len; ++i) {
+            if (auto* item = pm->ItemsAt(i); item && item->highLight) {
+                overPmItem = true;
+                break;
+            }
+        }
+    }
+    bool overSubSlider = false;
+    if (showHud && vfxPanelOpen) {
+        for (auto const& ws : vfxParamSliders) {
+            if (auto s = ws.Lock(); s && (s->hovered || s->blockMoving)) {
+                overSubSlider = true;
+                break;
+            }
+        }
+    }
     if ((cb && cb->hovered) || (wcb && wcb->hovered) || (ocb && ocb->hovered)
         || (sl && (sl->hovered || sl->blockMoving))
-        || (ssl && (ssl->hovered || ssl->blockMoving))) {
+        || (ssl && (ssl->hovered || ssl->blockMoving))
+        || (spd && (spd->hovered || spd->blockMoving))
+        || (vfx && vfx->hovered) || overVfxItem
+        || (pm && pm->hovered) || overPmItem
+        || (tbtn && tbtn->hovered) || (qsave && qsave->hovered)
+        || (cbtn && cbtn->hovered)
+        || (rbtn && rbtn->hovered) || (lbtn && lbtn->hovered)
+        || overSubSlider) {
         uiCursor = uiCursor_hand;
         return;
     }
@@ -609,20 +1125,31 @@ void Game::PrepareFrame() {
         renderCamY += (std::sin(ang * 1.61803) * ampPx) / scale;
     }
     view.Prepare(world, renderCamX, renderCamY, scale, windowSize);
-    view.PrepareShip(ship, pose, renderCamX, renderCamY, scale, windowSize, showOverlay);
+    view.PrepareShip(ship, pose, renderCamX, renderCamY, scale, windowSize, showOverlay, particleMode, pendingSimSteps);
+    pendingSimSteps = 0u;
     if (showHud && hudText.bmf) {
         char scaleStr[32];
         if (scale >= 0.01) std::snprintf(scaleStr, sizeof(scaleStr), "%.3f", scale);
         else std::snprintf(scaleStr, sizeof(scaleStr), "%.2e", scale);
-        char buf[256];
+        char buf[320];
         int sw = int(std::lround(ship.WidthCells()));
         int slen = int(std::lround(ship.LengthCells()));
+        char const* modeTag = (particleMode == Ship::ParticleMode::GpuQuarterRt) ? "GPU-A" : "CPU";
+        uint32_t fogCount = 0u, solidCount = 0u;
+        if (particleMode == Ship::ParticleMode::CpuDirect) {
+            fogCount = uint32_t(ship.fogParticles.size());
+            solidCount = uint32_t(ship.particles.size());
+        } else {
+            auto const& gs = view.GpuStats();
+            fogCount = gs.aliveFog;
+            solidCount = gs.aliveSolid;
+        }
         std::snprintf(buf, sizeof(buf),
-            "FPS:%.0f  SIM:%.2fms  SHIP:%dx%d (PLOD:%d)  MINED:%llu  LOD:%d  SCALE:%s  VIS:%d (B:%d)  MOD:%zu",
-            smoothFps, smoothSimMs, sw, slen, ship.lastPhysLod,
+            "FPS:%.0f  SIM:%.2fms  PTL:%s(F:%u S:%u)  SHIP:%dx%d  MINED:%llu  LOD:%d  SCALE:%s  VIS:%d (B:%d)",
+            smoothFps, smoothSimMs, modeTag, fogCount, solidCount, sw, slen,
             (unsigned long long)ship.mined,
             view.activeLod, scaleStr,
-            view.visibleChunks, view.bakedThisFrame, world.ModifiedChunkCount());
+            view.visibleChunks, view.bakedThisFrame);
         if (hudLastStr != buf) {
             hudLastStr = buf;
             hudText.SetText(hudLastStr);

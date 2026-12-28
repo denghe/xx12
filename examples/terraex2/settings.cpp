@@ -1,0 +1,205 @@
+#include "settings.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <string>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+namespace terraex2 {
+
+namespace {
+
+constexpr int kMinLightRange = 1;
+constexpr int kMaxLightRange = 64;
+
+std::string_view Trim(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
+        s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n'))
+        s.remove_suffix(1);
+    return s;
+}
+
+bool ParseDouble(std::string_view s, double& out) {
+    if (s.empty()) return false;
+    std::string tmp(s);
+    char* end{};
+    double v = std::strtod(tmp.c_str(), &end);
+    if (!end || *end != '\0' || !std::isfinite(v)) return false;
+    out = v;
+    return true;
+}
+
+bool ParseBool(std::string_view s, bool& out) {
+    if (s == "1" || s == "true" || s == "TRUE" || s == "on") { out = true; return true; }
+    if (s == "0" || s == "false" || s == "FALSE" || s == "off") { out = false; return true; }
+    return false;
+}
+
+} // namespace
+
+double VfxParamDesc::ToSlider(float value) const {
+    if (maxVal <= minVal) return 0.0;
+    return std::clamp(double(value - minVal) / double(maxVal - minVal), 0.0, 1.0);
+}
+
+float VfxParamDesc::FromSlider(double sliderValue) const {
+    double t = std::clamp(sliderValue, 0.0, 1.0);
+    double raw = double(minVal) + t * double(maxVal - minVal);
+    if (step > 0.f) {
+        double steps = std::round((raw - double(minVal)) / double(step));
+        raw = double(minVal) + steps * double(step);
+    }
+    return std::clamp(float(raw), minVal, maxVal);
+}
+
+void AppSettings::Clamp() {
+    lightRange = std::clamp(lightRange, kMinLightRange, kMaxLightRange);
+    shipScale = std::clamp(shipScale, Ship::MinSizeScale, Ship::MaxSizeScale);
+    shipSpeed = std::clamp(shipSpeed, Ship::MinSpeedScale, Ship::MaxSpeedScale);
+    if (uint8_t(vfxStyle) >= uint8_t(Ship::VfxStyle::Count))
+        vfxStyle = Ship::VfxStyle::Sandstorm;
+    if (uint8_t(particleMode) >= uint8_t(Ship::ParticleMode::Count))
+        particleMode = Ship::ParticleMode::GpuQuarterRt;
+    for (auto& vp : vfxParams) vp.Clamp();
+}
+
+AppSettings AppSettings::Read(std::istream& in) {
+    AppSettings result{};
+    std::string line;
+    std::string section = "general";
+    while (std::getline(in, line)) {
+        std::string_view sv = Trim(line);
+        if (sv.empty() || sv.front() == '#' || sv.front() == ';') continue;
+        if (sv.front() == '[' && sv.back() == ']') {
+            section = std::string(Trim(sv.substr(1, sv.size() - 2)));
+            continue;
+        }
+        auto eq = sv.find('=');
+        if (eq == std::string_view::npos) continue;
+        std::string_view key = Trim(sv.substr(0, eq));
+        std::string_view val = Trim(sv.substr(eq + 1));
+        if (auto hash = val.find('#'); hash != std::string_view::npos)
+            val = Trim(val.substr(0, hash));
+        if (key.empty() || val.empty()) continue;
+
+        if (section == "general") {
+            bool bv{};
+            double dv{};
+            Ship::VfxStyle st{};
+            Ship::ParticleMode pm{};
+            if (key == "lighting" && ParseBool(val, bv)) result.lighting = bv;
+            else if (key == "light_range" && ParseDouble(val, dv)) result.lightRange = int(std::lround(dv));
+            else if (key == "weathering" && ParseBool(val, bv)) result.weathering = bv;
+            else if (key == "show_overlay" && ParseBool(val, bv)) result.showOverlay = bv;
+            else if (key == "ship_scale" && ParseDouble(val, dv)) result.shipScale = dv;
+            else if (key == "ship_speed" && ParseDouble(val, dv)) result.shipSpeed = dv;
+            else if (key == "vfx_style" && Ship::ParseVfxStyle(val, st)) result.vfxStyle = st;
+            else if (key == "particle_mode" && Ship::ParseParticleMode(val, pm)) result.particleMode = pm;
+            else if (key == "vfx_panel_open" && ParseBool(val, bv)) result.vfxPanelOpen = bv;
+        } else if (section.starts_with("vfx.")) {
+            Ship::VfxStyle st{};
+            if (!Ship::ParseVfxStyle(std::string_view(section).substr(4), st)) continue;
+            double dv{};
+            if (!ParseDouble(val, dv)) continue;
+            auto& target = result.vfxParams[size_t(st)];
+            for (auto const& d : kVfxParamDescs) {
+                if (d.key == key) {
+                    d.accessor(target) = float(dv);
+                    break;
+                }
+            }
+        }
+    }
+    result.Clamp();
+    return result;
+}
+
+void AppSettings::Write(std::ostream& out) const {
+    AppSettings clean = *this;
+    clean.Clamp();
+
+    out << "# TerraEx2 参数存档 (自动恢复 / 便于读档写回 Ship::DefaultVfxParams)\n"
+        << "[general]\n"
+        << "lighting = " << (clean.lighting ? 1 : 0) << "\n"
+        << "light_range = " << clean.lightRange << "\n"
+        << "weathering = " << (clean.weathering ? 1 : 0) << "\n"
+        << "show_overlay = " << (clean.showOverlay ? 1 : 0) << "\n"
+        << std::fixed << std::setprecision(2)
+        << "ship_scale = " << clean.shipScale << "\n"
+        << "ship_speed = " << clean.shipSpeed << "\n"
+        << "vfx_style = " << Ship::VfxStyleKey(clean.vfxStyle) << "\n"
+        << "particle_mode = " << Ship::ParticleModeKey(clean.particleMode) << "\n"
+        << "vfx_panel_open = " << (clean.vfxPanelOpen ? 1 : 0) << "\n";
+
+    for (size_t i = 0; i < size_t(Ship::VfxStyle::Count); ++i) {
+        auto st = Ship::VfxStyle(i);
+        auto const& vp = clean.vfxParams[i];
+        out << "\n[vfx." << Ship::VfxStyleKey(st) << "]\n";
+        for (auto const& d : kVfxParamDescs) {
+            out << d.key << " = " << std::fixed << std::setprecision(2) << d.constAccessor(vp) << "\n";
+        }
+    }
+}
+
+bool AppSettings::Load(std::filesystem::path const& path, AppSettings& out) {
+    std::ifstream in(path);
+    if (!in) return false;
+    out = Read(in);
+    return true;
+}
+
+bool AppSettings::Save(std::filesystem::path const& path) const {
+    std::error_code ec;
+    if (path.has_parent_path()) {
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+    auto tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        Write(out);
+        out.flush();
+        if (!out) return false;
+    }
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        ec.clear();
+        std::filesystem::remove(path, ec);
+        ec.clear();
+        std::filesystem::rename(tmp, path, ec);
+    }
+    if (ec) {
+        // Fallback: direct overwrite and clean up tmp.
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        Write(out);
+        out.flush();
+        std::error_code rmEc;
+        std::filesystem::remove(tmp, rmEc);
+        return bool(out);
+    }
+    return true;
+}
+
+std::filesystem::path DefaultSettingsPath() {
+#ifdef _WIN32
+    wchar_t buf[MAX_PATH]{};
+    DWORD len = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        return std::filesystem::path(buf).parent_path() / "terraex2_settings.ini";
+    }
+#endif
+    return std::filesystem::current_path() / "terraex2_settings.ini";
+}
+
+} // namespace terraex2

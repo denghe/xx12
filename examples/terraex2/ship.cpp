@@ -81,6 +81,13 @@ void Ship::Spawn(Terrain& world) {
     drilling = false;
     particles.clear();
     particles.reserve(MaxParticles);
+    fogParticles.clear();
+    fogParticles.reserve(MaxFogParticles);
+    pendingGpuFog.clear();
+    pendingGpuFog.reserve(1024);
+    pendingGpuSolid.clear();
+    pendingGpuSolid.reserve(1024);
+    gpuParticlesClearPending = true;
     shockRings.clear();
     shockRings.reserve(MaxShockRings);
     impactFlashes.clear();
@@ -112,6 +119,114 @@ void Ship::SetSizeScale(Terrain& world, double newScale) {
     previous = pose;
 }
 
+void Ship::VfxParams::Clamp() {
+    density = std::clamp(density, 0.10f, 3.00f);
+    debrisScale = std::clamp(debrisScale, 0.30f, 2.50f);
+    burstSpeed = std::clamp(burstSpeed, 0.25f, 2.50f);
+    lifeScale = std::clamp(lifeScale, 0.25f, 2.50f);
+    fogDensity = std::clamp(fogDensity, 0.00f, 3.00f);
+    fogScale = std::clamp(fogScale, 0.30f, 2.50f);
+    fogAlpha = std::clamp(fogAlpha, 0.00f, 1.00f);
+    fogFrontAlpha = std::clamp(fogFrontAlpha, 0.00f, 1.00f);
+    sparkIntensity = std::clamp(sparkIntensity, 0.00f, 3.00f);
+    shakeScale = std::clamp(shakeScale, 0.00f, 2.50f);
+}
+
+Ship::VfxParams Ship::DefaultVfxParams(VfxStyle style) {
+    VfxParams p{};
+    switch (style) {
+    case VfxStyle::Sandstorm:
+        p.fogAlpha = 0.84f;
+        p.fogFrontAlpha = 0.26f;
+        break;
+    case VfxStyle::Molten:
+        p.fogAlpha = 0.68f;
+        p.fogFrontAlpha = 0.24f;
+        break;
+    case VfxStyle::Crystal:
+        p.fogDensity = 0.80f;
+        p.fogAlpha = 0.45f;
+        p.fogFrontAlpha = 0.00f;
+        break;
+    case VfxStyle::Classic:
+        p.fogAlpha = 0.52f;
+        p.fogFrontAlpha = 0.00f;
+        break;
+    case VfxStyle::Minimal:
+        p.fogDensity = 0.00f;
+        p.fogScale = 0.80f;
+        p.fogAlpha = 0.35f;
+        p.fogFrontAlpha = 0.00f;
+        p.shakeScale = 0.00f;
+        break;
+    default:
+        break;
+    }
+    return p;
+}
+
+std::string_view Ship::VfxStyleKey(VfxStyle style) {
+    switch (style) {
+    case VfxStyle::Sandstorm: return "sandstorm";
+    case VfxStyle::Molten:    return "molten";
+    case VfxStyle::Crystal:   return "crystal";
+    case VfxStyle::Classic:   return "classic";
+    case VfxStyle::Minimal:   return "minimal";
+    default:                  return "sandstorm";
+    }
+}
+
+bool Ship::ParseVfxStyle(std::string_view s, VfxStyle& out) {
+    if (s == "0" || s == "sandstorm") { out = VfxStyle::Sandstorm; return true; }
+    if (s == "1" || s == "molten")    { out = VfxStyle::Molten;    return true; }
+    if (s == "2" || s == "crystal")   { out = VfxStyle::Crystal;   return true; }
+    if (s == "3" || s == "classic")   { out = VfxStyle::Classic;   return true; }
+    if (s == "4" || s == "minimal")   { out = VfxStyle::Minimal;   return true; }
+    return false;
+}
+
+std::string_view Ship::ParticleModeKey(ParticleMode mode) {
+    switch (mode) {
+    case ParticleMode::GpuQuarterRt:    return "gpu_rt";
+    case ParticleMode::CpuDirect:       return "cpu";
+    default:                            return "gpu_rt";
+    }
+}
+
+bool Ship::ParseParticleMode(std::string_view s, ParticleMode& out) {
+    if (s == "0" || s == "gpu_rt" || s == "gpu-rt" || s == "rt")       { out = ParticleMode::GpuQuarterRt;    return true; }
+    if (s == "1" || s == "cpu" || s == "cpu_direct" || s == "cpu-direct") { out = ParticleMode::CpuDirect; return true; }
+    return false;
+}
+
+void Ship::SetUseGpuParticles(bool enabled) {
+    if (useGpuParticles == enabled) return;
+    useGpuParticles = enabled;
+    ClearParticles();
+}
+
+void Ship::ClearParticles() {
+    particles.clear();
+    fogParticles.clear();
+    pendingGpuFog.clear();
+    pendingGpuSolid.clear();
+    gpuParticlesClearPending = true;
+}
+
+void Ship::SetSpeedScale(double newSpeedScale) {
+    speedScale = std::clamp(newSpeedScale, MinSpeedScale, MaxSpeedScale);
+}
+
+void Ship::SetVfxStyle(VfxStyle style) {
+    if (uint8_t(style) >= uint8_t(VfxStyle::Count)) style = VfxStyle::Sandstorm;
+    if (vfxStyle == style) return;
+    vfxStyle = style;
+    // Clear active shatter particles/rings/flashes so switching styles gives an immediate clean comparison.
+    ClearParticles();
+    shockRings.clear();
+    impactFlashes.clear();
+}
+
 Ship::Pose Ship::Interpolate(double fraction) const {
     return {
         previous.position + (pose.position - previous.position) * fraction,
@@ -125,14 +240,33 @@ double Ship::Random() {
 }
 
 void Ship::PushParticle(Particle const& p, bool highPriority) {
-    if (particles.size() < MaxParticles) {
-        particles.push_back(p);
+    bool isFog = (p.kind == Particle::SandFog || p.kind == Particle::Dust);
+    if (useGpuParticles) {
+        auto& dst = isFog ? pendingGpuFog : pendingGpuSolid;
+        constexpr size_t kMaxPendingPerBatch = 8192;
+        if (dst.size() < kMaxPendingPerBatch) {
+            dst.push_back({
+                p.position,
+                float(p.velocity.x), float(p.velocity.y),
+                p.rotation, p.rotSpeed,
+                float(p.size), float(sizeScale),
+                float(p.life), float(std::max(1, p.maxLife)),
+                uint8_t(p.kind), p.variant
+            });
+        }
+        return;
+    }
+    auto& pool = isFog ? fogParticles : particles;
+    size_t cap = isFog ? MaxFogParticles : MaxParticles;
+    size_t& cursor = isFog ? fogReplaceCursor : replaceCursor;
+    if (pool.size() < cap) {
+        pool.push_back(p);
         return;
     }
     if (!highPriority) return;
-    // Recycle an existing slot so dramatic shatter bursts stay dense at zero extra memory/CPU cost.
-    size_t idx = replaceCursor++ % particles.size();
-    particles[idx] = p;
+    // Recycle within the particle's own pool so dense debris can never evict long-lived fog clouds (or vice versa).
+    size_t idx = cursor++ % pool.size();
+    pool[idx] = p;
 }
 
 void Ship::Emit(Vec2d p, Vec2d velocity, Particle::Kind kind) {
@@ -158,30 +292,109 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
     if (hitTiles.empty()) return;
     Vec2d side{-dir.y, dir.x};
     double s = sizeScale;
+    int n = int(hitTiles.size());
+    auto const& vp = ActiveVfxParams();
+    double vMul = double(vp.burstSpeed);
+    double lMul = double(vp.lifeScale);
+    double dMul = double(vp.debrisScale);
+    double fMul = double(vp.fogScale);
 
-    // Grinding sparks spraying backward along the drill bit rotation tangent.
-    int sparkCount = std::min<int>(14, 5 + int(hitTiles.size()));
+    auto scaleCount = [](int base, float mul, int cap) -> int {
+        if (mul <= 0.001f || base <= 0) return 0;
+        return std::clamp(int(std::lround(double(base) * double(mul))), 1, cap);
+    };
+    auto scaleLife = [&](double base) -> int {
+        return std::max(4, int(std::lround(base * lMul)));
+    };
+    auto pickTile = [&]() -> Vec2d {
+        auto [tx, ty] = hitTiles[size_t(Random() * double(n)) % size_t(n)];
+        return {(double(tx) + 0.25 + 0.5 * Random()) * cellStep, (double(ty) + 0.25 + 0.5 * Random()) * cellStep};
+    };
+
+    bool isSand = (vfxStyle == VfxStyle::Sandstorm);
+    bool isMolten = (vfxStyle == VfxStyle::Molten);
+    bool isCrystal = (vfxStyle == VfxStyle::Crystal);
+    bool isMinimal = (vfxStyle == VfxStyle::Minimal);
+
+    // 1. Grinding sparks spraying backward along the drill tangent.
+    int baseSparks = isMolten  ? std::min<int>(26, 10 + n * 2)
+                   : isSand    ? std::min<int>(20, 7 + n * 2)
+                   : isCrystal ? std::min<int>(18, 6 + n)
+                   : isMinimal ? std::min<int>(5, 2 + n / 2)
+                               : std::min<int>(14, 5 + n);
+    int sparkCount = scaleCount(baseSparks, vp.sparkIntensity, 64);
     for (int i = 0; i < sparkCount; ++i) {
-        auto [tx, ty] = hitTiles[size_t(Random() * double(hitTiles.size())) % hitTiles.size()];
-        Vec2d pt{(double(tx) + 0.25 + 0.5 * Random()) * cellStep, (double(ty) + 0.25 + 0.5 * Random()) * cellStep};
-        double fan = (Random() - 0.5) * 2.4;
-        double spd = (8.5 + 13.5 * Random()) * s;
-        Vec2d vel = (-dir * (0.65 + 0.5 * Random()) + side * fan) * (spd * 0.55);
-        int life = int((14.0 + 18.0 * Random()));
-        PushParticle({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, (0.34 + 0.35 * Random()) * s,
-                      life, life, uint8_t(Random() < 0.22 ? 1 : 0), Particle::Spark}, true);
+        Vec2d pt = pickTile();
+        double fan = (Random() - 0.5) * (isMolten ? 3.0 : isMinimal ? 1.8 : 2.5);
+        double spd = ((isMinimal ? 6.5 : 9.5) + (isMinimal ? 9.0 : 15.0) * Random()) * s * vMul;
+        Vec2d vel = (-dir * (0.65 + 0.55 * Random()) + side * fan) * (spd * 0.56);
+        int life = scaleLife((isMolten ? 18.0 : isMinimal ? 10.0 : 14.0) + (isMinimal ? 10.0 : 18.0) * Random());
+        uint8_t var = isCrystal ? uint8_t(Random() < 0.85 ? 1 : 0)
+                    : (isMolten || isMinimal) ? 0u
+                                              : uint8_t(Random() < 0.20 ? 1 : 0);
+        double sz = ((isMinimal ? 0.24 : 0.36) + (isMinimal ? 0.22 : 0.38) * Random()) * s * (0.7 + 0.3 * double(vp.debrisScale));
+        PushParticle({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, sz, life, life, var, Particle::Spark}, true);
     }
 
-    // Fine stone dust puffs rising from the grinding face.
-    int dustCount = std::min<int>(6, 2 + int(hitTiles.size()) / 2);
-    for (int i = 0; i < dustCount; ++i) {
-        auto [tx, ty] = hitTiles[size_t(Random() * double(hitTiles.size())) % hitTiles.size()];
-        Vec2d pt{(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
-        Vec2d jitter{(Random() - 0.5) * 0.5 * s, (Random() - 0.5) * 0.5 * s};
-        Vec2d vel = (-dir * (1.2 + 2.0 * Random()) + side * ((Random() - 0.5) * 3.0)) * s;
-        int life = int(28.0 + 22.0 * Random());
-        PushParticle({pt + jitter, vel, float(Random() * tau), float((Random() - 0.5) * 0.045),
-                      (0.28 + 0.30 * Random()) * s, life, life, uint8_t(i & 1), Particle::Dust}, false);
+    // 2. Style-specific contact spray (gravel grit + billowing sand fog / molten embers / crystal splinters).
+    if (isSand) {
+        int gritCount = scaleCount(std::min<int>(12, 4 + n), vp.density, 40);
+        for (int i = 0; i < gritCount; ++i) {
+            Vec2d pt = pickTile();
+            Vec2d vel = (-dir * (4.2 + 8.5 * Random()) + side * ((Random() - 0.5) * 11.0)) * (s * vMul);
+            int life = scaleLife(32.0 + 28.0 * Random());
+            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.28),
+                          (0.75 + 0.70 * Random()) * s * dMul, life, life, uint8_t((i & 1) | 2), Particle::Grit}, true);
+        }
+    } else if (isMolten) {
+        int emberCount = scaleCount(std::min<int>(9, 3 + n), vp.sparkIntensity, 32);
+        for (int i = 0; i < emberCount; ++i) {
+            Vec2d pt = pickTile();
+            Vec2d vel = (-dir * (2.5 + 5.0 * Random()) + side * ((Random() - 0.5) * 6.5)) * (s * vMul);
+            int life = scaleLife(28.0 + 26.0 * Random());
+            PushParticle({pt, vel, float(Random() * tau), 0.14f, (0.12 + 0.12 * Random()) * s * dMul,
+                          life, life, uint8_t(i & 1), Particle::Ember}, true);
+        }
+    } else if (isCrystal) {
+        int shardCount = scaleCount(std::min<int>(7, 2 + n / 2), 0.5f * (vp.density + vp.sparkIntensity), 28);
+        for (int i = 0; i < shardCount; ++i) {
+            Vec2d pt = pickTile();
+            Vec2d vel = (-dir * (4.0 + 7.5 * Random()) + side * ((Random() - 0.5) * 8.5)) * (s * vMul);
+            int life = scaleLife(24.0 + 18.0 * Random());
+            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.55),
+                          (0.14 + 0.14 * Random()) * s * dMul, life, life, 0, Particle::Shard}, true);
+        }
+    }
+
+    // Contact SandFog billowing (always active for Sandstorm; also responds if user turns up fogDensity & fogFrontAlpha on other styles).
+    if (vp.fogDensity > 0.01f && (isSand || vp.fogFrontAlpha > 0.02f)) {
+        int baseFog = isSand ? std::min<int>(10, 4 + n) : std::min<int>(5, 2 + n / 2);
+        int fogCount = scaleCount(baseFog, vp.fogDensity, 36);
+        for (int i = 0; i < fogCount; ++i) {
+            Vec2d pt = pickTile();
+            Vec2d vel = (-dir * (2.6 + 6.0 * Random()) + side * ((Random() - 0.5) * 9.5)) * (s * vMul);
+            int life = scaleLife(95.0 + 80.0 * Random());
+            uint8_t pal = isMolten ? 3u : uint8_t(int(Random() * 3.0) % 3);
+            uint8_t front = (vp.fogFrontAlpha > 0.01f && Random() < 0.32) ? 8u : 0u;
+            uint8_t var = uint8_t((i & 1) | (pal << 1) | front);
+            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.028),
+                          (1.40 + 1.60 * Random()) * s * fMul, life, life, var, Particle::SandFog}, true);
+        }
+    }
+
+    // 3. Fine stone dust puffs rising from the grinding face.
+    if (vp.fogDensity > 0.01f) {
+        int baseDust = isSand ? std::min<int>(14, 5 + n) : std::min<int>(6, 2 + n / 2);
+        int dustCount = scaleCount(baseDust, vp.fogDensity, 42);
+        for (int i = 0; i < dustCount; ++i) {
+            Vec2d pt = pickTile();
+            Vec2d jitter{(Random() - 0.5) * 0.55 * s, (Random() - 0.5) * 0.55 * s};
+            Vec2d vel = (-dir * (1.4 + 2.6 * Random()) + side * ((Random() - 0.5) * 3.8)) * (s * vMul);
+            int life = scaleLife((isSand ? 44.0 : 28.0) + 24.0 * Random());
+            uint8_t var = uint8_t((i & 1) | (isSand ? 2u : (isMolten ? 4u : 0u)));
+            PushParticle({pt + jitter, vel, float(Random() * tau), float((Random() - 0.5) * 0.045),
+                          ((isSand ? 0.45 : 0.28) + 0.38 * Random()) * s * fMul, life, life, var, Particle::Dust}, isSand);
+        }
     }
 }
 
@@ -190,6 +403,30 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
     Vec2d side{-dir.y, dir.x};
     double s = sizeScale;
     int n = int(brokenTiles.size());
+    auto const& vp = ActiveVfxParams();
+    double vMul = double(vp.burstSpeed);
+    double lMul = double(vp.lifeScale);
+    double dMul = double(vp.debrisScale);
+    double fMul = double(vp.fogScale);
+
+    auto scaleCount = [](int base, float mul, int cap) -> int {
+        if (mul <= 0.001f || base <= 0) return 0;
+        return std::clamp(int(std::lround(double(base) * double(mul))), 1, cap);
+    };
+    auto scaleLife = [&](double base) -> int {
+        return std::max(4, int(std::lround(base * lMul)));
+    };
+    auto pickTile = [&](bool jitterCell = false) -> Vec2d {
+        auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
+        double ox = jitterCell ? (0.15 + 0.70 * Random()) : 0.5;
+        double oy = jitterCell ? (0.15 + 0.70 * Random()) : 0.5;
+        return {(double(tx) + ox) * cellStep, (double(ty) + oy) * cellStep};
+    };
+
+    bool isSand = (vfxStyle == VfxStyle::Sandstorm);
+    bool isMolten = (vfxStyle == VfxStyle::Molten);
+    bool isCrystal = (vfxStyle == VfxStyle::Crystal);
+    bool isMinimal = (vfxStyle == VfxStyle::Minimal);
 
     // Compute centroid of the shattered zone for shockwave & impact flash placement.
     Vec2d centroid{};
@@ -201,107 +438,191 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
     centroid *= (1.0 / double(sampleN));
 
     // 1. Faceted tumbling basalt rock chunks (heavy boulders + mid slabs).
-    int chunkBudget = std::min<int>(28, 8 + n * 3);
+    int baseChunks = isSand    ? std::min<int>(64, 22 + n * 6)
+                   : isMolten  ? std::min<int>(44, 14 + n * 4)
+                   : isCrystal ? std::min<int>(38, 12 + n * 4)
+                   : isMinimal ? std::min<int>(12, 4 + n)
+                               : std::min<int>(32, 10 + n * 3);
+    int chunkBudget = scaleCount(baseChunks, vp.density, 150);
     for (int i = 0; i < chunkBudget; ++i) {
-        auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
-        Vec2d pt{(double(tx) + 0.2 + 0.6 * Random()) * cellStep, (double(ty) + 0.2 + 0.6 * Random()) * cellStep};
+        Vec2d pt = pickTile(true);
         double angle = Random() * tau;
-        double burst = (4.5 + 10.5 * Random()) * s;
+        double burst = ((isMinimal ? 3.0 : 5.5) + (isSand ? 16.5 : isMinimal ? 6.5 : 11.5) * Random()) * s * vMul;
         Vec2d vel{std::cos(angle) * burst, std::sin(angle) * burst};
-        vel += (-dir * (2.6 + 4.8 * Random()) + side * ((Random() - 0.5) * 6.5)) * s;
-        bool heavy = (Random() < 0.40);
-        double sz = (heavy ? (0.30 + 0.24 * Random()) : (0.15 + 0.16 * Random())) * s;
-        int life = int((heavy ? 64.0 : 48.0) * (0.65 + 0.65 * Random()));
-        float rotSpd = float((Random() - 0.5) * (heavy ? 0.26 : 0.46));
-        uint8_t var = uint8_t(int(Random() * 4.0) & 3);
+        vel += (-dir * ((isMinimal ? 2.0 : 3.0) + (isMinimal ? 1.5 : 6.8) * Random())
+                + side * ((Random() - 0.5) * (isMinimal ? 3.0 : 9.5))) * (s * vMul);
+        bool heavy = !isMinimal && (Random() < (isSand ? 0.42 : 0.38));
+        double sz = (heavy ? (0.32 + 0.28 * Random()) : (0.14 + 0.17 * Random())) * s * dMul;
+        int life = scaleLife((heavy ? 82.0 : isMinimal ? 36.0 : 58.0) * (0.65 + 0.65 * Random()));
+        float rotSpd = float((Random() - 0.5) * (heavy ? 0.26 : 0.48));
+        uint8_t var = uint8_t((int(Random() * 4.0) & 3) | (isMolten ? 4u : 0u));
         PushParticle({pt, vel, float(Random() * tau), rotSpd, sz, life, life, var, Particle::Debris}, true);
     }
 
-    // 2. Glinting mineral crystal & molten-edged rock shards.
-    int shardBudget = std::min<int>(16, 4 + n * 2);
-    for (int i = 0; i < shardBudget; ++i) {
-        auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
-        Vec2d pt{(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
-        double angle = Random() * tau;
-        double burst = (6.8 + 12.5 * Random()) * s;
-        Vec2d vel{std::cos(angle) * burst, std::sin(angle) * burst};
-        vel += (-dir * (3.2 + 4.8 * Random()) + side * ((Random() - 0.5) * 5.0)) * s;
-        double sz = (0.18 + 0.18 * Random()) * s;
-        int life = int(38.0 + 30.0 * Random());
-        uint8_t var = uint8_t(Random() < 0.48 ? 0 : 1); // 0 = cosmic cyan crystal, 1 = fiery molten splinter
-        PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.52),
-                      sz, life, life, var, Particle::Shard}, true);
-    }
-
-    // 3. Blazing high-velocity spark streaks fanning out from the shattered rock.
-    int sparkBudget = std::min<int>(30, 10 + n * 3);
-    for (int i = 0; i < sparkBudget; ++i) {
-        auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
-        Vec2d pt{(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
-        double fan = (Random() - 0.5) * 3.2;
-        double spd = (14.0 + 22.0 * Random()) * s;
-        Vec2d vel = (-dir * (0.65 + 0.85 * Random()) + side * fan) * (spd * 0.62);
-        int life = int(18.0 + 22.0 * Random());
-        PushParticle({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, (0.52 + 0.58 * Random()) * s,
-                      life, life, uint8_t(Random() < 0.20 ? 1 : 0), Particle::Spark}, true);
-    }
-
-    // 4. Incandescent glowing embers drifting from the shatter core.
-    int emberBudget = std::min<int>(12, 3 + n);
-    for (int i = 0; i < emberBudget; ++i) {
-        auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
-        Vec2d pt{(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
-        double angle = Random() * tau;
-        Vec2d vel{std::cos(angle) * (3.2 + 6.0 * Random()) * s, std::sin(angle) * (3.2 + 6.0 * Random()) * s};
-        vel += -dir * (2.4 * s);
-        int life = int(42.0 + 32.0 * Random());
-        PushParticle({pt, vel, float(Random() * tau), 0.12f, (0.12 + 0.12 * Random()) * s,
-                      life, life, uint8_t(i & 1), Particle::Ember}, true);
-    }
-
-    // 5. Billowing warm rock-dust clouds expanding around the blast.
-    int dustBudget = std::min<int>(14, 4 + n);
-    for (int i = 0; i < dustBudget; ++i) {
-        auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
-        Vec2d pt{(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
-        double angle = Random() * tau;
-        Vec2d vel{std::cos(angle) * (2.0 + 3.8 * Random()) * s, std::sin(angle) * (2.0 + 3.8 * Random()) * s};
-        vel += -dir * ((1.8 + 2.8 * Random()) * s);
-        int life = int(42.0 + 30.0 * Random());
-        PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.05),
-                      (0.42 + 0.42 * Random()) * s, life, life, uint8_t((i & 1) | (Random() < 0.48 ? 2 : 0)), Particle::Dust}, false);
-    }
-
-    // 6. Expanding shatter shockwave rings (1..3 rings per break burst).
-    int ringCount = std::min<int>(3, 1 + n / 7);
-    for (int i = 0; i < ringCount; ++i) {
-        Vec2d pt = centroid;
-        if (i > 0) {
-            auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
-            pt = {(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
+    // 2. Dense multi-pebble / sand-grit spray clusters (each quad renders ~22 micro-pebbles -> huge visual density).
+    if (!isMinimal) {
+        int baseGrit = isSand    ? std::min<int>(44, 16 + n * 5)
+                     : isCrystal ? std::min<int>(22, 8 + n * 2)
+                     : isMolten  ? std::min<int>(18, 6 + n * 2)
+                                 : std::min<int>(14, 5 + n);
+        int gritBudget = scaleCount(baseGrit, vp.density, 108);
+        for (int i = 0; i < gritBudget; ++i) {
+            Vec2d pt = pickTile(true);
+            double angle = Random() * tau;
+            double burst = (6.5 + (isSand ? 18.0 : 13.0) * Random()) * s * vMul;
+            Vec2d vel{std::cos(angle) * burst, std::sin(angle) * burst};
+            vel += (-dir * (3.5 + 8.5 * Random()) + side * ((Random() - 0.5) * 12.0)) * (s * vMul);
+            double sz = (isSand ? (1.05 + 1.25 * Random()) : (0.68 + 0.72 * Random())) * s * dMul;
+            int life = scaleLife((isSand ? 74.0 : 46.0) + 46.0 * Random());
+            uint8_t tone = isSand ? 2u : isCrystal ? 4u : 0u;
+            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.24),
+                          sz, life, life, uint8_t((i & 1) | tone), Particle::Grit}, true);
         }
-        int life = int(15.0 + 8.0 * Random());
-        double r0 = (0.20 + 0.14 * Random()) * s;
-        double r1 = (1.10 + 0.85 * Random()) * s;
-        ShockRing ring{pt, r0, r1, life, life, uint8_t(i == 1 && Random() < 0.45 ? 1 : 0)};
-        if (shockRings.size() < MaxShockRings) shockRings.push_back(ring);
-        else shockRings[size_t(ticks + i) % shockRings.size()] = ring;
     }
 
-    // 7. Blazing impact flash glows at the break core.
-    int flashCount = std::min<int>(3, 1 + n / 10);
-    for (int i = 0; i < flashCount; ++i) {
-        Vec2d pt = (i == 0) ? centroid : [&] {
-            auto [tx, ty] = brokenTiles[size_t(Random() * double(n)) % size_t(n)];
-            return Vec2d{(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
-        }();
-        int life = int(10.0 + 6.0 * Random());
-        ImpactFlash fl{pt, (0.95 + 0.65 * Random()) * s, life, life, uint8_t(i == 0 ? 1 : (Random() < 0.7 ? 1 : 0))};
-        if (impactFlashes.size() < MaxImpactFlashes) impactFlashes.push_back(fl);
-        else impactFlashes[size_t(ticks + i) % impactFlashes.size()] = fl;
+    // 3. Glinting mineral crystal & molten-edged rock shards.
+    if (!isMinimal) {
+        int baseShards = isCrystal ? std::min<int>(42, 14 + n * 4)
+                       : isMolten  ? std::min<int>(30, 10 + n * 3)
+                       : isSand    ? std::min<int>(18, 6 + n * 2)
+                                   : std::min<int>(16, 4 + n * 2);
+        float shardMul = isCrystal ? (0.5f * (vp.density + vp.sparkIntensity)) : vp.density;
+        int shardBudget = scaleCount(baseShards, shardMul, 100);
+        for (int i = 0; i < shardBudget; ++i) {
+            Vec2d pt = pickTile();
+            double angle = Random() * tau;
+            double burst = (7.0 + 13.5 * Random()) * s * vMul;
+            Vec2d vel{std::cos(angle) * burst, std::sin(angle) * burst};
+            vel += (-dir * (3.2 + 5.0 * Random()) + side * ((Random() - 0.5) * 5.8)) * (s * vMul);
+            double sz = (isCrystal ? (0.22 + 0.22 * Random()) : (0.18 + 0.18 * Random())) * s * dMul;
+            int life = scaleLife(40.0 + 32.0 * Random());
+            uint8_t var = isCrystal ? 0u
+                        : isMolten  ? 1u
+                        : isSand    ? uint8_t(Random() < 0.22 ? 0 : 1)
+                                    : uint8_t(Random() < 0.48 ? 0 : 1);
+            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.54),
+                          sz, life, life, var, Particle::Shard}, true);
+        }
     }
 
-    shatterShake = std::min(1.0f, shatterShake + 0.36f + std::min(0.32f, float(n) * 0.03f));
+    // 4. Blazing high-velocity spark streaks fanning out from the shattered rock.
+    int baseSparks = isMolten  ? std::min<int>(64, 22 + n * 5)
+                   : isCrystal ? std::min<int>(48, 16 + n * 4)
+                   : isSand    ? std::min<int>(44, 14 + n * 4)
+                   : isMinimal ? std::min<int>(10, 4 + n)
+                               : std::min<int>(30, 10 + n * 3);
+    int sparkBudget = scaleCount(baseSparks, vp.sparkIntensity, 140);
+    for (int i = 0; i < sparkBudget; ++i) {
+        Vec2d pt = pickTile();
+        double fan = (Random() - 0.5) * (isMolten ? 3.8 : isMinimal ? 2.4 : 3.2);
+        double spd = ((isMinimal ? 8.0 : 15.0) + (isMinimal ? 10.0 : 24.0) * Random()) * s * vMul;
+        Vec2d vel = (-dir * (0.65 + 0.85 * Random()) + side * fan) * (spd * 0.62);
+        int life = scaleLife((isMolten ? 22.0 : isMinimal ? 12.0 : 18.0) + (isMinimal ? 12.0 : 24.0) * Random());
+        uint8_t var = isCrystal ? uint8_t(Random() < 0.88 ? 1 : 0)
+                    : (isMolten || isMinimal) ? 0u
+                    : isSand    ? uint8_t(Random() < 0.10 ? 1 : 0)
+                                : uint8_t(Random() < 0.20 ? 1 : 0);
+        double sz = ((isMinimal ? 0.32 : 0.54) + (isMinimal ? 0.30 : 0.62) * Random()) * s * (0.75 + 0.25 * double(vp.debrisScale));
+        PushParticle({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, sz, life, life, var, Particle::Spark}, true);
+    }
+
+    // 5. Incandescent glowing embers drifting from the shatter core.
+    if (!isMinimal) {
+        int baseEmbers = isMolten  ? std::min<int>(34, 12 + n * 3)
+                       : isSand    ? std::min<int>(18, 6 + n * 2)
+                       : isCrystal ? std::min<int>(8, 2 + n / 2)
+                                   : std::min<int>(12, 3 + n);
+        int emberBudget = scaleCount(baseEmbers, vp.sparkIntensity, 80);
+        for (int i = 0; i < emberBudget; ++i) {
+            Vec2d pt = pickTile();
+            double angle = Random() * tau;
+            Vec2d vel{std::cos(angle) * (3.2 + 6.5 * Random()) * s * vMul,
+                      std::sin(angle) * (3.2 + 6.5 * Random()) * s * vMul};
+            vel += -dir * (2.6 * s * vMul);
+            int life = scaleLife((isMolten ? 56.0 : 42.0) + 36.0 * Random());
+            uint8_t var = uint8_t((i & 1) | (isCrystal ? 2u : 0u));
+            PushParticle({pt, vel, float(Random() * tau), 0.12f, (0.13 + 0.13 * Random()) * s * dMul,
+                          life, life, var, Particle::Ember}, true);
+        }
+    }
+
+    // 6. Billowing sky-obscuring SandFog clouds (Sandstorm / Molten, or any style when fogDensity > 0 and fogFrontAlpha > 0).
+    if (vp.fogDensity > 0.01f && (isSand || isMolten || vp.fogFrontAlpha > 0.02f)) {
+        int baseFog = isSand ? std::min<int>(54, 22 + n * 5)
+                    : isMolten ? std::min<int>(20, 8 + n * 2)
+                               : std::min<int>(16, 6 + n * 2);
+        int fogBudget = scaleCount(baseFog, vp.fogDensity, 130);
+        for (int i = 0; i < fogBudget; ++i) {
+            Vec2d pt = pickTile(true);
+            double angle = Random() * tau;
+            bool giantVeil = isSand && (i % 3 == 0);
+            double burst = (isSand ? (giantVeil ? (5.0 + 13.0 * Random()) : (3.2 + 9.0 * Random()))
+                                   : (2.8 + 6.2 * Random())) * s * vMul;
+            Vec2d vel{std::cos(angle) * burst, std::sin(angle) * burst};
+            vel += (-dir * ((giantVeil ? 4.5 : 3.0) + 8.0 * Random()) + side * ((Random() - 0.5) * 13.5)) * (s * vMul);
+            int life = scaleLife((isSand ? (giantVeil ? 150.0 : 120.0) : 80.0) + (isSand ? 105.0 : 50.0) * Random());
+            double sz = (isSand ? (giantVeil ? (2.40 + 2.60 * Random()) : (1.50 + 1.65 * Random()))
+                                : (0.95 + 0.90 * Random())) * s * fMul;
+            uint8_t pal = isMolten ? 3u : uint8_t(int(Random() * 3.0) % 3);
+            uint8_t front = (vp.fogFrontAlpha > 0.01f && Random() < (isSand ? 0.26 : 0.22)) ? 8u : 0u;
+            uint8_t var = uint8_t((i & 1) | (pal << 1) | front);
+            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.026),
+                          sz, life, life, var, Particle::SandFog}, true);
+        }
+    }
+
+    // 7. Mid-scale swirling rock-dust clouds expanding around the blast.
+    if (vp.fogDensity > 0.01f) {
+        int baseDust = isSand ? std::min<int>(24, 8 + n * 2) : std::min<int>(14, 4 + n);
+        int dustBudget = scaleCount(baseDust, vp.fogDensity, 64);
+        for (int i = 0; i < dustBudget; ++i) {
+            Vec2d pt = pickTile();
+            double angle = Random() * tau;
+            Vec2d vel{std::cos(angle) * (2.2 + 4.4 * Random()) * s * vMul,
+                      std::sin(angle) * (2.2 + 4.4 * Random()) * s * vMul};
+            vel += -dir * ((2.0 + 3.2 * Random()) * s * vMul);
+            int life = scaleLife((isSand ? 56.0 : 42.0) + 34.0 * Random());
+            uint8_t tone = isSand ? 2u : isMolten ? 4u : isCrystal ? 0u : (Random() < 0.48 ? 2u : 0u);
+            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.055),
+                          ((isSand ? 0.56 : 0.42) + 0.46 * Random()) * s * fMul, life, life,
+                          uint8_t((i & 1) | tone), Particle::Dust}, isSand);
+        }
+    }
+
+    // 8. Expanding shatter shockwave rings.
+    if (vp.shakeScale > 0.01f) {
+        int baseRings = (isMolten || isCrystal) ? std::min<int>(4, 2 + n / 6) : std::min<int>(3, 1 + n / 6);
+        int ringCount = scaleCount(baseRings, std::min(vp.shakeScale, 1.8f), 8);
+        for (int i = 0; i < ringCount; ++i) {
+            Vec2d pt = (i == 0) ? centroid : pickTile();
+            int life = scaleLife(16.0 + 9.0 * Random());
+            double r0 = (0.22 + 0.14 * Random()) * s;
+            double r1 = ((isSand || isMolten) ? 1.30 : 1.10) * (0.85 + 0.70 * Random()) * s * (0.75 + 0.25 * double(vp.shakeScale));
+            uint8_t rKind = isCrystal ? 1u : isMolten ? 0u : uint8_t(i == 1 && Random() < 0.40 ? 1 : 0);
+            ShockRing ring{pt, r0, r1, life, life, rKind};
+            if (shockRings.size() < MaxShockRings) shockRings.push_back(ring);
+            else shockRings[size_t(ticks + i) % shockRings.size()] = ring;
+        }
+    }
+
+    // 9. Blazing impact flash glows at the break core.
+    if (!isMinimal && vp.sparkIntensity > 0.01f) {
+        int baseFlashes = isMolten ? std::min<int>(5, 2 + n / 6) : std::min<int>(3, 1 + n / 8);
+        int flashCount = scaleCount(baseFlashes, std::min(vp.sparkIntensity, 2.0f), 10);
+        for (int i = 0; i < flashCount; ++i) {
+            Vec2d pt = (i == 0) ? centroid : pickTile();
+            int life = scaleLife((isMolten ? 13.0 : 10.0) + 6.0 * Random());
+            uint8_t hot = isCrystal ? 0u : isMolten ? 1u : uint8_t(i == 0 ? 1 : (Random() < 0.75 ? 1 : 0));
+            ImpactFlash fl{pt, ((isMolten ? 1.25 : 1.00) + 0.70 * Random()) * s * (0.75 + 0.25 * double(vp.sparkIntensity)), life, life, hot};
+            if (impactFlashes.size() < MaxImpactFlashes) impactFlashes.push_back(fl);
+            else impactFlashes[size_t(ticks + i) % impactFlashes.size()] = fl;
+        }
+    }
+
+    if (vp.shakeScale > 0.01f) {
+        float shakeBoost = (isSand ? 0.42f : isMolten ? 0.48f : 0.34f) * vp.shakeScale;
+        shatterShake = std::min(1.5f, shatterShake + shakeBoost + std::min(0.35f, float(n) * 0.032f) * vp.shakeScale);
+    }
 }
 
 double Ship::DrillAdvance(Terrain& world, double step, int lod) const {
@@ -364,7 +685,7 @@ void Ship::Drill(Terrain& world) {
     std::sort(scratchCells.begin(), scratchCells.end());
     scratchCells.erase(std::unique(scratchCells.begin(), scratchCells.end()), scratchCells.end());
 
-    cooldown = hitInterval;
+    cooldown = std::max(1, int(std::lround(double(hitInterval) / std::sqrt(std::max(0.25, speedScale)))));
     drillHeat = 1.0f;
     drillContactPos = pose.position + cutters[1].center * sizeScale;
 
@@ -456,45 +777,63 @@ void Ship::Tick(Terrain& world, Input input) {
         }
     }
 
-    // O(1) swap-pop particle update.
-    for (size_t i = 0; i < particles.size(); ) {
-        auto& p = particles[i];
-        switch (p.kind) {
-        case Particle::Dust: {
-            Vec2d swirl{-p.velocity.y, p.velocity.x};
-            p.velocity += swirl * ((p.variant & 1) ? -0.045 : 0.045);
-            p.size += 0.0075 * sizeScale;
-            p.velocity *= 0.968;
-            break;
+    // O(1) swap-pop particle update across both dedicated pools (solid/sparks and fog/dust).
+    double fogGrowMul = double(ActiveVfxParams().fogScale);
+    auto tickPool = [&](std::vector<Particle>& pool) {
+        for (size_t i = 0; i < pool.size(); ) {
+            auto& p = pool[i];
+            switch (p.kind) {
+            case Particle::Dust: {
+                Vec2d swirl{-p.velocity.y, p.velocity.x};
+                p.velocity += swirl * ((p.variant & 1) ? -0.045 : 0.045);
+                p.size += 0.0085 * sizeScale * fogGrowMul;
+                p.velocity *= 0.968;
+                break;
+            }
+            case Particle::SandFog: {
+                Vec2d swirl{-p.velocity.y, p.velocity.x};
+                p.velocity += swirl * ((p.variant & 1) ? -0.018 : 0.018);
+                p.size += 0.044 * sizeScale * fogGrowMul; // billows outward into sweeping sky-obscuring plumes
+                p.velocity *= 0.976;
+                break;
+            }
+            case Particle::Grit:
+                p.size += 0.009 * sizeScale; // spray cluster disperses naturally as it flies outward
+                p.velocity *= 0.975;
+                break;
+            case Particle::Spark:
+                p.velocity *= 0.955;
+                p.rotation = float(std::atan2(p.velocity.y, p.velocity.x));
+                break;
+            case Particle::Debris:
+                p.velocity *= 0.980;
+                break;
+            case Particle::Shard:
+                p.velocity *= 0.976;
+                break;
+            case Particle::Ember: {
+                Vec2d swirl{-p.velocity.y, p.velocity.x};
+                p.velocity += swirl * ((p.variant & 1) ? 0.06 : -0.06);
+                p.velocity *= 0.972;
+                break;
+            }
+            case Particle::Exhaust:
+                p.velocity *= 0.982;
+                break;
+            }
+            p.position += p.velocity * dt;
+            p.rotation += p.rotSpeed;
+            if (--p.life <= 0) {
+                pool[i] = pool.back();
+                pool.pop_back();
+            } else {
+                ++i;
+            }
         }
-        case Particle::Spark:
-            p.velocity *= 0.955;
-            p.rotation = float(std::atan2(p.velocity.y, p.velocity.x));
-            break;
-        case Particle::Debris:
-            p.velocity *= 0.980;
-            break;
-        case Particle::Shard:
-            p.velocity *= 0.976;
-            break;
-        case Particle::Ember: {
-            Vec2d swirl{-p.velocity.y, p.velocity.x};
-            p.velocity += swirl * ((p.variant & 1) ? 0.06 : -0.06);
-            p.velocity *= 0.972;
-            break;
-        }
-        case Particle::Exhaust:
-            p.velocity *= 0.982;
-            break;
-        }
-        p.position += p.velocity * dt;
-        p.rotation += p.rotSpeed;
-        if (--p.life <= 0) {
-            particles[i] = particles.back();
-            particles.pop_back();
-        } else {
-            ++i;
-        }
+    };
+    if (!useGpuParticles) {
+        tickPool(particles);
+        tickPool(fogParticles);
     }
 
     for (size_t i = 0; i < shockRings.size(); ) {
@@ -519,13 +858,15 @@ void Ship::Tick(Terrain& world, Input input) {
         }
     }
 
-    double turnRate = 1.1 * std::numbers::pi_v<double> / std::pow(sizeScale, 0.10);
+    double spdMul = std::clamp(speedScale, MinSpeedScale, MaxSpeedScale);
+    double turnRate = (1.1 * std::numbers::pi_v<double> / std::pow(sizeScale, 0.10))
+        * (0.75 + 0.25 * std::min(2.5, spdMul));
     pose.heading += double(input.turn) * turnRate * dt;
     Vec2d dir = pose.Forward();
 
-    double maxFwd = BaseMaxForwardSpeed * sizeScale;
-    double maxRev = BaseMaxReverseSpeed * sizeScale;
-    double accel = BaseAccel * sizeScale;
+    double maxFwd = BaseMaxForwardSpeed * sizeScale * spdMul;
+    double maxRev = BaseMaxReverseSpeed * sizeScale * spdMul;
+    double accel = BaseAccel * sizeScale * std::max(0.5, spdMul);
     double target = double(input.thrust) * (input.thrust < 0.f ? maxRev : maxFwd);
     speed += std::clamp(target - speed, -accel * dt, accel * dt);
 

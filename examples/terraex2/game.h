@@ -1,10 +1,14 @@
 #pragma once
+#include "settings.h"
 #include "view.h"
 #include "xx_bmtext.h"
 #include "xx_gamebase.h"
 #include "xx_ui_checkbox.h"
+#include "xx_ui_dropdownlist.h"
 #include "xx_ui_label.h"
+#include "xx_ui_labelbutton.h"
 #include "xx_ui_slider.h"
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -16,16 +20,30 @@ struct Game final : xx::GameBase {
     static constexpr double maxScale = 64.0;
 
     std::filesystem::path capturePath;
+    std::filesystem::path configPath;
+    bool noLoadConfig{};
+    bool noSaveConfig{};
+    bool saveConfigOnStart{};
     double runSeconds{}, started{};
     double initialScale{};
-    double initialShipScale{1.0};
-    bool initialLighting{true};
-    bool initialWeathering{true};
-    int initialLightRange{20};
+    std::optional<double> cliShipScale;
+    std::optional<double> cliShipSpeed;
+    std::optional<Ship::VfxStyle> cliVfxStyle;
+    std::optional<Ship::ParticleMode> cliParticleMode;
+    std::optional<bool> cliLighting;
+    std::optional<bool> cliWeathering;
+    std::optional<int> cliLightRange;
+    std::optional<bool> cliShowOverlay;
+    std::optional<bool> cliOpenVfxPanel;
     bool demoMode{};
+    bool openVfxMenuOnStart{};
     bool showOverlay{};
+    bool vfxPanelOpen{};
     bool fitMap{}, failed{};
     bool showHud{true};
+    bool settingsDirty{};
+    bool syncingUi{};
+    std::string vfxStatusStr;
     xx::BMText hudText;
     xx::Shader_QuadData hudBg{};
     std::string hudLastStr;
@@ -42,9 +60,29 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Slider> lightRangeSlider;
     xx::Weak<xx::Label> shipSizeLabel;
     xx::Weak<xx::Slider> shipSizeSlider;
+    xx::Weak<xx::Label> shipSpeedLabel;
+    xx::Weak<xx::Slider> shipSpeedSlider;
+    xx::Weak<xx::Label> vfxStyleLabel;
+    xx::Weak<xx::DropDownList> vfxStyleList;
+    xx::Weak<xx::Label> particleModeLabel;
+    xx::Weak<xx::DropDownList> particleModeList;
+    xx::Weak<xx::LabelButton> vfxPanelToggleBtn;
+    xx::Weak<xx::LabelButton> quickSaveBtn;
+
+    // Secondary per-VFX parameter tuning panel (docked left of uiPanel).
+    xx::Weak<xx::MouseEventHandlerNode> vfxPanel;
+    xx::Weak<xx::Label> vfxPanelTitle;
+    xx::Weak<xx::LabelButton> vfxCloseBtn;
+    std::array<xx::Weak<xx::Label>, kVfxParamDescs.size()> vfxParamLabels{};
+    std::array<xx::Weak<xx::Slider>, kVfxParamDescs.size()> vfxParamSliders{};
+    xx::Weak<xx::LabelButton> vfxResetBtn;
+    xx::Weak<xx::LabelButton> vfxReloadBtn;
+    xx::Weak<xx::Label> vfxStatusLabel;
 
     Terrain world;
     Ship ship;
+    Ship::ParticleMode particleMode{Ship::ParticleMode::GpuQuarterRt};
+    uint32_t pendingSimSteps{};
     SimulationClock simClock;
     View view;
     double camX{}, camY{}, scale{8.0};
@@ -76,8 +114,18 @@ private:
     double BrushWorldRadius() const;
     double FitScale() const;
     bool PointerOverUI() const;
+    AppSettings SnapshotSettings() const;
+    void ApplySettings(AppSettings const& s, bool adjustCamera);
+    void MarkSettingsDirty();
+    void SyncSaveButtonText();
+    bool SaveSettingsNow(bool updateStatus);
+    void SetVfxStatus(std::string msg, xx::RGBA8 color);
+    void SetVfxPanelOpen(bool open, bool markDirty);
+    void SetParticleMode(Ship::ParticleMode mode, bool markDirty);
     void InitLightUI();
     void SyncLightLabels();
+    void SyncVfxParamControls();
+    void SyncAllControlsFromState();
     void ClampCamera();
     void ZoomTo(double targetScale, xx::XY anchor);
     void Home();

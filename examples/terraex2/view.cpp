@@ -312,6 +312,8 @@ constexpr xx::UVRect kUvBoulder[4]{{0, 32, 32, 32}, {32, 32, 32, 32}, {64, 32, 3
 constexpr xx::UVRect kUvShard[2]{{0, 64, 32, 32}, {32, 64, 32, 32}};
 constexpr xx::UVRect kUvDust[2]{{64, 64, 32, 32}, {96, 64, 32, 32}};
 constexpr xx::UVRect kUvSpark{0, 96, 64, 32};
+constexpr xx::UVRect kUvSandCloud[2]{{128, 0, 64, 64}, {192, 0, 64, 64}};
+constexpr xx::UVRect kUvGrit[2]{{128, 64, 64, 64}, {192, 64, 64, 64}};
 
 inline RGBA8 BlendOverPma(RGBA8 dst, float sr, float sg, float sb, float sa) {
     float invA = 1.f - std::clamp(sa, 0.f, 1.f);
@@ -542,6 +544,89 @@ xx::Texture CreateVfxAtlas() {
         }
     }
 
+    // Right half top (128..255, 0..63): 2 high-res 64x64 volumetric turbulent sandstorm clouds.
+    struct CloudLobe { float cx, cy, r, w; };
+    constexpr CloudLobe kCloud0[] = {
+        {32.f, 32.f, 22.f, 0.88f}, {20.f, 28.f, 17.f, 0.78f}, {44.f, 29.f, 17.5f, 0.76f},
+        {27.f, 42.f, 16.5f, 0.72f}, {40.f, 41.f, 15.5f, 0.70f}, {32.f, 20.f, 15.f, 0.66f},
+        {17.f, 38.f, 12.f, 0.54f}, {47.f, 39.f, 12.5f, 0.54f}
+    };
+    constexpr CloudLobe kCloud1[] = {
+        {32.f, 33.f, 21.f, 0.86f}, {21.f, 37.f, 17.f, 0.78f}, {43.f, 26.f, 18.f, 0.76f},
+        {26.f, 21.f, 16.f, 0.72f}, {42.f, 42.f, 16.5f, 0.72f}, {33.f, 45.f, 14.f, 0.62f},
+        {16.f, 26.f, 12.5f, 0.56f}, {48.f, 34.f, 12.f, 0.52f}
+    };
+    auto paintSandCloud = [&](int ox, auto const& lobes, double seedOff) {
+        for (int y = 1; y < 63; ++y) {
+            for (int x = 1; x < 63; ++x) {
+                float fx = float(x) + 0.5f, fy = float(y) + 0.5f;
+                float dMax = 0.f;
+                for (auto const& l : lobes) {
+                    float d = std::hypot(fx - l.cx, fy - l.cy) / l.r;
+                    if (d < 1.f) {
+                        float u = 1.f - d * d;
+                        dMax = std::max(dMax, u * u * l.w);
+                    }
+                }
+                if (dMax <= 0.005f) continue;
+                // Add two-octave fBm billow turbulence + soft sunlit top-left volume shading.
+                float n1 = RockVNoise(double(fx) * 0.14 + seedOff, double(fy) * 0.14 + seedOff * 0.7);
+                float n2 = RockVNoise(double(fx) * 0.30 + seedOff * 1.9, double(fy) * 0.30 + seedOff * 1.3);
+                float turb = 0.62f + 0.38f * (n1 * 0.65f + n2 * 0.35f);
+                float edgeD = std::hypot(fx - 32.f, fy - 32.f) / 30.f;
+                float em = std::clamp((1.f - edgeD) * 2.2f, 0.f, 1.f);
+                float edgeMask = em * em * (3.f - 2.f * em);
+                float a = std::clamp(dMax * turb * edgeMask, 0.f, 1.f);
+                if (a < 0.01f) continue;
+                // Subtle internal volume gradient (lighter top-left crest, deeper lower-right billow).
+                float shade = std::clamp(0.84f + ((32.f - fx) * 0.0045f + (32.f - fy) * 0.0055f) + (n1 - 0.5f) * 0.28f, 0.58f, 1.08f);
+                uint8_t c = ClampU8(std::min(1.f, shade) * a * 255.f);
+                uint8_t au = ClampU8(a * 255.f);
+                at(ox + x, y) = {c, c, c, au};
+            }
+        }
+    };
+    paintSandCloud(128, kCloud0, 17.0);
+    paintSandCloud(192, kCloud1, 53.0);
+
+    // Right half bottom (128..255, 64..127): 2 dense 64x64 multi-pebble & sand-grit cluster sprites.
+    for (int v = 0; v < 2; ++v) {
+        int ox = 128 + v * 64;
+        uint32_t seed = 0x51a7c391u ^ (uint32_t(v) * 0x9e3779b9u);
+        constexpr int kPebbles = 22;
+        for (int i = 0; i < kPebbles; ++i) {
+            float ang = float(NextRand(seed) & 0xFFFFu) * (6.2831853f / 65536.f);
+            float rad = std::sqrt(float(NextRand(seed) & 0xFFFFu) * (1.f / 65536.f)) * 24.f;
+            float cx = 32.f + std::cos(ang) * rad;
+            float cy = 32.f + std::sin(ang) * rad;
+            float rx = 1.6f + float(NextRand(seed) & 0xFFu) * (3.2f / 255.f);
+            float ry = rx * (0.55f + float(NextRand(seed) & 0xFFu) * (0.45f / 255.f));
+            float rot = float(NextRand(seed) & 0xFFFFu) * (6.2831853f / 65536.f);
+            float cr = std::cos(rot), sr = std::sin(rot);
+            float lumBase = 0.62f + float(NextRand(seed) & 0xFFu) * (0.38f / 255.f);
+            int x0 = std::max(1, int(std::floor(cx - rx - 2.f)));
+            int x1 = std::min(62, int(std::ceil(cx + rx + 2.f)));
+            int y0 = std::max(1, int(std::floor(cy - rx - 2.f)));
+            int y1 = std::min(62, int(std::ceil(cy + rx + 2.f)));
+            for (int y = y0; y <= y1; ++y) {
+                for (int x = x0; x <= x1; ++x) {
+                    float dx = float(x) + 0.5f - cx;
+                    float dy = float(y) + 0.5f - cy;
+                    float lx = (dx * cr + dy * sr) / rx;
+                    float ly = (-dx * sr + dy * cr) / ry;
+                    // Angular diamond-oval pebble silhouette.
+                    float d = std::hypot(lx, ly) * 0.72f + (std::abs(lx) + std::abs(ly)) * 0.24f;
+                    float cov = std::clamp((1.0f - d) * 3.2f, 0.f, 1.f);
+                    if (cov <= 0.f) continue;
+                    float facet = (lx + ly < 0.f) ? 1.0f : 0.66f;
+                    float lum = std::clamp(lumBase * facet, 0.f, 1.f);
+                    RGBA8& dst = at(ox + x, 64 + y);
+                    dst = BlendOverPma(dst, lum * 255.f * cov, lum * 255.f * cov, lum * 255.f * cov, cov);
+                }
+            }
+        }
+    }
+
     auto tex = xx::LoadTexture(px.data(), kVfxAtlasW, kVfxAtlasH, xx::TextureFormat::RGBA8);
     tex.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
     return tex;
@@ -598,6 +683,7 @@ void View::Init(RGBA8 bgColor) {
     skyNear = CreateStarfieldNear();
     craftTex = CreateMinerTexture();
     vfxAtlas = CreateVfxAtlas();
+    gpuParticles.Init(&vfxAtlas);
     starPanFarX = starPanFarY = 0.0;
     starPanNearX = starPanNearY = 0.0;
     hasPrevCam = false;
@@ -632,6 +718,10 @@ void View::Init(RGBA8 bgColor) {
 }
 
 void View::Reset() {
+    gpuParticles.Reset();
+    gpuFrame.spawnFog.clear();
+    gpuFrame.spawnSolid.clear();
+    gpuFrame.clearPending = true;
     for (auto& s : pool) {
         s.key = ~0ULL;
         s.signature = 0;
@@ -1268,10 +1358,12 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
     }
 }
 
-void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window, bool showOverlay) {
+void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
+                       bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps) {
     using P = Ship::Particle;
     vfxBack.clear();
     vfxFront.clear();
+    vfxHaze.clear();
     shipMotes.clear();
     shipLights.clear();
     shipRings.clear();
@@ -1289,6 +1381,44 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double ca
     xx::XY center = toScreen(pose.position);
     float s = float(scale * ship.sizeScale); // pixels per base-ship unit
     float shipPxLen = float(ship.LengthCells() * scale);
+
+    auto const& vpTop = ship.ActiveVfxParams();
+    this->particleMode = particleMode;
+    gpuFrameActive = (particleMode == Ship::ParticleMode::GpuQuarterRt);
+    if (gpuFrameActive) {
+        gpuFrame.mode = particleMode;
+        gpuFrame.camX = camX;
+        gpuFrame.camY = camY;
+        gpuFrame.scale = scale;
+        gpuFrame.winW = uint32_t(std::max(1.f, std::round(window.x)));
+        gpuFrame.winH = uint32_t(std::max(1.f, std::round(window.y)));
+        gpuFrame.simSteps = simSteps;
+        gpuFrame.fogGrowMul = std::clamp(vpTop.fogScale, 0.35f, 3.0f);
+        gpuFrame.fogAlpha = vpTop.fogAlpha;
+        gpuFrame.fogFrontAlpha = vpTop.fogFrontAlpha;
+        gpuFrame.allowEmit = (shipPxLen >= 3.0f);
+        if (ship.gpuParticlesClearPending) {
+            gpuFrame.clearPending = true;
+            ship.gpuParticlesClearPending = false;
+        }
+        if (!ship.pendingGpuFog.empty()) {
+            gpuFrame.spawnFog.insert(gpuFrame.spawnFog.end(), ship.pendingGpuFog.begin(), ship.pendingGpuFog.end());
+            ship.pendingGpuFog.clear();
+        }
+        if (!ship.pendingGpuSolid.empty()) {
+            gpuFrame.spawnSolid.insert(gpuFrame.spawnSolid.end(), ship.pendingGpuSolid.begin(), ship.pendingGpuSolid.end());
+            ship.pendingGpuSolid.clear();
+        }
+    } else {
+        gpuFrame.spawnFog.clear();
+        gpuFrame.spawnSolid.clear();
+        ship.pendingGpuFog.clear();
+        ship.pendingGpuSolid.clear();
+        if (ship.gpuParticlesClearPending) {
+            gpuFrame.clearPending = true;
+            ship.gpuParticlesClearPending = false;
+        }
+    }
 
     // When zoomed way out across the 1.07B map, show a clean beacon glow at the ship's position.
     if (shipPxLen < 3.0f) {
@@ -1333,43 +1463,60 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double ca
         }
     }
 
-    // Active drill-face friction glow when grinding rock.
-    if (ship.drillHeat > 0.05f) {
-        xx::XY cPos = toScreen(ship.drillContactPos);
-        uint8_t a1 = uint8_t(std::clamp(int(ship.drillHeat * 155.f), 0, 255));
-        uint8_t a2 = uint8_t(std::clamp(int(ship.drillHeat * 180.f), 0, 255));
-        shipLights.push_back({cPos, s * 1.65f, {255, 118, 28, a1}, 1.45f});
-        shipLights.push_back({cPos, s * 0.85f, {255, 224, 140, a2}, 1.35f});
-    }
+    auto const& vp = ship.ActiveVfxParams();
+    float sparkMul = std::clamp(vp.sparkIntensity, 0.f, 1.5f);
 
-    // 2. Shatter impact flashes (additive warm/cyan glows).
-    for (auto const& fl : ship.impactFlashes) {
-        if (shipLights.size() >= 84) break;
-        xx::XY pos = toScreen(fl.position);
-        if (pos.x < -128.f || pos.x > window.x + 128.f || pos.y < -128.f || pos.y > window.y + 128.f) continue;
-        float t = float(fl.life) / float(std::max(1, fl.maxLife));
-        float rad = float(fl.radius * scale) * (0.65f + 0.55f * (1.f - t));
-        if (rad < 2.f) continue;
-        uint8_t a = uint8_t(std::clamp(int(t * t * 220.f), 0, 255));
-        RGBA8 col = fl.hot ? RGBA8{255, 178, 86, a} : RGBA8{110, 228, 255, a};
-        shipLights.push_back({pos, rad, col, 1.55f});
-        if (fl.hot && t > 0.45f) {
-            float starPx = rad * 0.68f * t;
-            RGBA8 coreCol{uint8_t(255 * t), uint8_t(236 * t), uint8_t(175 * t), uint8_t(48 * t)};
-            vfxFront.emplace_back().Fill(kUvStar, pos, starPx / 32.f, float(fl.life) * 0.2f, coreCol);
+    // Active drill-face friction glow when grinding rock.
+    if (ship.drillHeat > 0.05f && ship.vfxStyle != Ship::VfxStyle::Minimal && sparkMul > 0.01f) {
+        xx::XY cPos = toScreen(ship.drillContactPos);
+        bool isCrystal = (ship.vfxStyle == Ship::VfxStyle::Crystal);
+        bool isSand = (ship.vfxStyle == Ship::VfxStyle::Sandstorm);
+        uint8_t a1 = uint8_t(std::clamp(int(ship.drillHeat * (isSand ? 185.f : 155.f) * sparkMul), 0, 255));
+        uint8_t a2 = uint8_t(std::clamp(int(ship.drillHeat * 185.f * sparkMul), 0, 255));
+        if (isCrystal) {
+            shipLights.push_back({cPos, s * 1.75f, {64, 206, 255, a1}, 1.45f});
+            shipLights.push_back({cPos, s * 0.90f, {208, 248, 255, a2}, 1.35f});
+        } else {
+            shipLights.push_back({cPos, s * (isSand ? 2.15f : 1.65f), {255, 134, 42, a1}, 1.45f});
+            shipLights.push_back({cPos, s * 0.90f, {255, 224, 140, a2}, 1.35f});
         }
     }
 
-    // 3. Expanding shatter shockwave rings (always visible) + optional hull collision rings.
-    for (auto const& sr : ship.shockRings) {
-        xx::XY pos = toScreen(sr.position);
-        float r = float(sr.radius * scale);
-        if (r < 2.f || pos.x < -r || pos.x > window.x + r || pos.y < -r || pos.y > window.y + r) continue;
-        float t = float(sr.life) / float(std::max(1, sr.maxLife));
-        float thick = std::max(1.4f, r * 0.16f * t);
-        float inner = std::clamp(1.f - thick / r, 0.f, 0.99f);
-        RGBA8 base = (sr.kind == 0) ? RGBA8{255, 198, 108, 255} : RGBA8{112, 232, 255, 255};
-        shipRings.push_back({pos, r, inner, xx::Premultiply(base, t * 0.82f)});
+    // 2. Shatter impact flashes (additive warm/cyan glows).
+    if (sparkMul > 0.01f) {
+        for (auto const& fl : ship.impactFlashes) {
+            if (shipLights.size() >= 84) break;
+            xx::XY pos = toScreen(fl.position);
+            if (pos.x < -128.f || pos.x > window.x + 128.f || pos.y < -128.f || pos.y > window.y + 128.f) continue;
+            float t = float(fl.life) / float(std::max(1, fl.maxLife));
+            float rad = float(fl.radius * scale) * (0.65f + 0.55f * (1.f - t));
+            if (rad < 2.f) continue;
+            uint8_t a = uint8_t(std::clamp(int(t * t * 220.f * sparkMul), 0, 255));
+            RGBA8 col = fl.hot ? RGBA8{255, 178, 86, a} : RGBA8{110, 228, 255, a};
+            shipLights.push_back({pos, rad, col, 1.55f});
+            if (fl.hot && t > 0.45f) {
+                float starPx = rad * 0.68f * t;
+                float sm = std::min(1.25f, sparkMul);
+                RGBA8 coreCol{ClampU8(255.f * t * sm), ClampU8(236.f * t * sm), ClampU8(175.f * t * sm), ClampU8(48.f * t * sm)};
+                vfxFront.emplace_back().Fill(kUvStar, pos, starPx / 32.f, float(fl.life) * 0.2f, coreCol);
+            }
+        }
+    }
+
+    // 3. Expanding shatter shockwave rings (always visible except organic Sandstorm) + optional hull collision rings.
+    if (ship.vfxStyle != Ship::VfxStyle::Sandstorm && vp.shakeScale > 0.01f) {
+        float ringAlphaMul = std::clamp(vp.shakeScale, 0.f, 1.4f);
+        for (auto const& sr : ship.shockRings) {
+            xx::XY pos = toScreen(sr.position);
+            float r = float(sr.radius * scale);
+            if (r < 2.f || pos.x < -r || pos.x > window.x + r || pos.y < -r || pos.y > window.y + r) continue;
+            float t = float(sr.life) / float(std::max(1, sr.maxLife));
+            float thick = std::max(1.4f, r * 0.16f * t);
+            float inner = std::clamp(1.f - thick / r, 0.f, 0.99f);
+            RGBA8 base = (sr.kind == 0) ? RGBA8{255, 206, 118, 255} : RGBA8{120, 236, 255, 255};
+            base.a = ClampU8(t * 210.f * ringAlphaMul);
+            shipRings.push_back({pos, r, inner, base});
+        }
     }
 
     if (showOverlay) {
@@ -1418,31 +1565,63 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double ca
     shipLights.push_back({nozzle - dir * (L * 0.14f), W * 0.95f, {90, 200, 255, 140}, 1.5f});
     shipLights.push_back({nozzle - dir * (L * 0.10f), W * 0.62f, {235, 250, 255, 200}, 1.2f});
 
-    // 5. Batched particles (dust -> vfxBack; faceted boulders/shards/sparks/embers -> vfxFront; exhaust -> shipMotes).
-    for (auto const& p : ship.particles) {
+    // 5. Batched particles (dedicated fogParticles -> vfxBack/vfxHaze; solid/spark particles -> vfxFront/shipMotes).
+    auto emitParticles = [&](std::vector<P> const& pool) {
+        for (auto const& p : pool) {
         xx::XY pos = toScreen(p.position);
-        if (pos.x < -80.f || pos.x > window.x + 80.f || pos.y < -80.f || pos.y > window.y + 80.f) continue;
+        float margin = (p.kind == P::SandFog) ? std::max(360.f, float(p.size * scale) * 0.65f) : 120.f;
+        if (pos.x < -margin || pos.x > window.x + margin || pos.y < -margin || pos.y > window.y + margin) continue;
         float t = float(p.life) / float(std::max(1, p.maxLife));
         float fade = std::min(1.f, t * 2.4f);
 
         switch (p.kind) {
         case P::Dust: {
-            float pSize = float(p.size * scale) * (1.15f - 0.25f * t);
-            if (pSize < 1.2f) continue;
-            RGBA8 tint = (p.variant & 2) ? RGBA8{216, 174, 134, 255} : RGBA8{138, 162, 192, 255};
-            float alpha = std::min(1.f, t * 1.8f) * ((p.variant & 2) ? 0.52f : 0.42f);
-            vfxBack.emplace_back().Fill(kUvDust[p.variant & 1], pos, pSize / 32.f, p.rotation, xx::Premultiply(tint, alpha));
+            float pSize = float(p.size * scale) * (1.20f - 0.25f * t);
+            if (pSize < 1.2f || vp.fogAlpha <= 0.004f) continue;
+            RGBA8 tint = (p.variant & 4) ? RGBA8{86, 84, 92, 255}
+                       : (p.variant & 2) ? RGBA8{216, 174, 128, 255}
+                                         : RGBA8{148, 174, 206, 255};
+            float maxA = vp.fogAlpha * ((p.variant & 2) ? 0.76f : (p.variant & 4) ? 0.80f : 0.82f);
+            float alpha = std::min(1.f, t * 1.8f) * std::clamp(maxA, 0.f, 1.f);
+                vfxBack.emplace_back().Fill(kUvDust[p.variant & 1], pos, pSize / 32.f, p.rotation, xx::Premultiply(tint, alpha));
+            break;
+        }
+        case P::SandFog: {
+            float pSize = float(p.size * scale);
+            if (pSize < 2.0f) continue;
+            bool isFront = (p.variant & 8u) != 0u;
+            float baseA = isFront ? vp.fogFrontAlpha : vp.fogAlpha;
+            if (baseA <= 0.004f) continue;
+            float age = 1.f - t;
+            float env = std::min(1.f, age * 6.0f) * std::min(1.f, t * 2.1f);
+            uint8_t pal = (p.variant >> 1) & 3u;
+            RGBA8 tint = (pal == 0) ? RGBA8{176, 150, 120, 255}
+                       : (pal == 1) ? RGBA8{214, 174, 124, 255}
+                       : (pal == 2) ? RGBA8{236, 202, 150, 255}
+                                    : RGBA8{74, 78, 88, 255};
+            float alpha = env * std::clamp(baseA, 0.f, 1.f);
+                auto& target = isFront ? vfxHaze : vfxBack;
+                target.emplace_back().Fill(kUvSandCloud[p.variant & 1u], pos, pSize / 64.f, p.rotation, xx::Premultiply(tint, alpha));
+            break;
+        }
+        case P::Grit: {
+            float pSize = float(p.size * scale) * (0.55f + 0.45f * fade);
+            if (pSize < 2.0f) continue;
+            RGBA8 tint = (p.variant & 2u) ? RGBA8{224, 192, 152, 255}
+                       : (p.variant & 4u) ? RGBA8{172, 232, 255, 255}
+                                          : RGBA8{166, 186, 212, 255};
+            vfxFront.emplace_back().Fill(kUvGrit[p.variant & 1u], pos, pSize / 64.f, p.rotation, xx::Premultiply(tint, fade * 0.92f));
             break;
         }
         case P::Debris: {
             float pSize = float(p.size * scale) * (0.45f + 0.55f * fade);
             if (pSize < 1.2f) continue;
-            // Subtle warm edge illumination right after shattering, cooling into cosmic slate basalt.
-            float hot = std::max(0.f, (t - 0.72f) * 3.5f);
+            bool moltenRock = (p.variant & 4u) != 0u;
+            float hot = moltenRock ? std::max(0.f, (t - 0.35f) * 1.6f) : std::max(0.f, (t - 0.72f) * 3.5f);
             RGBA8 tint{
-                uint8_t(std::clamp(int(232.f + 23.f * hot), 0, 255)),
-                uint8_t(std::clamp(int(235.f - 10.f * hot), 0, 255)),
-                uint8_t(std::clamp(int(248.f - 58.f * hot), 0, 255)),
+                uint8_t(std::clamp(int((moltenRock ? 245.f : 232.f) + 18.f * hot), 0, 255)),
+                uint8_t(std::clamp(int((moltenRock ? 186.f : 235.f) - 24.f * hot), 0, 255)),
+                uint8_t(std::clamp(int((moltenRock ? 140.f : 248.f) - 72.f * hot), 0, 255)),
                 255
             };
             vfxFront.emplace_back().Fill(kUvBoulder[p.variant & 3], pos, pSize / 32.f, p.rotation, xx::Premultiply(tint, fade));
@@ -1487,7 +1666,10 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double ca
         }
         case P::Ember: {
             float pSize = std::max(2.2f, float(p.size * scale) * 2.1f * fade);
-            RGBA8 base = (t > 0.5f) ? RGBA8{255, 224, 118, 255} : RGBA8{255, 114, 34, 255};
+            bool cyanEmber = (p.variant & 2u) != 0u;
+            RGBA8 base = cyanEmber
+                ? ((t > 0.5f) ? RGBA8{216, 250, 255, 255} : RGBA8{86, 214, 255, 255})
+                : ((t > 0.5f) ? RGBA8{255, 224, 118, 255} : RGBA8{255, 114, 34, 255});
             RGBA8 col{
                 uint8_t(float(base.r) * fade),
                 uint8_t(float(base.g) * fade),
@@ -1496,7 +1678,8 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double ca
             };
             vfxFront.emplace_back().Fill(kUvStar, pos, pSize / 32.f, p.rotation, col);
             if (t > 0.55f && shipLights.size() < 96) {
-                shipLights.push_back({pos, pSize * 1.45f, {255, 140, 42, uint8_t(75.f * fade)}, 1.4f});
+                RGBA8 glow = cyanEmber ? RGBA8{92, 220, 255, uint8_t(70.f * fade)} : RGBA8{255, 140, 42, uint8_t(75.f * fade)};
+                shipLights.push_back({pos, pSize * 1.45f, glow, 1.4f});
             }
             break;
         }
@@ -1514,6 +1697,11 @@ void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double ca
             break;
         }
         }
+        }
+    };
+    if (!gpuFrameActive) {
+        emitParticles(ship.fogParticles);
+        emitParticles(ship.particles);
     }
 }
 
@@ -1532,32 +1720,63 @@ void View::Draw() {
         }
     }
 
-    // 3. Damaged rock fractures + swirling dust puffs (1 batched vfxAtlas draw call).
+    // 3. Damaged rock fractures (+ CPU swirling dust/back fog in CpuDirect mode).
     auto white = game.whiteTex.tex.pointer;
-    auto& q = game.Quad();
     if (!vfxBack.empty()) {
+        auto& q = game.Quad();
         std::copy(vfxBack.begin(), vfxBack.end(), q.Alloc(&vfxAtlas, int(vfxBack.size())));
     }
 
-    // 4. Engine & drill/shatter glows, exhaust plume, and miner ship sprite.
-    for (auto const& light : shipLights) {
-        q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity);
+    if (gpuFrameActive) {
+        game.ShaderEnd();
+        gpuParticles.PrepareFrame(gpuFrame);
+        gpuFrame.clearPending = false;
+        gpuFrame.simSteps = 0u;
+        // 3b. Back dust & sandstorm clouds (Combo A 1/4-RT or Combo B tile-binned early-out).
+        gpuParticles.DrawFogLayer(false);
     }
-    if (!shipMotes.empty()) {
-        std::copy(shipMotes.begin(), shipMotes.end(), q.Alloc(white, int(shipMotes.size())));
+
+    // 4. Engine & drill/shatter glows, exhaust plume, and miner ship sprite.
+    {
+        auto& q = game.Quad();
+        for (auto const& light : shipLights) {
+            q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity);
+        }
+        if (!shipMotes.empty()) {
+            std::copy(shipMotes.begin(), shipMotes.end(), q.Alloc(white, int(shipMotes.size())));
+        }
+    }
+    if (gpuFrameActive) {
+        game.ShaderEnd();
+        gpuParticles.DrawSolidLayer(true);
     }
     if (hasShipQuad) {
-        *q.Alloc(&craftTex, 1) = shipQuad;
+        *game.Quad().Alloc(&craftTex, 1) = shipQuad;
     }
 
-    // 5. Foreground shatter boulders, shards, velocity spark streaks, and glowing embers (1 batched vfxAtlas draw call).
-    if (!vfxFront.empty()) {
-        std::copy(vfxFront.begin(), vfxFront.end(), q.Alloc(&vfxAtlas, int(vfxFront.size())));
+    // 5. Foreground shatter boulders, grit sprays, shards, velocity spark streaks, and glowing embers.
+    if (gpuFrameActive) {
+        game.ShaderEnd();
+        gpuParticles.DrawSolidLayer(false);
+        // 6. Foreground billowing sandstorm haze veil.
+        gpuParticles.DrawFogLayer(true);
+    } else {
+        auto& q = game.Quad();
+        if (!vfxFront.empty()) {
+            std::copy(vfxFront.begin(), vfxFront.end(), q.Alloc(&vfxAtlas, int(vfxFront.size())));
+        }
+        // 6. Foreground billowing sandstorm haze veil (1 batched vfxAtlas draw call when active).
+        if (!vfxHaze.empty()) {
+            std::copy(vfxHaze.begin(), vfxHaze.end(), q.Alloc(&vfxAtlas, int(vfxHaze.size())));
+        }
     }
 
-    // 6. Shatter shockwave rings + optional hull collision rings.
-    for (auto const& r : shipRings) {
-        q.DrawRing(r.pos, r.radius, r.inner, r.color);
+    // 7. Shatter shockwave rings + optional hull collision rings.
+    if (!shipRings.empty()) {
+        auto& q = game.Quad();
+        for (auto const& r : shipRings) {
+            q.DrawRing(r.pos, r.radius, r.inner, r.color);
+        }
     }
 }
 

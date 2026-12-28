@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -58,6 +59,8 @@ struct TileKeyHash {
 struct Ship {
     static constexpr double MinSizeScale = 1.0;   // 2 x 4 cells
     static constexpr double MaxSizeScale = 200.0; // 400 x 800 cells (Tier 1 max, cutter r <= 202 < 256)
+    static constexpr double MinSpeedScale = 0.25;
+    static constexpr double MaxSpeedScale = 5.0;
     static constexpr double BaseWidth = 2.0;
     static constexpr double BaseLength = 4.0;
     static constexpr double BaseMinerPixel = BaseLength / 36.0;
@@ -67,10 +70,48 @@ struct Ship {
     static constexpr double BaseAccel = 27.0;
     static constexpr int hitInterval = 5;
     static constexpr int angles = 1440;
-    static constexpr size_t MaxParticles = 1400;
-    static constexpr size_t MaxShockRings = 24;
-    static constexpr size_t MaxImpactFlashes = 20;
+    static constexpr size_t MaxParticles = 6000;
+    static constexpr size_t MaxFogParticles = 3000;
+    static constexpr size_t MaxShockRings = 256;
+    static constexpr size_t MaxImpactFlashes = 256;
     static constexpr size_t MaxDamagedTiles = 512;
+
+    enum class ParticleMode : uint8_t {
+        GpuQuarterRt    = 0, // 组合A: GPU Compute 模拟 + 1/4 离屏雾效 RT
+        CpuDirect       = 1, // 原版 CPU 模拟 + 全分辨率直画 (对比基准)
+        Count
+    };
+
+    static std::string_view ParticleModeKey(ParticleMode mode);
+    static bool ParseParticleMode(std::string_view s, ParticleMode& out);
+
+    enum class VfxStyle : uint8_t {
+        Sandstorm = 0, // 沙暴漫天: 浓厚遮天沙雾 + 超密集碎石砂砾 + 火花
+        Molten    = 1, // 熔岩爆裂: 密集炽热火花 + 余烬 + 熔融碎片 + 火山黑烟
+        Crystal   = 2, // 晶石迸溅: 锐利青蓝晶石碎片 + 电光火花 + 冰蓝冲击波
+        Classic   = 3, // 经典碎石: 均衡碎石块 + 火花 + 适度尘雾
+        Minimal   = 4, // 极简轻量: 少量碎屑与微火花，无烟雾震屏
+        Count
+    };
+
+    struct VfxParams {
+        float density{1.0f};        // 碎石/碎屑密度倍率 (0.10 .. 3.00)
+        float debrisScale{1.0f};    // 碎石/碎片尺寸倍率 (0.30 .. 2.50)
+        float burstSpeed{1.0f};     // 飞溅初速倍率     (0.25 .. 2.50)
+        float lifeScale{1.0f};      // 特效持续时间倍率 (0.25 .. 2.50)
+        float fogDensity{1.0f};     // 浓雾/尘雾数量倍率 (0.00 .. 3.00)
+        float fogScale{1.0f};       // 浓雾/尘雾范围倍率 (0.30 .. 2.50)
+        float fogAlpha{0.84f};      // 浓雾/尘雾透明度   (0.00 .. 1.00)
+        float fogFrontAlpha{0.26f}; // 前景雾遮蔽透明度 (0.00 .. 1.00)
+        float sparkIntensity{1.0f}; // 火花/余烬/晶光倍率 (0.00 .. 3.00)
+        float shakeScale{1.0f};     // 震屏与冲击波倍率 (0.00 .. 2.50)
+
+        void Clamp();
+    };
+
+    static VfxParams DefaultVfxParams(VfxStyle style);
+    static std::string_view VfxStyleKey(VfxStyle style);
+    static bool ParseVfxStyle(std::string_view s, VfxStyle& out);
 
     struct Rig {
         Vec2d forward{};
@@ -98,7 +139,16 @@ struct Ship {
         double size{}; // world cells
         int life{}, maxLife{};
         uint8_t variant{};
-        enum Kind : uint8_t { Debris, Dust, Exhaust, Spark, Ember, Shard } kind{};
+        enum Kind : uint8_t { Debris, Dust, SandFog, Grit, Exhaust, Spark, Ember, Shard } kind{};
+    };
+
+    struct PendingGpuParticle {
+        Vec2d position{};
+        float vx{}, vy{};
+        float rotation{}, rotSpeed{};
+        float size{}, sizeScale{};
+        float life{}, maxLife{};
+        uint8_t kind{}, variant{};
     };
 
     struct DamagedTile {
@@ -126,6 +176,15 @@ struct Ship {
 
     Pose pose{}, previous{};
     double sizeScale{1.0};
+    double speedScale{1.0};
+    VfxStyle vfxStyle{VfxStyle::Sandstorm};
+    std::array<VfxParams, size_t(VfxStyle::Count)> vfxParams{
+        DefaultVfxParams(VfxStyle::Sandstorm),
+        DefaultVfxParams(VfxStyle::Molten),
+        DefaultVfxParams(VfxStyle::Crystal),
+        DefaultVfxParams(VfxStyle::Classic),
+        DefaultVfxParams(VfxStyle::Minimal)
+    };
     double speed{};
     float exhaust{};      // 0..1 forward travel indicator
     float drillHeat{};    // 0..1 active drill-rock friction glow
@@ -137,6 +196,11 @@ struct Ship {
     int lastPhysLod{};
     double lastTickMs{};
     std::vector<Particle> particles;
+    std::vector<Particle> fogParticles;
+    std::vector<PendingGpuParticle> pendingGpuFog;
+    std::vector<PendingGpuParticle> pendingGpuSolid;
+    bool useGpuParticles{true};
+    bool gpuParticlesClearPending{};
     std::vector<ShockRing> shockRings;
     std::vector<ImpactFlash> impactFlashes;
     std::unordered_map<TileKey, DamagedTile, TileKeyHash> damagedTiles;
@@ -147,8 +211,15 @@ struct Ship {
     double MinerPixel() const { return BaseMinerPixel * sizeScale; }
     int PhysLod() const;
 
+    VfxParams& ActiveVfxParams() { return vfxParams[size_t(vfxStyle) % size_t(VfxStyle::Count)]; }
+    VfxParams const& ActiveVfxParams() const { return vfxParams[size_t(vfxStyle) % size_t(VfxStyle::Count)]; }
+    void ResetActiveVfxParams() { ActiveVfxParams() = DefaultVfxParams(vfxStyle); }
+    void SetUseGpuParticles(bool enabled);
+    void ClearParticles();
     void Spawn(Terrain& world);
     void SetSizeScale(Terrain& world, double newScale);
+    void SetSpeedScale(double newSpeedScale);
+    void SetVfxStyle(VfxStyle style);
     void Tick(Terrain& world, Input input);
     Pose Interpolate(double fraction) const;
 
@@ -156,6 +227,7 @@ private:
     int cooldown{};
     uint32_t rng{32997u};
     size_t replaceCursor{};
+    size_t fogReplaceCursor{};
     std::vector<std::pair<int64_t, int64_t>> scratchCells;
     std::vector<std::pair<int64_t, int64_t>> scratchClear;
     std::vector<std::pair<int64_t, int64_t>> scratchHit;
