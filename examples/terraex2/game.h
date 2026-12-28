@@ -1,18 +1,25 @@
 #pragma once
 #include "view.h"
+#include "xx_bmtext.h"
 #include "xx_gamebase.h"
 #include <filesystem>
 #include <optional>
+#include <string>
 
 namespace terraex2 {
 
 struct Game final : xx::GameBase {
-    static constexpr double minScale = 0.004;
+    static constexpr double minScale = 3.5e-7;
     static constexpr double maxScale = 64.0;
 
     std::filesystem::path capturePath;
     double runSeconds{}, started{};
+    double initialScale{};
     bool fitMap{}, failed{};
+    bool showHud{true};
+    xx::BMText hudText;
+    xx::Shader_QuadData hudBg{};
+    std::string hudLastStr;
 
     Terrain world;
     View view;

@@ -19,6 +19,10 @@ static int RunApp(int argc, char** argv) {
             game.capturePath = std::u8string(file.begin(), file.end());
         } else if (arg == "--fit") {
             game.fitMap = true;
+        } else if (arg == "--scale" && i + 1 < argc) {
+            char* end{};
+            game.initialScale = std::strtod(argv[++i], &end);
+            if (*end || !std::isfinite(game.initialScale) || game.initialScale <= 0) return 1;
         } else {
             return 1;
         }

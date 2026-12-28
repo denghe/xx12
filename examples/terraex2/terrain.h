@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace enki { class TaskScheduler; }
+
 namespace terraex2 {
 
 struct ChunkKey {
@@ -18,12 +20,13 @@ struct ChunkKey {
 };
 
 struct Terrain {
-    static constexpr int MapShift = 17;
-    static constexpr int MapSize = 1 << MapShift;         // 131,072 x 131,072 points
+    static constexpr int MapShift = 30;
+    static constexpr int64_t MapSize = int64_t(1) << MapShift; // 1,073,741,824 x 1,073,741,824 points (10.7亿 x 10.7亿)
     static constexpr int ChunkShift = 7;
-    static constexpr int ChunkSize = 1 << ChunkShift;     // 128 x 128 points per chunk
-    static constexpr int BaseChunks = MapSize / ChunkSize; // 1024 chunks per axis at LOD 0
-    static constexpr int MaxLod = MapShift - ChunkShift;  // 10 (LOD 10 = 1 root chunk covers entire 131k map)
+    static constexpr int ChunkSize = 1 << ChunkShift;          // 128 x 128 points per chunk
+    static constexpr int BaseChunks = 1 << (MapShift - ChunkShift); // 8,388,608 chunks/axis at LOD 0 (< 2^24 ChunkKey cap)
+    static constexpr int MaxLod = MapShift - ChunkShift;       // 23 (LOD 23 = 1 root chunk covers entire 1.07B map)
+    static constexpr int FallbackLod = MaxLod - 3;             // 20 (LOD 20..23 pre-warmed at startup: 85 chunks total)
     static constexpr size_t MaxUnmodifiedChunks = 4096;
 
     enum class Kind : uint8_t { Empty, Full, Mixed };
@@ -44,29 +47,40 @@ struct Terrain {
 
     uint64_t frameIndex{};
     uint32_t worldSeed{0x5A17C0DEu};
+    double homeX{double(MapSize) * 0.5 + 260000000.0};
+    double homeY{double(MapSize) * 0.5 - 42000000.0};
+
+    Terrain();
+    ~Terrain();
+    Terrain(Terrain const&) = delete;
+    Terrain& operator=(Terrain const&) = delete;
 
     void Reset(uint32_t seed = 0x5A17C0DEu);
     void BeginFrame() { ++frameIndex; }
 
     static constexpr int ChunksPerAxis(int lod) { return BaseChunks >> lod; }
-    static constexpr int CellSize(int lod) { return 1 << lod; }
-    static constexpr int ChunkWorldSize(int lod) { return ChunkSize << lod; }
-    static xx::XY HomePos() { return {65536.f + 35200.f, 65536.f - 4800.f}; }
+    static constexpr int64_t CellSize(int lod) { return int64_t(1) << lod; }
+    static constexpr int64_t ChunkWorldSize(int lod) { return int64_t(ChunkSize) << lod; }
 
     Chunk const* GetChunk(int lod, int cx, int cy);
     Chunk const* FindChunk(int lod, int cx, int cy) const;
+    Chunk const* TouchChunk(int lod, int cx, int cy);
+
+    // Generates a batch of missing chunks in parallel across worker threads.
+    int GenerateBatch(std::vector<ChunkKey> const& keys);
 
     // Carves a capsule stroke in world point coordinates.
     // Returns number of modified chunks.
     int EraseStroke(double x0, double y0, double x1, double y1, double radius);
 
-    // Periodic LRU trim for unmodified procedural chunks.
+    // Periodic LRU trim for unmodified procedural chunks (preserves LOD >= FallbackLod).
     void TrimCache();
 
     size_t CachedChunkCount() const { return chunks.size(); }
     size_t ModifiedChunkCount() const { return modifiedCount; }
 
 private:
+    std::unique_ptr<enki::TaskScheduler> scheduler;
     std::unordered_map<uint64_t, Chunk> chunks;
     std::vector<CarveCapsule> giantCarves;
     size_t modifiedCount{};
@@ -74,6 +88,7 @@ private:
 
     Chunk& EnsureChunk(int lod, int cx, int cy);
     void GenerateChunk(Chunk& out, int lod, int cx, int cy) const;
+    bool SampleSolidRaw(double wx, double wy) const;
     void PropagateUp(int cx0, int cy0);
     bool CarveChunkBits(Chunk& chunk, int lod, int cx, int cy, CarveCapsule const& cap);
     void UpdateChunkKind(Chunk& chunk);

@@ -3,19 +3,21 @@
 #include "xx_console.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <string_view>
 
 namespace terraex2 {
 using namespace xx::literals;
 
 void Game::Init() {
-    title = "TerraEx2 (131072x131072)  |  左键破坏  右键/中键拖动  滚轮缩放  +/- 笔刷  R 重置  Home 返回  F 全图  Esc 退出";
+    title = "TerraEx2 (1073741824x1073741824 星空)  |  左键破坏  右键/中键拖动  滚轮缩放(Shift加速)  +/- 笔刷  R 重置  Home 返回  F 全图  H 信息  Esc 退出";
     auto monitor = xx::SystemWindow::PrimaryMonitorSize();
     int w = std::min(1600, std::max(960, monitor.width - 128));
     int h = std::min(960, std::max(600, monitor.height - 160));
     designSize = {float(w), float(h)};
     windowSize = capturePath.empty() ? designSize : xx::XY{1920.f, 1080.f};
     minSize = {720, 480};
-    clearColor = 0x0b0f17_rgb;
+    clearColor = 0x040710_rgb;
     outputConfig.vsync = false;
     outputConfig.mode = capturePath.empty() ? xx::DX12OutputMode::Auto : xx::DX12OutputMode::SDR;
     autoLoadSysFont = false;
@@ -28,9 +30,8 @@ void Game::ClampCamera() {
 }
 
 void Game::Home() {
-    auto hp = Terrain::HomePos();
-    camX = double(hp.x);
-    camY = double(hp.y);
+    camX = world.homeX;
+    camY = world.homeY;
     scale = std::clamp(double(windowSize.y) / 260.0, 2.0, 16.0);
     lastDigPos.reset();
     ClampCamera();
@@ -61,8 +62,21 @@ double Game::BrushWorldRadius() const {
 void Game::GfxInit() {
     view.Init(clearColor);
     world.Reset();
+#ifdef _WIN32
+    constexpr std::u32string_view kHudChars = U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+= ";
+    xx::Shared<xx::BMFont> hudFont;
+    hudFont.Emplace()->FillSystemFont(24, kHudChars, L"Consolas");
+    hudText.bmf = std::move(hudFont);
+    hudText.fontSize = 20.f;
+    hudText.pos = {16.f, 46.f};
+    hudText.anchor = 0;
+#endif
     if (fitMap) FitWholeMap();
     else Home();
+    if (initialScale > 0.0) {
+        scale = initialScale;
+        ClampCamera();
+    }
     started = xx::PlatformTime();
     PrepareFrame();
 }
@@ -94,7 +108,9 @@ void Game::OnMouseCancel() {
 void Game::OnMouseWheel(double, double steps) {
     if (!steps || (console && console->visible)) return;
     auto [wx, wy] = ScreenToWorld(mousePos);
-    scale = std::clamp(scale * std::pow(1.25, steps), minScale, maxScale);
+    bool fast = keyboard[GLFW_KEY_LEFT_SHIFT] || keyboard[GLFW_KEY_RIGHT_SHIFT];
+    double factor = fast ? 1.65 : 1.30;
+    scale = std::clamp(scale * std::pow(factor, steps), minScale, maxScale);
     camX = wx - (double(mousePos.x) - double(windowSize.x) * 0.5) / scale;
     camY = wy - (double(mousePos.y) - double(windowSize.y) * 0.5) / scale;
     ClampCamera();
@@ -114,6 +130,7 @@ void Game::Update() {
     }
     if (enabled && keyboard[GLFW_KEY_HOME].Once()) Home();
     if (enabled && keyboard[GLFW_KEY_F].Once()) FitWholeMap();
+    if (enabled && keyboard[GLFW_KEY_H].Once()) showHud = !showHud;
     if (enabled) {
         int adjust = int(keyboard[GLFW_KEY_EQUAL].Once()) - int(keyboard[GLFW_KEY_MINUS].Once());
         if (adjust) brushLevel = std::clamp(brushLevel + adjust, 0, 8);
@@ -158,12 +175,34 @@ void Game::PrepareFrame() {
         brushInner = std::max(0.f, 1.f - 2.f / brushScreenRadius);
     }
     view.Prepare(world, camX, camY, scale, windowSize);
+    if (showHud && hudText.bmf) {
+        char scaleStr[32];
+        if (scale >= 0.01) std::snprintf(scaleStr, sizeof(scaleStr), "%.4f", scale);
+        else std::snprintf(scaleStr, sizeof(scaleStr), "%.2e", scale);
+        char buf[224];
+        long long step = (long long)Terrain::CellSize(view.activeLod);
+        std::snprintf(buf, sizeof(buf),
+            "LOD:%d (1:%lld)  SCALE:%s  CAM:%.0f,%.0f  VIS:%d (M:%d F:%d FB:%d)  CACHE:%zu  MOD:%zu  BRUSH:%d",
+            view.activeLod, step, scaleStr, camX, camY,
+            view.visibleChunks, view.visibleMixed, view.visibleDeepFull, view.visibleFallback,
+            world.CachedChunkCount(), world.ModifiedChunkCount(), brushLevel);
+        if (hudLastStr != buf) {
+            hudLastStr = buf;
+            hudText.SetText(hudLastStr);
+            hudText.SyncDraw();
+            hudBg.Fill({0, 0, 1, 1}, {8.f, 42.f}, hudText.size + xx::XY{16.f, 8.f}, 0.f, {0, 0, 0, 192});
+        }
+    }
 }
 
 void Game::Draw() {
     view.Draw();
     if (showBrush) {
         Quad().DrawRing(brushCenter, brushScreenRadius, brushInner, 0xffce78_rgb, 0, 0, .5f, 0, 1, {}, .12f);
+    }
+    if (showHud && hudText.bmf && !hudLastStr.empty()) {
+        *Quad().Alloc(whiteTex.tex.pointer, 1, xx::QuadMode::Normal, xx::QuadAnchorMode::TopLeft) = hudBg;
+        hudText.DrawCached();
     }
 }
 
