@@ -7,14 +7,14 @@ namespace gallery {
 	using Font = xx::Shared<xx::BMFont>;
 
 	enum class Page { Basic, Views, Windows };
-	enum Theme : int { Orbit, Alpine, Arcade, Bloom, Forge, Tide };
+	enum Theme : int { Orbit, Alpine, Arcade, Bloom, Forge, Tide, Realm, Vector, Loot };
 	void CaptureNext();
 	// ui/icons.png, 8 columns of 64 px cells
 	enum class Icon {
 		Layers, Sliders, Grid, Windows, Back, Console, Code, Reset,
 		Pointer, Text, List, CheckBox, Rows, Picker, Star, Badge,
 		Dot, Check, Pulse, Plus, Chevron, Mountain, Planet, Alien,
-		Blossom, Gear, Sailboat
+		Blossom, Gear, Sailboat, Crown, Ship, Heart, Gem, Coin
 	};
 
 	struct Palette {
@@ -55,6 +55,12 @@ namespace gallery {
 		xx::Frame art, icons;
 		xx::UIDefaults skin;
 		xx::LabelButtonDefaults primary, secondary, quiet;
+		bool IsGameSkin() const { return theme >= Realm && theme <= Loot; }
+		// Scene examples share one default data set, followed by Realm, Vector and Loot.
+		template<typename T>
+		T const& Sample(T const (&data)[4]) const {
+			return data[IsGameSkin() ? 1 + theme - Realm : 0];
+		}
 		virtual void Build() = 0;
 		void Header(Page page);
 		xx::Frame Symbol(Icon icon) const;
@@ -65,6 +71,7 @@ namespace gallery {
 			xx::LabelButtonDefaults const& style, float fontSize = 17);
 		xx::Slider& Slider(Node& parent, XY origin, float width, double value, Color color);
 	private:
+		xx::Frame gameSkins, gameCanvas;
 		void MakeSkin();
 		void Center();
 	};

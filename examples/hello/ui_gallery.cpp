@@ -29,15 +29,25 @@ namespace {
 			0xF7F4EB_rgb, 0xB7B8B9_rgb, 0xFF852F_rgb, 0x21150C_rgb, 0xFFD15B_rgb, 0x432B1F_rgb, 0, 0, 1, 0x070809_rgb },
 		{ "Tide", L"TIDE", L"Candara", Icon::Sailboat,
 			0xDFF5FE_rgb, 0xFFFFFF_rgb, 0xF0F9FF_rgb, 0x799ECB_rgb, 0xC8E2F4_rgb,
-			0x102F60_rgb, 0x3F6284_rgb, 0x085ECB_rgb, 0xFFFFFF_rgb, 0xD34922_rgb, 0xD8F1FF_rgb, 12, 7, 2, 0x102F60_rgb, true }
+			0x102F60_rgb, 0x3F6284_rgb, 0x085ECB_rgb, 0xFFFFFF_rgb, 0xD34922_rgb, 0xD8F1FF_rgb, 12, 7, 2, 0x102F60_rgb, true },
+		{ "Realm", L"REALM", L"Palatino Linotype", Icon::Crown,
+			0x091E1E_rgb, 0x112E2B_rgb, 0x0B2220_rgb, 0x736043_rgb, 0x48604D_rgb,
+			0xFFF0CA_rgb, 0xB7C5AE_rgb, 0xF2C56B_rgb, 0x251D12_rgb, 0x72E5BD_rgb, 0x224B42_rgb, 0, 0, 1, 0x061315_rgb },
+		{ "Vector", L"VECTOR", L"Bahnschrift", Icon::Ship,
+			0x07121B_rgb, 0x0C202E_rgb, 0x0A1A27_rgb, 0x39596E_rgb, 0x2D4D60_rgb,
+			0xE0F2FF_rgb, 0xA2BBCE_rgb, 0xC6FA60_rgb, 0x17291C_rgb, 0x68D8F1_rgb, 0x213C3A_rgb, 0, 0, 1, 0x040A10_rgb },
+		{ "Loot", L"LOOT", nullptr, Icon::Heart,
+			0x231522_rgb, 0x39222A_rgb, 0x291922_rgb, 0x764C46_rgb, 0x704745_rgb,
+			0xFFF1CF_rgb, 0xD9B9A5_rgb, 0xFFCB4B_rgb, 0x301619_rgb, 0x79EDB4_rgb, 0x642D2A_rgb, 0, 0, 2, 0x150C18_rgb }
 	};
+	static_assert(std::size(themes) == Loot + 1);
 
-	xx::Frame Resource(wchar_t const* name) {
+	xx::Frame Resource(wchar_t const* name, xx::TextureFilter filter = xx::TextureFilter::Linear) {
 		auto res = FindResourceW(nullptr, name, MAKEINTRESOURCEW(10));
 		if (!res) throw std::runtime_error("Missing hello UI resource");
 		auto bytes = LockResource(LoadResource(nullptr, res));
 		auto tex = gg.LoadTextureFromData(bytes, SizeofResource(nullptr, res));
-		tex->SetParm(xx::TextureFilter::Linear);
+		tex->SetParm(filter);
 		return tex;
 	}
 
@@ -48,6 +58,37 @@ namespace {
 		font->FillSystemFont(64, std::u32string_view(chars), face);
 		return font->texs.Empty() ? gg.uiDefaults.font : font;
 	}
+
+	Font PixelFont() {
+		auto atlas = Resource(L"PIXELFONT", xx::TextureFilter::Nearest);
+		constexpr std::string_view glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +-./:%";
+		std::array<xx::Frame, 95> frames;
+		std::array<int32_t, 95> codes;
+		for (int i = 0; i < codes.size(); ++i) {
+			int code = i + 32;
+			codes[i] = code;
+			if (code >= 'a' && code <= 'z') code += 'A' - 'a';
+			auto index = glyphs.find(char(code));
+			if (index == std::string_view::npos) index = glyphs.find(' ');
+			frames[i] = { atlas.tex, int(index % 16) * 6, int(index / 16) * 10, 6, 10 };
+		}
+		auto font = xx::MakeShared<xx::BMFont>();
+		font->Init(frames.data(), int32_t(frames.size()), codes.data());
+		return font;
+	}
+
+	// Column order in ui/game-skins.png. Fixed-size borders surround a 4px stretchable center.
+	enum SkinCell { Field, Primary, Secondary, PanelFrame, Thumb };
+	xx::S9Cfg GameSurface(xx::Frame const& atlas, int theme, SkinCell cell) {
+		return { { atlas.tex, cell * 48, (theme - Realm) * 48, 48, 48 },
+			1, cell == Thumb ? xx::UVRect{ 0, 0, 48, 48 } : xx::UVRect{ 22, 22, 4, 4 } };
+	}
+
+	struct FramedPanel : Box {
+		xx::S9 background;
+		void TransUpdate() override { background.SyncNode(worldMinXY, size, worldScale, alpha); }
+		void Draw() override { background.Draw(); }
+	};
 
 	// Forge leaves opposite corners open. Only the middle texels stretch.
 	xx::S9Cfg CutCornerSkin(Color fill, Color outline) {
@@ -114,8 +155,14 @@ xx::Image& Gallery::Glyph(Node& parent, XY center, float size, Icon icon, Color 
 }
 
 Box& Gallery::Panel(XY pos, XY size) {
-	auto offset = theme == Arcade || theme == Tide ? XY{ 5, 5 } : XY{ 0, 4 };
+	auto offset = theme == Arcade || theme == Tide || IsGameSkin() ? XY{ 5, 5 } : XY{ 0, 4 };
 	Rect(*ui, pos + offset, size, p.shadow, p.panelRadius);
+	if (IsGameSkin()) {
+		auto& panel = *ui->Make<FramedPanel>();
+		auto const& frame = skin.window.background;
+		panel.background.Set(frame.frame, frame.center, frame.textureScale, frame.color);
+		return panel.InitDerived<FramedPanel>(ui->z + 2, pos, 0, 1, size);
+	}
 	auto& panel = Rect(*ui, pos, size, p.panel, p.panelRadius, p.stroke, theme == Tide ? p.ink : p.divider);
 	panel.z += 1;
 	if (theme == Forge) {
@@ -142,10 +189,11 @@ xx::Slider& Gallery::Slider(Node& parent, XY origin, float width, double value, 
 	s.SetDefaults(skin.slider);
 	s.RefFill().color = color;
 	s.RefFill().size.y = 6;
-	// Keep the white center and ink outline on the two light, outlined handles.
-	if (theme != Bloom && theme != Tide) s.RefThumb().color = color;
+	// Retain the painted game handles and the white center on the outlined handles.
+	if (theme != Bloom && theme != Tide && !IsGameSkin()) s.RefThumb().color = color;
 	if (theme == Forge) s.RefThumb().size = { 10, 26 };
 	else if (theme == Arcade) s.RefThumb().size = { 14, 24 };
+	else if (IsGameSkin()) s.RefThumb().size = { 24, 24 };
 	else s.RefThumb().size = { 20, 20 };
 	s.insetLeft = s.insetRight = 10;
 	s.callbackWhenBlockMoving = true;
@@ -155,19 +203,23 @@ xx::Slider& Gallery::Slider(Node& parent, XY origin, float width, double value, 
 void Gallery::MakeSkin() {
 	// Keep all overrides local. The engine defaults also serve the menu, console and shader demos.
 	skin = gg.uiDefaults;
-	auto surface = [&](Color fill, Color edge, float stroke) {
+	auto surface = [&](Color fill, Color edge, float stroke, SkinCell cell) {
+		if (IsGameSkin()) return GameSurface(gameSkins, theme, cell);
 		if (theme == Forge) return CutCornerSkin(fill, edge);
 		// Leave a positive center slice even for Bloom's pill-shaped controls.
 		auto cfg = xx::MakeRoundedS9(48, p.radius, stroke, fill, edge);
 		if (p.radius) cfg.frame.tex->SetParm(xx::TextureFilter::Linear);
 		return cfg;
 	};
-	auto field = surface(p.field, p.edge, p.stroke);
-	auto panel = xx::MakeRoundedS9(56, p.panelRadius, p.stroke, p.panel, theme == Tide ? p.ink : p.edge);
+	auto field = surface(p.field, p.edge, p.stroke, Field);
+	auto panel = IsGameSkin() ? GameSurface(gameSkins, theme, PanelFrame)
+		: xx::MakeRoundedS9(56, p.panelRadius, p.stroke, p.panel, theme == Tide ? p.ink : p.edge);
 	auto track = xx::MakeRoundedS9(10, p.radius ? 3.f : 0.f, 0, xx::RGBA8_White, {});
-	auto thumb = theme == Bloom || theme == Tide
-		? xx::MakeRoundedS9(32, theme == Bloom ? 11.f : 8.f, 3, xx::RGBA8_White, p.ink)
-		: xx::MakeRoundedS9(24, std::min(10.f, p.radius), 0, xx::RGBA8_White, {});
+	xx::S9Cfg thumb;
+	if (IsGameSkin()) thumb = GameSurface(gameSkins, theme, Thumb);
+	else if (theme == Bloom || theme == Tide) {
+		thumb = xx::MakeRoundedS9(32, theme == Bloom ? 11.f : 8.f, 3, xx::RGBA8_White, p.ink);
+	} else thumb = xx::MakeRoundedS9(24, std::min(10.f, p.radius), 0, xx::RGBA8_White, {});
 	if (p.radius) thumb.frame.tex->SetParm(xx::TextureFilter::Linear);
 	skin.FillSettings<1.f, 1.14f, .55f>(gg.uiDefaults.font, p.ink, field, { 8, 14, 8, 14 },
 		panel, track, thumb, {}, Symbol(Icon::Check), Symbol(Icon::Chevron), Symbol(Icon::Dot),
@@ -208,11 +260,12 @@ void Gallery::MakeSkin() {
 	bar.height = 56;
 
 	secondary = skin.labelButton;
-	secondary.font = theme == Arcade || theme == Forge ? mono : gg.uiDefaults.font;
-	secondary.background = surface(p.highlight, p.accent, p.stroke);
+	if (theme == Realm) secondary.font = heading;
+	else if (theme == Arcade || theme == Forge || theme == Vector) secondary.font = mono;
+	secondary.background = surface(p.highlight, p.accent, p.stroke, Secondary);
 	secondary.textColor = p.accent;
 	primary = secondary;
-	primary.background = theme == Tide ? surface(p.accent, p.ink, p.stroke) : surface(p.accent, p.accent, 0);
+	primary.background = surface(p.accent, theme == Tide ? p.ink : p.accent, theme == Tide ? p.stroke : 0, Primary);
 	primary.textColor = p.onAccent;
 	quiet = secondary;
 	quiet.background = {};
@@ -246,12 +299,19 @@ void Gallery::Init() {
 	p = themes[theme];
 	if (!icons) icons = Resource(L"ICONS");
 	if (!mono) mono = LatinFont(themes[Arcade].face);
-	heading = theme == Arcade ? mono : LatinFont(p.face);
-	art = Resource(p.art);
+	heading = theme == Loot ? PixelFont() : theme == Arcade ? mono : LatinFont(p.face);
+	art = Resource(p.art, theme == Loot ? xx::TextureFilter::Nearest : xx::TextureFilter::Linear);
+	if (IsGameSkin() && !gameSkins) {
+		gameSkins = Resource(L"GAMESKINS", xx::TextureFilter::Nearest);
+		gameCanvas = Resource(L"GAMECANVAS", xx::TextureFilter::Nearest);
+	}
 	MakeSkin();
 	ui.Emplace()->InitRoot();
 	Center();
-	auto& canvas = Image(*ui, (gg.designSize - gg.size) * .5f, gg.size, gg.whiteTex, p.canvas);
+	xx::Frame canvasFrame = IsGameSkin() ? xx::Frame{ gameCanvas.tex, 0, (theme - Realm) * 400, 640, 400 }
+		: xx::Frame{ gg.whiteTex };
+	auto& canvas = Image(*ui, (gg.designSize - gg.size) * .5f, gg.size, std::move(canvasFrame),
+		IsGameSkin() ? xx::RGBA8_White : p.canvas);
 	canvas.z = -1;
 	Build();
 }
@@ -288,8 +348,8 @@ void CaptureNext() {
 
 void Gallery::Header(Page page) {
 	auto& current = pages[int(page)];
-	Glyph(*ui, { 74, 44 }, 35, Icon::Layers, p.accent);
-	Text(*ui, { 104, 45 }, 26, "UI Gallery", p.ink, { 0, .5f }, heading);
+	Glyph(*ui, { 74, 44 }, 35, IsGameSkin() ? p.icon : Icon::Layers, p.accent);
+	Text(*ui, { 104, 45 }, theme == Loot ? 20.f : 26.f, "UI Gallery", p.ink, { 0, .5f }, heading);
 	Rect(*ui, { 56, 86 }, { 1168, 1 }, p.divider);
 	for (int i = 0; i < std::size(pages); ++i) {
 		auto active = int(page) == i;
@@ -308,16 +368,19 @@ void Gallery::Header(Page page) {
 	Glyph(back, { 12, 24 }, 21, Icon::Back, p.muted);
 	back.onClicked = [] { gg.SwitchScene<SceneMenu>(); };
 
-	Text(*ui, { 56, 144 }, 39, current.title, p.ink, { 0, .5f }, heading);
-	constexpr float themePitch = 120, themeWidth = 112;
+	constexpr float themePitch = 94, themeWidth = 88;
 	constexpr float firstX = 1224 - themeWidth - (std::size(themes) - 1) * themePitch;
-	Text(*ui, { firstX - 16, 144 }, 16, "Theme", p.muted, { 1, .5f });
+	constexpr float titleWidth = firstX - 56 - 20;
+	float titleSize = theme == Loot ? 30.f : 39.f;
+	auto width = heading->TextWidth(xx::StringU8ToU32(current.title), titleSize);
+	if (width > titleWidth) titleSize *= titleWidth / width;
+	Text(*ui, { 56, 144 }, titleSize, current.title, p.ink, { 0, .5f }, heading);
 	for (int i = 0; i < std::size(themes); ++i) {
 		auto cfg = i == theme ? secondary : skin.labelButton;
-		auto& b = Button(*ui, { firstX + i * themePitch, 122 }, { themeWidth, 44 }, themes[i].name, cfg);
-		b.RefText().anchor.x -= 13 / b.RefText().size.x;
+		auto& b = Button(*ui, { firstX + i * themePitch, 122 }, { themeWidth, 44 }, themes[i].name, cfg, 15);
+		b.RefText().anchor.x -= 9 / b.RefText().size.x;
 		b.RefText().FillTrans();
-		Glyph(b, { 21, 22 }, 21, themes[i].icon, cfg.textColor);
+		Glyph(b, { 16, 22 }, 17, themes[i].icon, cfg.textColor);
 		b.onClicked = [i] { gg.uiTheme = i; };
 	}
 
