@@ -289,7 +289,7 @@ void TerrainView::Draw() {
         game.Quad().Draw(&overview, overview.Rect(), origin, 0, overviewStep * T * scale);
         return;
     }
-    game.Quad().DrawEx(&sky, sky.Rect(), origin, 0, skyScale, skyTiling);
+    game.Quad().DrawTilingOffset(&sky, sky.Rect(), origin, 0, skyScale, skyTiling);
     auto& shader = game.TiledEx();
     for (auto& v : visible) {
         auto item = shader.Alloc(&atlas, &maps.at(v.id));

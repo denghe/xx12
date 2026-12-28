@@ -1333,6 +1333,8 @@ namespace xx {
 
 			// init shaders
 			shaderQuad.Init();
+			shaderQuadSimple.Init();
+			shaderQuadGoldenRays.Init();
 			shaderQuadLight.Init();
 			shaderSpine.Init();
 			shaderTexVert.Init();

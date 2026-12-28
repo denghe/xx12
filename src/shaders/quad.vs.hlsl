@@ -26,20 +26,16 @@ struct I {
 struct O {
     float4 position : SV_POSITION;
     float2 uv : TEXCOORD0;
-    nointerpolation float colorMult : TEXCOORD1;
     nointerpolation float4 color : COLOR0;
-    nointerpolation uint addColor : TEXCOORD2;
-    nointerpolation uint2 texInfo : TEXCOORD3;
-    nointerpolation uint2 modeExtra : TEXCOORD4;
-    nointerpolation uint2 packedRect : TEXCOORD5;
+    nointerpolation uint3 meta : TEXCOORD1;       // x: m.x (srv|samp|mode), y: extraIdx, z: addColor
+    nointerpolation uint2 packedRect : TEXCOORD2;
 };
 
 O main(I i) {
     O o;
     uint2 m = metaBuf[i.instanceId];
     uint srv = m.x & 0xFFFFFu;
-    uint samp = (m.x >> 20) & 0xFFu;
-    uint mode = (m.x >> 28) & 0xFu;
+    uint mode = m.x >> 28;
     uint extraIdx = m.y & 0xFFFFFFu;
     uint anchorMode = (m.y >> 24) & 0x3u;
 
@@ -85,11 +81,8 @@ O main(I i) {
 
     o.position = float4(p * uCxy + float2(-1, 1), 0, 1);
     o.uv = uv;
-    o.colorMult = colorMult;
-    o.color = i.color;
-    o.addColor = addColor;
-    o.texInfo = uint2(srv, samp);
-    o.modeExtra = uint2(mode, extraIdx);
+    o.color = float4(i.color.rgb * colorMult, i.color.a);
+    o.meta = uint3(m.x, extraIdx, addColor);
     o.packedRect = uint2(i.rect.x | (i.rect.y << 16), i.rect.z | (i.rect.w << 16));
     return o;
 }

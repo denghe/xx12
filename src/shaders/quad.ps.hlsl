@@ -12,12 +12,9 @@ SamplerState samplers[] : register(s0, space1);
 struct I {
     float4 position : SV_POSITION;
     float2 uv : TEXCOORD0;
-    nointerpolation float colorMult : TEXCOORD1;
     nointerpolation float4 color : COLOR0;
-    nointerpolation uint addColor : TEXCOORD2;
-    nointerpolation uint2 texInfo : TEXCOORD3;
-    nointerpolation uint2 modeExtra : TEXCOORD4;
-    nointerpolation uint2 packedRect : TEXCOORD5;
+    nointerpolation uint3 meta : TEXCOORD1;       // x: m.x (srv|samp|mode), y: extraIdx, z: addColor
+    nointerpolation uint2 packedRect : TEXCOORD2;
 };
 
 float4 UnpackRGBA8(uint p) {
@@ -34,25 +31,27 @@ float sdRoundBox(float2 p, float2 b, float r) {
 }
 
 float4 main(I i) : SV_TARGET {
-    uint mode = i.modeExtra.x;
+    uint mode = i.meta.x >> 28;
     // A wave can contain both sprites (zero sentinel) and procedural quads.
     // Keep the address valid even when a lane's load is evaluated speculatively.
-    uint extraIndex = max(i.modeExtra.y, 1u) - 1u;
-    float3 addRgb = UnpackRGBA8(i.addColor).rgb;
+    uint extraIndex = max(i.meta.y, 1u) - 1u;
+    float3 addRgb = UnpackRGBA8(i.meta.z).rgb;
 
     if (mode < 4u) {
-        Texture2D tex = textures[NonUniformResourceIndex(i.texInfo.x)];
-        SamplerState samp = samplers[NonUniformResourceIndex(i.texInfo.y)];
+        uint srv = i.meta.x & 0xFFFFFu;
+        uint sampIdx = (i.meta.x >> 20) & 0xFFu;
+        Texture2D tex = textures[NonUniformResourceIndex(srv)];
+        SamplerState samp = samplers[NonUniformResourceIndex(sampIdx)];
 
         if (mode == 0u) {
             float4 c = i.color * tex.Sample(samp, i.uv);
-            return float4(c.rgb * i.colorMult + addRgb * c.a, c.a);
+            return float4(c.rgb + addRgb * c.a, c.a);
         }
 
         if (mode == 1u) {
             float4 c = i.color * tex.Sample(samp, i.uv);
             float gray = dot(float3(0.299, 0.587, 0.114), c.rgb);
-            return float4(gray.xxx * i.colorMult + addRgb * c.a, c.a);
+            return float4(gray.xxx + addRgb * c.a, c.a);
         }
 
         if (mode == 2u) {
@@ -74,12 +73,12 @@ float4 main(I i) : SV_TARGET {
             float4 c = i.color * tex.Sample(samp, i.uv);
             float ca = saturate(c.a);
             float outA = saturate(maxA * i.color.a) * outlineColor.a;
-            float3 bodyRgb = c.rgb * i.colorMult + addRgb * ca;
+            float3 bodyRgb = c.rgb + addRgb * ca;
             float invCa = 1.0 - ca;
             return float4(bodyRgb + outlineColor.rgb * (outA * invCa), ca + outA * invCa);
         }
 
-        // mode == 3u (Ex: UV tiling & offset)
+        // mode == 3u (TilingOffset: UV tiling & offset)
         uint w, h;
         tex.GetDimensions(w, h);
         float2 inv = 1.0 / float2(w, h);
@@ -87,7 +86,7 @@ float4 main(I i) : SV_TARGET {
         float2 rectSize = float2(float(i.packedRect.y & 0xFFFFu), float(i.packedRect.y >> 16)) * inv;
         float2 uv = rectMin + frac(i.uv) * rectSize;
         float4 c = i.color * tex.Sample(samp, uv);
-        return float4(c.rgb * i.colorMult + addRgb * c.a, c.a);
+        return float4(c.rgb + addRgb * c.a, c.a);
     }
 
     // Procedural SDF modes (4..7)
@@ -126,7 +125,7 @@ float4 main(I i) : SV_TARGET {
         }
 
         float a = i.color.a * mask;
-        float3 rgb = (i.color.rgb * i.colorMult + addRgb) * a;
+        float3 rgb = (i.color.rgb + addRgb) * a;
         return float4(rgb, a);
     }
 
@@ -151,7 +150,7 @@ float4 main(I i) : SV_TARGET {
 
         float fillMask = ringMask * angMask;
         float a = i.color.a * fillMask;
-        float3 bodyRgb = (i.color.rgb * i.colorMult + addRgb) * a;
+        float3 bodyRgb = (i.color.rgb + addRgb) * a;
 
         if (borderW > 0.0 && borderColor.a > 0.0) {
             float dOuter = abs(dist - (1.0 - borderW * 0.5)) - borderW * 0.5;
@@ -185,13 +184,13 @@ float4 main(I i) : SV_TARGET {
         if (borderW > 0.0 && borderColor.a > 0.0) {
             float innerMask = 1.0 - smoothstep(-aa, aa, d + borderW);
             float fillA = i.color.a * innerMask;
-            float3 fillRgb = (i.color.rgb * i.colorMult + addRgb) * fillA;
+            float3 fillRgb = (i.color.rgb + addRgb) * fillA;
             float borderA = borderColor.a * saturate(outerMask - innerMask);
             float3 borderRgb = borderColor.rgb * borderA;
             return float4(fillRgb + borderRgb, fillA + borderA);
         }
         float a = i.color.a * outerMask;
-        float3 rgb = (i.color.rgb * i.colorMult + addRgb) * a;
+        float3 rgb = (i.color.rgb + addRgb) * a;
         return float4(rgb, a);
     }
 
@@ -206,43 +205,8 @@ float4 main(I i) : SV_TARGET {
         float t = saturate((1.0 - dist) / max(1.0 - coreR, 1e-4));
         float g = pow(t, falloff);
         float a = i.color.a * g;
-        float3 rgb = (i.color.rgb * (i.colorMult * intensity) + addRgb) * a;
+        float3 rgb = (i.color.rgb * intensity + addRgb) * a;
         return float4(rgb, a);
-    }
-
-    if (mode == 8u) {
-        // Radiate golden rays (ported from xx2 Shader_RadiateGoldenRays)
-        // anchor.xy stores (flickerPhase, flickerStrength); addColor stores centerColor; color stores rayColor
-        float rayCount = max(asfloat(ex.param.x), 1.0);
-        float raySharpness = max(asfloat(ex.param.y), 0.1);
-        float radiusFade = max(asfloat(ex.param.z), 1e-4);
-        float centerGlowRadius = max(asfloat(ex.param.w), 1e-4);
-        float flickerPhase = ex.anchor.x;
-        float flickerStrength = ex.anchor.y;
-
-        float2 p = (i.uv - 0.5) * 2.0;
-        float dist = length(p);
-        float angle = atan2(p.y, p.x);
-
-        float radial = 1.0 - smoothstep(0.0, radiusFade, dist);
-        radial *= radial;
-
-        float sliceAngle = 6.28318530718 / rayCount;
-        float shifted = angle + 3.14159265359;
-        float inSlice = shifted - sliceAngle * floor(shifted / sliceAngle);
-        float distFromCenter = abs(inSlice - sliceAngle * 0.5);
-        float ray = 1.0 - smoothstep(0.0, sliceAngle * 0.35, distFromCenter);
-        ray = pow(max(ray, 0.0), raySharpness);
-
-        float rayIndex = floor(shifted / sliceAngle);
-        float flicker = 0.5 + 0.5 * sin(flickerPhase + rayIndex * 1.618);
-        flicker = lerp(1.0, flicker, flickerStrength);
-        ray *= flicker;
-
-        float glow = 1.0 - smoothstep(0.0, centerGlowRadius, dist);
-        float alpha = saturate((ray * 0.75 + glow * 0.5) * radial);
-        float3 col = lerp(i.color.rgb, addRgb, glow) * i.colorMult;
-        return float4(col * alpha, i.color.a * alpha);
     }
 
     return float4(1, 0, 1, 1);

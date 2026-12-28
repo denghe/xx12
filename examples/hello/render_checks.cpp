@@ -373,11 +373,109 @@ struct RenderChecks : GameBase {
         CHECK(DXGetOutputInfo().maxFrameRate == 0.f);
     }
 
+    void CheckQuadShaders() {
+        FrameBuffer fb;
+        fb.Init();
+
+        RGBA8 pixelsA[16]{};
+        RGBA8 pixelsB[16]{};
+        for (int y = 0; y < 4; ++y) {
+            for (int x = 0; x < 4; ++x) {
+                pixelsA[y * 4 + x] = { uint8_t(40 + x * 60), uint8_t(50 + y * 55), uint8_t(100 + ((x + y) & 1) * 120), uint8_t(180 + ((x ^ y) & 1) * 75) };
+                pixelsB[y * 4 + x] = { uint8_t(220 - y * 45), uint8_t(60 + x * 50), uint8_t(40 + (x + y) * 25), 255 };
+            }
+        }
+        auto texA = xx::LoadTexture(pixelsA, 4, 4, TextureFormat::RGBA8);
+        auto texB = xx::LoadTexture(pixelsB, 4, 4, TextureFormat::RGBA8);
+        texA.SetParm(TextureFilter::Nearest, TextureWrap::Clamp);
+        texB.SetParm(TextureFilter::Linear, TextureWrap::Clamp);
+
+        Frame frameA(MakeShared<Texture>(std::move(texA)));
+        frameA.anchor = { 0.25f, 0.75f };
+        Frame frameB(MakeShared<Texture>(std::move(texB)));
+
+        auto drawBatch = [&](auto& q) {
+            // Center anchor, default extra
+            q.Draw(frameA.tex.pointer, { 0, 0, 4, 4 }, { 32, 32 }, 0.5f, { 10, 10 }, 0.f, 1.f, RGBA8_White, {});
+            // TopLeft anchor, rotated, tinted
+            q.Draw(frameB.tex.pointer, { 1, 0, 3, 4 }, { 70, 14 }, 0.f, { 9, 7 }, 0.45f, 1.f, { 210, 180, 240, 220 }, {});
+            // Custom anchor, colorMult > 1 and addColor
+            q.Draw(frameA.tex.pointer, { 0, 1, 4, 3 }, { 130, 60 }, { 0.2f, 0.8f }, { 12, 10 }, -0.7f, 1.4f, { 180, 160, 140, 255 }, { 30, 50, 20, 0 });
+            // colorMult < 1 + alpha blend over previous quad
+            q.Draw(frameB.tex.pointer, { 0, 0, 4, 4 }, { 142, 66 }, 0.5f, { 11, 11 }, 0.25f, 0.65f, { 255, 220, 190, 170 }, { 12, 24, 36, 0 });
+            // DrawFrame (uses custom anchor on frameA)
+            q.DrawFrame(frameA, { 205, 72 }, { 10, 12 }, 0.9f, 1.15f, { 240, 250, 255, 255 }, { 15, 0, 25, 0 });
+        };
+
+        std::vector<RGBA8> imgUber(256 * 128), imgSimple(256 * 128);
+        auto dstUber = fb.Draw({ 256, 128 }, true, RGBA8{ 12, 18, 28, 255 }, [&] { drawBatch(Quad()); });
+        dstUber->texture.Read(imgUber.data(), 256 * 4, 0, 0, 256, 128);
+
+        auto dstSimple = fb.Draw({ 256, 128 }, true, RGBA8{ 12, 18, 28, 255 }, [&] { drawBatch(QuadSimple()); });
+        dstSimple->texture.Read(imgSimple.data(), 256 * 4, 0, 0, 256, 128);
+
+        int maxDiff = 0;
+        for (size_t i = 0; i < imgUber.size(); ++i) {
+            maxDiff = std::max(maxDiff, std::abs(int(imgUber[i].r) - int(imgSimple[i].r)));
+            maxDiff = std::max(maxDiff, std::abs(int(imgUber[i].g) - int(imgSimple[i].g)));
+            maxDiff = std::max(maxDiff, std::abs(int(imgUber[i].b) - int(imgSimple[i].b)));
+            maxDiff = std::max(maxDiff, std::abs(int(imgUber[i].a) - int(imgSimple[i].a)));
+        }
+        CHECK(maxDiff == 0);
+
+        // Quad Uber modes with colorMult premultiplied in VS (Gray, Ring, Glow)
+        auto dstModes = fb.Draw({ 128, 64 }, true, RGBA8{}, [&] {
+            auto& q = Quad();
+            // Gray with colorMult = 0.5 on white pixel -> (128, 128, 128, 255)
+            q.DrawGray(whiteTex.tex.pointer, whiteTex.uvRect, { 16, 16 }, 0.5f, { 16, 16 }, 0.f, 0.5f, RGBA8_White);
+            // Ring solid disc with colorMult = 0.5 on red -> ~(128, 0, 0, 255)
+            q.DrawRing({ 56, 32 }, 16.f, 0.f, RGBA8_Red, 0.f, 0.f, 0.5f, 0.f, 0.5f);
+            // Glow with colorMult = 0.5, intensity = 0.5 on green -> ~(0, 64, 0, 255)
+            q.DrawGlow({ 100, 32 }, 16.f, RGBA8_Green, 1.f, 0.5f, 0.5f, 0.5f);
+        });
+        RGBA8 pGray{}, pRing{}, pGlow{};
+        dstModes->texture.Read(&pGray, 4, 16, 16, 1, 1);
+        dstModes->texture.Read(&pRing, 4, 56, 32, 1, 1);
+        dstModes->texture.Read(&pGlow, 4, 100, 32, 1, 1);
+        CHECK(std::abs(int(pGray.r) - 128) <= 1 && pGray.r == pGray.g && pGray.g == pGray.b && pGray.a == 255);
+        CHECK(std::abs(int(pRing.r) - 128) <= 1 && pRing.g == 0 && pRing.b == 0 && pRing.a == 255);
+        CHECK(pGlow.r == 0 && std::abs(int(pGlow.g) - 64) <= 1 && pGlow.b == 0 && pGlow.a == 255);
+
+        // Quad::DrawTilingOffset
+        RGBA8 checker[4]{ RGBA8_Red, RGBA8_Green, RGBA8_Blue, RGBA8_White };
+        auto tileTex = xx::LoadTexture(checker, 2, 2, TextureFormat::RGBA8);
+        tileTex.SetParm(TextureFilter::Nearest, TextureWrap::Repeat);
+        auto dstTile = fb.Draw({ 64, 64 }, true, RGBA8{}, [&] {
+            Quad().DrawTilingOffset(&tileTex, tileTex.Rect(), {}, 0.f, { 32, 32 }, { 2.f, 2.f }, { 0.5f, 0.f }, 0.f, 1.f, RGBA8_White);
+        });
+        RGBA8 p0{}, p1{}, p2{};
+        dstTile->texture.Read(&p0, 4, 4, 4, 1, 1);    // shifted by +0.5 in U -> green
+        dstTile->texture.Read(&p1, 4, 20, 4, 1, 1);   // next half-tile -> red
+        dstTile->texture.Read(&p2, 4, 4, 20, 1, 1);   // second row, shifted -> white
+        CHECK(p0.r == 0 && p0.g == 255 && p0.b == 0);
+        CHECK(p1.r == 255 && p1.g == 0 && p1.b == 0);
+        CHECK(p2.r == 255 && p2.g == 255 && p2.b == 255);
+
+        // Standalone QuadGoldenRays
+        auto dstRays = fb.Draw({ 128, 128 }, true, RGBA8{}, [&] {
+            auto& rays = QuadGoldenRays();
+            rays.Draw({ 64, 64 }, 1.25f, 0.f, { 255, 255, 250, 255 }, { 255, 224, 112, 255 }); // zero radius no-op
+            rays.Draw({ 64, 64 }, 1.25f, 48.f, { 255, 255, 250, 255 }, { 255, 224, 112, 255 },
+                12.f, 2.f, 1.1f, 0.5f, 0.1f, 2.0f, 1.0f, 1.0f);
+        });
+        RGBA8 rayCenter{}, rayCorner{};
+        dstRays->texture.Read(&rayCenter, 4, 64, 64, 1, 1);
+        dstRays->texture.Read(&rayCorner, 4, 2, 2, 1, 1);
+        CHECK(rayCenter.r > 120 && rayCenter.g > 110 && rayCenter.a > 120);
+        CHECK(rayCorner.r == 0 && rayCorner.g == 0 && rayCorner.b == 0 && rayCorner.a == 0);
+    }
+
     void GfxInit() override {
         CheckOutputShortcuts();
         CheckMips();
         CheckTiledEx();
         CheckTargets();
+        CheckQuadShaders();
         CheckUI();
         CheckControls();
         fprintf(stderr, "Render checks finished with %d failures\n", failures);

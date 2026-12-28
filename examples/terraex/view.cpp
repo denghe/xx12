@@ -505,11 +505,11 @@ void View::DrawTerrain(std::span<int const> ids) {
 void View::Draw() {
     auto& game = *xx::GameBase::instance;
     auto white = game.whiteTex.tex.pointer;
-    game.Quad().DrawEx(&sky, sky.Rect(), {}, 0, skyScale, 1, skyOffset);
+    game.Quad().DrawTilingOffset(&sky, sky.Rect(), {}, 0, skyScale, 1, skyOffset);
     if (lodMode) {
         XY center = gridOrigin + XY{Terrain::width * .5f * gridScale, Terrain::width * .5f * gridScale};
         XY texel{gridScale / 3.f, gridScale / 3.f};
-        game.Quad().DrawEx(&overview, overview.Rect(), center, .5f, texel, 1.f, {}, 0.f, 1.f);
+        game.Quad().DrawTilingOffset(&overview, overview.Rect(), center, .5f, texel, 1.f, {}, 0.f, 1.f);
     } else {
         // Batch stationary chunks by layer. A shaking cell can cross its chunk
         // boundary, so preserve the original painter's order on both sides.

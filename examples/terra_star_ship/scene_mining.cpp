@@ -41,7 +41,7 @@ void LoadingBar::Update(WorldSession const& session) {
 }
 
 void LoadingBar::Draw(xx::Shader_Quad& q, xx::Texture& stars) const {
-    q.DrawEx(&stars, stars.Rect(), {}, 0, skyScale, skyScale, {}, 0, .65f);
+    q.DrawTilingOffset(&stars, stars.Rect(), {}, 0, skyScale, skyScale, {}, 0, .65f);
     q.DrawRoundRect(center, track, 12 * unit, 0x132940_rgb, unit, 0x416382_rgb);
     if (fill.x > 0) {
         q.DrawRoundRect(left, fill, 8 * unit, accent, 0, {}, {0,.5f});

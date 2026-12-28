@@ -218,7 +218,7 @@ void View::Draw() {
         ++game.drawCall;
         game.drawVerts += 3;
     } else {
-        game.Quad().DrawEx(&stars, stars.Rect(), {}, 0, skyScale, skyScale, sky.offset);
+        game.Quad().DrawTilingOffset(&stars, stars.Rect(), {}, 0, skyScale, skyScale, sky.offset);
     }
     if (showOverview) {
         auto& q = game.Quad();

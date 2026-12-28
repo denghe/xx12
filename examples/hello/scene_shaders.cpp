@@ -254,15 +254,15 @@ void SceneShaderQuadLight::Draw() {
 }
 
 // -----------------------------------------------------------------------------
-// 5. Quad Tiling Mode
+// 5. Quad TilingOffset Mode
 // -----------------------------------------------------------------------------
-void SceneShaderQuadEx::Init() {
-	SetupShaderHud(ui, "Quad Tiling Mode", "UV tiling & scrolling offset per quad instance");
+void SceneShaderQuadTilingOffset::Init() {
+	SetupShaderHud(ui, "Quad TilingOffset Mode", "UV tiling & scrolling offset per quad instance");
 	tex = MakeCheckerTexture(128);
 	tex->SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
 }
-void SceneShaderQuadEx::Update() { t += gg.delta; }
-void SceneShaderQuadEx::Draw() {
+void SceneShaderQuadTilingOffset::Update() { t += gg.delta; }
+void SceneShaderQuadTilingOffset::Draw() {
 	auto& q = gg.Quad();
 	float s = gg.scale;
 	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
@@ -278,7 +278,7 @@ void SceneShaderQuadEx::Draw() {
 	float cy = gg.size.y * 0.54f;
 	for (int i = 0; i < 4; ++i) {
 		xx::XY offset{ t * demos[i].speed.x, t * demos[i].speed.y };
-		q.DrawEx(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, demos[i].scale * s, demos[i].tiling, offset, 0.f, 1.f, demos[i].color);
+		q.DrawTilingOffset(tex.pointer, uv, xx::XY{ startX + i * spacing, cy } * s, 0.5f, demos[i].scale * s, demos[i].tiling, offset, 0.f, 1.f, demos[i].color);
 	}
 	SceneBase::Draw();
 }
@@ -538,24 +538,26 @@ void SceneShaderSpine::Draw() {
 }
 
 // -----------------------------------------------------------------------------
-// 12. Shader_Quad SDF Uber (Ring / Sector / RoundRect / Glow)
+// 12. Shader_Quad SDF Uber (Ring / Sector / RoundRect / Glow) + QuadGoldenRays
 // -----------------------------------------------------------------------------
 void SceneShaderQuadSDF::Init() {
-	SetupShaderHud(ui, "Shader_Quad SDF Uber", "Single-batch procedural Ring, Sector, RoundRect, Glow, and GoldenRays");
+	SetupShaderHud(ui, "Shader_Quad SDF Uber", "Standalone QuadGoldenRays behind single-batch procedural Ring, Sector, RoundRect, and Glow");
 }
 void SceneShaderQuadSDF::Update() { t += gg.delta; }
 void SceneShaderQuadSDF::Draw() {
-	auto& q = gg.Quad();
 	float s = gg.scale;
 	// Ambient rotating golden rays behind the glow/center showcase (params from xx2 scene_shader_radiate_golden_rays)
+	auto& rays = gg.QuadGoldenRays();
 	xx::XY raysPos = xx::XY{ gg.size.x * 0.5f, gg.size.y * 0.52f } * s;
 	float raysRadius = gg.size.y * 0.5f * s;
-	q.DrawGoldenRays(raysPos, -t, raysRadius,
+	rays.Draw(raysPos, -t, raysRadius,
 		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
 		12.f, 2.f, 1.1f, 0.5f, 0.1f, 2.0f, 1.0f, 1.0f);
-	q.DrawGoldenRays(raysPos, t, raysRadius,
+	rays.Draw(raysPos, t, raysRadius,
 		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
 		24.f, 2.f, 1.1f, 0.1f, 0.1f, 2.0f, 1.0f, 1.0f);
+
+	auto& q = gg.Quad();
 
 	float yTop = gg.size.y * 0.38f;
 	float yBot = gg.size.y * 0.72f;
@@ -583,5 +585,61 @@ void SceneShaderQuadSDF::Draw() {
 	q.DrawGlow(xx::XY{ cx[3], yBot } * s, 125.f * s, { 255, 190, 90, 255 }, 2.2f, 0.08f, glowPulse);
 	q.DrawGlow(xx::XY{ cx[3], yBot } * s, 65.f * s, { 120, 220, 255, 220 }, 3.0f, 0.12f, 1.4f);
 
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 13. Shader_QuadSimple (Non-Uber Normal-only)
+// -----------------------------------------------------------------------------
+void SceneShaderQuadSimple::Init() {
+	SetupShaderHud(ui, "Shader_QuadSimple", "Dedicated non-Uber Normal-only sprite batching: scale, rotation, anchor, tint, HDR colorMult, addColor");
+	tex = MakeBadgeTexture();
+}
+void SceneShaderQuadSimple::Update() { t += gg.delta; }
+void SceneShaderQuadSimple::Draw() {
+	auto& q = gg.QuadSimple();
+	float s = gg.scale;
+	xx::UVRect uv{ 0, 0, uint16_t(tex->size.x), uint16_t(tex->size.y) };
+	constexpr int cols = 7, rows = 4;
+	float spacingX = 140.f, spacingY = 120.f;
+	float startX = (gg.size.x - (cols - 1) * spacingX) * 0.5f;
+	float startY = (gg.size.y - (rows - 1) * spacingY) * 0.5f + 24.f;
+	for (int r = 0; r < rows; ++r) {
+		for (int c = 0; c < cols; ++c) {
+			float phase = t * 1.6f + (r * 0.5f + c * 0.35f);
+			float sc = (0.65f + 0.25f * std::sin(phase)) * s;
+			float rot = t * (0.4f + 0.1f * r) * ((c & 1) ? 1.f : -1.f);
+			float cm = (r == 0) ? (1.f + 0.8f * (0.5f + 0.5f * std::sin(phase * 1.5f))) : 1.f;
+			xx::RGBA8 col{
+				uint8_t(120 + (c * 20) % 136),
+				uint8_t(130 + (r * 35) % 126),
+				uint8_t(180 + ((c + r) * 18) % 76),
+				uint8_t(r == rows - 1 ? 140 : 255)
+			};
+			xx::RGBA8 add = (r == 1) ? xx::RGBA8{ uint8_t(60 * (0.5f + 0.5f * std::sin(phase))), 30, 0, 0 } : xx::RGBA8{};
+			q.Draw(tex.pointer, uv, xx::XY{ startX + c * spacingX, startY + r * spacingY } * s, 0.5f, sc, rot, cm, col, add);
+		}
+	}
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 14. Shader_QuadGoldenRays (Standalone)
+// -----------------------------------------------------------------------------
+void SceneShaderQuadGoldenRays::Init() {
+	SetupShaderHud(ui, "Shader_QuadGoldenRays", "Standalone procedural radiating golden rays + center glow + per-ray flicker");
+}
+void SceneShaderQuadGoldenRays::Update() { t += gg.delta; }
+void SceneShaderQuadGoldenRays::Draw() {
+	auto& rays = gg.QuadGoldenRays();
+	float s = gg.scale;
+	xx::XY center = xx::XY{ gg.size.x * 0.5f, gg.size.y * 0.54f } * s;
+	float r = gg.size.y * 0.42f * s;
+	rays.Draw(center, -t, r,
+		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
+		12.f, 2.f, 1.1f, 0.5f, 0.1f, 2.0f, 1.0f, 1.0f);
+	rays.Draw(center, t, r,
+		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
+		24.f, 2.f, 1.1f, 0.1f, 0.1f, 2.0f, 1.0f, 1.0f);
 	SceneBase::Draw();
 }

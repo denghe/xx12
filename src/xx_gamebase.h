@@ -11,6 +11,8 @@
 #include "xx_input.h"
 #include "xx_sound.h"
 #include "xx_shader_quad.h"
+#include "xx_shader_quad_simple.h"
+#include "xx_shader_quad_golden_rays.h"
 #include "xx_shader_quad_light.h"
 #include "xx_shader_spine.h"
 #include "xx_shader_texvert.h"
@@ -337,8 +339,14 @@ namespace xx {
         }
         void ShaderEnd();
 
-        Shader_Quad shaderQuad;     // default shader
+        Shader_Quad shaderQuad;     // default uber shader
         Shader_Quad& Quad() { return ShaderBegin(shaderQuad); }
+
+        Shader_QuadSimple shaderQuadSimple;
+        Shader_QuadSimple& QuadSimple() { return ShaderBegin(shaderQuadSimple); }
+
+        Shader_QuadGoldenRays shaderQuadGoldenRays;
+        Shader_QuadGoldenRays& QuadGoldenRays() { return ShaderBegin(shaderQuadGoldenRays); }
 
         Shader_QuadLight shaderQuadLight;
         Shader_QuadLight& QuadLight() { return ShaderBegin(shaderQuadLight); }

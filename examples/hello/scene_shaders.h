@@ -34,8 +34,23 @@ struct SceneShaderQuadLight : xx::SceneBase {
 	void Draw() override;
 };
 
-struct SceneShaderQuadEx : xx::SceneBase {
+struct SceneShaderQuadSimple : xx::SceneBase {
 	xx::Shared<xx::Texture> tex;
+	float t{};
+	void Init();
+	void Update() override;
+	void Draw() override;
+};
+
+struct SceneShaderQuadTilingOffset : xx::SceneBase {
+	xx::Shared<xx::Texture> tex;
+	float t{};
+	void Init();
+	void Update() override;
+	void Draw() override;
+};
+
+struct SceneShaderQuadGoldenRays : xx::SceneBase {
 	float t{};
 	void Init();
 	void Update() override;

@@ -31,23 +31,25 @@ void SceneMenu::Init() {
 	addButton(-360, -3, "UI Window", [] { gg.SwitchScene<SceneUIWindow>(); });
 	addButton(-360, 63, "BMText Stress (x100)", [] { gg.SwitchScene<SceneBMTextBench>(); });
 
-	// Column 2: Shaders (1-6)
-	addHeader(0, "Shader Tests (1-6)");
+	// Column 2: Shaders (1-7)
+	addHeader(0, "Shader Tests (1-7)");
 	addButton(0, -135, "Shader: Quad", [] { gg.SwitchScene<SceneShaderQuad>(); });
-	addButton(0, -69, "Shader: QuadGray", [] { gg.SwitchScene<SceneShaderQuadGray>(); });
-	addButton(0, -3, "Shader: QuadOutline", [] { gg.SwitchScene<SceneShaderQuadOutline>(); });
-	addButton(0, 63, "Shader: QuadLight", [] { gg.SwitchScene<SceneShaderQuadLight>(); });
-	addButton(0, 129, "Shader: QuadEx", [] { gg.SwitchScene<SceneShaderQuadEx>(); });
-	addButton(0, 195, "Shader: Line", [] { gg.SwitchScene<SceneShaderLine>(); });
+	addButton(0, -69, "Shader: QuadSimple", [] { gg.SwitchScene<SceneShaderQuadSimple>(); });
+	addButton(0, -3, "Shader: QuadGray", [] { gg.SwitchScene<SceneShaderQuadGray>(); });
+	addButton(0, 63, "Shader: QuadOutline", [] { gg.SwitchScene<SceneShaderQuadOutline>(); });
+	addButton(0, 129, "Shader: QuadLight", [] { gg.SwitchScene<SceneShaderQuadLight>(); });
+	addButton(0, 195, "Shader: QuadTilingOffset", [] { gg.SwitchScene<SceneShaderQuadTilingOffset>(); });
+	addButton(0, 261, "Shader: Line", [] { gg.SwitchScene<SceneShaderLine>(); });
 
-	// Column 3: Shaders (7-12)
-	addHeader(360, "Shader Tests (7-12)");
+	// Column 3: Shaders (8-14)
+	addHeader(360, "Shader Tests (8-14)");
 	addButton(360, -135, "Shader: HPBar", [] { gg.SwitchScene<SceneShaderHPBar>(); });
 	addButton(360, -69, "Shader: Numbers", [] { gg.SwitchScene<SceneShaderNumbers>(); });
 	addButton(360, -3, "Shader: Tiled", [] { gg.SwitchScene<SceneShaderTiled>(); });
 	addButton(360, 63, "Shader: TexVert", [] { gg.SwitchScene<SceneShaderTexVert>(); });
 	addButton(360, 129, "Shader: Spine", [] { gg.SwitchScene<SceneShaderSpine>(); });
 	addButton(360, 195, "Shader: QuadSDF (Uber)", [] { gg.SwitchScene<SceneShaderQuadSDF>(); });
+	addButton(360, 261, "Shader: QuadGoldenRays", [] { gg.SwitchScene<SceneShaderQuadGoldenRays>(); });
 
 	auto& hint = *ui->Make<xx::Label>();
 	hint.screenAnchor = xx::ScreenAnchor::BottomCenter;
