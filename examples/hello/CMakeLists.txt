@@ -1,7 +1,8 @@
 set(hello_ui_assets ui/orbit.png ui/alpine.png ui/arcade.png
     ui/bloom.png ui/forge.png ui/tide.png
     ui/realm.png ui/vector.png ui/loot.png
-    ui/icons.png ui/game-skins.png ui/game-canvas.png ui/pixel.png)
+    ui/icons.png ui/game-skins.png ui/game-canvas.png ui/pixel.png
+    ui/inventory.png ui/adventurer.png)
 list(TRANSFORM hello_ui_assets PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 set_source_files_properties(ui.rc PROPERTIES OBJECT_DEPENDS "${hello_ui_assets}")
 add_executable(hello WIN32
@@ -16,6 +17,7 @@ add_executable(hello WIN32
     scene_ui_basic.cpp
     scene_ui_views.cpp
     scene_ui_window.cpp
+    inventory.h
     scene_shaders.cpp
 )
 target_include_directories(hello PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

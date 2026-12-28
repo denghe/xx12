@@ -2,7 +2,7 @@
 
 从主菜单左列前三个入口进入。顶部的 Controls、Views、Windows 可直接切页。点击页面标题右侧的图标按钮切换九套主题，Reset 恢复当前页的初始数据。页脚显示对应源文件。
 
-三张图都按基础控件、数据视图、浮动窗口从上到下排列。同一行可以对比各套主题的控件样式，同一列可以看一套主题在三个场景里的用法。
+三张图都按基础控件、数据视图、背包与装备浮窗从上到下排列。同一行可以对比各套主题的控件样式，同一列可以看一套主题在三个场景里的用法。
 
 **Orbit · 星空、Alpine · 山野、Arcade · 像素街机**
 
@@ -16,11 +16,21 @@
 
 ![三行分别是基础控件、数据视图和窗口，三列分别是 Realm、Vector 和 Loot](ui-gallery-games.jpg)
 
-| 游戏皮肤 | Controls 角色卡 | Views 列表和事件 | Windows 消息示例 |
+| 游戏皮肤 | Controls 角色卡 | Views 列表和事件 | Windows 角色背景 |
 | --- | --- | --- | --- |
-| Realm | 骑士、声望、生命和法力 | 任务、经验和金币奖励 | 公会信标 → 公会日志，按 Cast 施法 |
-| Vector | 截击机、信用点、护盾和推力 | 星区、距离和舰船数 | 飞行通信 → 小队遥测，按 Transmit 发报 |
-| Loot | 盗贼、金币、生命和经验 | 道具、数量和售价 | 地牢电台 → 队伍日志，按 Call 呼叫 |
+| Realm | 骑士、声望、生命和法力 | 任务、经验和金币奖励 | 林间城堡 |
+| Vector | 截击机、信用点、护盾和推力 | 星区、距离和舰船数 | 太空舰队 |
+| Loot | 盗贼、金币、生命和经验 | 道具、数量和售价 | 火炬地牢 |
+
+## Windows · RPG 背包与装备
+
+从主菜单的 **UI Windows (Inventory)** 或顶部 **Windows** 进入。九套主题共用一个角色和同一份物品表，适合对比配色、边框和稀有度标识。
+
+- **Equipment** 显示头盔、护甲、靴子、武器、盾牌和戒指。更换装备会更新角色图层、攻击、防御和暴击率。拖到角色窗口可穿戴，拖回背包可卸下。右键也能直接穿脱。
+- **Backpack** 有 20 格，初始占用 18 格。用 All、Gear、Supplies 筛选，Sort 按稀有度从高到低整理。把物品拖到另一件物品上可交换位置。换装时旧装备回到新装备的原格，满包时也可以替换。
+- **Item details** 显示单件加成和替换后的差值。初始选中 Emberfang，点击 Equip 后，攻击从 30 变为 46，暴击率从 15% 变为 13%。选中已穿戴装备时，差值表示卸下后的变化。
+- **补给和金币**。右键或点击 Use 使用一份补给。生命或法力已满时，对应恢复物品不会消耗。Might tonic 和 Ironcap 分别增加本次展示的攻击和防御。Sell 每次出售一件或一份，已穿戴的物品需要先卸下。
+- **窗口管理**。拖动标题栏可移动窗口，点击任务栏图标可恢复最小化窗口。点击物品会重新打开已关闭的详情窗口。Arrange 或任务栏最左侧按钮会恢复三个窗口的布局并保留物品。切换主题保留背包、装备、属性、筛选和选中项。Reset 或离开后重新进入此页会恢复初始数据。
 
 ## 按效果找源码
 
@@ -31,10 +41,12 @@
 | 双向拖动列表、滚轮逐行移动 | [scene_ui_views.cpp](scene_ui_views.cpp) 的 `Build` 和 `OnMouseWheel` | `ScrollView::MakeContent`、`UpdateContentPosition` |
 | 批量追加、限制条数、清空日志 | [scene_ui_views.cpp](scene_ui_views.cpp) 的 `Append` 和 `push` | `LogView::Text`、`ScrollToEnd`、`ClearLogs` |
 | 取色、透明度、点击色板、编辑十六进制颜色 | [scene_ui_views.cpp](scene_ui_views.cpp) 的 `picker` | `ColorPicker::SetColorEx`、`callbackWhenDragging`、`Button` |
-| 可拖动窗口、任务栏、动态创建、最小化与还原 | [scene_ui_window.cpp](scene_ui_window.cpp) 的 `Open` 和 `Spawn` | `Window::SetTaskBar`、`BringToFront`、`onResized` |
-| 跨窗口传递消息 | [scene_ui_window.cpp](scene_ui_window.cpp) 的 `send` | `TextInput::onSubmit`、`Weak<LogView>::Lock` |
+| 可拖动窗口、任务栏、最小化与还原 | [scene_ui_window.cpp](scene_ui_window.cpp) 的 `Open` 和 `Arrange` | `Window::SetTaskBar`、`BringToFront`、`onResized` |
+| 物品表、换装、满包检查、消耗、出售 | [inventory.h](inventory.h) 的 `Inventory` | `Apply`、`Blocked`、`Total`、`Sell` |
+| 跨窗口拖放、格子交换和筛选 | [scene_ui_window.cpp](scene_ui_window.cpp) 的 `ItemSlot`、`Drop` 和 `ShowBag` | `Button::OnMouseMove`、`PosInArea`、`Inventory::Swap` |
+| 分层角色、稀有度、穿脱属性差值 | [scene_ui_window.cpp](scene_ui_window.cpp) 的 `ShowEquipment` 和 `ShowDetails` | `Frame`、`Image`、`Tint` |
 
-窗口页可在左侧输入消息，按 Enter 或发送按钮，右侧日志会显示消息和强度。前六套主题使用 Transmitter 和 Signal log，发送按钮为 Ping。New window 和任务栏最左边的按钮会新建快照窗口。关闭日志后，Reset 能重新打开它。
+[inventory.png](ui/inventory.png) 上半部按每行 8 格、每格 32 × 32 排列。0 至 17 是装备，18 至 23 是补给，24 和 25 是金币、背包，26 至 31 是空装备栏剪影。下方的白色光芒由稀有度着色。[adventurer.png](ui/adventurer.png) 每行 7 格，每格 96 × 112。前 9 帧按主题顺序存放背景，第 10 帧是基础角色，之后每个装备图层的帧号为 `10 + 物品 ID`，从 0 开始计数。
 
 ## 按风格找配置
 
@@ -56,10 +68,10 @@
 
 - **Bloom 的胶囊按钮**用 `MakeRoundedS9(48, 21, 1, ...)` 生成。九宫格每边保留 `ceil(圆角 + 描边 + 1)` 像素，中间还需留出可拉伸区域。此处两边各占 23 像素，中心宽度为 2 像素。
 - **Forge 的切角按钮和输入框**共用 `CutCornerSkin(fill, outline)`。它在 24 × 24 纹理的左上、右下切角，只拉伸中间的行和列。角色卡的 20 段进度条见 [scene_ui_basic.cpp](scene_ui_basic.cpp) 的 `meter`，分隔线固定在轨道上，拖动时只改变填充宽度。
-- **Tide 的描边面板**见 `Gallery::Panel`。面板下方垫一层向右、向下各偏移 5 像素的深蓝阴影，预览图内缩 2 像素以保留描边。窗口横幅的插画取景见 [scene_ui_window.cpp](scene_ui_window.cpp) 的 `cut.uvRect`。
+- **Tide 的描边面板**见 `Gallery::Panel`。面板下方垫一层向右、向下各偏移 5 像素的深蓝阴影，预览图内缩 2 像素以保留描边。
 - **游戏皮肤的九宫格**见 `GameSurface` 和 `FramedPanel`。[game-skins.png](ui/game-skins.png) 的三行依次对应 Realm、Vector、Loot，五列依次是输入框及普通按钮、主按钮、次按钮、面板、滑块。每格 48 × 48，前四列的中心矩形为 `{22, 22, 4, 4}`，最后一列整格缩放。面板、下拉弹层和窗口共用第四列。[game-canvas.png](ui/game-canvas.png) 按相同行序存放三张 640 × 400 背景。
 - **Loot 的点阵字**见 `PixelFont`。[pixel.png](ui/pixel.png) 每行 16 格，每格 6 × 10。字形由 `BMFont::Init` 映射至英文字母、数字和少量标点，小写字母复用大写字形。标题使用最近邻采样，动态输入内容另用中英文字库。
-- **游戏数据的替换**见 `Gallery::Sample`。各场景的样例表按通用、Realm、Vector、Loot 排列。切换皮肤后职业按选项序号对应，数据页按原有日志编号展示对应的事件文案，窗口页保留已发送的消息。两条角色属性初值为 72% 和 38%，方便同时对比主色和辅色。
+- **游戏数据的替换**见 `Gallery::Sample`。基础控件和数据视图的样例表按通用、Realm、Vector、Loot 排列。切换皮肤后职业按选项序号对应，数据页按原有日志编号展示对应的事件文案。基础控件页两条角色属性初值为 72% 和 38%，方便同时对比主色和辅色。
 
 ### 共用配置
 
@@ -78,4 +90,4 @@ cmake --build build --config Release --target hello --parallel 6
 python examples/zookeeper_ds/tools/run_hidden.py 30 build/hello-ui.log build/examples/hello/Release/hello.exe --ui-capture build/hello-ui
 ```
 
-文件名为 `{basic,views,window}-{Orbit,Alpine,Arcade,Bloom,Forge,Tide,Realm,Vector,Loot}.png`，重新导出会覆盖同名文件。给 AI 参考时，可一起提供截图、对应场景的 `.cpp` 和 `ui_gallery.h/.cpp`。要复用像素地牢的角色卡，可选 `basic-Loot.png`、`scene_ui_basic.cpp` 和主题配置，再附上 `ui/game-skins.png`、`ui/loot.png`、`ui/icons.png` 和 `ui/pixel.png`，指明需要的区域和交互。
+文件名为 `{basic,views,window}-{Orbit,Alpine,Arcade,Bloom,Forge,Tide,Realm,Vector,Loot}.png`，重新导出会覆盖同名文件。给 AI 参考时，可一起提供截图、对应场景的 `.cpp` 和 `ui_gallery.h/.cpp`。要复用像素地牢的背包，选 `window-Loot.png`、`scene_ui_window.h/.cpp` 和 `inventory.h`，再附上 `ui/inventory.png`、`ui/adventurer.png` 及所需的主题图集。

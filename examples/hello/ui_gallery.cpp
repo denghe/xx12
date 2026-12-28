@@ -41,16 +41,18 @@ namespace {
 			0xFFF1CF_rgb, 0xD9B9A5_rgb, 0xFFCB4B_rgb, 0x301619_rgb, 0x79EDB4_rgb, 0x642D2A_rgb, 0, 0, 2, 0x150C18_rgb }
 	};
 	static_assert(std::size(themes) == Loot + 1);
+}
 
-	xx::Frame Resource(wchar_t const* name, xx::TextureFilter filter = xx::TextureFilter::Linear) {
-		auto res = FindResourceW(nullptr, name, MAKEINTRESOURCEW(10));
-		if (!res) throw std::runtime_error("Missing hello UI resource");
-		auto bytes = LockResource(LoadResource(nullptr, res));
-		auto tex = gg.LoadTextureFromData(bytes, SizeofResource(nullptr, res));
-		tex->SetParm(filter);
-		return tex;
-	}
+xx::Frame Resource(wchar_t const* name, xx::TextureFilter filter) {
+	auto res = FindResourceW(nullptr, name, MAKEINTRESOURCEW(10));
+	if (!res) throw std::runtime_error("Missing hello UI resource");
+	auto bytes = LockResource(LoadResource(nullptr, res));
+	auto tex = gg.LoadTextureFromData(bytes, SizeofResource(nullptr, res));
+	tex->SetParm(filter);
+	return tex;
+}
 
+namespace {
 	Font LatinFont(wchar_t const* face) {
 		std::u32string chars;
 		for (char32_t c = 32; c <= 126; ++c) chars += c;
@@ -115,7 +117,7 @@ namespace {
 	constexpr PageInfo pages[]{
 		{ "Controls", "Basic controls", "basic", Icon::Sliders, [] { gg.SwitchScene<SceneUIBasic>(); } },
 		{ "Views", "Data views", "views", Icon::Grid, [] { gg.SwitchScene<SceneUIViews>(); } },
-		{ "Windows", "Floating windows", "window", Icon::Windows, [] { gg.SwitchScene<SceneUIWindow>(); } }
+		{ "Windows", "Inventory", "window", Icon::Windows, [] { gg.SwitchScene<SceneUIWindow>(); } }
 	};
 }
 

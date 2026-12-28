@@ -28,7 +28,7 @@ void SceneMenu::Init() {
 	addHeader(-360, "UI Gallery & Stress Tests");
 	addButton(-360, -135, "UI Basic Controls", [] { gg.SwitchScene<SceneUIBasic>(); });
 	addButton(-360, -69, "UI Views (Scroll/Log/Color)", [] { gg.SwitchScene<SceneUIViews>(); });
-	addButton(-360, -3, "UI Windows & Taskbar", [] { gg.SwitchScene<SceneUIWindow>(); });
+	addButton(-360, -3, "UI Windows (Inventory)", [] { gg.SwitchScene<SceneUIWindow>(); });
 	addButton(-360, 63, "BMText Stress (x100)", [] { gg.SwitchScene<SceneBMTextBench>(); });
 
 	// Column 2: Shaders (1-7)

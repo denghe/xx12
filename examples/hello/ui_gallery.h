@@ -9,6 +9,7 @@ namespace gallery {
 	enum class Page { Basic, Views, Windows };
 	enum Theme : int { Orbit, Alpine, Arcade, Bloom, Forge, Tide, Realm, Vector, Loot };
 	void CaptureNext();
+	xx::Frame Resource(wchar_t const* name, xx::TextureFilter filter = xx::TextureFilter::Linear);
 	// ui/icons.png, 8 columns of 64 px cells
 	enum class Icon {
 		Layers, Sliders, Grid, Windows, Back, Console, Code, Reset,
