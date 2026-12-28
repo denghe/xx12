@@ -23,6 +23,15 @@ static int RunApp(int argc, char** argv) {
             char* end{};
             game.initialScale = std::strtod(argv[++i], &end);
             if (*end || !std::isfinite(game.initialScale) || game.initialScale <= 0) return 1;
+        } else if (arg == "--ship-scale" && i + 1 < argc) {
+            char* end{};
+            game.initialShipScale = std::strtod(argv[++i], &end);
+            if (*end || !std::isfinite(game.initialShipScale) || game.initialShipScale < terraex2::Ship::MinSizeScale
+                || game.initialShipScale > terraex2::Ship::MaxSizeScale) return 1;
+        } else if (arg == "--demo") {
+            game.demoMode = true;
+        } else if (arg == "--overlay") {
+            game.showOverlay = true;
         } else if (arg == "--no-light") {
             game.initialLighting = false;
         } else if (arg == "--no-weather") {

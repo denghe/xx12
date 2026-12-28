@@ -1,4 +1,5 @@
 #pragma once
+#include "ship.h"
 #include "terrain.h"
 #include "xx_gamebase.h"
 #include <array>
@@ -19,6 +20,7 @@ struct View {
     void SetLighting(bool enabled, int range);
     void SetWeathering(bool enabled);
     void Prepare(Terrain& world, double camX, double camY, double scale, xx::XY window);
+    void PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window, bool showOverlay);
     void Draw();
 
     bool lightingEnabled{true};
@@ -64,9 +66,31 @@ private:
         float dist2;
     };
 
+    struct GlowItem {
+        xx::XY pos{};
+        float radius{};
+        xx::RGBA8 color{};
+        float intensity{};
+    };
+
+    struct RingItem {
+        xx::XY pos{};
+        float radius{}, inner{};
+        xx::RGBA8 color{};
+    };
+
     xx::RGBA8 clearColor{};
     xx::Texture skyFar;
     xx::Texture skyNear;
+    xx::Texture craftTex;
+    xx::Texture vfxAtlas;
+    xx::Shader_QuadData shipQuad{};
+    bool hasShipQuad{};
+    std::vector<xx::Shader_QuadData> vfxBack;   // damaged tile cracks + swirling dust puffs (vfxAtlas)
+    std::vector<xx::Shader_QuadData> vfxFront;  // faceted rock boulders, shards, velocity sparks, embers (vfxAtlas)
+    std::vector<xx::Shader_QuadData> shipMotes; // engine plume + exhaust motes (whiteTex)
+    std::vector<GlowItem> shipLights;
+    std::vector<RingItem> shipRings;
     xx::XY skyScale{1.f, 1.f};
     xx::XY skyTiling{1.f, 1.f};
     xx::XY skyNearTiling{1.f, 1.f};

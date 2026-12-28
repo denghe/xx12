@@ -108,10 +108,23 @@ int SliderToLightRange(double v) {
     return std::clamp(int(std::lround(r)), View::MinLightRange, View::MaxLightRange);
 }
 
+double ShipScaleToSlider(double s) {
+    double clamped = std::clamp(s, Ship::MinSizeScale, Ship::MaxSizeScale);
+    return std::log(clamped / Ship::MinSizeScale) / std::log(Ship::MaxSizeScale / Ship::MinSizeScale);
+}
+
+double SliderToShipScale(double v) {
+    double t = std::clamp(v, 0.0, 1.0);
+    double s = Ship::MinSizeScale * std::pow(Ship::MaxSizeScale / Ship::MinSizeScale, t);
+    if (s < 10.0) s = std::round(s * 10.0) * 0.1;
+    else s = std::round(s);
+    return std::clamp(s, Ship::MinSizeScale, Ship::MaxSizeScale);
+}
+
 } // namespace
 
 void Game::Init() {
-    title = "TerraEx2 (1073741824x1073741824 星空)  |  左键破坏  右键/中键拖动  滚轮缩放(Shift加速)  1-5 缩放档位  +/- 笔刷  L 光照  W 风化  R 重置  Home 返回  F 全图  H 信息  Esc 退出";
+    title = "TerraEx2 (1073741824x1073741824 星空)  |  WASD/方向键/左键驾驶  空格钻进  Shift+左键笔刷  右键拖动  滚轮缩放  1-5 档位  L 光照  E 风化  C 轮廓  R 重置  Home 聚焦  F 全图  H 界面";
     auto monitor = xx::SystemWindow::PrimaryMonitorSize();
     int w = std::min(1600, std::max(960, monitor.width - 128));
     int h = std::min(960, std::max(600, monitor.height - 160));
@@ -137,12 +150,17 @@ void Game::ZoomTo(double targetScale, xx::XY anchor) {
     camY = wy - (double(anchor.y) - double(windowSize.y) * 0.5) / scale;
     lastDigPos.reset();
     ClampCamera();
+    if (followShip) {
+        camOffset = {camX - ship.pose.position.x, camY - ship.pose.position.y};
+    }
 }
 
 void Game::Home() {
-    camX = world.homeX;
-    camY = world.homeY;
-    scale = std::clamp(double(windowSize.y) / 260.0, 2.0, 16.0);
+    followShip = true;
+    camOffset = {};
+    camX = ship.pose.position.x;
+    camY = ship.pose.position.y;
+    scale = std::clamp(double(windowSize.y) / (ship.LengthCells() * 12.0), minScale, maxScale);
     lastDigPos.reset();
     ClampCamera();
 }
@@ -153,6 +171,7 @@ double Game::FitScale() const {
 }
 
 void Game::FitWholeMap() {
+    followShip = false;
     camX = double(Terrain::MapSize) * 0.5;
     camY = double(Terrain::MapSize) * 0.5;
     scale = FitScale();
@@ -195,6 +214,10 @@ void Game::SyncLightLabels() {
         l->SetText(view.weatheringEnabled ? "岩石风化: 开" : "岩石风化: 关");
         l->SetColor(view.weatheringEnabled ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
     }
+    if (auto l = overlayStateLabel.Lock()) {
+        l->SetText(showOverlay ? "物理碰撞环: 开" : "物理碰撞环: 关");
+        l->SetColor(showOverlay ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
+    }
     if (auto l = lightRangeLabel.Lock()) {
         l->SetText(std::format("光照距离: {} 格", view.lightRange));
         l->SetColor(view.lightingEnabled ? xx::RGBA8{182, 206, 236, 255} : xx::RGBA8{120, 134, 156, 255});
@@ -203,12 +226,20 @@ void Game::SyncLightLabels() {
         s->enabled = view.lightingEnabled;
         s->FillTrans();
     }
+    if (auto l = shipSizeLabel.Lock()) {
+        int w = int(std::lround(ship.WidthCells()));
+        int len = int(std::lround(ship.LengthCells()));
+        if (ship.sizeScale < 10.0)
+            l->SetText(std::format("飞船尺寸: {}x{} 格 ({:.1f}x)", w, len, ship.sizeScale));
+        else
+            l->SetText(std::format("飞船尺寸: {}x{} 格 ({:.0f}x)", w, len, ship.sizeScale));
+    }
 }
 
 void Game::InitLightUI() {
 #ifdef _WIN32
     constexpr std::u32string_view kUiChars =
-        U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=% 光照效果距离开关格岩石风化";
+        U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=% 光照效果距离开关格岩石风化飞船尺寸物理碰撞环";
     xx::Shared<xx::BMFont> uiFont;
     uiFont.Emplace()->FillSystemFont(32, kUiChars, L"Microsoft YaHei");
 #else
@@ -240,7 +271,7 @@ void Game::InitLightUI() {
     ui.Emplace()->InitRoot();
     auto panel = ui->Make<LightPanel>();
     panel->screenAnchor = xx::ScreenAnchor::TopRight;
-    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {268.f, 148.f}, panelBg);
+    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, 242.f}, panelBg);
     uiPanel = panel;
 
     auto cb = panel->Make<xx::CheckBox>();
@@ -267,12 +298,24 @@ void Game::InitLightUI() {
     weatherLbl->Init(11, {48.f, 60.f}, {0.f, 0.5f}, 18.f, {230, 240, 255, 255});
     weatherStateLabel = weatherLbl;
 
+    auto ocb = panel->Make<xx::CheckBox>();
+    ocb->Init(12, {14.f, 82.f}, {0.f, 0.f}, {24.f, 24.f}, showOverlay);
+    ocb->onValueChanged = [this](bool on) {
+        showOverlay = on;
+        SyncLightLabels();
+    };
+    overlayCheck = ocb;
+
+    auto overlayLbl = panel->Make<xx::Label>();
+    overlayLbl->Init(11, {48.f, 94.f}, {0.f, 0.5f}, 18.f, {230, 240, 255, 255});
+    overlayStateLabel = overlayLbl;
+
     auto rangeLbl = panel->Make<xx::Label>();
-    rangeLbl->Init(11, {14.f, 90.f}, {0.f, 0.5f}, 16.f, {182, 206, 236, 255});
+    rangeLbl->Init(11, {14.f, 124.f}, {0.f, 0.5f}, 16.f, {182, 206, 236, 255});
     lightRangeLabel = rangeLbl;
 
     auto slider = panel->Make<xx::Slider>();
-    slider->Init(12, {14.f, 106.f}, {0.f, 0.f}, {240.f, 28.f}, LightRangeToSlider(view.lightRange));
+    slider->Init(12, {14.f, 140.f}, {0.f, 0.f}, {256.f, 28.f}, LightRangeToSlider(view.lightRange));
     slider->insetLeft = slider->insetRight = 10.f;
     slider->FillTrans();
     slider->callbackWhenBlockMoving = true;
@@ -285,6 +328,30 @@ void Game::InitLightUI() {
     };
     lightRangeSlider = slider;
 
+    auto shipLbl = panel->Make<xx::Label>();
+    shipLbl->Init(11, {14.f, 182.f}, {0.f, 0.5f}, 16.f, {250, 214, 152, 255});
+    shipSizeLabel = shipLbl;
+
+    auto shipSl = panel->Make<xx::Slider>();
+    shipSl->Init(12, {14.f, 198.f}, {0.f, 0.f}, {256.f, 28.f}, ShipScaleToSlider(ship.sizeScale));
+    shipSl->insetLeft = shipSl->insetRight = 10.f;
+    shipSl->FillTrans();
+    shipSl->callbackWhenBlockMoving = true;
+    shipSl->onChanged = [this](double v) {
+        double nextScale = SliderToShipScale(v);
+        if (std::abs(nextScale - ship.sizeScale) > 1e-6) {
+            double oldScale = ship.sizeScale;
+            ship.SetSizeScale(world, nextScale);
+            if (followShip) {
+                scale = std::clamp(scale * (oldScale / ship.sizeScale), minScale, maxScale);
+                camOffset *= (ship.sizeScale / oldScale);
+                ClampCamera();
+            }
+            SyncLightLabels();
+        }
+    };
+    shipSizeSlider = shipSl;
+
     SyncLightLabels();
     panel->FillTransRecursive();
 }
@@ -296,6 +363,8 @@ void Game::GfxInit() {
     view.SetWeathering(initialWeathering);
     view.Init(clearColor);
     world.Reset();
+    ship.sizeScale = std::clamp(initialShipScale, Ship::MinSizeScale, Ship::MaxSizeScale);
+    ship.Spawn(world);
 #ifdef _WIN32
     constexpr std::u32string_view kHudChars = U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+= ";
     xx::Shared<xx::BMFont> hudFont;
@@ -313,6 +382,7 @@ void Game::GfxInit() {
         ClampCamera();
     }
     started = xx::PlatformTime();
+    lastFrameTime = started;
     PrepareFrame();
 }
 
@@ -356,6 +426,11 @@ void Game::OnMouseWheel(double, double steps) {
 
 void Game::Update() {
     world.BeginFrame();
+    double now = xx::PlatformTime();
+    double dtFrame = std::clamp(now - lastFrameTime, 1e-5, 0.25);
+    lastFrameTime = now;
+    smoothFps = smoothFps * 0.92 + (1.0 / dtFrame) * 0.08;
+
     bool enabled = focused && !(console && console->visible);
     if (enabled && keyboard[GLFW_KEY_ESCAPE].Once()) {
         running = false;
@@ -364,10 +439,19 @@ void Game::Update() {
     if (enabled && keyboard[GLFW_KEY_R].Once()) {
         world.Reset(world.worldSeed);
         view.Reset();
+        ship.Spawn(world);
+        Home();
         lastDigPos.reset();
     }
     if (enabled && keyboard[GLFW_KEY_HOME].Once()) Home();
     if (enabled && keyboard[GLFW_KEY_F].Once()) FitWholeMap();
+    if (enabled && keyboard[GLFW_KEY_C].Once()) {
+        if (auto cb = overlayCheck.Lock()) cb->SetValueEx(!cb->value);
+        else {
+            showOverlay = !showOverlay;
+            SyncLightLabels();
+        }
+    }
     if (enabled && keyboard[GLFW_KEY_H].Once()) {
         showHud = !showHud;
         if (auto p = uiPanel.Lock()) p->SetVisibleRecursive(showHud);
@@ -379,7 +463,7 @@ void Game::Update() {
             SyncLightLabels();
         }
     }
-    if (enabled && keyboard[GLFW_KEY_W].Once()) {
+    if (enabled && keyboard[GLFW_KEY_E].Once()) {
         if (auto cb = weatherCheck.Lock()) cb->SetValueEx(!cb->value);
         else {
             view.SetWeathering(!view.weatheringEnabled);
@@ -403,13 +487,17 @@ void Game::Update() {
         camX -= double(mousePos.x - previousMouse.x) / scale;
         camY -= double(mousePos.y - previousMouse.y) / scale;
         ClampCamera();
+        followShip = false;
     }
     panning = drag;
     previousMouse = mousePos;
 
     bool inWindow = !mousePos.IsOutOfEdge(windowSize);
-    bool digging = enabled && !drag && !overUi && leftDown && inWindow;
-    if (digging) {
+    bool shiftHeld = keyboard[GLFW_KEY_LEFT_SHIFT] || keyboard[GLFW_KEY_RIGHT_SHIFT];
+    bool brushMode = enabled && !drag && !overUi && inWindow && shiftHeld;
+    bool pressing = enabled && !drag && !overUi && leftDown && inWindow;
+
+    if (pressing && brushMode) {
         auto cur = ScreenToWorld(mousePos);
         auto prev = lastDigPos.value_or(cur);
         world.EraseStroke(prev.first, prev.second, cur.first, cur.second, BrushWorldRadius());
@@ -418,8 +506,46 @@ void Game::Update() {
         lastDigPos.reset();
     }
 
+    Ship::Input input{};
+    if (enabled && !drag && !brushMode) {
+        input.thrust = float(keyboard[GLFW_KEY_W] || keyboard[GLFW_KEY_UP]) - float(keyboard[GLFW_KEY_S] || keyboard[GLFW_KEY_DOWN]);
+        input.turn = float(keyboard[GLFW_KEY_D] || keyboard[GLFW_KEY_RIGHT]) - float(keyboard[GLFW_KEY_A] || keyboard[GLFW_KEY_LEFT]);
+        input.drill = keyboard[GLFW_KEY_SPACE];
+    }
+    if (demoMode) {
+        input.thrust = 1.f;
+        input.drill = true;
+    }
+    bool aimDrive = pressing && !brushMode && !input.turn && !input.thrust && !demoMode;
+
+    int steps = simClock.Advance(dtFrame);
+    if (steps > 0) {
+        double simStart = xx::PlatformTime();
+        for (int i = 0; i < steps; ++i) {
+            Ship::Input drive = input;
+            if (aimDrive) {
+                auto [mx, my] = ScreenToWorld(mousePos);
+                Vec2d delta{mx - ship.pose.position.x, my - ship.pose.position.y};
+                Vec2d dir = ship.pose.Forward();
+                double angle = std::atan2(dir.x * delta.y - dir.y * delta.x, Dot(dir, delta));
+                double stopR = 1.5 * ship.sizeScale;
+                drive.turn = float(std::clamp(angle * 4.0, -1.0, 1.0));
+                drive.thrust = (std::abs(angle) < 0.5 && Dot(delta, delta) > stopR * stopR) ? 1.f : 0.f;
+                drive.drill = std::abs(angle) < 0.5;
+            }
+            ship.Tick(world, drive);
+            if (drive.turn != 0.f || drive.thrust != 0.f || drive.drill) {
+                followShip = true;
+                if (drive.thrust != 0.f || drive.turn != 0.f) camOffset *= 0.985;
+            }
+        }
+        // Normalize simulation cost to 60 FPS frame equivalent (2 ticks per 16.67ms frame).
+        double simPer60HzMs = ((xx::PlatformTime() - simStart) * 1000.0 / double(steps)) * (double(SimulationClock::hz) / 60.0);
+        smoothSimMs = smoothSimMs * 0.90 + simPer60HzMs * 0.10;
+    }
+
     world.TrimCache();
-    showBrush = enabled && !drag && !overUi && inWindow && (leftDown || keyboard[GLFW_KEY_LEFT_SHIFT] || keyboard[GLFW_KEY_RIGHT_SHIFT]);
+    showBrush = brushMode;
     UpdateCursor();
     PrepareFrame();
 
@@ -440,8 +566,12 @@ void Game::UpdateCursor() {
     }
     auto cb = lightCheck.Lock();
     auto wcb = weatherCheck.Lock();
+    auto ocb = overlayCheck.Lock();
     auto sl = lightRangeSlider.Lock();
-    if ((cb && cb->hovered) || (wcb && wcb->hovered) || (sl && (sl->hovered || sl->blockMoving))) {
+    auto ssl = shipSizeSlider.Lock();
+    if ((cb && cb->hovered) || (wcb && wcb->hovered) || (ocb && ocb->hovered)
+        || (sl && (sl->hovered || sl->blockMoving))
+        || (ssl && (ssl->hovered || ssl->blockMoving))) {
         uiCursor = uiCursor_hand;
         return;
     }
@@ -459,23 +589,40 @@ void Game::UpdateCursor() {
 }
 
 void Game::PrepareFrame() {
+    auto pose = ship.Interpolate(simClock.fraction);
+    if (followShip) {
+        camX = pose.position.x + camOffset.x;
+        camY = pose.position.y + camOffset.y;
+        ClampCamera();
+    }
     if (showBrush) {
         brushCenter = mousePos;
         brushScreenRadius = std::max(4.f, float(BrushWorldRadius() * scale));
         brushInner = std::max(0.f, 1.f - 2.f / brushScreenRadius);
     }
-    view.Prepare(world, camX, camY, scale, windowSize);
+    double renderCamX = camX;
+    double renderCamY = camY;
+    if (ship.shatterShake > 0.01f && scale > 1e-6) {
+        double ampPx = double(ship.shatterShake * ship.shatterShake) * 2.4;
+        double ang = double(ship.ticks) * 2.71828;
+        renderCamX += (std::cos(ang) * ampPx) / scale;
+        renderCamY += (std::sin(ang * 1.61803) * ampPx) / scale;
+    }
+    view.Prepare(world, renderCamX, renderCamY, scale, windowSize);
+    view.PrepareShip(ship, pose, renderCamX, renderCamY, scale, windowSize, showOverlay);
     if (showHud && hudText.bmf) {
         char scaleStr[32];
-        if (scale >= 0.01) std::snprintf(scaleStr, sizeof(scaleStr), "%.4f", scale);
+        if (scale >= 0.01) std::snprintf(scaleStr, sizeof(scaleStr), "%.3f", scale);
         else std::snprintf(scaleStr, sizeof(scaleStr), "%.2e", scale);
-        char buf[224];
-        long long step = (long long)Terrain::CellSize(view.activeLod);
+        char buf[256];
+        int sw = int(std::lround(ship.WidthCells()));
+        int slen = int(std::lround(ship.LengthCells()));
         std::snprintf(buf, sizeof(buf),
-            "LOD:%d (1:%lld)  SCALE:%s  CAM:%.0f,%.0f  VIS:%d (M:%d F:%d FB:%d)  CACHE:%zu  MOD:%zu  BRUSH:%d",
-            view.activeLod, step, scaleStr, camX, camY,
-            view.visibleChunks, view.visibleMixed, view.visibleDeepFull, view.visibleFallback,
-            world.CachedChunkCount(), world.ModifiedChunkCount(), brushLevel);
+            "FPS:%.0f  SIM:%.2fms  SHIP:%dx%d (PLOD:%d)  MINED:%llu  LOD:%d  SCALE:%s  VIS:%d (B:%d)  MOD:%zu",
+            smoothFps, smoothSimMs, sw, slen, ship.lastPhysLod,
+            (unsigned long long)ship.mined,
+            view.activeLod, scaleStr,
+            view.visibleChunks, view.bakedThisFrame, world.ModifiedChunkCount());
         if (hudLastStr != buf) {
             hudLastStr = buf;
             hudText.SetText(hudLastStr);

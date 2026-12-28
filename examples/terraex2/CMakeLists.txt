@@ -8,7 +8,8 @@ if(NOT TARGET xx12::xx12)
 endif()
 
 add_library(terraex2_core STATIC
-    terrain.h terrain.cpp)
+    terrain.h terrain.cpp
+    ship.h ship.cpp)
 target_link_libraries(terraex2_core PUBLIC xx12::xx12)
 target_compile_features(terraex2_core PUBLIC cxx_std_23)
 target_compile_options(terraex2_core PUBLIC /utf-8)

@@ -18,9 +18,12 @@ struct Game final : xx::GameBase {
     std::filesystem::path capturePath;
     double runSeconds{}, started{};
     double initialScale{};
+    double initialShipScale{1.0};
     bool initialLighting{true};
     bool initialWeathering{true};
     int initialLightRange{20};
+    bool demoMode{};
+    bool showOverlay{};
     bool fitMap{}, failed{};
     bool showHud{true};
     xx::BMText hudText;
@@ -33,12 +36,23 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Label> lightStateLabel;
     xx::Weak<xx::CheckBox> weatherCheck;
     xx::Weak<xx::Label> weatherStateLabel;
+    xx::Weak<xx::CheckBox> overlayCheck;
+    xx::Weak<xx::Label> overlayStateLabel;
     xx::Weak<xx::Label> lightRangeLabel;
     xx::Weak<xx::Slider> lightRangeSlider;
+    xx::Weak<xx::Label> shipSizeLabel;
+    xx::Weak<xx::Slider> shipSizeSlider;
 
     Terrain world;
+    Ship ship;
+    SimulationClock simClock;
     View view;
     double camX{}, camY{}, scale{8.0};
+    Vec2d camOffset{};
+    bool followShip{true};
+    double lastFrameTime{};
+    double smoothFps{60.0};
+    double smoothSimMs{};
     int brushLevel{3}; // 0 = single point, 1..8 = screen-adaptive circular brush
     bool leftDown{}, rightDown{}, middleDown{}, panning{};
     xx::XY previousMouse{};

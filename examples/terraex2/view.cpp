@@ -230,46 +230,321 @@ inline float RockVNoise(double x, double y) {
     return ab + (de - ab) * fy;
 }
 
-struct BevelOffset {
-    int8_t dx, dy;
-    int8_t lipOx, lipOy;
-    uint8_t d2;
-    bool isExposedLip;
-    float depth;
-};
+// World-anchored weathering factor in [0.50, 1.0]: purely a function of (px, py),
+// never dependent on mutable neighbor offsets, so destroying adjacent rock never
+// flips cells between dark crevices and bright lips or turns solid rock transparent.
+inline float SampleRockWeatherKeep(uint32_t px, uint32_t py) {
+    float wear = RockVNoise(double(px) * 0.16 + 31.0, double(py) * 0.16 + 31.0);
+    float wearMask = Smoothstep(0.24f, 0.78f, wear);
+    float veinNoise = RockVNoise(double(px) * 0.38 + 73.0, double(py) * 0.38 + 19.0);
+    float ridge = 1.f - std::abs(veinNoise * 2.f - 1.f);
+    float crevice = Smoothstep(0.68f, 0.96f, ridge) * wearMask;
+    float chip = Smoothstep(0.64f, 0.96f, RockHash21(px + 79u, py + 79u)) * wearMask;
+    return 1.f - std::clamp(crevice * 0.38f + chip * 0.24f, 0.f, 0.50f);
+}
 
-std::vector<BevelOffset> const& BevelOffsets() {
-    static std::vector<BevelOffset> const table = [] {
-        constexpr int radius = 4;
-        std::vector<BevelOffset> v;
-        v.reserve(68);
-        for (int dy = -radius; dy <= radius; ++dy) {
-            for (int dx = -radius; dx <= radius; ++dx) {
-                int d2 = dx * dx + dy * dy;
-                if (d2 == 0 || d2 >= (radius + 1) * (radius + 1)) continue;
-                int lox = dx, loy = dy;
-                if (std::abs(lox) > std::abs(loy)) lox -= std::clamp(lox, -1, 1);
-                else loy -= std::clamp(loy, -1, 1);
-                float inset = std::sqrt(float(d2)) - 1.f;
-                float depth = (1.f + std::floor(inset * (254.f / float(radius)) + 0.5f)) / 255.f;
-                v.push_back({
-                    int8_t(dx), int8_t(dy),
-                    int8_t(lox), int8_t(loy),
-                    uint8_t(d2),
-                    d2 == 1,
-                    depth
-                });
+constexpr int kMinerWidth = 36, kMinerHeight = 18;
+
+constexpr RGBA8 MinerInk(char code) {
+    switch (code) {
+    case '#': return 0x101321_rgb;
+    case '-': return 0x293444_rgb;
+    case '+': return 0x485869_rgb;
+    case 's': return 0x8696a7_rgb;
+    case 'w': return 0xd1dfe0_rgb;
+    case 'W': return 0xfffdf2_rgb;
+    case 'g': return 0xffbc42_rgb;
+    case 'o': return 0xcd551a_rgb;
+    case 'r': return 0xff3633_rgb;
+    case 'b': return 0x117caa_rgb;
+    case 'c': return 0x5bdeff_rgb;
+    case 'a': return 0xbafff2_rgb;
+    default: return {};
+    }
+}
+
+xx::Texture CreateMinerTexture() {
+    // Facing right. The nozzle, centre of the canopy and tip share the hull axis.
+    constexpr std::string_view rows[]{
+        "....######..........", "...#ggggww##........",
+        "...#ooss++ww####....", "....##---+sgggg##...",
+        "..####gg######o-w#..", ".#+ss#ow#baaaW#-w#g#",
+        ".#c-w#ww#caaaac#W#g#", "#ac-s#Ww#caaaac#W#g#",
+        "#ac-s#ww#bccccb#w#o#", ".#b-s#sw#bbbbb#-s#o#",
+        ".#+--#os######o-s#o#", "..####go---sooo+#...",
+        "....##---+ss####....", "...#oo+s++##........",
+        "...#gggoss#.........", "....######.........."
+    };
+    constexpr int halfHeight[]{6, 8, 8, 9, 9, 9, 8, 8, 7, 6, 6, 5, 4, 3, 2, 1};
+    constexpr std::string_view blade[]{"Wws+", "ws+-", "s+-#"};
+    constexpr int bodyWidth = int(rows[0].size());
+    static_assert(bodyWidth + std::size(halfHeight) == kMinerWidth);
+    std::array<RGBA8, kMinerWidth * kMinerHeight * 4> data{};
+    for (int frame = 0; frame < 4; ++frame) {
+        for (int y = 0; y < kMinerHeight; ++y) {
+            auto line = data.data() + (frame * kMinerHeight + y) * kMinerWidth;
+            int row = y - (kMinerHeight - int(std::size(rows))) / 2;
+            if (row >= 0 && row < int(std::size(rows))) {
+                for (int x = 0; x < bodyWidth; ++x) line[x] = MinerInk(rows[row][x]);
+            }
+            int dy = kMinerHeight / 2 - 1 - std::min(y, kMinerHeight - 1 - y);
+            for (int x = bodyWidth; x < kMinerWidth; ++x) {
+                int depth = halfHeight[x - bodyWidth] - dy;
+                if (depth <= 0) continue;
+                int shade = y < kMinerHeight / 2 ? 0 : depth < 4 ? 2 : 1;
+                line[x] = MinerInk(depth == 1 && x < kMinerWidth - 2 ? '-' : blade[shade][(x + y + frame) % 4]);
             }
         }
-        // Sort by Euclidean distance^2, breaking ties in row-major (dy, dx) order to match TerraEx RockBevel.
-        std::sort(v.begin(), v.end(), [](BevelOffset const& a, BevelOffset const& b) {
-            if (a.d2 != b.d2) return a.d2 < b.d2;
-            if (a.dy != b.dy) return a.dy < b.dy;
-            return a.dx < b.dx;
-        });
-        return v;
-    }();
-    return table;
+    }
+    auto tex = xx::LoadTexture(data.data(), kMinerWidth, kMinerHeight * 4, xx::TextureFormat::RGBA8);
+    tex.SetParm(xx::TextureFilter::Nearest, xx::TextureWrap::Clamp);
+    return tex;
+}
+
+inline void PushSolidMote(std::vector<xx::Shader_QuadData>& batch, xx::XY center, xx::XY size, RGBA8 color, float angle = 0.f) {
+    batch.emplace_back().Fill({0, 0, 1, 1}, center, size, angle, color);
+}
+
+constexpr int kVfxAtlasW = 256, kVfxAtlasH = 128;
+constexpr xx::UVRect kUvCrack[3]{{0, 0, 32, 32}, {32, 0, 32, 32}, {64, 0, 32, 32}};
+constexpr xx::UVRect kUvStar{96, 0, 32, 32};
+constexpr xx::UVRect kUvBoulder[4]{{0, 32, 32, 32}, {32, 32, 32, 32}, {64, 32, 32, 32}, {96, 32, 32, 32}};
+constexpr xx::UVRect kUvShard[2]{{0, 64, 32, 32}, {32, 64, 32, 32}};
+constexpr xx::UVRect kUvDust[2]{{64, 64, 32, 32}, {96, 64, 32, 32}};
+constexpr xx::UVRect kUvSpark{0, 96, 64, 32};
+
+inline RGBA8 BlendOverPma(RGBA8 dst, float sr, float sg, float sb, float sa) {
+    float invA = 1.f - std::clamp(sa, 0.f, 1.f);
+    float r = sr + float(dst.r) * invA;
+    float g = sg + float(dst.g) * invA;
+    float b = sb + float(dst.b) * invA;
+    float a = sa * 255.f + float(dst.a) * invA;
+    return {ClampU8(r), ClampU8(g), ClampU8(b), ClampU8(a)};
+}
+
+xx::Texture CreateVfxAtlas() {
+    std::vector<RGBA8> px(kVfxAtlasW * kVfxAtlasH, kTransparent);
+    auto at = [&](int x, int y) -> RGBA8& { return px[size_t(y) * kVfxAtlasW + size_t(x)]; };
+
+    auto drawSeg = [&](int ox, int oy, float x0, float y0, float x1, float y1, float halfW,
+                       float r, float g, float b, float a, bool additive = false) {
+        int minX = std::max(1, int(std::floor(std::min(x0, x1) - halfW - 1.5f)));
+        int maxX = std::min(30, int(std::ceil(std::max(x0, x1) + halfW + 1.5f)));
+        int minY = std::max(1, int(std::floor(std::min(y0, y1) - halfW - 1.5f)));
+        int maxY = std::min(30, int(std::ceil(std::max(y0, y1) + halfW + 1.5f)));
+        float dx = x1 - x0, dy = y1 - y0;
+        float len2 = std::max(1e-5f, dx * dx + dy * dy);
+        for (int y = minY; y <= maxY; ++y) {
+            for (int x = minX; x <= maxX; ++x) {
+                float t = std::clamp(((float(x) + 0.5f - x0) * dx + (float(y) + 0.5f - y0) * dy) / len2, 0.f, 1.f);
+                float px0 = x0 + dx * t, py0 = y0 + dy * t;
+                float d = std::hypot(float(x) + 0.5f - px0, float(y) + 0.5f - py0);
+                float cov = std::clamp(halfW + 0.85f - d, 0.f, 1.f);
+                if (cov <= 0.f) continue;
+                RGBA8& dst = at(ox + x, oy + y);
+                if (additive) {
+                    dst.r = ClampU8(float(dst.r) + r * cov * a);
+                    dst.g = ClampU8(float(dst.g) + g * cov * a);
+                    dst.b = ClampU8(float(dst.b) + b * cov * a);
+                    dst.a = ClampU8(float(dst.a) + 70.f * cov * a);
+                } else {
+                    dst = BlendOverPma(dst, r * cov * a, g * cov * a, b * cov * a, cov * a);
+                }
+            }
+        }
+    };
+
+    // Row 0: 3 progressive rock fracture/crack stages (32x32 each).
+    struct CrackSeg { float x0, y0, x1, y1, w; };
+    constexpr CrackSeg kCrackBase[] = {
+        {15.f, 16.f, 9.f, 10.f, 1.2f},   {9.f, 10.f, 4.f, 6.f, 0.8f},
+        {15.f, 16.f, 22.f, 12.f, 1.2f},  {22.f, 12.f, 28.f, 9.f, 0.8f},
+        {15.f, 16.f, 17.f, 23.f, 1.2f},  {17.f, 23.f, 21.f, 28.f, 0.8f},
+        {15.f, 16.f, 10.f, 21.f, 1.0f},  {10.f, 21.f, 5.f, 26.f, 0.7f},
+    };
+    constexpr CrackSeg kCrackMid[] = {
+        {9.f, 10.f, 14.f, 5.f, 0.9f},    {22.f, 12.f, 25.f, 19.f, 0.95f},
+        {17.f, 23.f, 11.f, 27.f, 0.85f}, {10.f, 21.f, 4.f, 16.f, 0.85f},
+        {15.f, 16.f, 19.f, 6.f, 0.9f},   {25.f, 19.f, 29.f, 24.f, 0.75f},
+    };
+    constexpr CrackSeg kCrackCrit[] = {
+        {14.f, 5.f, 19.f, 6.f, 0.9f},    {25.f, 19.f, 17.f, 23.f, 1.0f},
+        {10.f, 21.f, 9.f, 10.f, 0.95f},  {22.f, 12.f, 26.f, 4.f, 0.8f},
+        {5.f, 26.f, 11.f, 27.f, 0.85f},  {4.f, 16.f, 7.f, 10.f, 0.8f},
+    };
+    for (int stage = 0; stage < 3; ++stage) {
+        int ox = stage * 32;
+        auto paintList = [&](auto const& segs, float wScale) {
+            for (auto const& s : segs) {
+                // Bright chipped rim offset +1px.
+                drawSeg(ox, 0, s.x0 + 0.8f, s.y0 + 0.8f, s.x1 + 0.8f, s.y1 + 0.8f, s.w * wScale * 0.85f,
+                        168.f, 206.f, 245.f, stage == 0 ? 0.45f : 0.35f);
+                // Deep dark fracture groove.
+                drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * wScale * 1.15f, 8.f, 12.f, 20.f, 0.92f);
+                // Glowing molten drill heat inside deeper cracks (stages 1 & 2).
+                if (stage == 1) {
+                    drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * 0.75f, 255.f, 132.f, 38.f, 0.85f, true);
+                } else if (stage == 2) {
+                    drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * 1.05f, 255.f, 110.f, 24.f, 0.95f, true);
+                    drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * 0.55f, 255.f, 244.f, 186.f, 0.95f, true);
+                }
+            }
+        };
+        paintList(kCrackBase, stage == 0 ? 0.95f : stage == 1 ? 1.12f : 1.28f);
+        if (stage >= 1) paintList(kCrackMid, stage == 1 ? 0.95f : 1.15f);
+        if (stage >= 2) paintList(kCrackCrit, 1.05f);
+    }
+
+    // Row 0 Col 3 (96, 0): 4-point starburst glint (white premultiplied).
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 32; ++x) {
+            float dx = (float(x) + 0.5f - 16.f) / 14.f;
+            float dy = (float(y) + 0.5f - 16.f) / 14.f;
+            float r = std::hypot(dx, dy);
+            if (r >= 1.f) continue;
+            float core = std::exp(-r * r * 12.f);
+            float rayX = std::exp(-std::abs(dy) * 14.f) * std::max(0.f, 1.f - std::abs(dx));
+            float rayY = std::exp(-std::abs(dx) * 14.f) * std::max(0.f, 1.f - std::abs(dy));
+            float v = std::clamp(core + (rayX + rayY) * 0.85f, 0.f, 1.f);
+            uint8_t c = ClampU8(v * 255.f);
+            at(96 + x, y) = {c, c, c, c};
+        }
+    }
+
+    // Row 1 (y = 32..63): 4 faceted angular basalt rock chunks (32x32 each).
+    for (int v = 0; v < 4; ++v) {
+        int ox = v * 32;
+        uint32_t seed = 0x91827364u ^ (uint32_t(v) * 0x45d9f3bu);
+        constexpr int kVerts = 7;
+        float radii[kVerts];
+        for (int i = 0; i < kVerts; ++i) {
+            radii[i] = 9.2f + float(NextRand(seed) & 0xFFu) * (4.4f / 255.f);
+        }
+        float splitAng = -0.65f + 0.4f * float(v);
+        float nx = std::cos(splitAng), ny = std::sin(splitAng);
+        for (int y = 1; y < 31; ++y) {
+            for (int x = 1; x < 31; ++x) {
+                float dx = float(x) + 0.5f - 16.f;
+                float dy = float(y) + 0.5f - 16.f;
+                float ang = std::atan2(dy, dx);
+                if (ang < 0.f) ang += 6.2831853f;
+                float seg = ang * (float(kVerts) / 6.2831853f);
+                int i0 = int(seg) % kVerts;
+                int i1 = (i0 + 1) % kVerts;
+                float f = seg - std::floor(seg);
+                float a0 = float(i0) * (6.2831853f / float(kVerts));
+                float a1 = float(i1) * (6.2831853f / float(kVerts));
+                // Straight polygon edge distance via line equation through vertices i0 and i1.
+                float vx0 = std::cos(a0) * radii[i0], vy0 = std::sin(a0) * radii[i0];
+                float vx1 = std::cos(a1) * radii[i1], vy1 = std::sin(a1) * radii[i1];
+                float ex = vx1 - vx0, ey = vy1 - vy0;
+                float elen = std::max(1e-4f, std::hypot(ex, ey));
+                // Outward normal for CCW vertices.
+                float enx = ey / elen, eny = -ex / elen;
+                float signedDist = (dx - vx0) * enx + (dy - vy0) * eny;
+                float cov = std::clamp(0.75f - signedDist, 0.f, 1.f);
+                if (cov <= 0.f) continue;
+
+                // Planar facet shading (lit top-left basalt, mid body, deep shadow, bright bevel ridge).
+                float facet = dx * nx + dy * ny;
+                float ridge = std::exp(-std::abs(facet - 1.2f) * 1.15f);
+                float cr = 74.f, cg = 96.f, cb = 124.f;
+                if (facet < -1.8f) {
+                    cr = 148.f; cg = 182.f; cb = 218.f; // sunlit top-left facet
+                } else if (facet > 3.6f) {
+                    cr = 32.f; cg = 44.f; cb = 64.f;    // shadowed underside
+                }
+                // Crisp mineral ridge & dark outer rim.
+                cr += ridge * 58.f;
+                cg += ridge * 70.f;
+                cb += ridge * 82.f;
+                float rimShade = std::clamp((-signedDist) / 1.8f, 0.35f, 1.f);
+                cr *= rimShade; cg *= rimShade; cb *= rimShade;
+                at(ox + x, 32 + y) = {ClampU8(cr * cov), ClampU8(cg * cov), ClampU8(cb * cov), ClampU8(255.f * cov)};
+            }
+        }
+    }
+
+    // Row 2 Col 0 & Col 1 (0..63, 64..95): 2 sharp tintable crystalline/molten shards.
+    for (int s = 0; s < 2; ++s) {
+        int ox = s * 32;
+        for (int y = 1; y < 31; ++y) {
+            for (int x = 1; x < 31; ++x) {
+                float dx = (float(x) + 0.5f - 16.f) / 13.5f;
+                float dy = (float(y) + 0.5f - 16.f) / 13.5f;
+                float d = (s == 0)
+                    ? (std::abs(dx) * 0.85f + std::abs(dy) * 1.65f) // sharp diamond splinter
+                    : (std::abs(dx - 0.2f * dy) * 1.05f + std::abs(dy + 0.12f) * 1.45f); // asymmetric wedge
+                float cov = std::clamp((1.f - d) * 4.5f, 0.f, 1.f);
+                if (cov <= 0.f) continue;
+                float facet = (dy < 0.f) ? 1.0f : 0.72f;
+                float spec = std::exp(-std::abs(dy) * 7.f) * 0.35f;
+                float lum = std::clamp(facet + spec, 0.f, 1.f);
+                uint8_t c = ClampU8(lum * 255.f * cov);
+                at(ox + x, 64 + y) = {c, c, c, ClampU8(255.f * cov)};
+            }
+        }
+    }
+
+    // Row 2 Col 2 & Col 3 (64..127, 64..95): 2 soft multi-lobe billowing dust clouds (white premultiplied).
+    struct Lobe { float cx, cy, r, w; };
+    constexpr Lobe kDust0[] = {
+        {16.f, 16.f, 10.5f, 0.72f}, {11.f, 14.f, 8.0f, 0.58f},
+        {21.f, 14.5f, 8.2f, 0.55f}, {14.5f, 20.5f, 7.8f, 0.52f}, {19.5f, 19.5f, 7.0f, 0.45f}
+    };
+    constexpr Lobe kDust1[] = {
+        {16.f, 16.f, 10.0f, 0.68f}, {10.5f, 18.f, 7.6f, 0.56f},
+        {21.5f, 13.5f, 7.8f, 0.56f}, {14.f, 11.f, 7.2f, 0.50f}, {20.f, 20.5f, 7.2f, 0.48f}
+    };
+    auto paintDust = [&](int ox, auto const& lobes) {
+        for (int y = 1; y < 31; ++y) {
+            for (int x = 1; x < 31; ++x) {
+                float a = 0.f;
+                for (auto const& l : lobes) {
+                    float d = std::hypot(float(x) + 0.5f - l.cx, float(y) + 0.5f - l.cy) / l.r;
+                    if (d < 1.f) {
+                        float u = 1.f - d * d;
+                        a = std::max(a, u * u * l.w);
+                    }
+                }
+                // Soft circular edge fade inside 32x32 cell.
+                float edgeD = std::hypot(float(x) + 0.5f - 16.f, float(y) + 0.5f - 16.f) / 14.5f;
+                float edgeMask = std::clamp((1.f - edgeD) * 3.5f, 0.f, 1.f);
+                a = std::clamp(a * edgeMask, 0.f, 1.f);
+                uint8_t c = ClampU8(a * 255.f);
+                at(ox + x, 64 + y) = {c, c, c, c};
+            }
+        }
+    };
+    paintDust(64, kDust0);
+    paintDust(96, kDust1);
+
+    // Row 3 (0..63, 96..127): Tapered velocity spark streak (bright leading tip at x=50, razor tail to x=4).
+    for (int y = 1; y < 31; ++y) {
+        for (int x = 1; x < 63; ++x) {
+            float fx = float(x) + 0.5f;
+            float fy = float(y) + 0.5f - 16.f;
+            float along = 0.f;
+            if (fx <= 50.f) {
+                along = std::clamp((fx - 4.f) / 46.f, 0.f, 1.f);
+                along = std::pow(along, 0.72f);
+            } else {
+                along = std::clamp(1.f - (fx - 50.f) / 10.f, 0.f, 1.f);
+                along = along * along;
+            }
+            float halfThick = std::lerp(1.2f, 5.8f, along);
+            float perp = std::exp(-(fy * fy) / std::max(0.5f, halfThick * halfThick * 0.45f));
+            float core = std::exp(-(fy * fy) / 4.2f) * std::pow(along, 1.6f);
+            float v = std::clamp(along * perp * 0.92f + core * 0.45f, 0.f, 1.f);
+            if (v < 0.01f) continue;
+            uint8_t c = ClampU8(v * 255.f);
+            at(x, 96 + y) = {c, c, c, c};
+        }
+    }
+
+    auto tex = xx::LoadTexture(px.data(), kVfxAtlasW, kVfxAtlasH, xx::TextureFormat::RGBA8);
+    tex.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
+    return tex;
 }
 
 } // namespace
@@ -321,6 +596,8 @@ void View::Init(RGBA8 bgColor) {
     clearColor = bgColor;
     skyFar = CreateStarfieldFar();
     skyNear = CreateStarfieldNear();
+    craftTex = CreateMinerTexture();
+    vfxAtlas = CreateVfxAtlas();
     starPanFarX = starPanFarY = 0.0;
     starPanNearX = starPanNearY = 0.0;
     hasPrevCam = false;
@@ -423,12 +700,14 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx
                 uint32_t pyMod3 = py & 3u;
                 for (int x = 0; x < S; ++x) {
                     uint32_t px = basePx + uint32_t(x);
+                    float weatherKeep = SampleRockWeatherKeep(px, py);
                     float grain = 0.82f + 0.18f * RockHash21(px >> 3, py >> 3) + 0.18f * RockVNoise(double(px) * 0.08, double(py) * 0.08);
                     uint32_t cellX = px >> 2;
                     if ((px & 3u) == spotX && pyMod3 == (1u + (cellX & 1u))) {
                         float fleck = RockHash21(cellX + 41u, cellY + 41u);
                         grain += (fleck < 0.08f) ? -0.24f : (0.54f + 0.42f * fleck);
                     }
+                    grain *= (0.76f + 0.24f * weatherKeep);
                     float bayer = kBayer[bayerRow | (x & 1)];
                     dstRow[x] = {
                         ClampU8(kBodyR * grain * kTintR + bayer),
@@ -566,8 +845,7 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx
             }
         }
     } else {
-        // TerraEx-style weathered rock bevel (chipped lip, inward cracks, 8-band faceted rim, stippled body) * lighting.
-        auto const& offsets = BevelOffsets();
+        // World-anchored weathered rock bevel (monotonic Chamfer depth + world-fixed crevices, 8-band faceted rim, stippled body) * lighting.
         for (int y = 0; y < S; ++y) {
             uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
             RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
@@ -588,57 +866,34 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx
                 }
 
                 uint32_t px = basePx + uint32_t(x);
-                BevelOffset const* hit = nullptr;
-                float split = 0.f;
-                // Euclidean d2 <= 20 is guaranteed to have Chamfer 3-4 distance d <= 14.
-                if (d <= 14) {
-                    uint8_t const* centerPtr = srcRow + x;
-                    for (auto const& o : offsets) {
-                        if (centerPtr[int(o.dy) * W + int(o.dx)] == 0) {
-                            hit = &o;
-                            break;
-                        }
-                    }
-                    if (hit) {
-                        int64_t ex = int64_t(px) + hit->lipOx;
-                        int64_t ey = int64_t(py) + hit->lipOy;
-                        float wear = RockVNoise(double(ex) * 0.16 + 31.0, double(ey) * 0.16 + 31.0);
-                        float density = 0.07f + (0.36f - 0.07f) * Smoothstep(0.24f, 0.78f, wear);
-                        split = std::clamp(1.f - RockHash21(uint32_t(ex + 79), uint32_t(ey + 79)) / density, 0.f, 1.f);
-                        if (split > 0.f && hit->isExposedLip) {
-                            dstRow[x] = kTransparent;
-                            continue;
-                        }
-                    }
-                }
-
+                float weatherKeep = SampleRockWeatherKeep(px, py);
                 float grain = 0.82f + 0.18f * RockHash21(px >> 3, py >> 3) + 0.18f * RockVNoise(double(px) * 0.08, double(py) * 0.08);
                 uint32_t cellX = px >> 2;
                 if ((px & 3u) == spotX && pyMod3 == (1u + (cellX & 1u))) {
                     float fleck = RockHash21(cellX + 41u, cellY + 41u);
                     grain += (fleck < 0.08f) ? -0.24f : (0.54f + 0.42f * fleck);
                 }
+                grain *= (0.76f + 0.24f * weatherKeep);
                 float r = kBodyR * grain;
                 float g = kBodyG * grain;
                 float b = kBodyB * grain;
 
-                if (hit) {
+                if (d < 15) {
+                    // Chamfer 3-4 distance d in [3..14] maps smoothly and monotonically to bevel depth [0..1).
+                    float depth = std::clamp(float(int(d) - 3) * (1.f / 12.f), 0.f, 1.f);
                     float face = RockVNoise((double(px) + 0.5) * 0.32 + 11.0, (double(py) + 0.5) * 0.32 + 11.0);
-                    float facet = Smoothstep(0.28f, 0.72f, face);
-                    float lip = 1.f - hit->depth;
-                    float relief = lip * (0.40f + 0.60f * lip) * (0.52f + 0.48f * facet);
+                    float facet = Smoothstep(0.24f, 0.76f, face);
+                    float lip = 1.f - depth;
+                    float relief = lip * (0.40f + 0.60f * lip) * (0.52f + 0.48f * facet) * (0.35f + 0.65f * weatherKeep);
                     float band = std::floor(relief * 8.f + 0.5f) / 8.f;
-                    float br = kBodyR + (0.94f - kBodyR) * band;
-                    float bg = kBodyG + (1.00f - kBodyG) * band;
-                    float bb = kBodyB + (1.10f - kBodyB) * band;
-                    if (split > 0.f) {
-                        float cut = 0.62f * split * split;
-                        float crack = 0.06f + 0.94f * Smoothstep(cut, cut + 0.18f, hit->depth);
-                        br *= crack;
-                        bg *= crack;
-                        bb *= crack;
-                    }
-                    float blend = Smoothstep(0.74f, 1.f, hit->depth);
+                    float rimTone = 0.62f + 0.38f * weatherKeep;
+                    float hiR = 0.94f * rimTone;
+                    float hiG = 1.00f * rimTone;
+                    float hiB = 1.10f * rimTone;
+                    float br = r + (hiR - r) * band;
+                    float bg = g + (hiG - g) * band;
+                    float bb = b + (hiB - b) * band;
+                    float blend = Smoothstep(0.74f, 1.f, depth);
                     r = br + (r - br) * blend;
                     g = bg + (g - bg) * blend;
                     b = bb + (b - bb) * blend;
@@ -1013,6 +1268,255 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
     }
 }
 
+void View::PrepareShip(Ship const& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window, bool showOverlay) {
+    using P = Ship::Particle;
+    vfxBack.clear();
+    vfxFront.clear();
+    shipMotes.clear();
+    shipLights.clear();
+    shipRings.clear();
+    hasShipQuad = false;
+
+    auto toScreen = [&](Vec2d p) -> xx::XY {
+        return {
+            float((p.x - camX) * scale + double(window.x) * 0.5),
+            float((p.y - camY) * scale + double(window.y) * 0.5)
+        };
+    };
+
+    Vec2d dirD = pose.Forward();
+    xx::XY dir{float(dirD.x), float(dirD.y)};
+    xx::XY center = toScreen(pose.position);
+    float s = float(scale * ship.sizeScale); // pixels per base-ship unit
+    float shipPxLen = float(ship.LengthCells() * scale);
+
+    // When zoomed way out across the 1.07B map, show a clean beacon glow at the ship's position.
+    if (shipPxLen < 3.0f) {
+        if (center.x >= -32.f && center.x <= window.x + 32.f && center.y >= -32.f && center.y <= window.y + 32.f) {
+            shipLights.push_back({center, 14.f, {78, 196, 255, 190}, 1.5f});
+            PushSolidMote(shipMotes, center, {4.f, 4.f}, 0xe6fbff_rgb, 0.f);
+        }
+        return;
+    }
+
+    // 1. Damaged rock tile fracture overlays (micro-shake + progressive cracks + molten drill heat).
+    constexpr xx::XY kShakeOffsets[Ship::hitInterval]{{-1.f, 0.f}, {1.f, -1.f}, {1.f, 0.f}, {0.f, 1.f}, {-1.f, -0.5f}};
+    int hotTileGlows = 0;
+    for (auto const& [key, d] : ship.damagedTiles) {
+        double cellStep = double(Terrain::CellSize(d.lod));
+        xx::XY pos = toScreen({(double(d.tx) + 0.5) * cellStep, (double(d.ty) + 0.5) * cellStep});
+        if (pos.x < -48.f || pos.x > window.x + 48.f || pos.y < -48.f || pos.y > window.y + 48.f) continue;
+
+        float tilePx = float(cellStep * scale);
+        // Keep fractures visibly crisp even when zoomed out around giant ships (10x..200x).
+        float drawPx = std::max(tilePx * 1.16f, s * 0.26f);
+        if (drawPx < 2.0f) continue;
+
+        int age = ship.ticks - d.lastHitTick;
+        if (age >= 0 && age < Ship::hitInterval) {
+            float amp = std::clamp(drawPx * 0.08f, 1.2f, 3.6f);
+            pos += kShakeOffsets[age] * amp;
+        }
+
+        int stage = (d.damage <= 1) ? 0 : (d.damage == 2 ? 1 : 2);
+        // Deterministic quarter-turn orientation per tile so adjacent cracks look organic.
+        float rot = float(((d.tx * 73856093LL) ^ (d.ty * 19349663LL)) & 3) * 1.5707963f;
+        uint8_t rTint = uint8_t(std::clamp(int(225.f + 30.f * d.heat), 0, 255));
+        uint8_t gTint = uint8_t(std::clamp(int(215.f + 35.f * d.heat), 0, 255));
+        uint8_t bTint = uint8_t(std::clamp(int(230.f - 45.f * d.heat), 0, 255));
+        vfxBack.emplace_back().Fill(kUvCrack[stage], pos, drawPx / 32.f, rot, {rTint, gTint, bTint, 255});
+
+        if (d.heat > 0.25f && hotTileGlows < 16 && shipLights.size() < 64) {
+            uint8_t ga = uint8_t(std::clamp(int(d.heat * 135.f), 0, 255));
+            shipLights.push_back({pos, drawPx * 1.15f, {255, 138, 42, ga}, 1.35f});
+            ++hotTileGlows;
+        }
+    }
+
+    // Active drill-face friction glow when grinding rock.
+    if (ship.drillHeat > 0.05f) {
+        xx::XY cPos = toScreen(ship.drillContactPos);
+        uint8_t a1 = uint8_t(std::clamp(int(ship.drillHeat * 155.f), 0, 255));
+        uint8_t a2 = uint8_t(std::clamp(int(ship.drillHeat * 180.f), 0, 255));
+        shipLights.push_back({cPos, s * 1.65f, {255, 118, 28, a1}, 1.45f});
+        shipLights.push_back({cPos, s * 0.85f, {255, 224, 140, a2}, 1.35f});
+    }
+
+    // 2. Shatter impact flashes (additive warm/cyan glows).
+    for (auto const& fl : ship.impactFlashes) {
+        if (shipLights.size() >= 84) break;
+        xx::XY pos = toScreen(fl.position);
+        if (pos.x < -128.f || pos.x > window.x + 128.f || pos.y < -128.f || pos.y > window.y + 128.f) continue;
+        float t = float(fl.life) / float(std::max(1, fl.maxLife));
+        float rad = float(fl.radius * scale) * (0.65f + 0.55f * (1.f - t));
+        if (rad < 2.f) continue;
+        uint8_t a = uint8_t(std::clamp(int(t * t * 220.f), 0, 255));
+        RGBA8 col = fl.hot ? RGBA8{255, 178, 86, a} : RGBA8{110, 228, 255, a};
+        shipLights.push_back({pos, rad, col, 1.55f});
+        if (fl.hot && t > 0.45f) {
+            float starPx = rad * 0.68f * t;
+            RGBA8 coreCol{uint8_t(255 * t), uint8_t(236 * t), uint8_t(175 * t), uint8_t(48 * t)};
+            vfxFront.emplace_back().Fill(kUvStar, pos, starPx / 32.f, float(fl.life) * 0.2f, coreCol);
+        }
+    }
+
+    // 3. Expanding shatter shockwave rings (always visible) + optional hull collision rings.
+    for (auto const& sr : ship.shockRings) {
+        xx::XY pos = toScreen(sr.position);
+        float r = float(sr.radius * scale);
+        if (r < 2.f || pos.x < -r || pos.x > window.x + r || pos.y < -r || pos.y > window.y + r) continue;
+        float t = float(sr.life) / float(std::max(1, sr.maxLife));
+        float thick = std::max(1.4f, r * 0.16f * t);
+        float inner = std::clamp(1.f - thick / r, 0.f, 0.99f);
+        RGBA8 base = (sr.kind == 0) ? RGBA8{255, 198, 108, 255} : RGBA8{112, 232, 255, 255};
+        shipRings.push_back({pos, r, inner, xx::Premultiply(base, t * 0.82f)});
+    }
+
+    if (showOverlay) {
+        auto addRing = [&](CircleD const& c, RGBA8 color) {
+            float r = float(c.radius * ship.sizeScale * scale);
+            if (r < 1.f) return;
+            xx::XY pos = toScreen(pose.position + c.center * ship.sizeScale);
+            shipRings.push_back({pos, r, std::clamp(1.f - 2.2f / r, 0.f, 0.99f), color});
+        };
+        auto const& rig = pose.BaseRig();
+        for (auto const& c : std::span{rig.hull}.first<2>()) addRing(c, 0x67dbff_rgb);
+        for (auto const& c : rig.Cutters()) addRing(c, 0xffbd44_rgb);
+    }
+
+    // 4. Miner sprite & engine candle-flame plume.
+    float phase = float(ship.ticks) * 0.025f;
+    int frame = (ship.ticks / (ship.drilling ? 2 : 9)) % 4;
+    float nozzleOff = float(ship.NozzleOffset() * scale);
+    float pixel = float(ship.MinerPixel() * scale);
+    xx::XY nozzle = center - dir * nozzleOff;
+
+    shipQuad.Fill({0, uint16_t(frame * kMinerHeight), kMinerWidth, kMinerHeight},
+                  nozzle + dir * (float(kMinerWidth) * 0.5f * pixel), pixel, float(pose.heading));
+    hasShipQuad = true;
+
+    float power = ship.exhaust;
+    float unitScale = s * float(Ship::BaseLength / 2.70);
+    shipLights.push_back({nozzle, unitScale * std::lerp(0.85f, 1.35f, power), {38, 142, 255, 150}, 1.6f});
+
+    float L = unitScale * std::lerp(0.35f, 1.75f, power) * (1.f + 0.035f * std::sin(phase * 5.f));
+    float W = unitScale * std::lerp(0.26f, 0.90f, power);
+    auto tongue = [&](float lenF, float widF, RGBA8 color) {
+        float tl = L * lenF, tw = W * widF;
+        constexpr float ts[5]{0.10f, 0.28f, 0.47f, 0.66f, 0.83f};
+        constexpr float ws[5]{0.70f, 1.00f, 0.86f, 0.56f, 0.22f};
+        constexpr float ls[5]{0.32f, 0.36f, 0.34f, 0.32f, 0.24f};
+        for (int i = 0; i < 5; ++i)
+            PushSolidMote(shipMotes, nozzle - dir * (tl * ts[i]), {tl * ls[i], tw * ws[i]}, color, float(pose.heading));
+    };
+    tongue(1.00f, 1.00f, 0x2b8ef0_rgb);
+    tongue(0.84f, 0.76f, 0x4fc4ff_rgb);
+    tongue(0.64f, 0.56f, 0xa8f0ff_rgb);
+    tongue(0.46f, 0.38f, 0xffffff_rgb);
+
+    shipLights.push_back({nozzle - dir * (L * 0.18f), W * 1.35f, {38, 125, 255, 115}, 1.35f});
+    shipLights.push_back({nozzle - dir * (L * 0.14f), W * 0.95f, {90, 200, 255, 140}, 1.5f});
+    shipLights.push_back({nozzle - dir * (L * 0.10f), W * 0.62f, {235, 250, 255, 200}, 1.2f});
+
+    // 5. Batched particles (dust -> vfxBack; faceted boulders/shards/sparks/embers -> vfxFront; exhaust -> shipMotes).
+    for (auto const& p : ship.particles) {
+        xx::XY pos = toScreen(p.position);
+        if (pos.x < -80.f || pos.x > window.x + 80.f || pos.y < -80.f || pos.y > window.y + 80.f) continue;
+        float t = float(p.life) / float(std::max(1, p.maxLife));
+        float fade = std::min(1.f, t * 2.4f);
+
+        switch (p.kind) {
+        case P::Dust: {
+            float pSize = float(p.size * scale) * (1.15f - 0.25f * t);
+            if (pSize < 1.2f) continue;
+            RGBA8 tint = (p.variant & 2) ? RGBA8{216, 174, 134, 255} : RGBA8{138, 162, 192, 255};
+            float alpha = std::min(1.f, t * 1.8f) * ((p.variant & 2) ? 0.52f : 0.42f);
+            vfxBack.emplace_back().Fill(kUvDust[p.variant & 1], pos, pSize / 32.f, p.rotation, xx::Premultiply(tint, alpha));
+            break;
+        }
+        case P::Debris: {
+            float pSize = float(p.size * scale) * (0.45f + 0.55f * fade);
+            if (pSize < 1.2f) continue;
+            // Subtle warm edge illumination right after shattering, cooling into cosmic slate basalt.
+            float hot = std::max(0.f, (t - 0.72f) * 3.5f);
+            RGBA8 tint{
+                uint8_t(std::clamp(int(232.f + 23.f * hot), 0, 255)),
+                uint8_t(std::clamp(int(235.f - 10.f * hot), 0, 255)),
+                uint8_t(std::clamp(int(248.f - 58.f * hot), 0, 255)),
+                255
+            };
+            vfxFront.emplace_back().Fill(kUvBoulder[p.variant & 3], pos, pSize / 32.f, p.rotation, xx::Premultiply(tint, fade));
+            break;
+        }
+        case P::Shard: {
+            float pSize = float(p.size * scale) * (0.4f + 0.6f * fade);
+            if (pSize < 1.0f) continue;
+            RGBA8 base = (p.variant == 0) ? RGBA8{128, 240, 255, 255} : RGBA8{255, 192, 92, 255};
+            RGBA8 col{
+                uint8_t(float(base.r) * fade),
+                uint8_t(float(base.g) * fade),
+                uint8_t(float(base.b) * fade),
+                uint8_t(165.f * fade) // bright crystal sheen with partial additive pop
+            };
+            vfxFront.emplace_back().Fill(kUvShard[p.variant & 1], pos, pSize / 32.f, p.rotation, col);
+            break;
+        }
+        case P::Spark: {
+            double spd = std::hypot(p.velocity.x, p.velocity.y);
+            float lenPx = std::clamp(float((p.size * 0.75 + spd * 0.032) * scale), 3.5f, 44.f) * (0.35f + 0.65f * t);
+            float widPx = std::max(1.8f, float(p.size * 0.24 * scale) * (0.45f + 0.55f * t));
+            RGBA8 base;
+            if (p.variant == 1) {
+                base = (t > 0.55f) ? RGBA8{235, 252, 255, 255} : RGBA8{92, 220, 255, 255};
+            } else if (t > 0.68f) {
+                base = RGBA8{255, 250, 212, 255};
+            } else if (t > 0.35f) {
+                base = RGBA8{255, 196, 68, 255};
+            } else {
+                base = RGBA8{255, 96, 26, 255};
+            }
+            // Low alpha under premultiplied blend -> blazing additive streak in the exact same draw call!
+            RGBA8 col{
+                uint8_t(float(base.r) * fade),
+                uint8_t(float(base.g) * fade),
+                uint8_t(float(base.b) * fade),
+                uint8_t(42.f * fade)
+            };
+            vfxFront.emplace_back().Fill(kUvSpark, pos, {lenPx / 64.f, widPx / 32.f}, p.rotation, col);
+            break;
+        }
+        case P::Ember: {
+            float pSize = std::max(2.2f, float(p.size * scale) * 2.1f * fade);
+            RGBA8 base = (t > 0.5f) ? RGBA8{255, 224, 118, 255} : RGBA8{255, 114, 34, 255};
+            RGBA8 col{
+                uint8_t(float(base.r) * fade),
+                uint8_t(float(base.g) * fade),
+                uint8_t(float(base.b) * fade),
+                uint8_t(56.f * fade)
+            };
+            vfxFront.emplace_back().Fill(kUvStar, pos, pSize / 32.f, p.rotation, col);
+            if (t > 0.55f && shipLights.size() < 96) {
+                shipLights.push_back({pos, pSize * 1.45f, {255, 140, 42, uint8_t(75.f * fade)}, 1.4f});
+            }
+            break;
+        }
+        case P::Exhaust: {
+            float exFade = std::min(1.f, float(p.life) * 0.06f);
+            float pSize = float(p.size * scale) * exFade;
+            if (pSize < 0.4f) continue;
+            float normSize = float(p.size / ship.sizeScale);
+            int bucket = int(p.rotation * 1.9f) % 5;
+            RGBA8 color = normSize > 0.125f ? (bucket == 0 ? 0xbef6ff_rgb : 0xf2ffff_rgb) :
+                          bucket == 0 ? 0x49adff_rgb : bucket == 1 ? 0x7fdcff_rgb : 0xd0f8ff_rgb;
+            if (normSize > 0.105f && shipLights.size() < 96)
+                shipLights.push_back({pos, pSize * 3.6f, {60, 175, 255, 90}, 1.6f});
+            PushSolidMote(shipMotes, pos, {pSize * 1.15f, pSize * 1.15f}, xx::Premultiply(color, exFade), p.rotation);
+            break;
+        }
+        }
+    }
+}
+
 void View::Draw() {
     auto& game = *xx::GameBase::instance;
     // 1. Deep-space parallax starry nebula sky (2 fullscreen tiled quads).
@@ -1021,10 +1525,39 @@ void View::Draw() {
     qSky.DrawTilingOffset(&skyNear, skyNear.Rect(), {0.f, 0.f}, {0.f, 0.f}, skyScale, skyNearTiling, skyOffNear);
 
     // 2. Asteroid terrain chunks (premultiplied alpha over starry sky using engine default blend state).
-    if (drawList.empty()) return;
-    auto& q = game.QuadSimple();
-    for (auto const& item : drawList) {
-        q.Alloc(item.tex, 1, xx::QuadAnchorMode::TopLeft)->Fill(item.rect, item.pos, item.scale, 0.f, item.color);
+    if (!drawList.empty()) {
+        auto& q = game.QuadSimple();
+        for (auto const& item : drawList) {
+            q.Alloc(item.tex, 1, xx::QuadAnchorMode::TopLeft)->Fill(item.rect, item.pos, item.scale, 0.f, item.color);
+        }
+    }
+
+    // 3. Damaged rock fractures + swirling dust puffs (1 batched vfxAtlas draw call).
+    auto white = game.whiteTex.tex.pointer;
+    auto& q = game.Quad();
+    if (!vfxBack.empty()) {
+        std::copy(vfxBack.begin(), vfxBack.end(), q.Alloc(&vfxAtlas, int(vfxBack.size())));
+    }
+
+    // 4. Engine & drill/shatter glows, exhaust plume, and miner ship sprite.
+    for (auto const& light : shipLights) {
+        q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity);
+    }
+    if (!shipMotes.empty()) {
+        std::copy(shipMotes.begin(), shipMotes.end(), q.Alloc(white, int(shipMotes.size())));
+    }
+    if (hasShipQuad) {
+        *q.Alloc(&craftTex, 1) = shipQuad;
+    }
+
+    // 5. Foreground shatter boulders, shards, velocity spark streaks, and glowing embers (1 batched vfxAtlas draw call).
+    if (!vfxFront.empty()) {
+        std::copy(vfxFront.begin(), vfxFront.end(), q.Alloc(&vfxAtlas, int(vfxFront.size())));
+    }
+
+    // 6. Shatter shockwave rings + optional hull collision rings.
+    for (auto const& r : shipRings) {
+        q.DrawRing(r.pos, r.radius, r.inner, r.color);
     }
 }
 
