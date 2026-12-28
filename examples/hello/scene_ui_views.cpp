@@ -48,7 +48,7 @@ void SceneUIViews::Build() {
 		auto& tile = Rect(rows, { 0, y }, { 454, 54 }, p.field, p.radius);
 		auto tint = i % 2 ? p.second : p.accent;
 		Text(tile, { 15, 27 }, 17, std::format("{:02}", i + 1), tint, { 0, .5f }, mono);
-		Glyph(tile, { 63, 27 }, 24, i % 3 ? Icon::Mountain : Icon::Planet, tint);
+		Glyph(tile, { 63, 27 }, 24, i % 3 ? Icon::Mountain : p.icon, tint);
 		Text(tile, { 91, 27 }, 17, stops[i], p.ink);
 		Text(tile, { 295, 27 }, 15, std::format("{} km", 3 + i * 7), p.muted, { 1, .5f }, mono);
 		Text(tile, { 338, 27 }, 15, std::format("{} m ASL", 420 + i * 183), p.muted, { 0, .5f }, mono);

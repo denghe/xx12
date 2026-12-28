@@ -25,7 +25,7 @@ void SceneUIWindow::Spawn() {
 	auto& body = Open({ 380 + offset, 235 + offset }, { 364, 258 },
 		std::format("Snapshot {:02}", n), Icon::Layers);
 	auto cut = art;
-	cut.uvRect.y = 48;
+	cut.uvRect.y = theme == Tide ? 14 : 48;
 	cut.uvRect.h = 324;
 	Image(body, { 20, 20 }, { 320, 118 }, cut);
 	Text(body, { 20, 170 }, 17, std::format("{}   /   Signal {:.0f}%", p.name, strength * 100), p.ink);
@@ -44,7 +44,8 @@ void SceneUIWindow::Build() {
 
 	auto& control = Open({ 100, 203 }, { 514, 432 }, "Transmitter", Icon::Pulse);
 	auto cut = art;
-	cut.uvRect.y = 104;
+	// Keep the lighthouse lantern in Tide's shallow banner crop.
+	cut.uvRect.y = theme == Tide ? 14 : 104;
 	cut.uvRect.h = 216;
 	Image(control, { 24, 21 }, { 462, 114 }, cut);
 	auto& input = control.Make<xx::TextInput>()->Init(control.z + 4, { 24, 155 }, 0, { 462, 44 }, 17, skin.textInput);

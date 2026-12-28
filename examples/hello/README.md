@@ -1,8 +1,16 @@
 # hello · UI Gallery
 
-从主菜单左列前三个入口进入。顶部的 Controls、Views、Windows 可直接切页，右上角 Theme 切换样式，Reset 恢复当前页的初始数据。页脚显示对应源文件。
+从主菜单左列前三个入口进入。顶部的 Controls、Views、Windows 可直接切页，右上角 Theme 可切换六套主题，Reset 恢复当前页的初始数据。页脚显示对应源文件。
+
+两张图都按基础控件、数据视图、浮动窗口从上到下排列。同一行可以对比各套主题的控件样式，同一列可以看一套主题在三个场景里的用法。
+
+**Orbit · 星空、Alpine · 山野、Arcade · 像素街机**
 
 ![三行分别是基础控件、数据视图和窗口，三列分别是 Orbit、Alpine 和 Arcade](ui-gallery.jpg)
+
+**Bloom · 樱花湖畔、Forge · 工业机甲、Tide · 晴日海岸**
+
+![三行分别是基础控件、数据视图和窗口，三列分别是 Bloom、Forge 和 Tide](ui-gallery-extra.jpg)
 
 ## 按效果找源码
 
@@ -27,6 +35,17 @@
 | Orbit | `#0C101C` / `#161D2E` | `#5BE3D0` / `#B39BFF` | 18 / 10 | Bahnschrift | [环形行星](ui/orbit.png) |
 | Alpine | `#EFECE2` / `#FFFEF8` | `#126B57` / `#BB5528` | 8 / 5 | Georgia | [山间瞭望塔](ui/alpine.png) |
 | Arcade | `#170F29` / `#2B1B46` | `#FFCF55` / `#FF81BC` | 0 / 0 | Consolas | [像素城市](ui/arcade.png) |
+| Bloom | `#FFF0F4` / `#FFFCFE` | `#BE3264` / `#8051AD` | 24 / 21 | Trebuchet MS | [樱花与鸟居](ui/bloom.png) |
+| Forge | `#141516` / `#232528` | `#FF852F` / `#FFD15B` | 0 / 切角 | Impact | [厂区与机甲](ui/forge.png) |
+| Tide | `#DFF5FE` / `#FFFFFF` | `#085ECB` / `#D34922` | 12 / 7 | Candara | [灯塔与帆船](ui/tide.png) |
+
+### 复用主题细节
+
+- **Bloom 的胶囊按钮**用 `MakeRoundedS9(48, 21, 1, ...)` 生成。九宫格每边保留 `ceil(圆角 + 描边 + 1)` 像素，中间还需留出可拉伸区域。此处两边各占 23 像素，中心宽度为 2 像素。
+- **Forge 的切角按钮和输入框**共用 `CutCornerSkin(fill, outline)`。它在 24 × 24 纹理的左上、右下切角，只拉伸中间的行和列。角色卡的 20 段进度条见 [scene_ui_basic.cpp](scene_ui_basic.cpp) 的 `meter`，分隔线固定在轨道上，拖动时只改变填充宽度。
+- **Tide 的描边面板**见 `Gallery::Panel`。面板下方垫一层向右、向下各偏移 5 像素的深蓝阴影，预览图内缩 2 像素以保留描边。窗口横幅的插画取景见 [scene_ui_window.cpp](scene_ui_window.cpp) 的 `cut.uvRect`。
+
+### 共用配置
 
 - `Gallery::MakeSkin` 在本地配置九宫格、焦点颜色、下拉菜单、滚动条和窗口。新场景可以单独复制需要的控件配置，保留全局 `gg.uiDefaults`。
 - `Gallery::Slider` 在 `Commit()` 前设置滑块和左右留白，6 像素轨道对应 36 像素点击区。尺寸单位基于 1280 × 800 设计画布。
@@ -36,11 +55,11 @@
 
 ## 导出 AI 参考图
 
-在仓库根目录执行以下命令。第二条复用仓库的隐藏桌面启动脚本，通过 DX12 后缓冲导出九张 SDR PNG，不占用剪贴板。
+在仓库根目录执行以下命令。第二条复用仓库的隐藏桌面启动脚本，通过 DX12 后缓冲导出 18 张 1280 × 800 的 SDR PNG，不占用剪贴板。
 
 ```powershell
 cmake --build build --config Release --target hello --parallel 6
 python examples/zookeeper_ds/tools/run_hidden.py 30 build/hello-ui.log build/examples/hello/Release/hello.exe --ui-capture build/hello-ui
 ```
 
-文件名为 `{basic,views,window}-{Orbit,Alpine,Arcade}.png`，重新导出会覆盖同名文件。给 AI 参考时，可一起提供截图、对应场景的 `.cpp` 和 `ui_gallery.h/.cpp`。例如，要复用浅色双向列表，选 `views-Alpine.png`、`scene_ui_views.cpp` 和主题配置，指明只需要 ScrollView 区域。
+文件名为 `{basic,views,window}-{Orbit,Alpine,Arcade,Bloom,Forge,Tide}.png`，重新导出会覆盖同名文件。给 AI 参考时，可一起提供截图、对应场景的 `.cpp` 和 `ui_gallery.h/.cpp`。例如，要复用工业风进度条，选 `basic-Forge.png`、`scene_ui_basic.cpp` 和主题配置，指明只需要角色卡里的 Power 和 Boost 区域。

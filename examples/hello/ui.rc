@@ -1,4 +1,7 @@
 ORBIT  RCDATA "ui/orbit.png"
 ALPINE RCDATA "ui/alpine.png"
 ARCADE RCDATA "ui/arcade.png"
+BLOOM  RCDATA "ui/bloom.png"
+FORGE  RCDATA "ui/forge.png"
+TIDE   RCDATA "ui/tide.png"
 ICONS  RCDATA "ui/icons.png"

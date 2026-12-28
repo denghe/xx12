@@ -7,13 +7,14 @@ namespace gallery {
 	using Font = xx::Shared<xx::BMFont>;
 
 	enum class Page { Basic, Views, Windows };
-	enum Theme : int { Orbit, Alpine, Arcade };
+	enum Theme : int { Orbit, Alpine, Arcade, Bloom, Forge, Tide };
 	void CaptureNext();
 	// ui/icons.png, 8 columns of 64 px cells
 	enum class Icon {
 		Layers, Sliders, Grid, Windows, Back, Console, Code, Reset,
 		Pointer, Text, List, CheckBox, Rows, Picker, Star, Badge,
-		Dot, Check, Pulse, Plus, Chevron, Mountain, Planet, Alien
+		Dot, Check, Pulse, Plus, Chevron, Mountain, Planet, Alien,
+		Blossom, Gear, Sailboat
 	};
 
 	struct Palette {
@@ -23,6 +24,8 @@ namespace gallery {
 		Icon icon;
 		Color canvas, panel, field, edge, divider, ink, muted, accent, onAccent, second, highlight;
 		float panelRadius, radius, stroke;
+		Color shadow;
+		bool light{};
 	};
 
 	// Decorative geometry has no input registration. Containers supply local coordinates.

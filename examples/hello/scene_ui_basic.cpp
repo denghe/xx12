@@ -10,10 +10,12 @@ void SceneUIBasic::Build() {
 
 	// Wire ordinary controls to a live player card. Keep dynamic text in the engine's CJK font.
 	auto& card = Panel({ 784, 198 }, { 440, 518 });
-	Image(card, {}, { 440, 248 }, art);
-	auto& tag = Rect(card, { 20, 18 }, { 134, 30 }, 0x10182D_rgb, p.radius);
+	auto inset = theme == Tide ? 2.f : 0.f;
+	Image(card, inset, { 440 - 2 * inset, 248 - inset }, art);
+	auto& tag = Rect(card, { 20, theme == Tide ? 200.f : 18.f }, { 134, 30 },
+		p.light ? p.ink : p.canvas, std::min(p.radius, 15.f));
 	tag.z = card.z + 3;
-	Glyph(tag, { 16, 15 }, 10, Icon::Dot, 0x70F3CE_rgb);
+	Glyph(tag, { 16, 15 }, 10, Icon::Dot, p.light ? p.edge : p.accent);
 	Text(tag, { 30, 15 }, 15, "LIVE PREVIEW", xx::RGBA8_White, { 0, .5f }, mono);
 	auto& displayName = Text(card, { 28, 293 }, 30, "", p.ink);
 	auto updateName = [this, &displayName](std::string const& value) {
@@ -69,6 +71,12 @@ void SceneUIBasic::Build() {
 		Text(card, { 28, y }, 17, title, p.ink);
 		auto& track = Rect(card, { 115, y - 5 }, { 296, 10 }, p.edge, p.radius ? 5.f : 0.f);
 		auto& fill = Rect(track, {}, track.size, color, track.radius);
+		if (theme == Forge) {
+			constexpr int segments = 20;
+			for (int i = 1; i < segments; ++i) {
+				Rect(track, { track.size.x * i / segments - 1, 0 }, { 2, track.size.y }, p.panel).z = fill.z + 1;
+			}
+		}
 		auto& slider = Slider(controls, { x, 338 }, 314, value, color);
 		slider.onChanged = [&value, &number, &fill](double v) {
 			value = v;
