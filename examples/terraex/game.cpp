@@ -14,7 +14,7 @@ void Game::Init() {
     designSize = base*designPixelScale;
     windowSize = capturePath.empty() ? xx::XY{base*std::clamp(pixels,1,designPixelScale)} : designSize;
     minSize = {720,480};
-    outputConfig.vsync = true;
+    outputConfig.vsync = false;
     if (!capturePath.empty()) outputConfig.mode = xx::DX12OutputMode::SDR;
     sysFontChars = U"矿石已采掘真空洞穴岩铁金晶体前进后退转向钻探挖掘左键驾驶网格组合原始地块笔刷半径缩放重置返回飞船界面";
     sysFontChars += U"受击关闭扬尘整抖动碰撞固定九宫格多圆精细简边形轮廓附近全部敲区自动";
