@@ -5,6 +5,7 @@
 #include <objbase.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -149,7 +150,101 @@ std::vector<uint8_t> ReadStreamBytes(IStream* stream) {
     return data;
 }
 
+uint32_t PngCrc32Update(uint32_t crc, uint8_t const* data, size_t size) {
+    static auto const table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t n = 0; n < 256; ++n) {
+            uint32_t c = n;
+            for (int k = 0; k < 8; ++k) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            t[n] = c;
+        }
+        return t;
+    }();
+    for (size_t i = 0; i < size; ++i) crc = table[(crc ^ data[i]) & 0xFFu] ^ (crc >> 8);
+    return crc;
+}
+
+void PngAppendU32(std::vector<uint8_t>& out, uint32_t v) {
+    out.push_back(static_cast<uint8_t>(v >> 24));
+    out.push_back(static_cast<uint8_t>(v >> 16));
+    out.push_back(static_cast<uint8_t>(v >> 8));
+    out.push_back(static_cast<uint8_t>(v));
+}
+
+void PngAppendChunk(std::vector<uint8_t>& out, char const* type, uint8_t const* data, size_t size) {
+    PngAppendU32(out, static_cast<uint32_t>(size));
+    out.insert(out.end(), type, type + 4);
+    if (size) out.insert(out.end(), data, data + size);
+    uint32_t crc = PngCrc32Update(0xFFFFFFFFu, reinterpret_cast<uint8_t const*>(type), 4);
+    if (size) crc = PngCrc32Update(crc, data, size);
+    PngAppendU32(out, crc ^ 0xFFFFFFFFu);
+}
+
+// Self-contained 48-bit PNG writer (BT.2020 primaries + PQ transfer + cICP chunk).
+// WIC's 48bppRGB PNG encoder fails under Wine/Proton (WritePixels E_INVALIDARG), so HDR PNG
+// captures use stored-deflate output here instead of WIC.
+std::vector<uint8_t> EncodeHdrPng48(void const* pixels, uint32_t width, uint32_t height, uint32_t pitch) {
+    if (!width || !height) return {};
+    std::vector<uint8_t> raw;
+    size_t const rowBytes = static_cast<size_t>(width) * 6u;
+    raw.reserve((rowBytes + 1u) * height);
+    std::vector<uint16_t> row(static_cast<size_t>(width) * 3u);
+    for (uint32_t y = 0; y < height; ++y) {
+        auto const* src = static_cast<uint8_t const*>(pixels) + static_cast<size_t>(y) * pitch;
+        HdrRowToBT2020PQ(reinterpret_cast<uint16_t const*>(src), row.data(), width);
+        raw.push_back(0); // filter type None
+        for (uint16_t v : row) {
+            raw.push_back(static_cast<uint8_t>(v >> 8));
+            raw.push_back(static_cast<uint8_t>(v));
+        }
+    }
+
+    std::vector<uint8_t> out;
+    out.reserve(raw.size() + (raw.size() / 65535u) * 5u + 128u);
+    static constexpr uint8_t kSignature[8]{ 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+    out.insert(out.end(), std::begin(kSignature), std::end(kSignature));
+    uint8_t ihdr[13]{
+        static_cast<uint8_t>(width >> 24), static_cast<uint8_t>(width >> 16),
+        static_cast<uint8_t>(width >> 8), static_cast<uint8_t>(width),
+        static_cast<uint8_t>(height >> 24), static_cast<uint8_t>(height >> 16),
+        static_cast<uint8_t>(height >> 8), static_cast<uint8_t>(height),
+        16, 2, 0, 0, 0 // 16-bit, truecolor RGB, deflate, adaptive filter, no interlace
+    };
+    PngAppendChunk(out, "IHDR", ihdr, sizeof(ihdr));
+    static constexpr uint8_t kCicp[4]{ 9, 16, 0, 1 }; // BT.2020, PQ, RGB, full range
+    PngAppendChunk(out, "cICP", kCicp, sizeof(kCicp));
+    {
+        std::vector<uint8_t> z;
+        z.reserve(raw.size() + (raw.size() / 65535u) * 5u + 16u);
+        z.push_back(0x78); // zlib: deflate, 32K window
+        z.push_back(0x01); // no preset dict, fastest compression, valid FCHECK
+        size_t offset = 0;
+        while (offset < raw.size()) {
+            size_t const chunk = std::min<size_t>(raw.size() - offset, 65535u);
+            bool const last = (offset + chunk) == raw.size();
+            z.push_back(last ? 1 : 0); // stored block (BTYPE=00), BFINAL as needed
+            z.push_back(static_cast<uint8_t>(chunk));
+            z.push_back(static_cast<uint8_t>(chunk >> 8));
+            uint16_t const nlen = static_cast<uint16_t>(~static_cast<uint16_t>(chunk));
+            z.push_back(static_cast<uint8_t>(nlen));
+            z.push_back(static_cast<uint8_t>(nlen >> 8));
+            z.insert(z.end(), raw.begin() + offset, raw.begin() + offset + chunk);
+            offset += chunk;
+        }
+        uint32_t a = 1, b = 0;
+        for (uint8_t byte : raw) {
+            a = (a + byte) % 65521u;
+            b = (b + a) % 65521u;
+        }
+        PngAppendU32(z, (b << 16) | a); // Adler-32 of uncompressed data
+        PngAppendChunk(out, "IDAT", z.data(), z.size());
+    }
+    PngAppendChunk(out, "IEND", nullptr, 0);
+    return out;
+}
+
 std::vector<uint8_t> EncodePng(void const* pixels, uint32_t width, uint32_t height, uint32_t pitch, bool hdr) {
+    if (hdr) return EncodeHdrPng48(pixels, width, height, pitch);
     ComPtr<IWICImagingFactory> factory;
     CheckHR(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
         IID_PPV_ARGS(factory.GetAddressOf())), "Create WIC factory");
@@ -162,43 +257,21 @@ std::vector<uint8_t> EncodePng(void const* pixels, uint32_t width, uint32_t heig
     CheckHR(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr), "Create PNG frame");
     CheckHR(frame->Initialize(nullptr), "Init PNG frame");
     CheckHR(frame->SetSize(width, height), "PNG SetSize");
-    auto const wanted = hdr ? GUID_WICPixelFormat48bppRGB : GUID_WICPixelFormat24bppBGR;
+    auto const wanted = GUID_WICPixelFormat24bppBGR;
     auto format = wanted;
     CheckHR(frame->SetPixelFormat(&format), "PNG SetPixelFormat");
     if (format != wanted) return {};
 
-    std::vector<uint16_t> row(static_cast<size_t>(width) * 3u);
-    // HDR source is top-down RGBA16F. SDR source is the bottom-up 24bpp BGR DIB buffer.
+    // SDR source is the bottom-up 24bpp BGR DIB buffer.
     for (uint32_t y = 0; y < height; ++y) {
-        auto const* src = static_cast<uint8_t const*>(pixels) + static_cast<size_t>(hdr ? y : height - 1u - y) * pitch;
-        if (hdr) {
-            HdrRowToBT2020PQ(reinterpret_cast<uint16_t const*>(src), row.data(), width);
-            UINT rowBytes = width * 6u;
-            CheckHR(frame->WritePixels(1, rowBytes, rowBytes, reinterpret_cast<BYTE*>(row.data())), "PNG WritePixels HDR");
-        } else {
-            CheckHR(frame->WritePixels(1, pitch, pitch, const_cast<BYTE*>(src)), "PNG WritePixels SDR");
-        }
+        auto const* src = static_cast<uint8_t const*>(pixels) + static_cast<size_t>(height - 1u - y) * pitch;
+        CheckHR(frame->WritePixels(1, pitch, pitch, const_cast<BYTE*>(src)), "PNG WritePixels SDR");
     }
     CheckHR(frame->Commit(), "PNG frame Commit");
     CheckHR(encoder->Commit(), "PNG encoder Commit");
 
     auto png = ReadStreamBytes(stream.Get());
     if (png.size() < 33) return {};
-    if (hdr) {
-        // WIC adds sRGB and gAMA by default. Replace metadata between IHDR and IDAT
-        // so the PQ samples never carry conflicting SDR tags.
-        size_t offset = 33;
-        while (offset + 12 <= png.size() && std::memcmp(png.data() + offset + 4, "IDAT", 4) != 0) {
-            uint32_t length{};
-            std::memcpy(&length, png.data() + offset, sizeof(length));
-            offset += 12ull + std::byteswap(length);
-        }
-        if (offset + 12 > png.size()) return {};
-        png.erase(png.begin() + 33, png.begin() + offset);
-        // PNG cICP with BT.2020 (9), PQ (16), RGB (0), full range (1), then CRC-32.
-        constexpr uint8_t cicp[] = { 0,0,0,4, 'c','I','C','P', 9,16,0,1, 0x4d,0x23,0x23,0xfe };
-        png.insert(png.begin() + 33, std::begin(cicp), std::end(cicp));
-    }
     return png;
 }
 
@@ -443,6 +516,36 @@ std::filesystem::path SaveBytes(std::vector<uint8_t> const& bytes, wchar_t const
     }
 }
 
+std::filesystem::path SaveHdrPng(std::filesystem::path const& outPath, void const* pixels, uint32_t width,
+    uint32_t height, uint32_t pitch, std::vector<uint8_t>& pngCache) {
+    if (pngCache.empty()) pngCache = EncodePng(pixels, width, height, pitch, true);
+    if (pngCache.empty()) throw std::runtime_error("HDR PNG encoding failed");
+    auto target = outPath;
+    if (!target.empty() && target.extension() == L".jxr") target.replace_extension(L".png");
+    return SaveBytes(pngCache, L".png", target);
+}
+
+std::filesystem::path SaveHdrScreenshot(std::filesystem::path const& outPath, void const* pixels, uint32_t width,
+    uint32_t height, uint32_t pitch, std::vector<uint8_t>& pngCache) {
+    if (outPath.empty() || outPath.extension() == L".jxr") {
+        auto path = AllocateCapturePath(L".jxr", outPath);
+        try {
+            WriteJxrFile(path, pixels, width, height, pitch);
+            return path;
+        } catch (std::exception const& jxrError) {
+            DeleteFileW(path.c_str());
+            // Wine/Proton's WIC has no JPEG XR encoder (WINCODEC_ERR_COMPONENTNOTFOUND).
+            std::fprintf(stderr, "Screenshot JXR unavailable (%s); saving 48-bit HDR PNG instead\n", jxrError.what());
+            try {
+                return SaveHdrPng(outPath, pixels, width, height, pitch, pngCache);
+            } catch (std::exception const& pngError) {
+                throw std::runtime_error(std::format("JXR failed ({}), HDR PNG failed ({})", jxrError.what(), pngError.what()));
+            }
+        }
+    }
+    return SaveHdrPng(outPath, pixels, width, height, pitch, pngCache);
+}
+
 struct ClipboardBlock {
     UINT format{};
     HGLOBAL memory{};
@@ -477,18 +580,9 @@ Screenshot EncodeScreenshot(void const* pixels, uint32_t width, uint32_t height,
     ComScope com;
     if (saveFile && !encodeClipboard) {
         try {
-            if (hdr && (outPath.empty() || outPath.extension() == L".jxr")) {
-                auto path = AllocateCapturePath(L".jxr", outPath);
-                try {
-                    WriteJxrFile(path, pixels, width, height, pitch);
-                    shot.savedFile = std::move(path);
-                } catch (...) {
-                    DeleteFileW(path.c_str());
-                    throw;
-                }
-            } else if (hdr) {
-                auto hdrPng = EncodePng(pixels, width, height, pitch, true);
-                shot.savedFile = SaveBytes(hdrPng, L".png", outPath);
+            if (hdr) {
+                std::vector<uint8_t> pngCache;
+                shot.savedFile = SaveHdrScreenshot(outPath, pixels, width, height, pitch, pngCache);
             } else {
                 auto path = AllocateCapturePath(L".png", outPath);
                 try {
@@ -516,18 +610,8 @@ Screenshot EncodeScreenshot(void const* pixels, uint32_t width, uint32_t height,
     }
     if (saveFile && (hdr || !shot.sdrPng.empty())) {
         try {
-            if (hdr && (outPath.empty() || outPath.extension() == L".jxr")) {
-                auto path = AllocateCapturePath(L".jxr", outPath);
-                try {
-                    WriteJxrFile(path, pixels, width, height, pitch);
-                    shot.savedFile = std::move(path);
-                } catch (...) {
-                    DeleteFileW(path.c_str());
-                    throw;
-                }
-            } else if (hdr) {
-                if (shot.hdrPng.empty()) shot.hdrPng = EncodePng(pixels, width, height, pitch, true);
-                shot.savedFile = SaveBytes(shot.hdrPng, L".png", outPath);
+            if (hdr) {
+                shot.savedFile = SaveHdrScreenshot(outPath, pixels, width, height, pitch, shot.hdrPng);
             } else {
                 shot.savedFile = SaveBytes(shot.sdrPng, L".png", outPath);
             }
