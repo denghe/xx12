@@ -224,6 +224,18 @@ inline void ClearBitRange(uint64_t& w, int a, int b) {
     w &= ~BitRangeMask(a, b);
 }
 
+// Aligned tiles up to 64x64 fit in one chunk and one word per row.
+inline bool HasBaseRock(Terrain::Chunk const& chunk, int x, int y, int side) {
+    if (chunk.kind != Terrain::Kind::Mixed) return chunk.kind == Terrain::Kind::Full;
+    int first = x & 63;
+    uint64_t mask = BitRangeMask(first, first + side - 1);
+    size_t word = size_t(y & (Terrain::ChunkSize - 1)) * 2 + ((x >> 6) & 1);
+    for (int row = 0; row < side; ++row, word += 2) {
+        if ((*chunk.bits)[word] & mask) return true;
+    }
+    return false;
+}
+
 inline bool CircleVsBoxContact(double cx, double cy, double radius, double bx0, double by0, double bx1, double by1, Terrain::Contact& best) {
     double px = std::clamp(cx, bx0, bx1);
     double py = std::clamp(cy, by0, by1);
@@ -1121,9 +1133,11 @@ uint64_t Terrain::CountSolidInCircle(double cx, double cy, double radius, int lo
     return count;
 }
 
-void Terrain::CollectSolidCells(double cx, double cy, double radius, int lod, std::vector<std::pair<int64_t, int64_t>>& out, size_t limit) {
+void Terrain::CollectSolidCells(double cx, double cy, double radius, int lod, std::vector<std::pair<int64_t, int64_t>>& out,
+                                size_t limit, std::vector<std::pair<int64_t, int64_t>>* remnants) {
     if (out.size() >= limit) return;
     lod = std::clamp(lod, 0, MaxLod);
+    bool checkRemnants = remnants && lod > 0 && CellSize(lod) <= 64;
     double step = double(CellSize(lod));
     double worldW = double(ChunkWorldSize(lod));
     int nChunks = ChunksPerAxis(lod);
@@ -1139,7 +1153,7 @@ void Terrain::CollectSolidCells(double cx, double cy, double radius, int lod, st
         int ly1 = std::min(ChunkSize - 1, int(std::floor((cy + radius - y0) / step)));
         for (int cxi = cx0; cxi <= cx1 && out.size() < limit; ++cxi) {
             Chunk const* ch = GetChunk(lod, cxi, cyi);
-            if (!ch || ch->kind == Kind::Empty) continue;
+            if (!ch || (ch->kind == Kind::Empty && !checkRemnants)) continue;
             double x0 = double(cxi) * worldW;
             int64_t baseX = int64_t(cxi) * ChunkSize;
             int64_t baseY = int64_t(cyi) * ChunkSize;
@@ -1153,26 +1167,27 @@ void Terrain::CollectSolidCells(double cx, double cy, double radius, int lod, st
                 int a = std::max(0, int(std::floor((cx - halfX - x0) / step)));
                 int b = std::min(ChunkSize - 1, int(std::floor((cx + halfX - x0) / step)));
                 if (a > b) continue;
-                if (ch->kind == Kind::Full) {
-                    for (int x = a; x <= b && out.size() < limit; ++x)
-                        out.push_back({baseX + x, baseY + y});
-                } else {
-                    auto const& bits = *ch->bits;
-                    if (a < 64) {
-                        uint64_t w0 = bits[size_t(y) * 2 + 0] & BitRangeMask(a, std::min(b, 63));
-                        while (w0 && out.size() < limit) {
-                            int bit = std::countr_zero(w0);
-                            w0 &= w0 - 1;
-                            out.push_back({baseX + bit, baseY + y});
-                        }
+                for (int w = a >> 6; w <= (b >> 6) && out.size() < limit; ++w) {
+                    int start = w * 64;
+                    uint64_t range = BitRangeMask(std::max(0, a - start), std::min(63, b - start));
+                    uint64_t row = ch->bits ? (*ch->bits)[size_t(y) * 2 + w] : (ch->kind == Kind::Full ? ~0ULL : 0ULL);
+                    for (uint64_t solid = row & range; solid && out.size() < limit; solid &= solid - 1) {
+                        out.emplace_back(baseX + start + std::countr_zero(solid), baseY + y);
                     }
-                    if (b >= 64) {
-                        uint64_t w1 = bits[size_t(y) * 2 + 1] & BitRangeMask(std::max(a - 64, 0), b - 64);
-                        while (w1 && out.size() < limit) {
-                            int bit = std::countr_zero(w1);
-                            w1 &= w1 - 1;
-                            out.push_back({baseX + 64 + bit, baseY + y});
+                    if (!checkRemnants) continue;
+                    // Coarse downsampling can discard the tips of a curved wall. Only probe
+                    // air inside the same cutter footprint; solid tiles still need normal damage.
+                    int gy = int((baseY + y) << lod);
+                    int lastCx = -1;
+                    Chunk const* base = nullptr;
+                    for (uint64_t air = ~row & range; air; air &= air - 1) {
+                        int64_t tx = baseX + start + std::countr_zero(air);
+                        int gx = int(tx << lod);
+                        if ((gx >> ChunkShift) != lastCx) {
+                            lastCx = gx >> ChunkShift;
+                            base = GetChunk(0, lastCx, gy >> ChunkShift);
                         }
+                        if (HasBaseRock(*base, gx, gy, 1 << lod)) remnants->emplace_back(tx, baseY + y);
                     }
                 }
             }
@@ -1220,6 +1235,117 @@ uint64_t Terrain::ClearCells(std::span<std::pair<int64_t, int64_t> const> cells)
                 if (unmodifiedCount > 0) --unmodifiedCount;
             }
             dirtyChunks.push_back({cx, cy});
+        }
+    }
+
+    if (!dirtyChunks.empty()) {
+        std::sort(dirtyChunks.begin(), dirtyChunks.end());
+        dirtyChunks.erase(std::unique(dirtyChunks.begin(), dirtyChunks.end()), dirtyChunks.end());
+        for (auto [cx, cy] : dirtyChunks) {
+            Chunk& chunk = EnsureChunk(0, cx, cy);
+            UpdateChunkKind(chunk);
+            ++chunk.revision;
+        }
+        PropagateUpBatch(dirtyChunks);
+    }
+    return cleared;
+}
+
+uint64_t Terrain::ClearTiles(int lod, std::span<std::pair<int64_t, int64_t> const> tiles) {
+    if (tiles.empty()) return 0;
+    if (lod <= 0) return ClearCells(tiles);
+    lod = std::clamp(lod, 0, MaxLod);
+    int64_t step = int64_t(1) << lod;
+    int64_t nTiles = MapSize >> lod;
+
+    // Pre-generate any missing LOD 0 chunks in parallel.
+    std::vector<ChunkKey> missingBase;
+    for (auto [tx, ty] : tiles) {
+        if (tx < 0 || ty < 0 || tx >= nTiles || ty >= nTiles) continue;
+        int64_t gx0 = tx * step;
+        int64_t gy0 = ty * step;
+        int cx0 = int(gx0 >> ChunkShift);
+        int cy0 = int(gy0 >> ChunkShift);
+        int cx1 = int((gx0 + step - 1) >> ChunkShift);
+        int cy1 = int((gy0 + step - 1) >> ChunkShift);
+        for (int cy = cy0; cy <= cy1; ++cy) {
+            for (int cx = cx0; cx <= cx1; ++cx) {
+                if (!FindChunk(0, cx, cy)) missingBase.push_back({0, cx, cy});
+            }
+        }
+    }
+    if (!missingBase.empty()) GenerateBatch(missingBase);
+
+    std::vector<std::pair<int, int>> dirtyChunks;
+    uint64_t cleared = 0;
+
+    for (auto [tx, ty] : tiles) {
+        if (tx < 0 || ty < 0 || tx >= nTiles || ty >= nTiles) continue;
+        int64_t gx0 = tx * step;
+        int64_t gy0 = ty * step;
+        int64_t gx1 = gx0 + step - 1;
+        int64_t gy1 = gy0 + step - 1;
+        int cx0 = int(gx0 >> ChunkShift);
+        int cy0 = int(gy0 >> ChunkShift);
+        int cx1 = int(gx1 >> ChunkShift);
+        int cy1 = int(gy1 >> ChunkShift);
+
+        for (int cy = cy0; cy <= cy1; ++cy) {
+            int64_t chunkY0 = int64_t(cy) << ChunkShift;
+            int ly0 = int(std::max<int64_t>(0, gy0 - chunkY0));
+            int ly1 = int(std::min<int64_t>(ChunkSize - 1, gy1 - chunkY0));
+            for (int cx = cx0; cx <= cx1; ++cx) {
+                Chunk& chunk = EnsureChunk(0, cx, cy);
+                chunk.lastUsedFrame = frameIndex;
+                if (chunk.kind == Kind::Empty) continue;
+
+                int64_t chunkX0 = int64_t(cx) << ChunkShift;
+                int lx0 = int(std::max<int64_t>(0, gx0 - chunkX0));
+                int lx1 = int(std::min<int64_t>(ChunkSize - 1, gx1 - chunkX0));
+
+                uint64_t chunkCleared = 0;
+                if (lx0 == 0 && lx1 == ChunkSize - 1 && ly0 == 0 && ly1 == ChunkSize - 1) {
+                    if (chunk.kind == Kind::Full) {
+                        chunkCleared = uint64_t(ChunkSize) * ChunkSize;
+                    } else if (chunk.bits) {
+                        for (uint64_t w : *chunk.bits) chunkCleared += uint64_t(std::popcount(w));
+                    }
+                    chunk.kind = Kind::Empty;
+                    chunk.bits.reset();
+                } else {
+                    bool wasFull = (chunk.kind == Kind::Full);
+                    if (wasFull) SetAllOnes(chunk);
+                    auto& bits = *chunk.bits;
+                    for (int y = ly0; y <= ly1; ++y) {
+                        if (lx0 < 64) {
+                            uint64_t& w0 = bits[size_t(y) * 2 + 0];
+                            uint64_t old0 = w0;
+                            ClearBitRange(w0, lx0, std::min(lx1, 63));
+                            chunkCleared += uint64_t(std::popcount(old0 ^ w0));
+                        }
+                        if (lx1 >= 64) {
+                            uint64_t& w1 = bits[size_t(y) * 2 + 1];
+                            uint64_t old1 = w1;
+                            ClearBitRange(w1, std::max(lx0 - 64, 0), lx1 - 64);
+                            chunkCleared += uint64_t(std::popcount(old1 ^ w1));
+                        }
+                    }
+                    if (!chunkCleared && wasFull) {
+                        chunk.kind = Kind::Full;
+                        chunk.bits.reset();
+                    }
+                }
+
+                if (chunkCleared) {
+                    if (!chunk.modified) {
+                        chunk.modified = true;
+                        ++modifiedCount;
+                        if (unmodifiedCount > 0) --unmodifiedCount;
+                    }
+                    dirtyChunks.push_back({cx, cy});
+                    cleared += chunkCleared;
+                }
+            }
         }
     }
 
@@ -1293,6 +1419,37 @@ uint64_t Terrain::CarveCircles(std::span<CarveCircle const> circles) {
         PropagateUpBatch(dirtyChunks);
     }
     return totalCleared;
+}
+
+void Terrain::SetupShakeTestTile(double tileCenterX, double tileCenterY) {
+    constexpr double kClearRadius = 6.0;
+    CarveCircle clear{tileCenterX, tileCenterY, kClearRadius};
+    CarveCircles(std::span{&clear, size_t(1)});
+
+    int64_t tx = int64_t(std::floor(tileCenterX));
+    int64_t ty = int64_t(std::floor(tileCenterY));
+    if (tx < 0 || ty < 0 || tx >= MapSize || ty >= MapSize) return;
+
+    int cx = int(tx >> ChunkShift);
+    int cy = int(ty >> ChunkShift);
+    int lx = int(tx & (ChunkSize - 1));
+    int ly = int(ty & (ChunkSize - 1));
+    Chunk& chunk = EnsureChunk(0, cx, cy);
+    if (chunk.kind == Kind::Full) SetAllOnes(chunk);
+    if (!chunk.bits) {
+        chunk.bits = std::make_unique<std::array<uint64_t, ChunkSize * 2>>();
+        chunk.bits->fill(0);
+    }
+    chunk.kind = Kind::Mixed;
+    (*chunk.bits)[size_t(ly) * 2 + (lx >> 6)] |= 1ULL << (lx & 63);
+    if (!chunk.modified) {
+        chunk.modified = true;
+        ++modifiedCount;
+        if (unmodifiedCount > 0) --unmodifiedCount;
+    }
+    ++chunk.revision;
+    std::vector<std::pair<int, int>> dirty{{cx, cy}};
+    PropagateUpBatch(dirty);
 }
 
 int Terrain::EraseStroke(double x0, double y0, double x1, double y1, double radius) {

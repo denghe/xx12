@@ -1,4 +1,5 @@
 #pragma once
+#include "camera_shake.h"
 #include "settings.h"
 #include "view.h"
 #include "xx_bmtext.h"
@@ -38,13 +39,14 @@ struct Game final : xx::GameBase {
     std::optional<bool> cliShowOverlay;
     std::optional<bool> cliOpenVfxPanel;
     bool demoMode{};
+    bool shakeTest{};
     bool rockPreview{};
     bool openVfxMenuOnStart{};
     bool showOverlay{};
     bool cameraStabilize{};
     bool screenShake{true};
-    double screenShakeStrength{6.0};
-    double screenShakeDuration{0.30};
+    double screenShakeSpeed{CameraShake::MinSpeedPxPerSecond};
+    double screenShakeDuration{0.10};
     bool vfxPanelOpen{};
     bool fitMap{}, failed{};
     bool showHud{true};
@@ -67,10 +69,12 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Label> camStableStateLabel;
     xx::Weak<xx::CheckBox> camShakeCheck;
     xx::Weak<xx::Label> camShakeStateLabel;
-    xx::Weak<xx::Label> camShakeStrengthLabel;
-    xx::Weak<xx::Slider> camShakeStrengthSlider;
+    xx::Weak<xx::Label> camShakeSpeedLabel;
+    xx::Weak<xx::Slider> camShakeSpeedSlider;
     xx::Weak<xx::Label> camShakeDurationLabel;
     xx::Weak<xx::Slider> camShakeDurationSlider;
+    xx::Weak<xx::Label> camShakeRadiusLabel;
+    xx::Weak<xx::Slider> camShakeRadiusSlider;
     xx::Weak<xx::Label> lightRangeLabel;
     xx::Weak<xx::Slider> lightRangeSlider;
     xx::Weak<xx::Label> shipSizeLabel;
@@ -87,6 +91,14 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Slider> tileHpSlider;
     xx::Weak<xx::Label> crackFadeLabel;
     xx::Weak<xx::Slider> crackFadeSlider;
+    xx::Weak<xx::Label> fractureSpeedLabel;
+    xx::Weak<xx::Slider> fractureSpeedSlider;
+    xx::Weak<xx::Label> fractureShardLabel;
+    xx::Weak<xx::Slider> fractureShardSlider;
+    xx::Weak<xx::Label> fractureFrontLabel;
+    xx::Weak<xx::Slider> fractureFrontSlider;
+    xx::Weak<xx::CheckBox> shockRingCheck;
+    xx::Weak<xx::Label> shockRingStateLabel;
     xx::Weak<xx::Label> vfxStyleLabel;
     xx::Weak<xx::DropDownList> vfxStyleList;
     xx::Weak<xx::Label> particleModeLabel;
@@ -118,8 +130,7 @@ struct Game final : xx::GameBase {
     double prevTargetX{}, prevTargetY{};
     double camVelX{}, camVelY{};
     double camStableVelX{}, camStableVelY{};
-    float camShakeTrauma{};
-    double camShakePhase{};
+    CameraShake cameraShake;
     double lastFrameTime{};
     double lastFrameDt{};
     double smoothFps{60.0};
@@ -157,6 +168,7 @@ private:
     void SetParticleMode(Ship::ParticleMode mode, bool markDirty);
     void InitLightUI();
     void SyncLightLabels();
+    void SyncVfxPanelLayout();
     void SyncVfxParamControls();
     void SyncAllControlsFromState();
     double MinZoom() const;

@@ -8,7 +8,7 @@ namespace {
 
 constexpr double dt = 1.0 / SimulationClock::hz;
 constexpr double tau = std::numbers::pi_v<double> * 2.0;
-constexpr double kHullScale = Ship::BaseLength / 2.70; // maps TerraEx 2.70-cell ship to 4.00-cell (2x4) base
+constexpr double kHullScale = Ship::BaseLength / 2.70; // map the TerraEx hull to the 1x ship
 
 auto const kRigs = [] {
     constexpr std::array<CircleD, 4> baseHull{{
@@ -31,14 +31,6 @@ auto const kRigs = [] {
     return result;
 }();
 
-inline double TileHash01(int64_t x, int64_t y) {
-    uint64_t h = (uint64_t(x) * 0x9E3779B97F4A7C15ULL) ^ (uint64_t(y) * 0xBF58476D1CE4E5B9ULL);
-    h ^= h >> 30;
-    h *= 0x94D049BB133111EBULL;
-    h ^= h >> 31;
-    return double(h & 0xFFFFFFu) * (1.0 / 16777216.0);
-}
-
 } // namespace
 
 Ship::Rig const& Ship::Pose::BaseRig() const {
@@ -58,7 +50,7 @@ int Ship::PhysLod() const {
 void Ship::CarveHullClearance(Terrain& world) {
     auto const& rig = pose.BaseRig();
     int lod = PhysLod();
-    double pad = (lod > 0 ? 0.90 * double(Terrain::CellSize(lod)) : 0.25) + 0.08 * sizeScale;
+    double pad = (lod > 0 ? 0.90 * double(Terrain::CellSize(lod)) : 0.25) + 0.08 * HalfWidthCells();
     double mainR = rig.hull[2].radius * sizeScale + pad;
     std::array<Terrain::CarveCircle, 4> circles;
     for (size_t i = 0; i < 4; ++i) {
@@ -94,6 +86,8 @@ void Ship::Spawn(Terrain& world) {
     shockRings.reserve(MaxShockRings);
     impactFlashes.clear();
     impactFlashes.reserve(MaxImpactFlashes);
+    tileFractures.clear();
+    tileFractures.reserve(MaxTileFractures);
     damagedTiles.clear();
     damagedTiles.reserve(MaxDamagedTiles);
     lastPhysLod = PhysLod();
@@ -162,6 +156,18 @@ Ship::VfxParams Ship::DefaultVfxParams(VfxStyle style) {
         p.fogFrontAlpha = 0.00f;
         p.shakeScale = 0.00f;
         break;
+    case VfxStyle::Fracture:
+        p.density = 1.00f;
+        p.debrisScale = 1.00f;
+        p.burstSpeed = 1.00f;
+        p.lifeScale = 1.00f;
+        p.fogDensity = 1.15f;
+        p.fogScale = 1.10f;
+        p.fogAlpha = 0.65f;
+        p.fogFrontAlpha = 0.16f;
+        p.sparkIntensity = 0.85f;
+        p.shakeScale = 0.90f;
+        break;
     default:
         break;
     }
@@ -175,6 +181,7 @@ std::string_view Ship::VfxStyleKey(VfxStyle style) {
     case VfxStyle::Crystal:   return "crystal";
     case VfxStyle::Classic:   return "classic";
     case VfxStyle::Minimal:   return "minimal";
+    case VfxStyle::Fracture:  return "fracture";
     default:                  return "sandstorm";
     }
 }
@@ -185,6 +192,7 @@ bool Ship::ParseVfxStyle(std::string_view s, VfxStyle& out) {
     if (s == "2" || s == "crystal")   { out = VfxStyle::Crystal;   return true; }
     if (s == "3" || s == "classic")   { out = VfxStyle::Classic;   return true; }
     if (s == "4" || s == "minimal")   { out = VfxStyle::Minimal;   return true; }
+    if (s == "5" || s == "fracture")  { out = VfxStyle::Fracture;  return true; }
     return false;
 }
 
@@ -208,11 +216,17 @@ void Ship::SetUseGpuParticles(bool enabled) {
     ClearParticles();
 }
 
+void Ship::SetShockRingsEnabled(bool enabled) {
+    shockRingsEnabled = enabled;
+    if (!enabled) shockRings.clear();
+}
+
 void Ship::ClearParticles() {
     particles.clear();
     fogParticles.clear();
     pendingGpuFog.clear();
     pendingGpuSolid.clear();
+    tileFractures.clear();
     gpuParticlesClearPending = true;
 }
 
@@ -259,7 +273,7 @@ double Ship::Random() {
     return double(rng >> 8) * (1.0 / 16777216.0);
 }
 
-void Ship::PushParticle(Particle const& p, bool highPriority) {
+void Ship::PushParticle(Particle const& p, bool highPriority, double refScale) {
     bool isFog = (p.kind == Particle::SandFog || p.kind == Particle::Dust);
     if (useGpuParticles) {
         auto& dst = isFog ? pendingGpuFog : pendingGpuSolid;
@@ -269,7 +283,7 @@ void Ship::PushParticle(Particle const& p, bool highPriority) {
                 p.position,
                 float(p.velocity.x), float(p.velocity.y),
                 p.rotation, p.rotSpeed,
-                float(p.size), float(sizeScale),
+                float(p.size), float(refScale),
                 float(p.life), float(std::max(1, p.maxLife)),
                 uint8_t(p.kind), p.variant
             });
@@ -279,24 +293,27 @@ void Ship::PushParticle(Particle const& p, bool highPriority) {
     auto& pool = isFog ? fogParticles : particles;
     size_t cap = isFog ? MaxFogParticles : MaxParticles;
     size_t& cursor = isFog ? fogReplaceCursor : replaceCursor;
+    Particle stored = p;
+    stored.refScale = float(refScale);
     if (pool.size() < cap) {
-        pool.push_back(p);
+        pool.push_back(stored);
         return;
     }
     if (!highPriority) return;
     // Recycle within the particle's own pool so dense debris can never evict long-lived fog clouds (or vice versa).
     size_t idx = cursor++ % pool.size();
-    pool[idx] = p;
+    pool[idx] = stored;
 }
 
 void Ship::Emit(Vec2d p, Vec2d velocity, Particle::Kind kind) {
     bool debris = (kind == Particle::Debris);
     bool dust = (kind == Particle::Dust);
-    double spread = (debris ? 6.5 : dust ? 2.4 : 4.1) * sizeScale;
+    double halfWidth = HalfWidthCells();
+    double spread = (debris ? 6.5 : dust ? 2.4 : 4.1) * halfWidth;
     velocity += Vec2d{Random() - 0.5, Random() - 0.5} * spread;
     double size = (debris ? 0.24 * (0.65 + Random()) :
                    dust ? 0.34 * (0.65 + 0.9 * Random()) :
-                   0.11 * (0.5 + 1.1 * Random())) * sizeScale;
+                   0.11 * (0.5 + 1.1 * Random())) * halfWidth;
     if (kind == Particle::Exhaust) {
         double sc = std::lerp(0.4, 1.0, double(exhaust));
         velocity *= sc;
@@ -305,19 +322,22 @@ void Ship::Emit(Vec2d p, Vec2d velocity, Particle::Kind kind) {
     int maxL = int((debris ? 52.0 : dust ? 42.0 : 34.0) * (0.55 + Random()));
     float rotSpd = debris ? float((Random() - 0.5) * 0.32) : dust ? float((Random() - 0.5) * 0.04) : 0.08f;
     uint8_t var = uint8_t(int(Random() * 4.0) & 3);
-    PushParticle({p, velocity, float(Random() * tau), rotSpd, size, maxL, maxL, var, kind}, debris);
+    PushParticle({p, velocity, float(Random() * tau), rotSpd, size, float(maxL), maxL, var, kind}, debris, halfWidth);
 }
 
 void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, double cellStep, Vec2d dir) {
     if (hitTiles.empty()) return;
     Vec2d side{-dir.y, dir.x};
-    double s = sizeScale;
+    double s = cellStep; // tile-originated VFX always scales with the tile, not the ship.
     int n = int(hitTiles.size());
     auto const& vp = ActiveVfxParams();
     double vMul = double(vp.burstSpeed);
     double lMul = double(vp.lifeScale);
     double dMul = double(vp.debrisScale);
     double fMul = double(vp.fogScale);
+    auto pushTile = [&](Particle const& p, bool highPriority) {
+        PushParticle(p, highPriority, cellStep);
+    };
 
     auto scaleCount = [](int base, float mul, int cap) -> int {
         if (mul <= 0.001f || base <= 0) return 0;
@@ -353,7 +373,7 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
                     : (isMolten || isMinimal) ? 0u
                                               : uint8_t(Random() < 0.20 ? 1 : 0);
         double sz = ((isMinimal ? 0.24 : 0.36) + (isMinimal ? 0.22 : 0.38) * Random()) * s * (0.7 + 0.3 * double(vp.debrisScale));
-        PushParticle({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, sz, life, life, var, Particle::Spark}, true);
+        pushTile({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, sz, float(life), life, var, Particle::Spark}, true);
     }
 
     // 2. Style-specific contact spray (gravel grit + billowing sand fog / molten embers / crystal splinters).
@@ -363,8 +383,8 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
             Vec2d pt = pickTile();
             Vec2d vel = (-dir * (4.2 + 8.5 * Random()) + side * ((Random() - 0.5) * 11.0)) * (s * vMul);
             int life = scaleLife(32.0 + 28.0 * Random());
-            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.28),
-                          (0.75 + 0.70 * Random()) * s * dMul, life, life, uint8_t((i & 1) | 2), Particle::Grit}, true);
+            pushTile({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.28),
+                          (0.75 + 0.70 * Random()) * s * dMul, float(life), life, uint8_t((i & 1) | 2), Particle::Grit}, true);
         }
     } else if (isMolten) {
         int emberCount = scaleCount(std::min<int>(9, 3 + n), vp.sparkIntensity, 32);
@@ -372,8 +392,8 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
             Vec2d pt = pickTile();
             Vec2d vel = (-dir * (2.5 + 5.0 * Random()) + side * ((Random() - 0.5) * 6.5)) * (s * vMul);
             int life = scaleLife(28.0 + 26.0 * Random());
-            PushParticle({pt, vel, float(Random() * tau), 0.14f, (0.12 + 0.12 * Random()) * s * dMul,
-                          life, life, uint8_t(i & 1), Particle::Ember}, true);
+            pushTile({pt, vel, float(Random() * tau), 0.14f, (0.12 + 0.12 * Random()) * s * dMul,
+                          float(life), life, uint8_t(i & 1), Particle::Ember}, true);
         }
     } else if (isCrystal) {
         int shardCount = scaleCount(std::min<int>(7, 2 + n / 2), 0.5f * (vp.density + vp.sparkIntensity), 28);
@@ -381,8 +401,8 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
             Vec2d pt = pickTile();
             Vec2d vel = (-dir * (4.0 + 7.5 * Random()) + side * ((Random() - 0.5) * 8.5)) * (s * vMul);
             int life = scaleLife(24.0 + 18.0 * Random());
-            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.55),
-                          (0.14 + 0.14 * Random()) * s * dMul, life, life, 0, Particle::Shard}, true);
+            pushTile({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.55),
+                          (0.14 + 0.14 * Random()) * s * dMul, float(life), life, 0, Particle::Shard}, true);
         }
     }
 
@@ -397,8 +417,8 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
             uint8_t pal = isMolten ? 3u : uint8_t(int(Random() * 3.0) % 3);
             uint8_t front = (vp.fogFrontAlpha > 0.01f && Random() < 0.32) ? 8u : 0u;
             uint8_t var = uint8_t((i & 1) | (pal << 1) | front);
-            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.028),
-                          (1.40 + 1.60 * Random()) * s * fMul, life, life, var, Particle::SandFog}, true);
+            pushTile({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.028),
+                          (1.40 + 1.60 * Random()) * s * fMul, float(life), life, var, Particle::SandFog}, true);
         }
     }
 
@@ -412,8 +432,8 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
             Vec2d vel = (-dir * (1.4 + 2.6 * Random()) + side * ((Random() - 0.5) * 3.8)) * (s * vMul);
             int life = scaleLife((isSand ? 44.0 : 28.0) + 24.0 * Random());
             uint8_t var = uint8_t((i & 1) | (isSand ? 2u : (isMolten ? 4u : 0u)));
-            PushParticle({pt + jitter, vel, float(Random() * tau), float((Random() - 0.5) * 0.045),
-                          ((isSand ? 0.45 : 0.28) + 0.38 * Random()) * s * fMul, life, life, var, Particle::Dust}, isSand);
+            pushTile({pt + jitter, vel, float(Random() * tau), float((Random() - 0.5) * 0.045),
+                          ((isSand ? 0.45 : 0.28) + 0.38 * Random()) * s * fMul, float(life), life, var, Particle::Dust}, isSand);
         }
     }
 }
@@ -421,13 +441,16 @@ void Ship::EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, dou
 void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTiles, double cellStep, Vec2d dir) {
     if (brokenTiles.empty()) return;
     Vec2d side{-dir.y, dir.x};
-    double s = sizeScale;
+    double s = cellStep; // tile-originated VFX always scales with the tile, not the ship.
     int n = int(brokenTiles.size());
     auto const& vp = ActiveVfxParams();
     double vMul = double(vp.burstSpeed);
     double lMul = double(vp.lifeScale);
     double dMul = double(vp.debrisScale);
     double fMul = double(vp.fogScale);
+    auto pushTile = [&](Particle const& p, bool highPriority) {
+        PushParticle(p, highPriority, cellStep);
+    };
 
     auto scaleCount = [](int base, float mul, int cap) -> int {
         if (mul <= 0.001f || base <= 0) return 0;
@@ -447,6 +470,7 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
     bool isMolten = (vfxStyle == VfxStyle::Molten);
     bool isCrystal = (vfxStyle == VfxStyle::Crystal);
     bool isMinimal = (vfxStyle == VfxStyle::Minimal);
+    bool isFracture = (vfxStyle == VfxStyle::Fracture);
 
     // Compute centroid of the shattered zone for shockwave & impact flash placement.
     Vec2d centroid{};
@@ -457,30 +481,42 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
     }
     centroid *= (1.0 / double(sampleN));
 
-    // 1. Faceted tumbling basalt rock chunks (heavy boulders + mid slabs).
-    int baseChunks = isSand    ? std::min<int>(64, 22 + n * 6)
-                   : isMolten  ? std::min<int>(44, 14 + n * 4)
-                   : isCrystal ? std::min<int>(38, 12 + n * 4)
-                   : isMinimal ? std::min<int>(12, 4 + n)
-                               : std::min<int>(32, 10 + n * 3);
-    int chunkBudget = scaleCount(baseChunks, vp.density, 150);
-    for (int i = 0; i < chunkBudget; ++i) {
-        Vec2d pt = pickTile(true);
-        double angle = Random() * tau;
-        double burst = ((isMinimal ? 3.0 : 5.5) + (isSand ? 16.5 : isMinimal ? 6.5 : 11.5) * Random()) * s * vMul;
-        Vec2d vel{std::cos(angle) * burst, std::sin(angle) * burst};
-        vel += (-dir * ((isMinimal ? 2.0 : 3.0) + (isMinimal ? 1.5 : 6.8) * Random())
-                + side * ((Random() - 0.5) * (isMinimal ? 3.0 : 9.5))) * (s * vMul);
-        bool heavy = !isMinimal && (Random() < (isSand ? 0.42 : 0.38));
-        double sz = (heavy ? (0.32 + 0.28 * Random()) : (0.14 + 0.17 * Random())) * s * dMul;
-        int life = scaleLife((heavy ? 82.0 : isMinimal ? 36.0 : 58.0) * (0.65 + 0.65 * Random()));
-        float rotSpd = float((Random() - 0.5) * (heavy ? 0.26 : 0.48));
-        uint8_t var = uint8_t((int(Random() * 4.0) & 3) | (isMolten ? 4u : 0u));
-        PushParticle({pt, vel, float(Random() * tau), rotSpd, sz, life, life, var, Particle::Debris}, true);
+    // 0. Polygon-shattered tile fracture pieces (Fracture style hero effect).
+    if (isFracture) {
+        int maxTiles = std::min(n, 24);
+        int physLod = lastPhysLod;
+        for (int i = 0; i < maxTiles; ++i) {
+            auto [tx, ty] = brokenTiles[size_t(i * n / maxTiles)];
+            EmitFractureTile(physLod, tx, ty, cellStep, dir);
+        }
+    }
+
+    // 1. Faceted tumbling basalt rock chunks (suppressed in Fracture mode so total rock mass == exactly 1.0 tile).
+    if (!isFracture) {
+        int baseChunks = isSand     ? std::min<int>(64, 22 + n * 6)
+                       : isMolten   ? std::min<int>(44, 14 + n * 4)
+                       : isCrystal  ? std::min<int>(38, 12 + n * 4)
+                       : isMinimal  ? std::min<int>(12, 4 + n)
+                                    : std::min<int>(32, 10 + n * 3);
+        int chunkBudget = scaleCount(baseChunks, vp.density, 150);
+        for (int i = 0; i < chunkBudget; ++i) {
+            Vec2d pt = pickTile(true);
+            double angle = Random() * tau;
+            double burst = ((isMinimal ? 3.0 : 5.5) + (isSand ? 16.5 : isMinimal ? 6.5 : 11.5) * Random()) * s * vMul;
+            Vec2d vel{std::cos(angle) * burst, std::sin(angle) * burst};
+            vel += (-dir * ((isMinimal ? 2.0 : 3.0) + (isMinimal ? 1.5 : 6.8) * Random())
+                    + side * ((Random() - 0.5) * (isMinimal ? 3.0 : 9.5))) * (s * vMul);
+            bool heavy = !isMinimal && (Random() < (isSand ? 0.42 : 0.38));
+            double sz = (heavy ? (0.32 + 0.28 * Random()) : (0.14 + 0.17 * Random())) * s * dMul;
+            int life = scaleLife((heavy ? 82.0 : isMinimal ? 36.0 : 58.0) * (0.65 + 0.65 * Random()));
+            float rotSpd = float((Random() - 0.5) * (heavy ? 0.26 : 0.48));
+            uint8_t var = uint8_t((int(Random() * 4.0) & 3) | (isMolten ? 4u : 0u));
+            pushTile({pt, vel, float(Random() * tau), rotSpd, sz, float(life), life, var, Particle::Debris}, true);
+        }
     }
 
     // 2. Dense multi-pebble / sand-grit spray clusters (each quad renders ~22 micro-pebbles -> huge visual density).
-    if (!isMinimal) {
+    if (!isMinimal && !isFracture) {
         int baseGrit = isSand    ? std::min<int>(44, 16 + n * 5)
                      : isCrystal ? std::min<int>(22, 8 + n * 2)
                      : isMolten  ? std::min<int>(18, 6 + n * 2)
@@ -495,13 +531,13 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
             double sz = (isSand ? (1.05 + 1.25 * Random()) : (0.68 + 0.72 * Random())) * s * dMul;
             int life = scaleLife((isSand ? 74.0 : 46.0) + 46.0 * Random());
             uint8_t tone = isSand ? 2u : isCrystal ? 4u : 0u;
-            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.24),
-                          sz, life, life, uint8_t((i & 1) | tone), Particle::Grit}, true);
+            pushTile({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.24),
+                          sz, float(life), life, uint8_t((i & 1) | tone), Particle::Grit}, true);
         }
     }
 
-    // 3. Glinting mineral crystal & molten-edged rock shards.
-    if (!isMinimal) {
+    // 3. Glinting mineral crystal & molten-edged rock shards (suppressed in Fracture mode to preserve exact 1-tile area).
+    if (!isMinimal && !isFracture) {
         int baseShards = isCrystal ? std::min<int>(42, 14 + n * 4)
                        : isMolten  ? std::min<int>(30, 10 + n * 3)
                        : isSand    ? std::min<int>(18, 6 + n * 2)
@@ -520,8 +556,8 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
                         : isMolten  ? 1u
                         : isSand    ? uint8_t(Random() < 0.22 ? 0 : 1)
                                     : uint8_t(Random() < 0.48 ? 0 : 1);
-            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.54),
-                          sz, life, life, var, Particle::Shard}, true);
+            pushTile({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.54),
+                          sz, float(life), life, var, Particle::Shard}, true);
         }
     }
 
@@ -543,7 +579,7 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
                     : isSand    ? uint8_t(Random() < 0.10 ? 1 : 0)
                                 : uint8_t(Random() < 0.20 ? 1 : 0);
         double sz = ((isMinimal ? 0.32 : 0.54) + (isMinimal ? 0.30 : 0.62) * Random()) * s * (0.75 + 0.25 * double(vp.debrisScale));
-        PushParticle({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, sz, life, life, var, Particle::Spark}, true);
+        pushTile({pt, vel, float(std::atan2(vel.y, vel.x)), 0.f, sz, float(life), life, var, Particle::Spark}, true);
     }
 
     // 5. Incandescent glowing embers drifting from the shatter core.
@@ -561,16 +597,17 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
             vel += -dir * (2.6 * s * vMul);
             int life = scaleLife((isMolten ? 56.0 : 42.0) + 36.0 * Random());
             uint8_t var = uint8_t((i & 1) | (isCrystal ? 2u : 0u));
-            PushParticle({pt, vel, float(Random() * tau), 0.12f, (0.13 + 0.13 * Random()) * s * dMul,
-                          life, life, var, Particle::Ember}, true);
+            pushTile({pt, vel, float(Random() * tau), 0.12f, (0.13 + 0.13 * Random()) * s * dMul,
+                          float(life), life, var, Particle::Ember}, true);
         }
     }
 
-    // 6. Billowing sky-obscuring SandFog clouds (Sandstorm / Molten, or any style when fogDensity > 0 and fogFrontAlpha > 0).
-    if (vp.fogDensity > 0.01f && (isSand || isMolten || vp.fogFrontAlpha > 0.02f)) {
-        int baseFog = isSand ? std::min<int>(54, 22 + n * 5)
-                    : isMolten ? std::min<int>(20, 8 + n * 2)
-                               : std::min<int>(16, 6 + n * 2);
+    // 6. Billowing sky-obscuring SandFog clouds (Sandstorm / Molten / Fracture, or any style when fogDensity > 0 and fogFrontAlpha > 0).
+    if (vp.fogDensity > 0.01f && (isSand || isMolten || isFracture || vp.fogFrontAlpha > 0.02f)) {
+        int baseFog = isSand     ? std::min<int>(54, 22 + n * 5)
+                    : isMolten   ? std::min<int>(20, 8 + n * 2)
+                    : isFracture ? std::min<int>(22, 8 + n * 3)
+                                 : std::min<int>(16, 6 + n * 2);
         int fogBudget = scaleCount(baseFog, vp.fogDensity, 130);
         for (int i = 0; i < fogBudget; ++i) {
             Vec2d pt = pickTile(true);
@@ -586,14 +623,16 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
             uint8_t pal = isMolten ? 3u : uint8_t(int(Random() * 3.0) % 3);
             uint8_t front = (vp.fogFrontAlpha > 0.01f && Random() < (isSand ? 0.26 : 0.22)) ? 8u : 0u;
             uint8_t var = uint8_t((i & 1) | (pal << 1) | front);
-            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.026),
-                          sz, life, life, var, Particle::SandFog}, true);
+            pushTile({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.026),
+                          sz, float(life), life, var, Particle::SandFog}, true);
         }
     }
 
     // 7. Mid-scale swirling rock-dust clouds expanding around the blast.
     if (vp.fogDensity > 0.01f) {
-        int baseDust = isSand ? std::min<int>(24, 8 + n * 2) : std::min<int>(14, 4 + n);
+        int baseDust = isSand     ? std::min<int>(24, 8 + n * 2)
+                     : isFracture ? std::min<int>(22, 10 + n * 2)
+                                  : std::min<int>(14, 4 + n);
         int dustBudget = scaleCount(baseDust, vp.fogDensity, 64);
         for (int i = 0; i < dustBudget; ++i) {
             Vec2d pt = pickTile();
@@ -603,14 +642,14 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
             vel += -dir * ((2.0 + 3.2 * Random()) * s * vMul);
             int life = scaleLife((isSand ? 56.0 : 42.0) + 34.0 * Random());
             uint8_t tone = isSand ? 2u : isMolten ? 4u : isCrystal ? 0u : (Random() < 0.48 ? 2u : 0u);
-            PushParticle({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.055),
-                          ((isSand ? 0.56 : 0.42) + 0.46 * Random()) * s * fMul, life, life,
+            pushTile({pt, vel, float(Random() * tau), float((Random() - 0.5) * 0.055),
+                          ((isSand ? 0.56 : 0.42) + 0.46 * Random()) * s * fMul, float(life), life,
                           uint8_t((i & 1) | tone), Particle::Dust}, isSand);
         }
     }
 
     // 8. Expanding shatter shockwave rings.
-    if (vp.shakeScale > 0.01f) {
+    if (shockRingsEnabled && vp.shakeScale > 0.01f) {
         int baseRings = (isMolten || isCrystal) ? std::min<int>(4, 2 + n / 6) : std::min<int>(3, 1 + n / 6);
         int ringCount = scaleCount(baseRings, std::min(vp.shakeScale, 1.8f), 8);
         for (int i = 0; i < ringCount; ++i) {
@@ -619,7 +658,7 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
             double r0 = (0.22 + 0.14 * Random()) * s;
             double r1 = ((isSand || isMolten) ? 1.30 : 1.10) * (0.85 + 0.70 * Random()) * s * (0.75 + 0.25 * double(vp.shakeScale));
             uint8_t rKind = isCrystal ? 1u : isMolten ? 0u : uint8_t(i == 1 && Random() < 0.40 ? 1 : 0);
-            ShockRing ring{pt, r0, r1, life, life, rKind};
+            ShockRing ring{pt, r0, r1, float(life), life, rKind};
             if (shockRings.size() < MaxShockRings) shockRings.push_back(ring);
             else shockRings[size_t(ticks + i) % shockRings.size()] = ring;
         }
@@ -633,21 +672,64 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
             Vec2d pt = (i == 0) ? centroid : pickTile();
             int life = scaleLife((isMolten ? 13.0 : 10.0) + 6.0 * Random());
             uint8_t hot = isCrystal ? 0u : isMolten ? 1u : uint8_t(i == 0 ? 1 : (Random() < 0.75 ? 1 : 0));
-            ImpactFlash fl{pt, ((isMolten ? 1.25 : 1.00) + 0.70 * Random()) * s * (0.75 + 0.25 * double(vp.sparkIntensity)), life, life, hot};
+            ImpactFlash fl{pt, ((isMolten ? 1.25 : 1.00) + 0.70 * Random()) * s * (0.75 + 0.25 * double(vp.sparkIntensity)), float(life), life, hot};
             if (impactFlashes.size() < MaxImpactFlashes) impactFlashes.push_back(fl);
             else impactFlashes[size_t(ticks + i) % impactFlashes.size()] = fl;
         }
     }
 
-    // Camera shatter impulse (independent of VFX style so explicit UI shake always works).
-    {
-        float impulse = 0.55f + std::min(0.45f, float(n) * 0.05f);
-        pendingShake = std::min(1.5f, pendingShake + impulse);
-    }
+    // A tile break uses the full shake speed, independent of VFX style.
+    pendingShake = 1.0f;
 
     if (vp.shakeScale > 0.01f) {
         float shakeBoost = (isSand ? 0.42f : isMolten ? 0.48f : 0.34f) * vp.shakeScale;
         shatterShake = std::min(1.5f, shatterShake + shakeBoost + std::min(0.35f, float(n) * 0.032f) * vp.shakeScale);
+    }
+}
+
+void Ship::EmitFractureTile(int lod, int64_t tx, int64_t ty, double cellStep, Vec2d dir) {
+    auto const& vp = ActiveVfxParams();
+    float lMul = float(vp.lifeScale);
+    float vMul = float(vp.burstSpeed);
+
+    double dlen = std::hypot(dir.x, dir.y);
+    float idx = dlen > 1e-6 ? float(dir.x / dlen) : 0.f;
+    float idy = dlen > 1e-6 ? float(dir.y / dlen) : -1.f;
+
+    uint32_t h = uint32_t(tx) * 0x27D4EB2Du ^ uint32_t(ty) * 0x165667B1u ^ uint32_t(ticks) * 0x9E3779B9u;
+    h ^= h >> 16;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15;
+
+    TileFracture tf{};
+    tf.lod = lod;
+    tf.tx = tx;
+    tf.ty = ty;
+    tf.cellStep = cellStep;
+    tf.age = 0.f;
+    tf.maxLife = std::max(18, int(std::lround((84.0 + 36.0 * Random()) * double(lMul))));
+    tf.heat = std::clamp(vp.sparkIntensity, 0.f, 1.5f);
+    tf.impactDx = idx;
+    tf.impactDy = idy;
+    tf.burstScale = std::max(0.15f, vMul);
+    tf.seedPhase = float(h & 0xFFFFu) * (1.0f / 65535.0f);
+    tf.planIndex = uint16_t((h >> 16) % uint32_t(FracturePlanCount));
+    tf.colorReady = false;
+
+    if (tileFractures.size() < MaxTileFractures) {
+        tileFractures.push_back(tf);
+    } else {
+        // Evict the oldest nearly-expired fracture tile.
+        size_t victim = 0;
+        float maxRatio = tileFractures[0].age / float(std::max(1, tileFractures[0].maxLife));
+        for (size_t i = 1; i < tileFractures.size(); ++i) {
+            float r = tileFractures[i].age / float(std::max(1, tileFractures[i].maxLife));
+            if (r > maxRatio) {
+                maxRatio = r;
+                victim = i;
+            }
+        }
+        tileFractures[victim] = tf;
     }
 }
 
@@ -666,8 +748,9 @@ double Ship::DrillAdvance(Terrain& world, double step, int lod) const {
 bool Ship::Resolve(Terrain& world, int lod) {
     auto const& hull = pose.BaseRig().hull;
     double cellStep = double(Terrain::CellSize(lod));
-    double eps = 0.00003 * sizeScale;
-    double pushPad = 0.00002 * sizeScale;
+    double halfWidth = HalfWidthCells();
+    double eps = 0.00003 * halfWidth;
+    double pushPad = 0.00002 * halfWidth;
 
     auto deepestContact = [&] {
         Terrain::Contact deepest{};
@@ -685,7 +768,7 @@ bool Ship::Resolve(Terrain& world, int lod) {
         pose.position.x += deepest.normalX * (deepest.depth + pushPad);
         pose.position.y += deepest.normalY * (deepest.depth + pushPad);
     }
-    double residualLimit = std::max(0.02 * sizeScale, 0.25 * cellStep);
+    double residualLimit = std::max(0.02 * halfWidth, 0.25 * cellStep);
     return deepestContact().depth < residualLimit;
 }
 
@@ -695,7 +778,7 @@ bool Ship::Drill(Terrain& world) {
     double cellStep = double(Terrain::CellSize(lod));
 
     // Concentric cutter reach (1.15x physical cutter radius) tested against tile AABBs,
-    // so attack geometry matches the visual drill ring at every ship scale (0.1x .. 200x).
+    // so attack geometry matches the visual drill ring at every ship scale.
     auto cutters = rig.Cutters();
     Vec2d c0 = pose.position + cutters[0].center * sizeScale;
     double r0 = cutters[0].radius * sizeScale;
@@ -703,9 +786,15 @@ bool Ship::Drill(Terrain& world) {
     double r1 = cutters[1].radius * sizeScale;
 
     scratchCells.clear();
-    world.CollectSolidCells(c0.x, c0.y, r0 * DrillReachScale, lod, scratchCells, 256);
-    world.CollectSolidCells(c1.x, c1.y, r1 * DrillReachScale, lod, scratchCells, 256);
-    if (scratchCells.empty()) return false;
+    scratchClear.clear();
+    world.CollectSolidCells(c0.x, c0.y, r0 * DrillReachScale, lod, scratchCells, 256, &scratchClear);
+    world.CollectSolidCells(c1.x, c1.y, r1 * DrillReachScale, lod, scratchCells, 256, &scratchClear);
+    // Fine remnants in physical air have no tile HP, recoil or full-tile shatter effect.
+    size_t remnantCount = scratchClear.size();
+    if (scratchCells.empty()) {
+        if (remnantCount) mined += world.ClearTiles(lod, scratchClear);
+        return false;
+    }
 
     std::sort(scratchCells.begin(), scratchCells.end());
     scratchCells.erase(std::unique(scratchCells.begin(), scratchCells.end()), scratchCells.end());
@@ -714,7 +803,7 @@ bool Ship::Drill(Terrain& world) {
     drillContactPos = pose.position + cutters[1].center * sizeScale;
 
     if (drillRecoil > 0.0) {
-        double mass = std::max(0.5, sizeScale);
+        double mass = std::max(0.5, HalfWidthCells());
         double kick = drillRecoil / mass;
         recoilVel.x -= rig.forward.x * kick;
         recoilVel.y -= rig.forward.y * kick;
@@ -745,7 +834,6 @@ bool Ship::Drill(Terrain& world) {
 
     uint16_t maxHp = uint16_t(std::clamp(tileHp, MinTileHp, MaxTileHp));
     int baseDmg = std::clamp(drillStrength, MinDrillStrength, MaxDrillStrength);
-    scratchClear.clear();
     scratchHit.clear();
 
     auto distToBox = [](Vec2d c, double bx0, double by0, double step) {
@@ -790,28 +878,21 @@ bool Ship::Drill(Terrain& world) {
 
     if (!scratchHit.empty()) {
         EmitHitVfx(scratchHit, cellStep, rig.forward);
+
+        // Every drill contact gets a small camera impulse.  A full tile shatter
+        // below still upgrades this to the maximum impulse, but normal hits
+        // should remain perceptible while a tile is losing HP.
+        float hitImpulse = 0.12f + std::min(0.12f, float(scratchHit.size()) * 0.02f);
+        pendingShake = std::min(1.5f, pendingShake + hitImpulse);
     }
 
     if (!scratchClear.empty()) {
-        uint64_t cleared = 0;
-        if (lod == 0) {
-            cleared = world.ClearCells(scratchClear);
-        } else {
-            scratchCircles.clear();
-            scratchCircles.reserve(scratchClear.size());
-            for (auto [tx, ty] : scratchClear) {
-                double wx = (double(tx) + 0.5) * cellStep;
-                double wy = (double(ty) + 0.5) * cellStep;
-                // Radius >= 0.74 * cellStep strictly covers all 4 corners of the physLod tile
-                // (guaranteeing clean majority-downsample clearing) while leaving organic rocky edges at LOD 0.
-                double r = cellStep * (0.74 + 0.11 * TileHash01(tx, ty));
-                scratchCircles.push_back({wx, wy, r});
-            }
-            cleared = world.CarveCircles(scratchCircles);
-        }
-        if (cleared) {
-            mined += cleared;
-            EmitShatterVfx(scratchClear, cellStep, rig.forward);
+        // Batch remnants and broken tiles in one exact LOD 0 clear and propagation pass.
+        uint64_t cleared = world.ClearTiles(lod, scratchClear);
+        mined += cleared;
+        auto broken = std::span{scratchClear}.subspan(remnantCount);
+        if (cleared && !broken.empty()) {
+            EmitShatterVfx(broken, cellStep, rig.forward);
             Resolve(world, lod);
         }
     }
@@ -840,53 +921,68 @@ void Ship::Tick(Terrain& world, Input input) {
         }
     }
 
+    // Global particle & fracture playback speed multiplier (0.01 .. 2.00).
+    double vfxMul = std::clamp(fracturePlaySpeed, MinFracturePlaySpeed, MaxFracturePlaySpeed);
+    double vfxDt = dt * vfxMul;
+    float vfxFmul = float(vfxMul);
+    float vfxFdt = float(vfxDt);
+
     // O(1) swap-pop particle update across both dedicated pools (solid/sparks and fog/dust).
     double fogGrowMul = double(ActiveVfxParams().fogScale);
+    double dustDrag = std::pow(0.968, vfxMul);
+    double sandDrag = std::pow(0.976, vfxMul);
+    double gritDrag = std::pow(0.975, vfxMul);
+    double sparkDrag = std::pow(0.955, vfxMul);
+    double debrisDrag = std::pow(0.980, vfxMul);
+    double shardDrag = std::pow(0.976, vfxMul);
+    double emberDrag = std::pow(0.972, vfxMul);
+    double exhaustDrag = std::pow(0.982, vfxMul);
     auto tickPool = [&](std::vector<Particle>& pool) {
         for (size_t i = 0; i < pool.size(); ) {
             auto& p = pool[i];
             switch (p.kind) {
             case Particle::Dust: {
                 Vec2d swirl{-p.velocity.y, p.velocity.x};
-                p.velocity += swirl * ((p.variant & 1) ? -0.045 : 0.045);
-                p.size += 0.0085 * sizeScale * fogGrowMul;
-                p.velocity *= 0.968;
+                p.velocity += swirl * (((p.variant & 1) ? -0.045 : 0.045) * vfxMul);
+                p.size += 0.0085 * double(p.refScale) * fogGrowMul * vfxMul;
+                p.velocity *= dustDrag;
                 break;
             }
             case Particle::SandFog: {
                 Vec2d swirl{-p.velocity.y, p.velocity.x};
-                p.velocity += swirl * ((p.variant & 1) ? -0.018 : 0.018);
-                p.size += 0.044 * sizeScale * fogGrowMul; // billows outward into sweeping sky-obscuring plumes
-                p.velocity *= 0.976;
+                p.velocity += swirl * (((p.variant & 1) ? -0.018 : 0.018) * vfxMul);
+                p.size += 0.044 * double(p.refScale) * fogGrowMul * vfxMul; // billows outward into sweeping sky-obscuring plumes
+                p.velocity *= sandDrag;
                 break;
             }
             case Particle::Grit:
-                p.size += 0.009 * sizeScale; // spray cluster disperses naturally as it flies outward
-                p.velocity *= 0.975;
+                p.size += 0.009 * double(p.refScale) * vfxMul; // spray cluster disperses naturally as it flies outward
+                p.velocity *= gritDrag;
                 break;
             case Particle::Spark:
-                p.velocity *= 0.955;
+                p.velocity *= sparkDrag;
                 p.rotation = float(std::atan2(p.velocity.y, p.velocity.x));
                 break;
             case Particle::Debris:
-                p.velocity *= 0.980;
+                p.velocity *= debrisDrag;
                 break;
             case Particle::Shard:
-                p.velocity *= 0.976;
+                p.velocity *= shardDrag;
                 break;
             case Particle::Ember: {
                 Vec2d swirl{-p.velocity.y, p.velocity.x};
-                p.velocity += swirl * ((p.variant & 1) ? 0.06 : -0.06);
-                p.velocity *= 0.972;
+                p.velocity += swirl * (((p.variant & 1) ? 0.06 : -0.06) * vfxMul);
+                p.velocity *= emberDrag;
                 break;
             }
             case Particle::Exhaust:
-                p.velocity *= 0.982;
+                p.velocity *= exhaustDrag;
                 break;
             }
-            p.position += p.velocity * dt;
-            p.rotation += p.rotSpeed;
-            if (--p.life <= 0) {
+            p.position += p.velocity * vfxDt;
+            p.rotation += p.rotSpeed * vfxFmul;
+            p.life -= vfxFmul;
+            if (p.life <= 0.f) {
                 pool[i] = pool.back();
                 pool.pop_back();
             } else {
@@ -901,7 +997,8 @@ void Ship::Tick(Terrain& world, Input input) {
 
     for (size_t i = 0; i < shockRings.size(); ) {
         auto& r = shockRings[i];
-        if (--r.life <= 0) {
+        r.life -= vfxFmul;
+        if (r.life <= 0.f) {
             shockRings[i] = shockRings.back();
             shockRings.pop_back();
         } else {
@@ -913,7 +1010,8 @@ void Ship::Tick(Terrain& world, Input input) {
     }
 
     for (size_t i = 0; i < impactFlashes.size(); ) {
-        if (--impactFlashes[i].life <= 0) {
+        impactFlashes[i].life -= vfxFmul;
+        if (impactFlashes[i].life <= 0.f) {
             impactFlashes[i] = impactFlashes.back();
             impactFlashes.pop_back();
         } else {
@@ -921,8 +1019,23 @@ void Ship::Tick(Terrain& world, Input input) {
         }
     }
 
+    float fracHeatDecay = std::pow(0.87f, vfxFmul);
+    for (size_t i = 0; i < tileFractures.size(); ) {
+        auto& tf = tileFractures[i];
+        tf.age += vfxFmul;
+        if (tf.age >= float(std::max(1, tf.maxLife))) {
+            tf = tileFractures.back();
+            tileFractures.pop_back();
+        } else {
+            tf.heat *= fracHeatDecay; // crisp electric seam flash fades over first ~0.18s at 1.0x
+            if (tf.heat < 0.004f) tf.heat = 0.f;
+            ++i;
+        }
+    }
+
     double spdMul = std::clamp(speedScale, MinSpeedScale, MaxSpeedScale);
-    double turnRate = (1.1 * std::numbers::pi_v<double> / std::pow(sizeScale, 0.10))
+    double halfWidth = HalfWidthCells();
+    double turnRate = (1.1 * std::numbers::pi_v<double> / std::pow(halfWidth, 0.10))
         * (0.75 + 0.25 * std::min(2.5, spdMul));
     pose.heading += double(input.turn) * turnRate * dt;
     Vec2d dir = pose.Forward();
@@ -941,8 +1054,8 @@ void Ship::Tick(Terrain& world, Input input) {
     drilling = input.drill || input.thrust > 0.f;
     double rawStep = speed * dt;
     double moveLen = std::hypot(dir.x * rawStep + recoilVel.x * dt, dir.y * rawStep + recoilVel.y * dt);
-    double margin = 2.5 * sizeScale;
-    double maxSubStep = std::max(0.25 * sizeScale, 0.25 * double(Terrain::CellSize(lastPhysLod)));
+    double margin = 2.5 * halfWidth;
+    double maxSubStep = std::max(0.25 * halfWidth, 0.25 * double(Terrain::CellSize(lastPhysLod)));
     int subSteps = (moveLen > maxSubStep) ? std::clamp(int(std::ceil(moveLen / maxSubStep)), 1, 16) : 1;
 
     bool resolved = true;
@@ -998,15 +1111,15 @@ void Ship::Tick(Terrain& world, Input input) {
         Vec2d side{-dir.y, dir.x};
         for (int i = 0; i < sparks; ++i) {
             double fan = (Random() - 0.5) * 2.0;
-            Vec2d velocity = (-dir * (3.8 + 9.5 * Random()) + side * (fan * 7.5)) * sizeScale;
-            Emit(nozzle - dir * ((0.07 + 0.40 * double(exhaust) * Random()) * sizeScale), velocity, Particle::Exhaust);
+            Vec2d velocity = (-dir * (3.8 + 9.5 * Random()) + side * (fan * 7.5)) * halfWidth;
+            Emit(nozzle - dir * ((0.07 + 0.40 * double(exhaust) * Random()) * halfWidth), velocity, Particle::Exhaust);
         }
         if (ticks % 3 == 0) {
-            Vec2d velocity = (-dir * (2.0 + 3.2 * Random()) + Vec2d{Random() - 0.5, Random() - 0.5} * 2.3) * sizeScale;
+            Vec2d velocity = (-dir * (2.0 + 3.2 * Random()) + Vec2d{Random() - 0.5, Random() - 0.5} * 2.3) * halfWidth;
             Emit(nozzle, velocity * double(exhaust), Particle::Dust);
         }
     } else if (ticks % 4 == 0) {
-        Emit(nozzle, -dir * (2.2 * sizeScale), Particle::Exhaust);
+        Emit(nozzle, -dir * (2.2 * halfWidth), Particle::Exhaust);
     }
 }
 

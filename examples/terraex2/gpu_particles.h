@@ -26,6 +26,7 @@ public:
         double camX{}, camY{}, scale{};
         uint32_t winW{}, winH{};
         uint32_t simSteps{};
+        float timeScale{1.f};
         float fogGrowMul{1.f};
         float fogAlpha{0.34f};
         float fogFrontAlpha{0.18f};
@@ -83,8 +84,10 @@ private:
         uint32_t ringHead;
         uint32_t reverseOrder;
         uint32_t allowEmit;
+        float timeScale;
+        float pad0, pad1, pad2;
     };
-    static_assert(sizeof(SimCB) == 64);
+    static_assert(sizeof(SimCB) == 80);
 
     struct DrawCB {
         float invHalfW, invHalfH;

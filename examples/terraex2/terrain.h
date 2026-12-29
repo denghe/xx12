@@ -87,14 +87,21 @@ struct Terrain {
     uint64_t CountSolidInCircle(double cx, double cy, double radius, int lod);
 
     // Collects solid cells whose AABB overlaps a circle at the given LOD (for progressive drill damage).
-    void CollectSolidCells(double cx, double cy, double radius, int lod, std::vector<std::pair<int64_t, int64_t>>& out, size_t limit);
+    // For ship LODs, optionally collect coarse air tiles that still contain fine rock separately.
+    void CollectSolidCells(double cx, double cy, double radius, int lod, std::vector<std::pair<int64_t, int64_t>>& out,
+                           size_t limit, std::vector<std::pair<int64_t, int64_t>>* remnants = nullptr);
     // Returns true if the cached chunk at (lod, tx, ty) is currently solid.
     bool IsSolidAt(int lod, int64_t tx, int64_t ty) const;
     // Clears a list of LOD 0 cells and batches LOD propagation. Returns number of cleared cells.
     uint64_t ClearCells(std::span<std::pair<int64_t, int64_t> const> cells);
+    // Clears exact tile squares at the given LOD (zero spill into neighboring tiles) and batches LOD propagation.
+    uint64_t ClearTiles(int lod, std::span<std::pair<int64_t, int64_t> const> tiles);
 
     // Tier 1 batched LOD 0 circle carving + merged PropagateUpBatch. Returns number of cleared cells.
     uint64_t CarveCircles(std::span<CarveCircle const> circles);
+
+    // Replace a small area with a deterministic one-tile drilling fixture.
+    void SetupShakeTestTile(double tileCenterX, double tileCenterY);
 
     // Carves a capsule stroke in world point coordinates.
     // Returns number of modified chunks.

@@ -58,17 +58,17 @@ struct TileKeyHash {
 };
 
 struct Ship {
-    static constexpr double MinSizeScale = 0.1;   // 0.2 x 0.4 cells
-    static constexpr double MaxSizeScale = 200.0; // 400 x 800 cells (Tier 1 max, cutter r <= 202 < 256)
+    static constexpr double MinSizeScale = 1.0;    // 1x is the smallest ship
+    static constexpr double MaxSizeScale = 2000.0; // 400 x 800 cells (Tier 1 max, cutter r <= 202 < 256)
     static constexpr double MinSpeedScale = 0.25;
     static constexpr double MaxSpeedScale = 5.0;
-    static constexpr double BaseWidth = 2.0;
-    static constexpr double BaseLength = 4.0;
+    static constexpr double BaseWidth = 0.2;
+    static constexpr double BaseLength = 0.4;
     static constexpr double BaseMinerPixel = BaseLength / 36.0;
     static constexpr double BaseNozzleOffset = 1.02 * (BaseLength / 2.70);
-    static constexpr double BaseMaxForwardSpeed = 10.4;
-    static constexpr double BaseMaxReverseSpeed = 6.0;
-    static constexpr double BaseAccel = 27.0;
+    static constexpr double BaseMaxForwardSpeed = 1.04;
+    static constexpr double BaseMaxReverseSpeed = 0.6;
+    static constexpr double BaseAccel = 2.7;
     static constexpr double BoostSpeedMul = 20.0;
     static constexpr int hitInterval = 5;
     static constexpr double MinDrillRate = 1.0;       // attacks per second
@@ -86,11 +86,22 @@ struct Ship {
     static constexpr double MinCrackFadeSeconds = 1.0;
     static constexpr double MaxCrackFadeSeconds = 300.0; // 5 minutes max
     static constexpr double DefaultCrackFadeSeconds = 8.0; // ~4.0s hold + ~4.0s smooth fade-out
+    static constexpr double MinFracturePlaySpeed = 0.01;
+    static constexpr double MaxFracturePlaySpeed = 2.0;
+    static constexpr double DefaultFracturePlaySpeed = 1.0;
+    static constexpr int MinFractureShards = 10;
+    static constexpr int MaxFractureShards = 500;
+    static constexpr int DefaultFractureShards = 36;
+    static constexpr double MinFractureFrontRatio = 0.0;
+    static constexpr double MaxFractureFrontRatio = 1.0;
+    static constexpr double DefaultFractureFrontRatio = 0.35;
+    static constexpr int FracturePlanCount = 16;
     static constexpr int angles = 1440;
     static constexpr size_t MaxParticles = 6000;
     static constexpr size_t MaxFogParticles = 3000;
     static constexpr size_t MaxShockRings = 256;
     static constexpr size_t MaxImpactFlashes = 256;
+    static constexpr size_t MaxTileFractures = 96;
     static constexpr size_t MaxDamagedTiles = 4096;
 
     enum class ParticleMode : uint8_t {
@@ -108,6 +119,7 @@ struct Ship {
         Crystal   = 2, // 晶石迸溅: 锐利青蓝晶石碎片 + 电光火花 + 冰蓝冲击波
         Classic   = 3, // 经典碎石: 均衡碎石块 + 火花 + 适度尘雾
         Minimal   = 4, // 极简轻量: 少量碎屑与微火花，无烟雾震屏
+        Fracture  = 5, // 裂纹崩解: 瓦片被闪电状裂纹切割为多边形碎片并四散炸开+烟尘
         Count
     };
 
@@ -155,9 +167,11 @@ struct Ship {
         Vec2d position{}, velocity{};
         float rotation{}, rotSpeed{};
         double size{}; // world cells
-        int life{}, maxLife{};
+        float life{};
+        int maxLife{};
         uint8_t variant{};
         enum Kind : uint8_t { Debris, Dust, SandFog, Grit, Exhaust, Spark, Ember, Shard } kind{};
+        float refScale{1.f}; // world reference at spawn: tile side or ship half-width
     };
 
     struct PendingGpuParticle {
@@ -181,39 +195,62 @@ struct Ship {
     struct ShockRing {
         Vec2d position{};
         double radius{}, maxRadius{};
-        int life{}, maxLife{};
+        float life{};
+        int maxLife{};
         uint8_t kind{}; // 0 = fiery shatter wave, 1 = cyan crystal shockwave
     };
 
     struct ImpactFlash {
         Vec2d position{};
         double radius{};
-        int life{}, maxLife{};
+        float life{};
+        int maxLife{};
         uint8_t hot{}; // 1 = amber/white shatter flash, 0 = cyan spark flash
     };
 
+    struct TileFracture {
+        int lod{};
+        int64_t tx{}, ty{};
+        double cellStep{1.0};
+        float age{};          // elapsed ticks (advances by vfxMul each tick)
+        int maxLife{};        // total lifetime ticks
+        float heat{1.0f};     // brief electric/hot fracture seam glow
+        float impactDx{};     // drill push direction x
+        float impactDy{};     // drill push direction y
+        float burstScale{1.f};
+        float seedPhase{};    // deterministic per-tile variation
+        uint16_t planIndex{}; // 0 .. FracturePlanCount - 1
+        uint8_t baseR{196}, baseG{210}, baseB{232};
+        bool colorReady{};
+    };
+
     Pose pose{}, previous{};
-    double sizeScale{1.0};
+    double sizeScale{MinSizeScale};
     double speedScale{1.0};
     double drillAttackRate{DefaultDrillRate};
     int drillStrength{DefaultDrillStrength};
     double drillRecoil{DefaultDrillRecoil};
     int tileHp{DefaultTileHp};
     double crackFadeMaxSeconds{DefaultCrackFadeSeconds};
+    double fracturePlaySpeed{DefaultFracturePlaySpeed};
+    int fractureShardCount{DefaultFractureShards};
+    double fractureFrontRatio{DefaultFractureFrontRatio};
+    bool shockRingsEnabled{true};
     VfxStyle vfxStyle{VfxStyle::Sandstorm};
     std::array<VfxParams, size_t(VfxStyle::Count)> vfxParams{
         DefaultVfxParams(VfxStyle::Sandstorm),
         DefaultVfxParams(VfxStyle::Molten),
         DefaultVfxParams(VfxStyle::Crystal),
         DefaultVfxParams(VfxStyle::Classic),
-        DefaultVfxParams(VfxStyle::Minimal)
+        DefaultVfxParams(VfxStyle::Minimal),
+        DefaultVfxParams(VfxStyle::Fracture)
     };
     double speed{};
     Vec2d recoilVel{};    // damped backward kickback velocity (world cells/sec) on tile hit
     float exhaust{};      // 0..1 forward travel indicator
     float drillHeat{};    // 0..1 active drill-rock friction glow
     float shatterShake{}; // 0..1 subtle decaying screen shake trauma on shatter
-    float pendingShake{}; // accumulated tile-shatter trauma consumed by camera shake each frame
+    float pendingShake{}; // hit or shatter impulse consumed after each physics tick
     Vec2d drillContactPos{};
     bool drilling{};
     int ticks{};
@@ -228,9 +265,11 @@ struct Ship {
     bool gpuParticlesClearPending{};
     std::vector<ShockRing> shockRings;
     std::vector<ImpactFlash> impactFlashes;
+    std::vector<TileFracture> tileFractures;
     std::unordered_map<TileKey, DamagedTile, TileKeyHash> damagedTiles;
 
     double WidthCells() const { return BaseWidth * sizeScale; }
+    double HalfWidthCells() const { return WidthCells() * 0.5; }
     double LengthCells() const { return BaseLength * sizeScale; }
     double NozzleOffset() const { return BaseNozzleOffset * sizeScale; }
     double MinerPixel() const { return BaseMinerPixel * sizeScale; }
@@ -254,6 +293,7 @@ struct Ship {
     void SetSpeedScale(double newSpeedScale);
     void SetTileHp(int newTileHp);
     void SetVfxStyle(VfxStyle style);
+    void SetShockRingsEnabled(bool enabled);
     void Tick(Terrain& world, Input input);
     Pose Interpolate(double fraction) const;
 
@@ -268,10 +308,11 @@ private:
     std::vector<Terrain::CarveCircle> scratchCircles;
 
     double Random();
-    void PushParticle(Particle const& p, bool highPriority);
+    void PushParticle(Particle const& p, bool highPriority, double refScale);
     void Emit(Vec2d p, Vec2d velocity, Particle::Kind kind);
     void EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, double cellStep, Vec2d dir);
     void EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTiles, double cellStep, Vec2d dir);
+    void EmitFractureTile(int lod, int64_t tx, int64_t ty, double cellStep, Vec2d dir);
     bool Drill(Terrain& world);
     double DrillAdvance(Terrain& world, double step, int lod) const;
     bool Resolve(Terrain& world, int lod);

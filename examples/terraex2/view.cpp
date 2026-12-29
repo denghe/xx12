@@ -1,4 +1,8 @@
 #include "view.h"
+#include "rock_detail_vs.h"
+#include "rock_detail_ps.h"
+#include "tile_shard_vs.h"
+#include "tile_shard_ps.h"
 #include <algorithm>
 #include <cmath>
 
@@ -238,42 +242,6 @@ inline float RockVNoise(double x, double y) {
     return ab + (de - ab) * fy;
 }
 
-struct RockMaterial {
-    float brightness;
-};
-
-// Material is a property of the world cell. Brightness is quantized per larger
-// world tile, while cracks are sampled on a coarser lattice so their paths have
-// a deliberate stepped, pixel-art shape. Both scales grow with LOD to avoid
-// turning a coarse overview into a sparse sample of high-frequency noise.
-inline RockMaterial SampleRockMaterial(uint32_t px, uint32_t py, uint32_t cellStep) {
-    // Keep the material attached to the rendered world cell. Large material
-    // tiles made the zoomed preview look like a checkerboard of giant panels.
-    uint32_t tileStep = std::max(1u, cellStep);
-    uint32_t tileX = px / tileStep;
-    uint32_t tileY = py / tileStep;
-    float tileValue = RockHash21(tileX + 0x31u, tileY + 0xA7u);
-    float brightness = 0.985f + 0.03f * (std::floor(tileValue * 4.f) / 3.f);
-
-    return {brightness};
-}
-
-// Lighting is a stable world field. The terrain distance transform is allowed
-// to describe the contour, but it must not recolor a solid pixel when a
-// neighboring chunk is mined.
-inline float StableRockLight(uint32_t px, uint32_t py, int lightRange) {
-    float field = 0.94f + 0.06f * RockVNoise(double(px) * 0.0000012 + 17.0, double(py) * 0.0000012 + 29.0);
-    float range = float(std::clamp(lightRange - View::MinLightRange, 0, View::MaxLightRange - View::MinLightRange)) /
-        float(View::MaxLightRange - View::MinLightRange);
-    return field * (0.90f + 0.10f * range);
-}
-
-// Rock pixels stay opaque. Nearest filtering preserves the deliberate stepped
-// pixel blocks used by the zoomed reference; air remains transparent.
-inline float RockContourCoverage(uint8_t d) {
-    return d ? 1.f : 0.f;
-}
-
 struct BevelOffset {
     int8_t dx, dy;
     int8_t lipOx, lipOy;
@@ -310,6 +278,76 @@ std::vector<BevelOffset> const& BevelOffsets() {
         return v;
     }();
     return table;
+}
+
+// Fractures sample individual cells, sometimes at a different LOD from the view.
+// Match the chunk's 3-4 distance transform without baking a chunk per fragment.
+int FractureLightDistance(Terrain const& world, int lod, int64_t tx, int64_t ty, int range) {
+    int best = 3 * range;
+    for (int r = 1; 3 * r < best; ++r) {
+        // Each side of this square costs 3*r plus one per diagonal step.
+        for (int s = 1 - r; s <= r; ++s) {
+            int d = 3 * r + std::abs(s);
+            if (d >= best) continue;
+            if (!world.IsSolidAt(lod, tx + r, ty + s) || !world.IsSolidAt(lod, tx - s, ty + r) ||
+                !world.IsSolidAt(lod, tx - r, ty - s) || !world.IsSolidAt(lod, tx + s, ty - r)) {
+                best = d;
+            }
+        }
+    }
+    return best;
+}
+
+// Intact tiles and their shards share the same world-anchored material. Only
+// the light multiplier changes with depth; solid rock always occludes the sky.
+RGBA8 ShadeRock(uint32_t tx, uint32_t ty, uint32_t cellStep, bool weathering, BevelOffset const* hit, float atten) {
+    constexpr float kBayer[4]{-0.375f, 0.125f, 0.375f, -0.125f};
+    constexpr float kBodyR = 0.21f, kBodyG = 0.24f, kBodyB = 0.29f;
+    float tileValue = RockHash21(tx + 0x31u, ty + 0xA7u);
+    float grain = 0.985f + 0.03f * (std::floor(tileValue * 4.f) / 3.f);
+    float r = (weathering ? kBodyR : 0.34f) * grain;
+    float g = (weathering ? kBodyG : 0.38f) * grain;
+    float b = (weathering ? kBodyB : 0.46f) * grain;
+
+    if (hit) {
+        // Three cells along the contour share a crack seed across chunk seams.
+        int64_t along = int64_t(ty) * hit->dx - int64_t(tx) * hit->dy;
+        int64_t normal = int64_t(tx) * hit->dx + int64_t(ty) * hit->dy;
+        int64_t segment = along / 3;
+        uint32_t seedX = uint32_t(segment) + uint32_t(normal * 0x9E3779B9u);
+        uint32_t seedY = uint32_t(normal) + uint32_t(segment * 0x85EBCA6Bu);
+        float segmentNoise = RockHash21(seedX, seedY);
+        float wear = RockVNoise(double(segment) * 0.13 + double(normal) * 0.018 + 31.0,
+                                double(normal) * 0.07 - double(segment) * 0.021 + 17.0);
+        float threshold = 0.74f + 0.12f * Smoothstep(0.24f, 0.78f, wear);
+        float rimFactor = std::clamp(1.f - hit->depth / 0.34f, 0.f, 1.f);
+        float split = Smoothstep(threshold, threshold + 0.10f, segmentNoise) * rimFactor;
+
+        float face = RockVNoise((double(tx * cellStep) + 0.5) * 0.32 + 11.0,
+                                (double(ty * cellStep) + 0.5) * 0.32 + 11.0);
+        float facet = Smoothstep(0.28f, 0.72f, face);
+        float lip = 1.f - hit->depth;
+        float relief = lip * (0.40f + 0.60f * lip) * (0.52f + 0.48f * facet);
+        float band = std::floor(relief * 8.f + 0.5f) / 8.f;
+        float br = kBodyR + (0.94f - kBodyR) * band;
+        float bg = kBodyG + (1.00f - kBodyG) * band;
+        float bb = kBodyB + (1.10f - kBodyB) * band;
+        if (split > 0.f) {
+            float cut = 0.62f * split * split;
+            float crack = 0.46f + 0.54f * Smoothstep(cut, cut + 0.18f, hit->depth);
+            br *= crack;
+            bg *= crack;
+            bb *= crack;
+        }
+        float blend = Smoothstep(0.74f, 1.f, hit->depth);
+        r = br + (r - br) * blend;
+        g = bg + (g - bg) * blend;
+        b = bb + (b - bb) * blend;
+    }
+
+    float bayer = kBayer[((ty & 1u) << 1) | (tx & 1u)];
+    return {ClampU8(r * 192.f * atten + bayer), ClampU8(g * 200.f * atten + bayer),
+            ClampU8(b * 216.f * atten + bayer), 255};
 }
 
 constexpr int kMinerWidth = 36, kMinerHeight = 18;
@@ -703,26 +741,361 @@ xx::Texture CreateVfxAtlas() {
     return tex;
 }
 
+constexpr int kRockTileSize = 128;
+constexpr int kRockTileExtrude = 1;
+constexpr int kRockTilePad = 1;
+constexpr int kRockTileStride = kRockTileSize + 2 * kRockTileExtrude + kRockTilePad; // 131
+constexpr int kRockAtlasCols = 4;
+constexpr int kRockAtlasRows = 4;
+constexpr int kRockAtlasW = kRockAtlasCols * kRockTileStride; // 524
+constexpr int kRockAtlasH = kRockAtlasRows * kRockTileStride; // 524
+
+constexpr int kCrackAtlasCols = 3;
+constexpr int kCrackAtlasRows = 2;
+constexpr int kCrackAtlasW = kCrackAtlasCols * kRockTileStride; // 393
+constexpr int kCrackAtlasH = kCrackAtlasRows * kRockTileStride; // 262
+constexpr xx::UVRect kUvCrackHi[3]{
+    {uint16_t(0 * kRockTileStride + kRockTileExtrude), kRockTileExtrude, kRockTileSize, kRockTileSize},
+    {uint16_t(1 * kRockTileStride + kRockTileExtrude), kRockTileExtrude, kRockTileSize, kRockTileSize},
+    {uint16_t(2 * kRockTileStride + kRockTileExtrude), kRockTileExtrude, kRockTileSize, kRockTileSize},
+};
+constexpr xx::UVRect kUvCrackHeatHi[2]{
+    {uint16_t(0 * kRockTileStride + kRockTileExtrude), uint16_t(1 * kRockTileStride + kRockTileExtrude), kRockTileSize, kRockTileSize},
+    {uint16_t(1 * kRockTileStride + kRockTileExtrude), uint16_t(1 * kRockTileStride + kRockTileExtrude), kRockTileSize, kRockTileSize},
+};
+
+inline void ExtrudeCell(std::vector<RGBA8>& px, int atlasW, int ox, int oy, int size, int extrude) {
+    auto at = [&](int x, int y) -> RGBA8& { return px[size_t(y) * size_t(atlasW) + size_t(x)]; };
+    for (int e = 1; e <= extrude; ++e) {
+        for (int i = 0; i < size; ++i) {
+            at(ox + i, oy - e) = at(ox + i, oy);
+            at(ox + i, oy + size - 1 + e) = at(ox + i, oy + size - 1);
+            at(ox - e, oy + i) = at(ox, oy + i);
+            at(ox + size - 1 + e, oy + i) = at(ox + size - 1, oy + i);
+        }
+        at(ox - e, oy - e) = at(ox, oy);
+        at(ox + size - 1 + e, oy - e) = at(ox + size - 1, oy);
+        at(ox - e, oy + size - 1 + e) = at(ox, oy + size - 1);
+        at(ox + size - 1 + e, oy + size - 1 + e) = at(ox + size - 1, oy + size - 1);
+    }
+}
+
+inline uint32_t HashU32(uint32_t x, uint32_t y, uint32_t seed) {
+    uint32_t h = x * 0x9E3779B9u ^ y * 0x85EBCA6Bu ^ seed * 0xC2B2AE35u;
+    h ^= h >> 16;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15;
+    h *= 0x846CA68Bu;
+    h ^= h >> 16;
+    return h;
+}
+
+inline float Hash01(uint32_t x, uint32_t y, uint32_t seed) {
+    return float(HashU32(x, y, seed) & 0xFFFFFFu) / float(0xFFFFFFu);
+}
+
+inline float ValueNoiseTile(float x, float y, int period, uint32_t seed) {
+    float fx = std::floor(x), fy = std::floor(y);
+    float tx = x - fx, ty = y - fy;
+    tx = tx * tx * (3.f - 2.f * tx);
+    ty = ty * ty * (3.f - 2.f * ty);
+    int ix = int(fx), iy = int(fy);
+    auto wrap = [&](int v) { return uint32_t(((v % period) + period) % period); };
+    uint32_t x0 = wrap(ix), x1 = wrap(ix + 1), y0 = wrap(iy), y1 = wrap(iy + 1);
+    float a = Hash01(x0, y0, seed), b = Hash01(x1, y0, seed);
+    float c = Hash01(x0, y1, seed), d = Hash01(x1, y1, seed);
+    return std::lerp(std::lerp(a, b, tx), std::lerp(c, d, tx), ty);
+}
+
+// 4x4 shared atlas of 128x128 pixel-art basalt/stone detail tiles (Nearest sampled via Load).
+// RGB centered around 184 (0.72) so shader multiplies cleanly around 1.0; A stores mineral glint (>0.5).
+xx::Texture CreateRockDetailAtlas() {
+    std::vector<RGBA8> px(size_t(kRockAtlasW) * size_t(kRockAtlasH), kTransparent);
+    auto at = [&](int x, int y) -> RGBA8& { return px[size_t(y) * size_t(kRockAtlasW) + size_t(x)]; };
+
+    for (int variant = 0; variant < kRockAtlasCols * kRockAtlasRows; ++variant) {
+        int col = variant % kRockAtlasCols;
+        int row = variant / kRockAtlasCols;
+        int ox = col * kRockTileStride + kRockTileExtrude;
+        int oy = row * kRockTileStride + kRockTileExtrude;
+        uint32_t seed = 0x51A7u + uint32_t(variant) * 0x9E37u;
+
+        // Deterministic Voronoi stone plates (9..13 cells) for crisp faceted rock structure.
+        int numSites = 9 + (variant & 3);
+        struct Site { float x, y, tone; };
+        std::vector<Site> sites(numSites);
+        for (int i = 0; i < numSites; ++i) {
+            sites[size_t(i)] = {
+                Hash01(uint32_t(i), 1u, seed) * float(kRockTileSize),
+                Hash01(uint32_t(i), 2u, seed) * float(kRockTileSize),
+                0.88f + Hash01(uint32_t(i), 3u, seed) * 0.24f
+            };
+        }
+
+        // Subtle sedimentary strata orientation per variant.
+        float ang = (Hash01(10u, 20u, seed) - 0.5f) * 1.1f;
+        float ca = std::cos(ang), sa = std::sin(ang);
+
+        for (int y = 0; y < kRockTileSize; ++y) {
+            for (int x = 0; x < kRockTileSize; ++x) {
+                // Quantize to 2x2 pixel-art sub-blocks for crispness aligned with the miner ship sprite,
+                // while retaining 1x1 fine speckles and plate bevel lines.
+                float qx = float((x >> 1) << 1) + 1.f;
+                float qy = float((y >> 1) << 1) + 1.f;
+                float fx = float(x) + 0.5f;
+                float fy = float(y) + 0.5f;
+
+                // Nearest & 2nd-nearest Voronoi plate distance for sharp stone facets & micro-seams.
+                float d1 = 1e9f, d2 = 1e9f;
+                int bestIdx = 0;
+                for (int i = 0; i < numSites; ++i) {
+                    float dx = std::abs(fx - sites[size_t(i)].x);
+                    float dy = std::abs(fy - sites[size_t(i)].y);
+                    dx = std::min(dx, float(kRockTileSize) - dx);
+                    dy = std::min(dy, float(kRockTileSize) - dy);
+                    float d = std::hypot(dx, dy);
+                    if (d < d1) { d2 = d1; d1 = d; bestIdx = i; }
+                    else if (d < d2) { d2 = d; }
+                }
+                float edge = d2 - d1;
+                float seam = (edge < 1.3f) ? -0.10f : (edge < 2.6f ? -0.04f : 0.f);
+                // Crisp 1-2px upper-left bevel highlight inside each stone plate.
+                float bevel = 0.f;
+                if (edge >= 1.3f && edge < 3.6f) {
+                    float sx = fx - sites[size_t(bestIdx)].x;
+                    float sy = fy - sites[size_t(bestIdx)].y;
+                    if (sx > float(kRockTileSize) * 0.5f) sx -= float(kRockTileSize);
+                    if (sx < -float(kRockTileSize) * 0.5f) sx += float(kRockTileSize);
+                    if (sy > float(kRockTileSize) * 0.5f) sy -= float(kRockTileSize);
+                    if (sy < -float(kRockTileSize) * 0.5f) sy += float(kRockTileSize);
+                    bevel = (sx + sy < 0.f) ? 0.06f : -0.05f;
+                }
+
+                // Multi-octave stepped stone noise + sedimentary bands.
+                float nCoarse = ValueNoiseTile(qx / 16.f, qy / 16.f, 8, seed + 11u);
+                float nMed    = ValueNoiseTile(qx / 8.f,  qy / 8.f,  16, seed + 23u);
+                float nFine   = ValueNoiseTile(fx / 4.f,  fy / 4.f,  32, seed + 37u);
+                float strataCoord = (qx * ca + qy * sa) * 0.14f + nCoarse * 1.8f;
+                float strata = (std::sin(strataCoord) * 0.5f + 0.5f - 0.5f) * 0.09f;
+
+                float plateTone = sites[size_t(bestIdx)].tone;
+                float microPit = (Hash01(uint32_t(x >> 1), uint32_t(y >> 1), seed + 53u) < 0.035f) ? -0.11f : 0.f;
+                float chip = (Hash01(uint32_t(x), uint32_t(y), seed + 71u) - 0.5f) * 0.06f;
+
+                // Fade seam/strata gently near tile borders so rotated/mirrored tiles blend seamlessly.
+                int border = std::min({x, y, kRockTileSize - 1 - x, kRockTileSize - 1 - y});
+                float innerMask = std::clamp(float(border) / 10.f, 0.f, 1.f);
+                float lum = 1.0f + (plateTone - 1.0f) * innerMask
+                    + (nCoarse - 0.5f) * 0.14f * innerMask
+                    + (nMed - 0.5f) * 0.12f
+                    + (nFine - 0.5f) * 0.07f
+                    + (strata + seam + bevel) * innerMask + microPit + chip;
+                // Quantize gently into crisp pixel-art tonal bands (step ~0.045).
+                lum = std::floor(lum / 0.045f + 0.5f) * 0.045f;
+                lum = std::clamp(lum, 0.52f, 1.32f);
+
+                // Cool slate tint on darker crevices, slightly neutral-warm on lit ridges.
+                float cool = std::clamp((1.0f - lum) * 0.18f, 0.f, 0.10f);
+                float base = 184.f * lum;
+                uint8_t r = ClampU8(base * (1.0f - cool * 0.5f));
+                uint8_t g = ClampU8(base * (1.0f - cool * 0.15f));
+                uint8_t b = ClampU8(base * (1.0f + cool * 0.45f));
+
+                // Sparse crystalline mineral flecks stored in alpha (> 128 -> glint).
+                uint8_t a = 128u;
+                float glintRoll = Hash01(uint32_t(x >> 1), uint32_t(y >> 1), seed + 109u);
+                if (glintRoll > 0.988f && edge >= 2.0f) {
+                    a = 240u;
+                    r = ClampU8(float(r) + 28.f);
+                    g = ClampU8(float(g) + 34.f);
+                    b = ClampU8(float(b) + 42.f);
+                }
+
+                at(ox + x, oy + y) = {r, g, b, a};
+            }
+        }
+        ExtrudeCell(px, kRockAtlasW, ox, oy, kRockTileSize, kRockTileExtrude);
+    }
+
+    auto tex = xx::LoadTexture(px.data(), kRockAtlasW, kRockAtlasH, xx::TextureFormat::RGBA8);
+    tex.SetParm(xx::TextureFilter::Nearest, xx::TextureWrap::Clamp);
+    return tex;
+}
+
+// Separate Nearest-filtered 128x128 crack atlas (3 fracture stages + 2 molten heat masks).
+// Keeping it separate from vfxAtlas preserves smooth Linear dust/fog/sparks.
+xx::Texture CreateCrackAtlas() {
+    std::vector<RGBA8> px(size_t(kCrackAtlasW) * size_t(kCrackAtlasH), kTransparent);
+    auto at = [&](int x, int y) -> RGBA8& { return px[size_t(y) * size_t(kCrackAtlasW) + size_t(x)]; };
+
+    auto plot = [&](int ox, int oy, int x, int y, float r, float g, float b, float a, bool additive) {
+        if (x < 2 || x > kRockTileSize - 3 || y < 2 || y > kRockTileSize - 3) return;
+        RGBA8& dst = at(ox + x, oy + y);
+        if (additive) {
+            dst.r = ClampU8(float(dst.r) + r * a);
+            dst.g = ClampU8(float(dst.g) + g * a);
+            dst.b = ClampU8(float(dst.b) + b * a);
+            dst.a = ClampU8(float(dst.a) + 180.f * a);
+        } else {
+            dst = BlendOverPma(dst, r * a, g * a, b * a, a);
+        }
+    };
+
+    // Crisp pixel-art tapered polyline rasterizer (strictly within [2, 125] of each 128x128 cell).
+    auto drawCrackLine = [&](int ox, int oy, float x0, float y0, float x1, float y1,
+                             float halfW0, float halfW1, float r, float g, float b, float a, bool additive) {
+        int minX = std::max(2, int(std::floor(std::min(x0, x1) - std::max(halfW0, halfW1) - 1.f)));
+        int maxX = std::min(kRockTileSize - 3, int(std::ceil(std::max(x0, x1) + std::max(halfW0, halfW1) + 1.f)));
+        int minY = std::max(2, int(std::floor(std::min(y0, y1) - std::max(halfW0, halfW1) - 1.f)));
+        int maxY = std::min(kRockTileSize - 3, int(std::ceil(std::max(y0, y1) + std::max(halfW0, halfW1) + 1.f)));
+        float dx = x1 - x0, dy = y1 - y0;
+        float len2 = std::max(1e-4f, dx * dx + dy * dy);
+        for (int y = minY; y <= maxY; ++y) {
+            for (int x = minX; x <= maxX; ++x) {
+                float t = std::clamp(((float(x) + 0.5f - x0) * dx + (float(y) + 0.5f - y0) * dy) / len2, 0.f, 1.f);
+                float px0 = x0 + dx * t, py0 = y0 + dy * t;
+                float hw = std::lerp(halfW0, halfW1, t);
+                float d = std::hypot(float(x) + 0.5f - px0, float(y) + 0.5f - py0);
+                if (d <= hw) {
+                    plot(ox, oy, x, y, r, g, b, a, additive);
+                }
+            }
+        }
+    };
+
+    // Deterministic midpoint-subdivided jagged branch.
+    struct Seg { float x0, y0, x1, y1, w0, w1; };
+    auto subdivide = [&](float x0, float y0, float x1, float y1, float w0, float w1,
+                         int depth, float jag, uint32_t seed, std::vector<Seg>& out) {
+        std::vector<std::pair<float, float>> pts{{x0, y0}, {x1, y1}};
+        std::vector<float> ws{w0, w1};
+        uint32_t rng = seed;
+        for (int d = 0; d < depth; ++d) {
+            std::vector<std::pair<float, float>> nextPts;
+            std::vector<float> nextWs;
+            nextPts.reserve(pts.size() * 2);
+            nextWs.reserve(ws.size() * 2);
+            float amp = jag * std::pow(0.55f, float(d));
+            for (size_t i = 0; i + 1 < pts.size(); ++i) {
+                auto [ax, ay] = pts[i];
+                auto [bx, by] = pts[i + 1];
+                float dx = bx - ax, dy = by - ay;
+                float len = std::max(1e-3f, std::hypot(dx, dy));
+                float nx = -dy / len, ny = dx / len;
+                float off = (float(NextRand(rng) & 0xFFFFu) / 32767.5f - 1.f) * amp;
+                nextPts.push_back(pts[i]);
+                nextPts.push_back({(ax + bx) * 0.5f + nx * off, (ay + by) * 0.5f + ny * off});
+                nextWs.push_back(ws[i]);
+                nextWs.push_back((ws[i] + ws[i + 1]) * 0.5f);
+            }
+            nextPts.push_back(pts.back());
+            nextWs.push_back(ws.back());
+            pts.swap(nextPts);
+            ws.swap(nextWs);
+        }
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            out.push_back({pts[i].first, pts[i].second, pts[i + 1].first, pts[i + 1].second, ws[i], ws[i + 1]});
+        }
+    };
+
+    std::vector<Seg> baseSegs, midSegs, critSegs;
+    // Stage 0: primary radiating fractures from impact center (62, 64).
+    subdivide(62.f, 64.f, 20.f, 24.f, 1.9f, 0.7f, 3, 7.5f, 0x101u, baseSegs);
+    subdivide(62.f, 64.f, 110.f, 44.f, 1.8f, 0.7f, 3, 6.8f, 0x202u, baseSegs);
+    subdivide(62.f, 64.f, 76.f, 112.f, 1.8f, 0.65f, 3, 7.2f, 0x303u, baseSegs);
+    subdivide(62.f, 64.f, 22.f, 96.f, 1.5f, 0.65f, 3, 6.0f, 0x404u, baseSegs);
+    // Stage 1: secondary forks & cross fractures.
+    subdivide(38.f, 40.f, 58.f, 14.f, 1.3f, 0.6f, 2, 5.2f, 0x505u, midSegs);
+    subdivide(88.f, 52.f, 106.f, 92.f, 1.3f, 0.6f, 2, 5.8f, 0x606u, midSegs);
+    subdivide(68.f, 90.f, 36.f, 114.f, 1.2f, 0.6f, 2, 5.0f, 0x707u, midSegs);
+    subdivide(42.f, 80.f, 14.f, 62.f, 1.2f, 0.55f, 2, 5.0f, 0x808u, midSegs);
+    subdivide(62.f, 64.f, 82.f, 18.f, 1.3f, 0.6f, 2, 5.4f, 0x909u, midSegs);
+    subdivide(106.f, 92.f, 118.f, 108.f, 1.0f, 0.55f, 2, 3.8f, 0xA0Au, midSegs);
+    // Stage 2: critical shattering ring cracks connecting primary arms.
+    subdivide(58.f, 14.f, 82.f, 18.f, 1.2f, 0.9f, 2, 4.0f, 0xB0Bu, critSegs);
+    subdivide(106.f, 92.f, 76.f, 112.f, 1.3f, 1.0f, 2, 4.8f, 0xC0Cu, critSegs);
+    subdivide(42.f, 80.f, 38.f, 40.f, 1.2f, 0.95f, 2, 4.5f, 0xD0Du, critSegs);
+    subdivide(88.f, 52.f, 104.f, 14.f, 1.1f, 0.6f, 2, 4.2f, 0xE0Eu, critSegs);
+    subdivide(22.f, 96.f, 36.f, 114.f, 1.1f, 0.85f, 2, 3.6f, 0xF0Fu, critSegs);
+    subdivide(14.f, 62.f, 24.f, 34.f, 1.1f, 0.7f, 2, 3.6f, 0x1111u, critSegs);
+    subdivide(50.f, 54.f, 74.f, 52.f, 1.1f, 0.85f, 2, 3.2f, 0x2222u, critSegs);
+    subdivide(52.f, 76.f, 76.f, 78.f, 1.0f, 0.8f, 2, 3.2f, 0x3333u, critSegs);
+
+    auto paintStage = [&](int stage, std::vector<Seg> const& segs, float wScale) {
+        int ox = stage * kRockTileStride + kRockTileExtrude;
+        int oy = kRockTileExtrude;
+        int hox = (stage - 1) * kRockTileStride + kRockTileExtrude;
+        int hoy = kRockTileStride + kRockTileExtrude;
+        for (auto const& s : segs) {
+            // Crisp +1px chipped highlight rim on lower-right lit fracture lip.
+            drawCrackLine(ox, oy, s.x0 + 1.5f, s.y0 + 1.5f, s.x1 + 1.5f, s.y1 + 1.5f,
+                          std::max(0.55f, s.w0 * wScale * 0.65f), std::max(0.5f, s.w1 * wScale * 0.65f),
+                          186.f, 214.f, 248.f, stage == 0 ? 0.55f : 0.45f, false);
+            // Subtle shadowed upper-left bevel.
+            drawCrackLine(ox, oy, s.x0 - 0.8f, s.y0 - 0.8f, s.x1 - 0.8f, s.y1 - 0.8f,
+                          s.w0 * wScale * 0.95f, s.w1 * wScale * 0.95f,
+                          24.f, 34.f, 48.f, 0.55f, false);
+            // Deep razor-sharp dark fracture groove (slightly wider halo so cracks read crisply even on white lit rims).
+            drawCrackLine(ox, oy, s.x0, s.y0, s.x1, s.y1,
+                          std::max(0.85f, s.w0 * wScale * 1.10f), std::max(0.6f, s.w1 * wScale * 1.10f),
+                          8.f, 11.f, 18.f, 0.98f, false);
+
+            // Matching molten drill heat layers in row 1 (kept narrower than the dark groove so stone borders stay crisp).
+            if (stage == 1) {
+                drawCrackLine(hox, hoy, s.x0, s.y0, s.x1, s.y1,
+                              std::max(0.55f, s.w0 * 0.55f), std::max(0.45f, s.w1 * 0.55f),
+                              255.f, 116.f, 28.f, 0.85f, true);
+            } else if (stage == 2) {
+                drawCrackLine(hox, hoy, s.x0, s.y0, s.x1, s.y1,
+                              std::max(0.65f, s.w0 * 0.72f), std::max(0.5f, s.w1 * 0.72f),
+                              255.f, 92.f, 18.f, 0.92f, true);
+                drawCrackLine(hox, hoy, s.x0, s.y0, s.x1, s.y1,
+                              std::max(0.45f, s.w0 * 0.40f), std::max(0.4f, s.w1 * 0.40f),
+                              255.f, 232.f, 152.f, 0.92f, true);
+            }
+        }
+    };
+
+    for (int stage = 0; stage < 3; ++stage) {
+        paintStage(stage, baseSegs, stage == 0 ? 0.85f : stage == 1 ? 1.05f : 1.20f);
+        if (stage >= 1) paintStage(stage, midSegs, stage == 1 ? 0.88f : 1.08f);
+        if (stage >= 2) paintStage(stage, critSegs, 1.0f);
+
+        // Small crisp central impact spall pit.
+        int ox = stage * kRockTileStride + kRockTileExtrude;
+        int oy = kRockTileExtrude;
+        float pitR = 2.5f + float(stage) * 1.4f;
+        for (int dy = -6; dy <= 6; ++dy) {
+            for (int dx = -6; dx <= 6; ++dx) {
+                float d = std::hypot(float(dx), float(dy));
+                if (d <= pitR) {
+                    plot(ox, oy, 62 + dx, 64 + dy, 8.f, 12.f, 20.f, 0.95f, false);
+                } else if (d <= pitR + 1.0f && (dx + dy) > 0) {
+                    plot(ox, oy, 62 + dx, 64 + dy, 196.f, 220.f, 250.f, 0.55f, false);
+                }
+            }
+        }
+        ExtrudeCell(px, kCrackAtlasW, ox, oy, kRockTileSize, kRockTileExtrude);
+    }
+    for (int h = 0; h < 2; ++h) {
+        int hox = h * kRockTileStride + kRockTileExtrude;
+        int hoy = kRockTileStride + kRockTileExtrude;
+        ExtrudeCell(px, kCrackAtlasW, hox, hoy, kRockTileSize, kRockTileExtrude);
+    }
+
+    auto tex = xx::LoadTexture(px.data(), kCrackAtlasW, kCrackAtlasH, xx::TextureFormat::RGBA8);
+    tex.SetParm(xx::TextureFilter::Nearest, xx::TextureWrap::Clamp);
+    return tex;
+}
+
 } // namespace
 
 void View::RebuildLightLut() {
-    int maxD = lightRange * 3;
-    lightLut[0] = {0.f, 0.f, 0.f, 0.f, 0.f};
-    float denom = float(std::max(1, maxD - 3));
-    for (int d = 1; d <= MaxLightRange * 3; ++d) {
-        if (d >= maxD) {
-            lightLut[d] = {0.f, 0.f, 0.f, 0.f, 0.f};
-            continue;
-        }
-        float t = std::clamp(float(d - 3) / denom, 0.f, 1.f);
-        float u = 1.f - t;
-        float rimBoost = (d <= 4) ? (d == 3 ? 1.12f : 1.04f) : 1.f;
-        float r = std::min(255.f, 158.f * std::pow(u, 2.15f) * rimBoost);
-        float g = std::min(255.f, 196.f * std::pow(u, 1.92f) * rimBoost);
-        float b = std::min(255.f, 236.f * std::pow(u, 1.68f) * rimBoost);
-        float grain = 3.2f * std::pow(u, 1.35f);
-        float atten = std::pow(u, 1.55f);
-        lightLut[d] = {r, g, b, grain, atten};
+    // The first solid cell is fully lit. At the selected depth light reaches zero.
+    int const maxD = lightRange * 3;
+    lightLut.fill(0.f);
+    for (int d = 3; d < maxD; ++d) {
+        lightLut[d] = std::pow(float(maxD - d) / float(maxD - 3), 1.55f);
     }
 }
 
@@ -739,13 +1112,41 @@ uint64_t View::StyleSignature() const {
 void View::SetLighting(bool enabled, int range) {
     range = std::clamp(range, MinLightRange, MaxLightRange);
     bool rangeChanged = (range != lightRange);
+    if (enabled != lightingEnabled || rangeChanged) damagedTileColors.clear();
     lightingEnabled = enabled;
     lightRange = range;
     if (rangeChanged) RebuildLightLut();
 }
 
 void View::SetWeathering(bool enabled) {
+    if (enabled != weatheringEnabled) damagedTileColors.clear();
     weatheringEnabled = enabled;
+}
+
+void View::EnsureFracturePlans(int shardCount) {
+    int clamped = std::clamp(shardCount, Ship::MinFractureShards, Ship::MaxFractureShards);
+    if (fracturePlans.requestedShards == clamped && fracturePlanVertBuf && fractureShardMetaBuf) return;
+
+    fracturePlans = BuildFracturePlans(clamped);
+    xx::DX12Buffer nextVerts;
+    nextVerts.Init(UINT(fracturePlans.verts.size() * sizeof(FracturePlanVert)));
+    nextVerts.Upload(fracturePlans.verts.data(), UINT(fracturePlans.verts.size() * sizeof(FracturePlanVert)));
+    fracturePlanVertBuf = std::move(nextVerts);
+
+    xx::DX12Buffer nextMetas;
+    nextMetas.Init(UINT(fracturePlans.shards.size() * sizeof(FractureShardMeta)));
+    nextMetas.Upload(fracturePlans.shards.data(), UINT(fracturePlans.shards.size() * sizeof(FractureShardMeta)));
+    fractureShardMetaBuf = std::move(nextMetas);
+
+    tileShardPipe.SetVertexBuffer(fracturePlanVertBuf, UINT(sizeof(FracturePlanVert)));
+    tileShardPipe.SetBuffer(1, fractureShardMetaBuf);
+
+    xx::CoutN("terraex2 fracture plans rebuilt: shards=", clamped,
+              " plans=", Ship::FracturePlanCount,
+              " totalShards=", fracturePlans.shards.size(),
+              " totalVerts=", fracturePlans.verts.size(),
+              " area=[", fracturePlans.minPlanArea, ", ", fracturePlans.maxPlanArea, "]",
+              " buildMs=", fracturePlans.buildMs);
 }
 
 void View::Init(RGBA8 bgColor) {
@@ -754,6 +1155,39 @@ void View::Init(RGBA8 bgColor) {
     skyNear = CreateStarfieldNear();
     craftTex = CreateMinerTexture();
     vfxAtlas = CreateVfxAtlas();
+    rockDetailAtlas = CreateRockDetailAtlas();
+    crackAtlas = CreateCrackAtlas();
+    rockDetailPipe.Init(
+        rock_detail_vs, rock_detail_ps,
+        {
+            xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
+            xx::DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_PIXEL),
+            xx::DX12Binding::Texture(1, D3D12_SHADER_VISIBILITY_PIXEL),
+        });
+    tileShardPipe.Init(
+        tile_shard_vs, tile_shard_ps,
+        {
+            xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
+            xx::DX12Binding::Texture(0, D3D12_SHADER_VISIBILITY_PIXEL),
+            xx::DX12Binding::SRV(1, D3D12_SHADER_VISIBILITY_VERTEX),
+        },
+        {
+            // Slot 0: static pre-uploaded convex Voronoi plan geometry
+            {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT,       0, 0,  false},
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       0, 8,  false},
+            {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT,       0, 16, false},
+            {"TEXCOORD", 2, DXGI_FORMAT_R32_UINT,           0, 24, false},
+            // Slot 1: per-tile instance attributes (1 instance = 1 shattered tile)
+            {"TEXCOORD", 3, DXGI_FORMAT_R32G32_FLOAT,       1, 0,  true, 1},
+            {"TEXCOORD", 4, DXGI_FORMAT_R32G32_FLOAT,       1, 8,  true, 1},
+            {"TEXCOORD", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, true, 1},
+            {"COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, true, 1},
+            {"TEXCOORD", 6, DXGI_FORMAT_R32G32_UINT,        1, 48, true, 1},
+            {"TEXCOORD", 7, DXGI_FORMAT_R32G32_FLOAT,       1, 56, true, 1},
+        },
+        UINT(sizeof(FracturePlanVert)), UINT(sizeof(TileShardInstance)));
+    for (auto& bucket : tileShardBuckets) bucket.reserve(16);
+    EnsureFracturePlans(Ship::DefaultFractureShards);
     gpuParticles.Init(&vfxAtlas);
     starPanFarX = starPanFarY = 0.0;
     starPanNearX = starPanNearY = 0.0;
@@ -791,6 +1225,7 @@ void View::Init(RGBA8 bgColor) {
 }
 
 void View::Reset() {
+    damagedTileColors.clear();
     gpuParticles.Reset();
     gpuFrame.spawnFog.clear();
     gpuFrame.spawnSolid.clear();
@@ -841,12 +1276,9 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int lo
         return;
     }
 
-    static constexpr float kBayer[4]{-0.375f, 0.125f, 0.375f, -0.125f};
-    constexpr float kBodyR = 0.21f, kBodyG = 0.24f, kBodyB = 0.29f;
-    constexpr float kTintR = 192.f, kTintG = 200.f, kTintB = 216.f;
     uint32_t cellStep = uint32_t(Terrain::CellSize(lod));
-    uint32_t basePx = uint32_t(int64_t(cx) * Terrain::ChunkWorldSize(lod));
-    uint32_t basePy = uint32_t(int64_t(cy) * Terrain::ChunkWorldSize(lod));
+    uint32_t baseX = uint32_t(cx * S);
+    uint32_t baseY = uint32_t(cy * S);
 
     // Fast path: unlit weathered interior chunk surrounded completely by full rock -> skip Chamfer scan.
     if (!lightingEnabled && weatheringEnabled) {
@@ -857,21 +1289,8 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int lo
         if (allFull) {
             for (int y = 0; y < S; ++y) {
                 RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
-                uint32_t py = basePy + uint32_t(y) * cellStep;
                 for (int x = 0; x < S; ++x) {
-                    uint32_t px = basePx + uint32_t(x) * cellStep;
-                    auto material = SampleRockMaterial(px, py, cellStep);
-                    // A fully enclosed chunk has no visible edge. Its material
-                    // brightness stays uniform; cracks are edge-only.
-                    float grain = material.brightness;
-                    uint32_t cellX = px / cellStep, cellY = py / cellStep;
-                    float bayer = kBayer[((cellY & 1u) << 1) | (cellX & 1u)];
-                    dstRow[x] = {
-                        ClampU8(kBodyR * grain * kTintR + bayer),
-                        ClampU8(kBodyG * grain * kTintG + bayer),
-                        ClampU8(kBodyB * grain * kTintB + bayer),
-                        255
-                    };
+                    dstRow[x] = ShadeRock(baseX + x, baseY + y, cellStep, true, nullptr, 1.f);
                 }
             }
             tex.texture.Upload(scratchPixels.data(), S * 4, 0);
@@ -974,137 +1393,33 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int lo
         }
     }
 
-    // 3. Shade center 128x128 tile.
-    if (!weatheringEnabled) {
-        // Smooth distance-falloff lighting mode.
-        for (int y = 0; y < S; ++y) {
-            uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
-            RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
-            for (int x = 0; x < S; ++x) {
-                uint8_t d = srcRow[x];
-                if (d == 0) {
-                    dstRow[x] = kTransparent;
-                } else {
-                    uint32_t px = basePx + uint32_t(x) * cellStep;
-                    uint32_t worldPy = basePy + uint32_t(y) * cellStep;
-                    auto material = SampleRockMaterial(px, worldPy, cellStep);
-                    float atten = StableRockLight(px, worldPy, lightRange);
-                    uint32_t cellX = px / cellStep, cellY = worldPy / cellStep;
-                    float bayer = kBayer[((cellY & 1u) << 1) | (cellX & 1u)];
-                    float coverage = RockContourCoverage(d);
-                    float grain = material.brightness;
-                    float r = 0.34f * grain * 192.f * atten;
-                    float g = 0.38f * grain * 200.f * atten;
-                    float b = 0.46f * grain * 216.f * atten;
-                    dstRow[x] = {
-                        ClampU8((r + bayer) * coverage),
-                        ClampU8((g + bayer) * coverage),
-                        ClampU8((b + bayer) * coverage),
-                        ClampU8(255.f * coverage)
-                    };
+    // 3. Apply the same depth falloff with or without the weathered bevel.
+    auto const& offsets = BevelOffsets();
+    for (int y = 0; y < S; ++y) {
+        uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
+        RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
+        for (int x = 0; x < S; ++x) {
+            uint8_t d = srcRow[x];
+            if (d == 0) {
+                dstRow[x] = kTransparent;
+                continue;
+            }
+            if (lightingEnabled && d >= maxD) {
+                dstRow[x] = kPitchBlack;
+                continue;
+            }
+
+            BevelOffset const* hit = nullptr;
+            if (weatheringEnabled && d <= 14) {
+                uint8_t const* centerPtr = srcRow + x;
+                for (auto const& o : offsets) {
+                    if (centerPtr[int(o.dy) * W + int(o.dx)] == 0) {
+                        hit = &o;
+                        break;
+                    }
                 }
             }
-        }
-    } else {
-        // World-anchored TerraEx bevel. The distance field selects rock and
-        // the nearest air direction selects edge relief; material itself is
-        // still sampled from world coordinates.
-        auto const& offsets = BevelOffsets();
-        for (int y = 0; y < S; ++y) {
-            uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
-            RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
-            uint32_t py = basePy + uint32_t(y) * cellStep;
-            for (int x = 0; x < S; ++x) {
-                uint8_t d = srcRow[x];
-                if (d == 0) {
-                    dstRow[x] = kTransparent;
-                    continue;
-                }
-
-                uint32_t px = basePx + uint32_t(x) * cellStep;
-                auto material = SampleRockMaterial(px, py, cellStep);
-                float grain = material.brightness;
-                float r = kBodyR * grain;
-                float g = kBodyG * grain;
-                float b = kBodyB * grain;
-
-                BevelOffset const* hit = nullptr;
-                float split = 0.f;
-                // Match the original bevel search, but use the current chunk's
-                // distance buffer so the 3x3 neighborhood remains seam-safe.
-                if (d <= 14) {
-                    uint8_t const* centerPtr = srcRow + x;
-                    for (auto const& o : offsets) {
-                        if (centerPtr[int(o.dy) * W + int(o.dx)] == 0) {
-                            hit = &o;
-                            break;
-                        }
-                    }
-                    if (hit) {
-                        // Use a world-grid segment along the contour tangent.
-                        // Sharing one seed across three cells makes the crack
-                        // read as a short stepped path instead of isolated
-                        // dark squares, while its world position stays stable
-                        // when neighboring chunks are rebaked.
-                        int64_t worldX = int64_t(px / cellStep);
-                        int64_t worldY = int64_t(py / cellStep);
-                        int tangentX = -int(hit->dy);
-                        int tangentY = int(hit->dx);
-                        int64_t along = worldX * tangentX + worldY * tangentY;
-                        int64_t normal = worldX * int(hit->dx) + worldY * int(hit->dy);
-                        int64_t segment = along / 3;
-                        uint32_t seedX = uint32_t(segment) + uint32_t(normal * 0x9E3779B9u);
-                        uint32_t seedY = uint32_t(normal) + uint32_t(segment * 0x85EBCA6Bu);
-                        float segmentNoise = RockHash21(seedX, seedY);
-                        float wear = RockVNoise(double(segment) * 0.13 + double(normal) * 0.018 + 31.0,
-                                                double(normal) * 0.07 - double(segment) * 0.021 + 17.0);
-                        float threshold = 0.74f + 0.12f * Smoothstep(0.24f, 0.78f, wear);
-                        float splitCandidate = Smoothstep(threshold, threshold + 0.10f, segmentNoise);
-                        // Cracks belong to the visible outer two bevel bands.
-                        // Include diagonal lips so the cut follows a sloped
-                        // contour; fade it before the body begins.
-                        float rimFactor = std::clamp(1.f - hit->depth / 0.34f, 0.f, 1.f);
-                        split = splitCandidate * rimFactor;
-                    }
-                }
-
-                if (hit) {
-                    float face = RockVNoise((double(px) + 0.5) * 0.32 + 11.0,
-                                            (double(py) + 0.5) * 0.32 + 11.0);
-                    float facet = Smoothstep(0.28f, 0.72f, face);
-                    float lip = 1.f - hit->depth;
-                    float relief = lip * (0.40f + 0.60f * lip) * (0.52f + 0.48f * facet);
-                    float band = std::floor(relief * 8.f + 0.5f) / 8.f;
-                    float br = kBodyR + (0.94f - kBodyR) * band;
-                    float bg = kBodyG + (1.00f - kBodyG) * band;
-                    float bb = kBodyB + (1.10f - kBodyB) * band;
-                    if (split > 0.f) {
-                        float cut = 0.62f * split * split;
-                        float crack = 0.46f + 0.54f * Smoothstep(cut, cut + 0.18f, hit->depth);
-                        br *= crack;
-                        bg *= crack;
-                        bb *= crack;
-                    }
-                    float blend = Smoothstep(0.74f, 1.f, hit->depth);
-                    r = br + (r - br) * blend;
-                    g = bg + (g - bg) * blend;
-                    b = bb + (b - bb) * blend;
-                }
-
-                // Distance d controls only contour coverage. The RGB field is
-                // anchored to the world pixel, so mining a neighbor cannot
-                // recolor a rock pixel that remains present.
-                float atten = lightingEnabled ? StableRockLight(px, py, lightRange) : 1.f;
-                float coverage = RockContourCoverage(d);
-                uint32_t cellX = px / cellStep, cellY = py / cellStep;
-                float bayer = kBayer[((cellY & 1u) << 1) | (cellX & 1u)];
-                dstRow[x] = {
-                    ClampU8((r * kTintR * atten + bayer) * coverage),
-                    ClampU8((g * kTintG * atten + bayer) * coverage),
-                    ClampU8((b * kTintB * atten + bayer) * coverage),
-                    ClampU8(255.f * coverage)
-                };
-            }
+            dstRow[x] = ShadeRock(baseX + x, baseY + y, cellStep, weatheringEnabled, hit, lightingEnabled ? lightLut[d] : 1.f);
         }
     }
     tex.texture.Upload(scratchPixels.data(), S * 4, 0);
@@ -1160,7 +1475,7 @@ void View::EnsureFallback(Terrain& world, bool bakeShaded) {
 
             bool allFull = false;
             uint64_t sig = ComputeSignature(grid, styleSig, allFull);
-            bool deepShortcut = allFull && !lightingEnabled && !weatheringEnabled;
+            bool deepShortcut = allFull && (lightingEnabled || !weatheringEnabled);
             fb.empty = false;
             fb.deepFull = deepShortcut;
             if (deepShortcut) {
@@ -1238,6 +1553,7 @@ void View::EmitFallback(int lod, int cx, int cy, float sx0, float sy0, float sw,
 void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::XY window) {
     ++frameCounter;
     drawList.clear();
+    detailDrawList.clear();
     visibleCells.clear();
     missingBatch.clear();
     visibleChunks = 0;
@@ -1419,7 +1735,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
 
         bool allFull = false;
         uint64_t sig = ComputeSignature(grid, styleSig, allFull);
-        if (allFull && !lightingEnabled && !weatheringEnabled) {
+        if (allFull && (lightingEnabled || !weatheringEnabled)) {
             ++visibleChunks;
             ++visibleDeepFull;
             drawList.push_back({white, {0, 0, 1, 1}, {cell.sx0, cell.sy0}, {cell.sw, cell.sh}, deepColor});
@@ -1457,19 +1773,32 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
 
         ++visibleChunks;
         ++visibleMixed;
-        drawList.push_back({
-            &pool[slotIdx].tex,
-            {0, 0, uint16_t(Terrain::ChunkSize), uint16_t(Terrain::ChunkSize)},
-            {cell.sx0, cell.sy0},
-            {cell.sw * invChunk, cell.sh * invChunk},
-            xx::RGBA8_White
-        });
+        float tilePx = cell.sw * invChunk;
+        if (tilePx >= 10.f) {
+            detailDrawList.push_back({
+                &pool[slotIdx].tex,
+                cell.sx0, cell.sy0, cell.sw, cell.sh,
+                uint32_t(cell.cx * Terrain::ChunkSize),
+                uint32_t(cell.cy * Terrain::ChunkSize),
+                tilePx
+            });
+        } else {
+            drawList.push_back({
+                &pool[slotIdx].tex,
+                {0, 0, uint16_t(Terrain::ChunkSize), uint16_t(Terrain::ChunkSize)},
+                {cell.sx0, cell.sy0},
+                {tilePx, cell.sh * invChunk},
+                xx::RGBA8_White
+            });
+        }
     }
 }
 
 void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
                        bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps) {
     using P = Ship::Particle;
+    crackBack.clear();
+    for (auto& bucket : tileShardBuckets) bucket.clear();
     vfxBack.clear();
     vfxFront.clear();
     vfxEmissive.clear();
@@ -1494,7 +1823,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     Vec2d dirD = pose.Forward();
     xx::XY dir{float(dirD.x), float(dirD.y)};
     xx::XY center = toScreen(pose.position);
-    float s = float(scale * ship.sizeScale); // pixels per base-ship unit
+    float s = float(scale * ship.sizeScale); // pixels per normalized rig unit
     float shipPxLen = float(ship.LengthCells() * scale);
 
     auto const& vpTop = ship.ActiveVfxParams();
@@ -1509,6 +1838,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         gpuFrame.winW = uint32_t(std::max(1.f, std::round(window.x)));
         gpuFrame.winH = uint32_t(std::max(1.f, std::round(window.y)));
         gpuFrame.simSteps = simSteps;
+        gpuFrame.timeScale = float(std::clamp(ship.fracturePlaySpeed, Ship::MinFracturePlaySpeed, Ship::MaxFracturePlaySpeed));
         gpuFrame.fogGrowMul = std::clamp(vpTop.fogScale, 0.35f, 3.0f);
         gpuFrame.fogAlpha = vpTop.fogAlpha;
         gpuFrame.fogFrontAlpha = vpTop.fogFrontAlpha;
@@ -1546,18 +1876,43 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     }
 
     // 1. Damaged rock tile fracture overlays (micro-shake + progressive cracks + molten drill heat).
+    auto sampleExactTileColor = [&](int lod, int64_t tx, int64_t ty) -> RGBA8 {
+        if (!lightingEnabled && !weatheringEnabled) {
+            return DeepCoreColor();
+        }
+        int d = lightingEnabled ? FractureLightDistance(world, lod, tx, ty, lightRange) : 0;
+        if (lightingEnabled && d >= lightRange * 3) return kPitchBlack;
+        BevelOffset const* hit = nullptr;
+        if (weatheringEnabled && d <= 14) {
+            for (auto const& o : BevelOffsets()) {
+                if (!world.IsSolidAt(lod, tx + o.dx, ty + o.dy)) {
+                    hit = &o;
+                    break;
+                }
+            }
+        }
+        return ShadeRock(uint32_t(tx), uint32_t(ty), uint32_t(Terrain::CellSize(lod)), weatheringEnabled,
+                         hit, lightingEnabled ? lightLut[d] : 1.f);
+    };
+
+    if (damagedTileColors.size() > 2048) damagedTileColors.clear();
+    bool cacheColors = (ship.vfxStyle == Ship::VfxStyle::Fracture);
+
     constexpr xx::XY kShakeOffsets[Ship::hitInterval]{{-1.f, 0.f}, {1.f, -1.f}, {1.f, 0.f}, {0.f, 1.f}, {-1.f, -0.5f}};
     int const crackHoldTicks = ship.CrackHoldTicks();
     int const crackFadeTicks = ship.CrackFadeTicks();
     int hotTileGlows = 0;
     for (auto const& [key, d] : ship.damagedTiles) {
+        if (cacheColors && damagedTileColors.find(key) == damagedTileColors.end()) {
+            damagedTileColors.emplace(key, sampleExactTileColor(d.lod, d.tx, d.ty));
+        }
         double cellStep = double(Terrain::CellSize(d.lod));
         xx::XY pos = toScreen({(double(d.tx) + 0.5) * cellStep, (double(d.ty) + 0.5) * cellStep});
         if (pos.x < -48.f || pos.x > window.x + 48.f || pos.y < -48.f || pos.y > window.y + 48.f) continue;
 
         float tilePx = float(cellStep * scale);
-        // Keep fractures visibly crisp even when zoomed out around giant ships (10x..200x).
-        float drawPx = std::max(tilePx * 1.16f, s * 0.26f);
+        // Keep fractures strictly bound to the tile size.
+        float drawPx = tilePx;
         if (drawPx < 2.0f) continue;
 
         int age = ship.ticks - d.lastHitTick;
@@ -1570,7 +1925,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         if (fade <= 0.002f) continue;
 
         if (age >= 0 && age < Ship::hitInterval) {
-            float amp = std::clamp(drawPx * 0.08f, 1.2f, 3.6f);
+            float amp = std::clamp(drawPx * 0.025f, 0.5f, 2.5f);
             pos += kShakeOffsets[age] * amp;
         }
 
@@ -1587,25 +1942,26 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         // Smooth opacity & crossfade driven by exact damage/maxHp ratio so high-HP tiles progress visibly.
         float crackVis = 0.50f + 0.50f * ratio;
         float stageFade = fade * crackVis;
-        vfxBack.emplace_back().Fill(kUvCrack[stage], pos, drawPx / 32.f, rot, xx::Premultiply(crackTint, stageFade));
+        float crackScale = drawPx / float(kRockTileSize);
+        crackBack.emplace_back().Fill(kUvCrackHi[stage], pos, crackScale, rot, xx::Premultiply(crackTint, stageFade));
         if (stage < 2) {
             float nextEdge = float(stage + 1) / 3.f;
             float blend = std::clamp((ratio - (nextEdge - 0.14f)) / 0.14f, 0.f, 1.f);
             blend = blend * blend * (3.f - 2.f * blend);
             if (blend > 0.01f) {
-                vfxBack.emplace_back().Fill(kUvCrack[stage + 1], pos, drawPx / 32.f, rot, xx::Premultiply(crackTint, stageFade * blend));
+                crackBack.emplace_back().Fill(kUvCrackHi[stage + 1], pos, crackScale, rot, xx::Premultiply(crackTint, stageFade * blend));
             }
         }
         float heatScale = std::clamp((ratio - 0.25f) / 0.75f, 0.f, 1.f);
         if (stage >= 1 && d.heat > 0.02f && heatScale > 0.01f) {
             uint8_t h = uint8_t(std::clamp(int(d.heat * fade * heatScale * 255.f), 0, 255));
-            if (h > 0) vfxBack.emplace_back().Fill(kUvCrackHeat[stage - 1], pos, drawPx / 32.f, rot, {h, h, h, h});
+            if (h > 0) crackBack.emplace_back().Fill(kUvCrackHeatHi[stage - 1], pos, crackScale, rot, {h, h, h, h});
         }
 
         if (d.heat > 0.25f && hotTileGlows < 16 && shipLights.size() < 64) {
-            uint8_t ga = uint8_t(std::clamp(int(d.heat * fade * 135.f), 0, 255));
+            uint8_t ga = uint8_t(std::clamp(int(d.heat * fade * 88.f), 0, 255));
             if (ga > 0) {
-                shipLights.push_back({pos, drawPx * 1.15f, {255, 138, 42, ga}, 1.35f});
+                shipLights.push_back({pos, drawPx * 1.10f, {255, 128, 36, ga}, 1.05f});
                 ++hotTileGlows;
             }
         }
@@ -1614,24 +1970,73 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     auto const& vp = ship.ActiveVfxParams();
     float sparkMul = std::clamp(vp.sparkIntensity, 0.f, 1.5f);
 
-    // Active drill-face friction glow when grinding rock.
-    if (ship.drillHeat > 0.05f && ship.vfxStyle != Ship::VfxStyle::Minimal && sparkMul > 0.01f) {
-        xx::XY cPos = toScreen(ship.drillContactPos);
-        bool isCrystal = (ship.vfxStyle == Ship::VfxStyle::Crystal);
-        bool isSand = (ship.vfxStyle == Ship::VfxStyle::Sandstorm);
-        uint8_t a1 = uint8_t(std::clamp(int(ship.drillHeat * (isSand ? 185.f : 155.f) * sparkMul), 0, 255));
-        uint8_t a2 = uint8_t(std::clamp(int(ship.drillHeat * 185.f * sparkMul), 0, 255));
-        if (isCrystal) {
-            shipLights.push_back({cPos, s * 1.75f, {64, 206, 255, a1}, 1.45f});
-            shipLights.push_back({cPos, s * 0.90f, {208, 248, 255, a2}, 1.35f});
-        } else {
-            shipLights.push_back({cPos, s * (isSand ? 2.15f : 1.65f), {255, 134, 42, a1}, 1.45f});
-            shipLights.push_back({cPos, s * 0.90f, {255, 224, 140, a2}, 1.35f});
+    // 1b. GPU-instanced exact-area Voronoi polygon fracture plans (Fracture VFX style).
+    fractureFrontRatio = float(std::clamp(ship.fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio));
+    if (ship.vfxStyle == Ship::VfxStyle::Fracture || !ship.tileFractures.empty()) {
+        EnsureFracturePlans(ship.fractureShardCount);
+    }
+    if (!ship.tileFractures.empty()) {
+        for (auto& tf : ship.tileFractures) {
+            if (!tf.colorReady) {
+                TileKey tkey{uint8_t(tf.lod), int32_t(tf.tx), int32_t(tf.ty)};
+                RGBA8 c{};
+                if (auto it = damagedTileColors.find(tkey); it != damagedTileColors.end()) {
+                    c = it->second;
+                    damagedTileColors.erase(it);
+                } else {
+                    c = sampleExactTileColor(tf.lod, tf.tx, tf.ty);
+                }
+                tf.baseR = c.r;
+                tf.baseG = c.g;
+                tf.baseB = c.b;
+                tf.colorReady = true;
+            }
+
+            float tilePx = float(tf.cellStep * scale);
+            if (tilePx < 1.5f) continue;
+
+            xx::XY tilePos = toScreen({double(tf.tx) * tf.cellStep, double(tf.ty) * tf.cellStep});
+            float cullPad = tilePx * 4.5f;
+            if (tilePos.x < -cullPad || tilePos.x > window.x + cullPad ||
+                tilePos.y < -cullPad || tilePos.y > window.y + cullPad) continue;
+
+            size_t pIdx = size_t(tf.planIndex) % Ship::FracturePlanCount;
+            tileShardBuckets[pIdx].push_back({
+                tilePos.x, tilePos.y,
+                tf.impactDx, tf.impactDy,
+                tilePx, tf.age, 1.0f / float(std::max(1, tf.maxLife)), tf.burstScale,
+                float(tf.baseR) * (1.f / 255.f),
+                float(tf.baseG) * (1.f / 255.f),
+                float(tf.baseB) * (1.f / 255.f),
+                std::clamp(tf.heat, 0.f, 1.5f),
+                uint32_t(tf.tx), uint32_t(tf.ty),
+                tf.seedPhase, 0.f
+            });
         }
     }
 
-    // 2. Shatter impact flashes (additive warm/cyan glows).
+    // Active drill-face friction glow when grinding rock (scaled by tile size, not ship size).
+    if (ship.drillHeat > 0.05f && ship.vfxStyle != Ship::VfxStyle::Minimal && sparkMul > 0.01f) {
+        float drillTilePx = float(double(Terrain::CellSize(ship.PhysLod())) * scale);
+        if (drillTilePx >= 1.5f) {
+            xx::XY cPos = toScreen(ship.drillContactPos);
+            bool isCrystal = (ship.vfxStyle == Ship::VfxStyle::Crystal);
+            bool isSand = (ship.vfxStyle == Ship::VfxStyle::Sandstorm);
+            uint8_t a1 = uint8_t(std::clamp(int(ship.drillHeat * (isSand ? 185.f : 155.f) * sparkMul), 0, 255));
+            uint8_t a2 = uint8_t(std::clamp(int(ship.drillHeat * 185.f * sparkMul), 0, 255));
+            if (isCrystal) {
+                shipLights.push_back({cPos, drillTilePx * 1.75f, {64, 206, 255, a1}, 1.45f});
+                shipLights.push_back({cPos, drillTilePx * 0.90f, {208, 248, 255, a2}, 1.35f});
+            } else {
+                shipLights.push_back({cPos, drillTilePx * (isSand ? 2.15f : 1.65f), {255, 134, 42, a1}, 1.45f});
+                shipLights.push_back({cPos, drillTilePx * 0.90f, {255, 224, 140, a2}, 1.35f});
+            }
+        }
+    }
+
+    // 2. Shatter impact flashes (additive warm/cyan glows; toned down in Fracture mode to prevent shard whiteout).
     if (sparkMul > 0.01f) {
+        float flashMul = (ship.vfxStyle == Ship::VfxStyle::Fracture) ? 0.28f : 1.0f;
         for (auto const& fl : ship.impactFlashes) {
             if (shipLights.size() >= 84) break;
             xx::XY pos = toScreen(fl.position);
@@ -1639,12 +2044,12 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
             float t = float(fl.life) / float(std::max(1, fl.maxLife));
             float rad = float(fl.radius * scale) * (0.65f + 0.55f * (1.f - t));
             if (rad < 2.f) continue;
-            uint8_t a = uint8_t(std::clamp(int(t * t * 220.f * sparkMul), 0, 255));
+            uint8_t a = uint8_t(std::clamp(int(t * t * 220.f * sparkMul * flashMul), 0, 255));
             RGBA8 col = fl.hot ? RGBA8{255, 178, 86, a} : RGBA8{110, 228, 255, a};
             shipLights.push_back({pos, rad, col, 1.55f});
             if (fl.hot && t > 0.45f) {
                 float starPx = rad * 0.68f * t;
-                float sm = std::min(1.25f, sparkMul);
+                float sm = std::min(1.25f, sparkMul * flashMul);
                 RGBA8 coreCol{ClampU8(255.f * t * sm), ClampU8(236.f * t * sm), ClampU8(175.f * t * sm), ClampU8(48.f * t * sm)};
                 vfxHot.emplace_back().Fill(kUvStar, pos, starPx / 32.f, float(fl.life) * 0.2f, coreCol);
             }
@@ -1652,7 +2057,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     }
 
     // 3. Expanding shatter shockwave rings (always visible except organic Sandstorm) + optional hull collision rings.
-    if (ship.vfxStyle != Ship::VfxStyle::Sandstorm && vp.shakeScale > 0.01f) {
+    if (ship.shockRingsEnabled && ship.vfxStyle != Ship::VfxStyle::Sandstorm && vp.shakeScale > 0.01f) {
         float ringAlphaMul = std::clamp(vp.shakeScale, 0.f, 1.4f);
         for (auto const& sr : ship.shockRings) {
             xx::XY pos = toScreen(sr.position);
@@ -1876,8 +2281,10 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         }
         case P::Spark: {
             double spd = std::hypot(p.velocity.x, p.velocity.y);
-            float lenPx = std::clamp(float((p.size * 0.75 + spd * 0.032) * scale), 3.5f, 44.f) * (0.35f + 0.65f * t);
-            float widPx = std::max(1.8f, float(p.size * 0.24 * scale) * (0.45f + 0.55f * t));
+            float rawLenPx = float((p.size * 0.75 + spd * 0.032) * scale);
+            float lenPx = std::min(rawLenPx, 44.f) * (0.35f + 0.65f * t);
+            if (lenPx < 1.0f) continue;
+            float widPx = std::max(0.8f, float(p.size * 0.24 * scale) * (0.45f + 0.55f * t));
             RGBA8 base;
             if (p.variant == 1) {
                 base = (t > 0.55f) ? RGBA8{235, 252, 255, 255} : RGBA8{92, 220, 255, 255};
@@ -1899,7 +2306,8 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
             break;
         }
         case P::Ember: {
-            float pSize = std::max(2.2f, float(p.size * scale) * 2.1f * fade);
+            float pSize = float(p.size * scale) * 2.1f * fade;
+            if (pSize < 1.0f) continue;
             bool cyanEmber = (p.variant & 2u) != 0u;
             RGBA8 base = cyanEmber
                 ? ((t > 0.5f) ? RGBA8{216, 250, 255, 255} : RGBA8{86, 214, 255, 255})
@@ -1921,7 +2329,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
             float exFade = std::min(1.f, float(p.life) * 0.06f);
             float pSize = float(p.size * scale) * exFade;
             if (pSize < 0.4f) continue;
-            float normSize = float(p.size / ship.sizeScale);
+            float normSize = float(p.size / ship.HalfWidthCells());
             int bucket = int(p.rotation * 1.9f) % 5;
             RGBA8 color = normSize > 0.125f ? (bucket == 0 ? 0xbef6ff_rgb : 0xf2ffff_rgb) :
                           bucket == 0 ? 0x49adff_rgb : bucket == 1 ? 0x7fdcff_rgb : 0xd0f8ff_rgb;
@@ -1953,9 +2361,50 @@ void View::Draw() {
             q.Alloc(item.tex, 1, xx::QuadAnchorMode::TopLeft)->Fill(item.rect, item.pos, item.scale, 0.f, item.color);
         }
     }
+    if (!detailDrawList.empty()) {
+        game.ShaderEnd();
+        struct RockDetailCB {
+            float rect[4];
+            float invWin[2];
+            float tilePx;
+            float detailFade;
+            uint32_t cellBase[2];
+            uint32_t chunkSize;
+            uint32_t atlasStride;
+        };
+        float winW = std::max(1.f, game.windowSize.x);
+        float winH = std::max(1.f, game.windowSize.y);
+        xx::DX12SetDepth(false, false);
+        xx::DX12SetRasterizer(D3D12_CULL_MODE_NONE);
+        xx::DX12SetBlend(game.blendDefault);
+        xx::DX12BindTexture(1, rockDetailAtlas);
+        rockDetailPipe.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        for (auto const& item : detailDrawList) {
+            float t = std::clamp((item.tilePx - 10.f) / 22.f, 0.f, 1.f);
+            float detailFade = t * t * (3.f - 2.f * t);
+            RockDetailCB cb{
+                {item.sx0, item.sy0, item.sw, item.sh},
+                {2.f / winW, 2.f / winH},
+                item.tilePx,
+                detailFade,
+                {item.cellBaseX, item.cellBaseY},
+                uint32_t(Terrain::ChunkSize),
+                uint32_t(kRockTileStride)
+            };
+            xx::DX12BindTexture(0, *item.tex);
+            rockDetailPipe.SetConstants(0, &cb, sizeof(cb), true, true);
+            rockDetailPipe.Draw(4u, 1u);
+            game.drawVerts += 6;
+            ++game.drawCall;
+        }
+    }
 
-    // 3. Damaged rock fractures (+ CPU swirling dust/back fog in CpuDirect mode).
+    // 3. Damaged rock fractures (128x128 Nearest crackAtlas) + CPU swirling dust/back fog (vfxAtlas Linear).
     auto white = game.whiteTex.tex.pointer;
+    if (!crackBack.empty()) {
+        auto& q = game.Quad();
+        std::copy(crackBack.begin(), crackBack.end(), q.Alloc(&crackAtlas, int(crackBack.size())));
+    }
     if (!vfxBack.empty()) {
         auto& q = game.Quad();
         std::copy(vfxBack.begin(), vfxBack.end(), q.Alloc(&vfxAtlas, int(vfxBack.size())));
@@ -1969,6 +2418,56 @@ void View::Draw() {
         // 3b. Back dust & sandstorm clouds (Combo A 1/4-RT or Combo B tile-binned early-out).
         gpuParticles.DrawFogLayer(false);
     }
+
+    // 3c / 5a. GPU-instanced exact-area Voronoi fracture plans split into back (behind ship) and front (occluding ship).
+    bool anyFractures = false;
+    for (auto const& bucket : tileShardBuckets) {
+        if (!bucket.empty()) { anyFractures = true; break; }
+    }
+    auto drawFracturePass = [&](bool frontPass) {
+        if (!anyFractures || !fracturePlanVertBuf || !fractureShardMetaBuf) return;
+        if (frontPass && fractureFrontRatio <= 0.001f) return;
+        if (!frontPass && fractureFrontRatio >= 0.999f) return;
+        game.ShaderEnd();
+        struct TileShardCB {
+            float invWin[2];
+            uint32_t atlasStride;
+            float shardWidthTile;
+            float frontRatio;
+            uint32_t passIsFront;
+            float pad[2];
+        };
+        float winW = std::max(1.f, game.windowSize.x);
+        float winH = std::max(1.f, game.windowSize.y);
+        float shardWidthTile = 1.f / std::sqrt(float(std::max(1, fracturePlans.requestedShards)));
+        TileShardCB cb{
+            {2.f / winW, 2.f / winH},
+            uint32_t(kRockTileStride),
+            shardWidthTile,
+            fractureFrontRatio,
+            frontPass ? 1u : 0u,
+            {0.f, 0.f}
+        };
+        xx::DX12SetDepth(false, false);
+        xx::DX12SetRasterizer(D3D12_CULL_MODE_NONE);
+        xx::DX12SetBlend(game.blendDefault);
+        xx::DX12BindTexture(0, rockDetailAtlas);
+        tileShardPipe.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        tileShardPipe.SetConstants(0, &cb, sizeof(cb), true, true);
+        tileShardPipe.SetVertexBuffer(fracturePlanVertBuf, UINT(sizeof(FracturePlanVert)));
+        tileShardPipe.SetBuffer(1, fractureShardMetaBuf);
+        for (size_t p = 0; p < Ship::FracturePlanCount; ++p) {
+            auto const& bucket = tileShardBuckets[p];
+            if (bucket.empty()) continue;
+            auto const& range = fracturePlans.plans[p];
+            if (range.vertCount == 0u) continue;
+            tileShardPipe.UpdateInstances(bucket.data(), UINT(bucket.size()));
+            tileShardPipe.Draw(range.vertCount, UINT(bucket.size()), range.firstVert);
+            game.drawVerts += int32_t(range.vertCount * bucket.size());
+            ++game.drawCall;
+        }
+    };
+    drawFracturePass(false);
 
     // 4. Engine & drill/shatter glows, exhaust plume, and miner ship sprite.
     {
@@ -1995,6 +2494,9 @@ void View::Draw() {
     if (hasShipQuad) {
         *game.Quad().Alloc(&craftTex, 1) = shipQuad;
     }
+
+    // 5a. Foreground fracture shards occluding the ship hull (ratio set by slider 0..1).
+    drawFracturePass(true);
 
     // 5. Foreground shatter boulders, grit sprays, shards, velocity spark streaks, and glowing embers.
     if (gpuFrameActive) {

@@ -61,6 +61,8 @@ static int RunApp(int argc, char** argv) {
             game.saveConfigOnStart = true;
         } else if (arg == "--demo") {
             game.demoMode = true;
+        } else if (arg == "--shake-test") {
+            game.shakeTest = true;
         } else if (arg == "--rock-preview") {
             game.rockPreview = true;
         } else if (arg == "--rock-preview-offset" && i + 2 < argc) {

@@ -1,4 +1,5 @@
 #pragma once
+#include "fracture_plans.h"
 #include "gpu_particles.h"
 #include "ship.h"
 #include "terrain.h"
@@ -24,6 +25,9 @@ struct View {
     void PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
                      bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps);
     void Draw();
+
+    void EnsureFracturePlans(int shardCount);
+    FracturePlanSet const& GetFracturePlans() const { return fracturePlans; }
 
     GpuParticleSystem::Stats const& GpuStats() const { return gpuParticles.GetStats(); }
 
@@ -64,6 +68,13 @@ private:
         xx::RGBA8 color{};
     };
 
+    struct DetailDrawItem {
+        xx::Texture* tex{};
+        float sx0{}, sy0{}, sw{}, sh{};
+        uint32_t cellBaseX{}, cellBaseY{};
+        float tilePx{};
+    };
+
     struct VisibleCell {
         int cx, cy;
         float sx0, sy0, sw, sh;
@@ -83,11 +94,31 @@ private:
         xx::RGBA8 color{};
     };
 
+    struct TileShardInstance {
+        float tilePosX{}, tilePosY{};
+        float impactDx{}, impactDy{};
+        float tilePx{}, ageTicks{}, invMaxLife{}, burstScale{};
+        float r{}, g{}, b{}, heat{};
+        uint32_t cellX{}, cellY{};
+        float seedPhase{}, pad{};
+    };
+    static_assert(sizeof(TileShardInstance) == 64);
+
     xx::RGBA8 clearColor{};
     xx::Texture skyFar;
     xx::Texture skyNear;
     xx::Texture craftTex;
     xx::Texture vfxAtlas;
+    xx::Texture rockDetailAtlas;
+    xx::Texture crackAtlas;
+    xx::DX12Pipeline rockDetailPipe;
+    xx::DX12Pipeline tileShardPipe;
+    FracturePlanSet fracturePlans;
+    xx::DX12Buffer fracturePlanVertBuf;
+    xx::DX12Buffer fractureShardMetaBuf;
+    std::array<std::vector<TileShardInstance>, Ship::FracturePlanCount> tileShardBuckets;
+    float fractureFrontRatio{float(Ship::DefaultFractureFrontRatio)};
+    std::unordered_map<TileKey, xx::RGBA8, TileKeyHash> damagedTileColors;
     GpuParticleSystem gpuParticles;
     GpuParticleSystem::FrameInput gpuFrame{};
     bool gpuFrameActive{};
@@ -95,7 +126,8 @@ private:
     Ship::ParticleMode particleMode{Ship::ParticleMode::GpuQuarterRt};
     xx::Shader_QuadData shipQuad{};
     bool hasShipQuad{};
-    std::vector<xx::Shader_QuadData> vfxBack;     // damaged tile cracks + swirling dust & back sandstorm clouds (vfxAtlas)
+    std::vector<xx::Shader_QuadData> crackBack;     // 128x128 Nearest damaged tile cracks + molten heat (crackAtlas)
+    std::vector<xx::Shader_QuadData> vfxBack;       // swirling dust & back sandstorm clouds (vfxAtlas)
     std::vector<xx::Shader_QuadData> vfxFront;    // non-emissive front quads: faceted rock boulders, grit sprays (vfxAtlas)
     std::vector<xx::Shader_QuadData> vfxEmissive; // HDR-only split of emissive front quads (impact stars, molten debris, shards, sparks, embers)
     std::vector<xx::Shader_QuadData> vfxHaze;     // foreground billowing sandstorm veil (vfxAtlas)
@@ -119,15 +151,10 @@ private:
     std::vector<VisibleCell> visibleCells;
     std::vector<ChunkKey> missingBatch;
     std::vector<DrawItem> drawList;
-    struct LightColor {
-        float r, g, b;
-        float grain;
-        float atten; // Smooth 0..1 lighting multiplier for weathered rock mode
-    };
-
+    std::vector<DetailDrawItem> detailDrawList;
     std::array<xx::RGBA8, Terrain::ChunkSize * Terrain::ChunkSize> scratchPixels{};
     std::array<uint8_t, (Terrain::ChunkSize + 2 * MaxLightRange) * (Terrain::ChunkSize + 2 * MaxLightRange)> distBuf{};
-    std::array<LightColor, MaxLightRange * 3 + 1> lightLut{};
+    std::array<float, MaxLightRange * 3 + 1> lightLut{}; // Attenuation by 3-4 chamfer distance to air
     uint64_t frameCounter{};
 
     void RebuildLightLut();

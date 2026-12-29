@@ -8,7 +8,7 @@ struct GpuParticle {
     float  rotation;   // radians
     float  rotSpeed;   // radians / tick (120 Hz)
     float  size;       // world cells
-    float  sizeScale;  // ship.sizeScale at spawn
+    float  sizeScale;  // world reference at spawn: tile side or ship half-width
     float  life;       // remaining ticks
     float  maxLife;    // initial ticks
     uint   kindVar;    // bits 0..7 = Kind, bits 8..15 = variant
@@ -143,6 +143,8 @@ cbuffer SimCB : register(b0) {
     uint   ringHead;     // current ring write cursor (oldest slot)
     uint   reverseOrder; // 0 = oldest->newest (Combo A), 1 = newest->oldest (Combo B)
     uint   allowEmit;    // 0 when zoomed out beyond ship beacon threshold
+    float  timeScale;    // global particle & fracture playback speed (0.01 .. 2.00)
+    float3 _simPad;
 };
 
 RWStructuredBuffer<GpuParticle> FogPool     : register(u0);
@@ -165,13 +167,16 @@ void StepFogCS(uint3 dtid : SV_DispatchThreadID) {
     uint variant = (p.kindVar >> 8u) & 0xFFu;
 
     if (simSteps > 0u) {
+        float dtScale = clamp(timeScale, 0.01f, 2.0f);
         float normRef = (kind == kKindSandFog) ? 180.0f : 55.0f;
         float lifeNorm = max(1.0f, p.maxLife / normRef);
         float invMaxLife = 1.0f / max(1.0f, p.maxLife);
         float swirlSign = (variant & 1u) ? -1.0f : 1.0f;
-        float swirlK = (kind == kKindSandFog) ? (0.018f * swirlSign) : (0.045f * swirlSign);
-        float growBase = ((kind == kKindSandFog) ? 0.044f : 0.0085f) * p.sizeScale * fogGrowMul / lifeNorm;
-        float drag = (kind == kKindSandFog) ? 0.976f : 0.968f;
+        float swirlK = ((kind == kKindSandFog) ? (0.018f * swirlSign) : (0.045f * swirlSign)) * dtScale;
+        float growBase = ((kind == kKindSandFog) ? 0.044f : 0.0085f) * p.sizeScale * fogGrowMul / lifeNorm * dtScale;
+        float drag = pow((kind == kKindSandFog) ? 0.976f : 0.968f, dtScale);
+        float dt = kDt * dtScale;
+        float rotStep = p.rotSpeed * dtScale;
 
         [loop]
         for (uint step = 0u; step < simSteps; ++step) {
@@ -180,9 +185,9 @@ void StepFogCS(uint3 dtid : SV_DispatchThreadID) {
             float age = saturate(1.0f - p.life * invMaxLife);
             // Smooth asymptotic growth: matches exact 1.0x volume at default life, prevents runaway wall growth at 2.5x life.
             p.size += growBase * (1.28f * (1.0f - age * 0.44f));
-            p.pos += p.vel * kDt;
-            p.rotation += p.rotSpeed;
-            p.life -= 1.0f;
+            p.pos += p.vel * dt;
+            p.rotation += rotStep;
+            p.life -= dtScale;
             if (p.life <= 0.0f) break;
         }
     }
@@ -285,6 +290,8 @@ cbuffer SimCB : register(b0) {
     uint   ringHead;
     uint   reverseOrder;
     uint   allowEmit;
+    float  timeScale;
+    float3 _simPad;
 };
 
 RWStructuredBuffer<GpuParticle>      SolidPool  : register(u0);
@@ -310,27 +317,39 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
     uint variant = (p.kindVar >> 8u) & 0xFFu;
 
     if (simSteps > 0u) {
+        float dtScale = clamp(timeScale, 0.01f, 2.0f);
+        float dt = kDt * dtScale;
+        float rotStep = p.rotSpeed * dtScale;
+        float gritDrag = pow(0.975f, dtScale);
+        float sparkDrag = pow(0.955f, dtScale);
+        float debrisDrag = pow(0.980f, dtScale);
+        float shardDrag = pow(0.976f, dtScale);
+        float emberDrag = pow(0.972f, dtScale);
+        float exhaustDrag = pow(0.982f, dtScale);
+        float gritGrow = 0.009f * p.sizeScale * dtScale;
+        float emberSwirl = ((variant & 1u) ? 0.06f : -0.06f) * dtScale;
+
         [loop]
         for (uint step = 0u; step < simSteps; ++step) {
             if (kind == kKindGrit) {
-                p.size += 0.009f * p.sizeScale;
-                p.vel *= 0.975f;
+                p.size += gritGrow;
+                p.vel *= gritDrag;
             } else if (kind == kKindSpark) {
-                p.vel *= 0.955f;
+                p.vel *= sparkDrag;
                 p.rotation = atan2(p.vel.y, p.vel.x);
             } else if (kind == kKindDebris) {
-                p.vel *= 0.980f;
+                p.vel *= debrisDrag;
             } else if (kind == kKindShard) {
-                p.vel *= 0.976f;
+                p.vel *= shardDrag;
             } else if (kind == kKindEmber) {
                 float2 swirl = float2(-p.vel.y, p.vel.x);
-                p.vel = (p.vel + swirl * ((variant & 1u) ? 0.06f : -0.06f)) * 0.972f;
+                p.vel = (p.vel + swirl * emberSwirl) * emberDrag;
             } else { // Exhaust
-                p.vel *= 0.982f;
+                p.vel *= exhaustDrag;
             }
-            p.pos += p.vel * kDt;
-            p.rotation += p.rotSpeed;
-            p.life -= 1.0f;
+            p.pos += p.vel * dt;
+            p.rotation += rotStep;
+            p.life -= dtScale;
             if (p.life <= 0.0f) break;
         }
     }
@@ -397,8 +416,11 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.flags = 1u;
     } else if (kind == kKindSpark) {
         float spd = length(p.vel);
-        float lenPx = clamp((p.size * 0.75f + spd * 0.032f) * scale, 3.5f, 44.0f) * (0.35f + 0.65f * t);
-        float widPx = max(1.8f, p.size * 0.24f * scale * (0.45f + 0.55f * t));
+        float rawLenPx = (p.size * 0.75f + spd * 0.032f) * scale;
+        float lifeScale = 0.35f + 0.65f * t;
+        float lenPx = min(rawLenPx, 44.0f) * lifeScale;
+        if (lenPx < 1.0f) return;
+        float widPx = max(0.8f, p.size * 0.24f * scale * (0.45f + 0.55f * t));
         float3 base;
         if (variant == 1u) {
             base = (t > 0.55f) ? float3(235.0f, 252.0f, 255.0f) : float3(92.0f, 220.0f, 255.0f);
@@ -415,7 +437,8 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.color = PackRGBA8(float4(base * (fade / 255.0f), (42.0f / 255.0f) * fade));
         inst.flags = 1u;
     } else if (kind == kKindEmber) {
-        float pSize = max(2.2f, p.size * scale * 2.1f * fade);
+        float pSize = p.size * scale * 2.1f * fade;
+        if (pSize < 1.0f) return;
         bool cyanEmber = (variant & 2u) != 0u;
         float3 base = cyanEmber
             ? ((t > 0.5f) ? float3(216.0f, 250.0f, 255.0f) : float3(86.0f, 214.0f, 255.0f))

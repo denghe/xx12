@@ -11,11 +11,16 @@ endif()
 add_library(terraex2_core STATIC
     terrain.h terrain.cpp
     ship.h ship.cpp
+    camera_shake.h
+    fracture_plans.h fracture_plans.cpp
     settings.h settings.cpp)
 target_link_libraries(terraex2_core PUBLIC xx12::xx12)
 target_compile_features(terraex2_core PUBLIC cxx_std_23)
 target_compile_options(terraex2_core PUBLIC /utf-8)
 target_include_directories(terraex2_core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_executable(terraex2_tests EXCLUDE_FROM_ALL drill_tests.cpp)
+target_link_libraries(terraex2_tests PRIVATE terraex2_core)
 
 add_executable(terraex2 WIN32
     main.cpp game.h game.cpp
@@ -51,3 +56,29 @@ terraex2_shader(fog_quad_vs       FogQuadVS         vs GFX_FOG_QUAD)
 terraex2_shader(fog_quad_ps       FogQuadPS         ps GFX_FOG_QUAD)
 terraex2_shader(comp_tex_vs       FullscreenVS      vs GFX_COMPOSITE_TEX)
 terraex2_shader(comp_tex_ps       CompositeTexPS    ps GFX_COMPOSITE_TEX)
+
+function(terraex2_rock_shader out_name entry profile)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/rock_detail.hlsl")
+    set(header "${shader_dir}/rock_detail_${out_name}.h")
+    add_custom_command(OUTPUT "${header}"
+        COMMAND "${XX12_DXC_EXECUTABLE}" -T ${profile}_6_0 -E ${entry} -O3 -Qstrip_reflect
+                -Fh "${header}" -Vn "rock_detail_${out_name}" "${input}"
+        DEPENDS "${input}" VERBATIM)
+    target_sources(terraex2 PRIVATE "${header}")
+endfunction()
+
+terraex2_rock_shader(vs RockDetailVS vs)
+terraex2_rock_shader(ps RockDetailPS ps)
+
+function(terraex2_shard_shader out_name entry profile)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/tile_shard.hlsl")
+    set(header "${shader_dir}/tile_shard_${out_name}.h")
+    add_custom_command(OUTPUT "${header}"
+        COMMAND "${XX12_DXC_EXECUTABLE}" -T ${profile}_6_0 -E ${entry} -O3 -Qstrip_reflect
+                -Fh "${header}" -Vn "tile_shard_${out_name}" "${input}"
+        DEPENDS "${input}" VERBATIM)
+    target_sources(terraex2 PRIVATE "${header}")
+endfunction()
+
+terraex2_shard_shader(vs TileShardVS vs)
+terraex2_shard_shader(ps TileShardPS ps)

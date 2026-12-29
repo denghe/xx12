@@ -116,9 +116,8 @@ double ShipScaleToSlider(double s) {
 double SliderToShipScale(double v) {
     double t = std::clamp(v, 0.0, 1.0);
     double s = Ship::MinSizeScale * std::pow(Ship::MaxSizeScale / Ship::MinSizeScale, t);
-    if (s < 10.0) s = std::round(s * 10.0) * 0.1;
-    else s = std::round(s);
-    return std::clamp(s, Ship::MinSizeScale, Ship::MaxSizeScale);
+    double step = s < 100.0 ? 1.0 : 10.0;
+    return std::clamp(std::round(s / step) * step, Ship::MinSizeScale, Ship::MaxSizeScale);
 }
 
 double ShipSpeedToSlider(double s) {
@@ -134,16 +133,18 @@ double SliderToShipSpeed(double v) {
     return std::clamp(s, Ship::MinSpeedScale, Ship::MaxSpeedScale);
 }
 
-constexpr double kMaxShakeStrength = 48.0;
-constexpr double kMinShakeDuration = 0.05;
+constexpr double kMinShakeSpeed = CameraShake::MinSpeedPxPerSecond;
+constexpr double kMaxShakeSpeed = CameraShake::MaxSpeedPxPerSecond;
+constexpr double kMinShakeDuration = 0.10;
 constexpr double kMaxShakeDuration = 1.50;
 
-double ShakeStrengthToSlider(double s) {
-    return std::clamp(s / kMaxShakeStrength, 0.0, 1.0);
+double ShakeSpeedToSlider(double s) {
+    return std::clamp((s - kMinShakeSpeed) / (kMaxShakeSpeed - kMinShakeSpeed), 0.0, 1.0);
 }
 
-double SliderToShakeStrength(double v) {
-    return std::clamp(std::round(std::clamp(v, 0.0, 1.0) * kMaxShakeStrength * 2.0) * 0.5, 0.0, kMaxShakeStrength);
+double SliderToShakeSpeed(double v) {
+    double raw = kMinShakeSpeed + std::clamp(v, 0.0, 1.0) * (kMaxShakeSpeed - kMinShakeSpeed);
+    return std::clamp(std::round(raw), kMinShakeSpeed, kMaxShakeSpeed);
 }
 
 double ShakeDurationToSlider(double d) {
@@ -152,7 +153,16 @@ double ShakeDurationToSlider(double d) {
 
 double SliderToShakeDuration(double v) {
     double raw = kMinShakeDuration + std::clamp(v, 0.0, 1.0) * (kMaxShakeDuration - kMinShakeDuration);
-    return std::clamp(std::round(raw * 20.0) * 0.05, kMinShakeDuration, kMaxShakeDuration);
+    return std::clamp(raw, kMinShakeDuration, kMaxShakeDuration);
+}
+
+double ShakeRadiusToSlider(int radius) {
+    return double(radius - CameraShake::MinRadiusPx) / (CameraShake::MaxRadiusPx - CameraShake::MinRadiusPx);
+}
+
+int SliderToShakeRadius(double v) {
+    double range = CameraShake::MaxRadiusPx - CameraShake::MinRadiusPx;
+    return CameraShake::MinRadiusPx + int(std::lround(std::clamp(v, 0.0, 1.0) * range));
 }
 
 double DrillRateToSlider(double rate) {
@@ -226,6 +236,38 @@ std::string FormatCrackFadeLabel(double seconds) {
     return std::format("裂纹消融: {}分{:02d}秒", mins, secs);
 }
 
+double FractureSpeedToSlider(double speed) {
+    double clamped = std::clamp(speed, Ship::MinFracturePlaySpeed, Ship::MaxFracturePlaySpeed);
+    return std::log(clamped / Ship::MinFracturePlaySpeed) /
+           std::log(Ship::MaxFracturePlaySpeed / Ship::MinFracturePlaySpeed);
+}
+
+double SliderToFractureSpeed(double v) {
+    double t = std::clamp(v, 0.0, 1.0);
+    double s = Ship::MinFracturePlaySpeed *
+               std::pow(Ship::MaxFracturePlaySpeed / Ship::MinFracturePlaySpeed, t);
+    if (s < 0.2) s = std::round(s * 100.0) * 0.01;
+    else if (s < 1.0) s = std::round(s * 20.0) * 0.05;
+    else s = std::round(s * 10.0) * 0.1;
+    return std::clamp(s, Ship::MinFracturePlaySpeed, Ship::MaxFracturePlaySpeed);
+}
+
+double FractureShardsToSlider(int count) {
+    double clamped = std::clamp(double(count), double(Ship::MinFractureShards), double(Ship::MaxFractureShards));
+    return std::log(clamped / double(Ship::MinFractureShards)) /
+           std::log(double(Ship::MaxFractureShards) / double(Ship::MinFractureShards));
+}
+
+int SliderToFractureShards(double v) {
+    double t = std::clamp(v, 0.0, 1.0);
+    double raw = double(Ship::MinFractureShards) *
+                 std::pow(double(Ship::MaxFractureShards) / double(Ship::MinFractureShards), t);
+    if (raw < 50.0) raw = std::round(raw);
+    else if (raw < 150.0) raw = std::round(raw * 0.2) * 5.0;
+    else raw = std::round(raw * 0.1) * 10.0;
+    return std::clamp(int(std::lround(raw)), Ship::MinFractureShards, Ship::MaxFractureShards);
+}
+
 std::string_view VfxStyleShortName(Ship::VfxStyle style) {
     switch (style) {
     case Ship::VfxStyle::Sandstorm: return "沙暴漫天";
@@ -233,6 +275,7 @@ std::string_view VfxStyleShortName(Ship::VfxStyle style) {
     case Ship::VfxStyle::Crystal:   return "晶石迸溅";
     case Ship::VfxStyle::Classic:   return "经典碎石";
     case Ship::VfxStyle::Minimal:   return "极简轻量";
+    case Ship::VfxStyle::Fracture:  return "裂纹崩解";
     default:                        return "沙暴漫天";
     }
 }
@@ -467,8 +510,9 @@ AppSettings Game::SnapshotSettings() const {
     s.showOverlay = showOverlay;
     s.cameraStabilize = cameraStabilize;
     s.screenShake = screenShake;
-    s.screenShakeStrength = screenShakeStrength;
+    s.screenShakeSpeed = screenShakeSpeed;
     s.screenShakeDuration = screenShakeDuration;
+    s.screenShakeMaxRadius = cameraShake.RadiusPx();
     s.shipScale = ship.sizeScale;
     s.shipSpeed = ship.speedScale;
     s.drillAttackRate = ship.drillAttackRate;
@@ -476,6 +520,10 @@ AppSettings Game::SnapshotSettings() const {
     s.drillRecoil = ship.drillRecoil;
     s.tileHp = ship.tileHp;
     s.crackFadeSeconds = ship.crackFadeMaxSeconds;
+    s.fracturePlaySpeed = ship.fracturePlaySpeed;
+    s.fractureShardCount = ship.fractureShardCount;
+    s.fractureFrontRatio = ship.fractureFrontRatio;
+    s.shockRings = ship.shockRingsEnabled;
     s.vfxStyle = ship.vfxStyle;
     s.particleMode = particleMode;
     s.vfxPanelOpen = vfxPanelOpen;
@@ -492,9 +540,10 @@ void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
     showOverlay = clean.showOverlay;
     cameraStabilize = clean.cameraStabilize;
     screenShake = clean.screenShake;
-    screenShakeStrength = clean.screenShakeStrength;
+    screenShakeSpeed = clean.screenShakeSpeed;
     screenShakeDuration = clean.screenShakeDuration;
-    camShakeTrauma = 0.f;
+    cameraShake.Reset();
+    cameraShake.SetRadiusPx(clean.screenShakeMaxRadius);
     ResetCameraStabilizer();
     double oldScale = ship.sizeScale;
     if (adjustCamera) {
@@ -513,6 +562,10 @@ void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
     ship.drillRecoil = clean.drillRecoil;
     ship.SetTileHp(clean.tileHp);
     ship.crackFadeMaxSeconds = clean.crackFadeSeconds;
+    ship.fracturePlaySpeed = clean.fracturePlaySpeed;
+    ship.fractureShardCount = clean.fractureShardCount;
+    ship.fractureFrontRatio = clean.fractureFrontRatio;
+    ship.SetShockRingsEnabled(clean.shockRings);
     ship.vfxParams = clean.vfxParams;
     if (adjustCamera) ship.SetVfxStyle(clean.vfxStyle);
     else ship.vfxStyle = clean.vfxStyle;
@@ -563,13 +616,35 @@ bool Game::SaveSettingsNow(bool updateStatus) {
 
 void Game::SetVfxPanelOpen(bool open, bool markDirty) {
     vfxPanelOpen = open;
-    if (auto vp = vfxPanel.Lock()) {
-        vp->SetVisibleRecursive(showHud && vfxPanelOpen);
-    }
+    SyncVfxPanelLayout();
     if (auto btn = vfxPanelToggleBtn.Lock()) {
         btn->SetTextFTR(vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
     }
     if (markDirty) MarkSettingsDirty();
+}
+
+void Game::SyncVfxPanelLayout() {
+    auto vp = vfxPanel.Lock();
+    if (!vp) return;
+    bool showSub = showHud && vfxPanelOpen;
+    bool isFracture = (ship.vfxStyle == Ship::VfxStyle::Fracture);
+    vp->SetVisibleRecursive(showSub);
+
+    bool showFracture = showSub && isFracture;
+    if (auto l = fractureShardLabel.Lock()) l->SetVisibleRecursive(showFracture);
+    if (auto s = fractureShardSlider.Lock()) s->SetVisibleRecursive(showFracture);
+    if (auto l = fractureFrontLabel.Lock()) l->SetVisibleRecursive(showFracture);
+    if (auto s = fractureFrontSlider.Lock()) s->SetVisibleRecursive(showFracture);
+
+    float btnY = isFracture ? 668.f : 574.f;
+    float statusY = isFracture ? 718.f : 624.f;
+    float panelH = isFracture ? 736.f : 642.f;
+
+    if (auto b = vfxResetBtn.Lock()) b->position.y = btnY;
+    if (auto b = vfxReloadBtn.Lock()) b->position.y = btnY;
+    if (auto l = vfxStatusLabel.Lock()) l->position.y = statusY;
+    vp->size.y = panelH;
+    vp->FillTransRecursive();
 }
 
 void Game::SetParticleMode(Ship::ParticleMode mode, bool markDirty) {
@@ -601,6 +676,7 @@ void Game::SyncVfxParamControls() {
             sl->FillTrans();
         }
     }
+    SyncVfxPanelLayout();
     syncingUi = prevSync;
 }
 
@@ -627,12 +703,16 @@ void Game::SyncAllControlsFromState() {
         cb->SetValue(screenShake);
         cb->FillTransRecursive();
     }
-    if (auto sl = camShakeStrengthSlider.Lock()) {
-        sl->SetValue(ShakeStrengthToSlider(screenShakeStrength));
+    if (auto sl = camShakeSpeedSlider.Lock()) {
+        sl->SetValue(ShakeSpeedToSlider(screenShakeSpeed));
         sl->FillTrans();
     }
     if (auto sl = camShakeDurationSlider.Lock()) {
         sl->SetValue(ShakeDurationToSlider(screenShakeDuration));
+        sl->FillTrans();
+    }
+    if (auto sl = camShakeRadiusSlider.Lock()) {
+        sl->SetValue(ShakeRadiusToSlider(cameraShake.RadiusPx()));
         sl->FillTrans();
     }
     if (auto sl = lightRangeSlider.Lock()) {
@@ -667,6 +747,22 @@ void Game::SyncAllControlsFromState() {
         sl->SetValue(CrackFadeToSlider(ship.crackFadeMaxSeconds));
         sl->FillTrans();
     }
+    if (auto sl = fractureSpeedSlider.Lock()) {
+        sl->SetValue(FractureSpeedToSlider(ship.fracturePlaySpeed));
+        sl->FillTrans();
+    }
+    if (auto sl = fractureShardSlider.Lock()) {
+        sl->SetValue(FractureShardsToSlider(ship.fractureShardCount));
+        sl->FillTrans();
+    }
+    if (auto sl = fractureFrontSlider.Lock()) {
+        sl->SetValue(std::clamp(ship.fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio));
+        sl->FillTrans();
+    }
+    if (auto cb = shockRingCheck.Lock()) {
+        cb->SetValue(ship.shockRingsEnabled);
+        cb->FillTransRecursive();
+    }
     if (auto dd = vfxStyleList.Lock()) {
         dd->SetSelectedIndex(int32_t(ship.vfxStyle));
     }
@@ -700,11 +796,11 @@ void Game::SyncLightLabels() {
         l->SetText(screenShake ? "镜头震动: 开" : "镜头震动: 关");
         l->SetColor(screenShake ? xx::RGBA8{255, 198, 134, 255} : xx::RGBA8{145, 160, 184, 255});
     }
-    if (auto l = camShakeStrengthLabel.Lock()) {
-        l->SetText(std::format("震动强度: {:.1f} px", screenShakeStrength));
+    if (auto l = camShakeSpeedLabel.Lock()) {
+        l->SetText(std::format("震动速度: {:.1f} px/s", screenShakeSpeed));
         l->SetColor(screenShake ? xx::RGBA8{248, 178, 128, 255} : xx::RGBA8{120, 134, 156, 255});
     }
-    if (auto s = camShakeStrengthSlider.Lock()) {
+    if (auto s = camShakeSpeedSlider.Lock()) {
         s->enabled = screenShake;
         s->FillTrans();
     }
@@ -713,6 +809,14 @@ void Game::SyncLightLabels() {
         l->SetColor(screenShake ? xx::RGBA8{248, 178, 128, 255} : xx::RGBA8{120, 134, 156, 255});
     }
     if (auto s = camShakeDurationSlider.Lock()) {
+        s->enabled = screenShake;
+        s->FillTrans();
+    }
+    if (auto l = camShakeRadiusLabel.Lock()) {
+        l->SetText(std::format("震动最大半径: {} px", cameraShake.RadiusPx()));
+        l->SetColor(screenShake ? xx::RGBA8{248, 178, 128, 255} : xx::RGBA8{120, 134, 156, 255});
+    }
+    if (auto s = camShakeRadiusSlider.Lock()) {
         s->enabled = screenShake;
         s->FillTrans();
     }
@@ -725,14 +829,7 @@ void Game::SyncLightLabels() {
         s->FillTrans();
     }
     if (auto l = shipSizeLabel.Lock()) {
-        double wCells = ship.WidthCells();
-        double lenCells = ship.LengthCells();
-        if (ship.sizeScale < 0.5)
-            l->SetText(std::format("飞船尺寸: {:.1f}x{:.1f} 格 ({:.1f}x)", wCells, lenCells, ship.sizeScale));
-        else if (ship.sizeScale < 10.0)
-            l->SetText(std::format("飞船尺寸: {}x{} 格 ({:.1f}x)", int(std::lround(wCells)), int(std::lround(lenCells)), ship.sizeScale));
-        else
-            l->SetText(std::format("飞船尺寸: {}x{} 格 ({:.0f}x)", int(std::lround(wCells)), int(std::lround(lenCells)), ship.sizeScale));
+        l->SetText(std::format("飞船尺寸: {:g}x{:g} 格 ({:g}x)", ship.WidthCells(), ship.LengthCells(), ship.sizeScale));
     }
     if (auto l = shipSpeedLabel.Lock()) {
         double maxCellsPerSec = Ship::BaseMaxForwardSpeed * ship.sizeScale * ship.speedScale;
@@ -756,6 +853,19 @@ void Game::SyncLightLabels() {
     if (auto l = crackFadeLabel.Lock()) {
         l->SetText(FormatCrackFadeLabel(ship.crackFadeMaxSeconds));
     }
+    if (auto l = fractureSpeedLabel.Lock()) {
+        l->SetText(std::format("粒子倍速: {:.2f}x", ship.fracturePlaySpeed));
+    }
+    if (auto l = fractureShardLabel.Lock()) {
+        l->SetText(std::format("碎片数量: {} 片", ship.fractureShardCount));
+    }
+    if (auto l = fractureFrontLabel.Lock()) {
+        l->SetText(std::format("碎片遮挡: {:.2f}", ship.fractureFrontRatio));
+    }
+    if (auto l = shockRingStateLabel.Lock()) {
+        l->SetText(ship.shockRingsEnabled ? "光圈爆开: 开" : "光圈爆开: 关");
+        l->SetColor(ship.shockRingsEnabled ? xx::RGBA8{255, 212, 140, 255} : xx::RGBA8{145, 160, 184, 255});
+    }
     if (auto l = vfxStyleLabel.Lock()) {
         l->SetText("碎裂特效:");
     }
@@ -770,7 +880,7 @@ void Game::InitLightUI() {
         U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=%_<>!* ，"
         U"光照效果距离开关格岩石风化飞船尺寸物理碰撞环移速秒碎裂特效沙暴漫天浓雾熔爆火花余烬晶迸溅青蓝屑经典均衡极简轻量低销"
         U"展开参数收起存盘已调节密度持续时间范围透明前景强震屏冲击保重置当前新读档默认载入修改自动中失败未找到文件并从恢复有点"
-        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反";
+        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反崩解多边形倍遮挡圈最大半径";
     xx::Shared<xx::BMFont> uiFont;
     uiFont.Emplace()->FillSystemFont(32, kUiChars, L"Microsoft YaHei");
 #else
@@ -837,9 +947,12 @@ void Game::InitLightUI() {
     accentBtnCfg.textColor = {244, 250, 255, 255};
 
     ui.Emplace()->InitRoot();
+    constexpr float panelHeight = 814.f;
+    float panelScale = std::min(1.f, (designSize.y - 32.f) / panelHeight);
     auto panel = ui->Make<LightPanel>();
     panel->screenAnchor = xx::ScreenAnchor::TopRight;
-    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, 820.f}, panelBg);
+    panel->scale = panelScale;
+    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, panelHeight}, panelBg);
     uiPanel = panel;
 
     auto cb = panel->Make<xx::CheckBox>();
@@ -899,7 +1012,7 @@ void Game::InitLightUI() {
     shcb->Init(12, {14.f, 136.f}, {0.f, 0.f}, {24.f, 24.f}, screenShake);
     shcb->onValueChanged = [this](bool on) {
         screenShake = on;
-        if (!on) camShakeTrauma = 0.f;
+        if (!on) cameraShake.Reset();
         SyncLightLabels();
         MarkSettingsDirty();
     };
@@ -912,34 +1025,30 @@ void Game::InitLightUI() {
     auto shakeSliderCfg = uiDefaults.slider;
     shakeSliderCfg.bar = sparkBar;
 
-    auto shStrLbl = panel->Make<xx::Label>();
-    shStrLbl->Init(11, {14.f, 180.f}, {0.f, 0.5f}, 15.f, {248, 178, 128, 255});
-    camShakeStrengthLabel = shStrLbl;
+    auto makeShakeSlider = [&](float y, double value, xx::Weak<xx::Label>& label) {
+        auto lbl = panel->Make<xx::Label>();
+        lbl->Init(11, {14.f, y}, {0.f, 0.5f}, 15.f, {248, 178, 128, 255});
+        label = lbl;
+        auto sl = panel->Make<xx::Slider>();
+        sl->Init(12, {14.f, y + 10.f}, {0.f, 0.f}, {256.f, 20.f}, value, shakeSliderCfg);
+        sl->insetLeft = sl->insetRight = 10.f;
+        sl->FillTrans();
+        sl->callbackWhenBlockMoving = true;
+        return sl;
+    };
 
-    auto shStrSl = panel->Make<xx::Slider>();
-    shStrSl->Init(12, {14.f, 191.f}, {0.f, 0.f}, {256.f, 22.f}, ShakeStrengthToSlider(screenShakeStrength), shakeSliderCfg);
-    shStrSl->insetLeft = shStrSl->insetRight = 10.f;
-    shStrSl->FillTrans();
-    shStrSl->callbackWhenBlockMoving = true;
-    shStrSl->onChanged = [this](double v) {
-        double next = SliderToShakeStrength(v);
-        if (std::abs(next - screenShakeStrength) > 1e-6) {
-            screenShakeStrength = next;
+    auto speedSl = makeShakeSlider(178.f, ShakeSpeedToSlider(screenShakeSpeed), camShakeSpeedLabel);
+    speedSl->onChanged = [this](double v) {
+        double next = SliderToShakeSpeed(v);
+        if (std::abs(next - screenShakeSpeed) > 1e-6) {
+            screenShakeSpeed = next;
             SyncLightLabels();
             MarkSettingsDirty();
         }
     };
-    camShakeStrengthSlider = shStrSl;
+    camShakeSpeedSlider = speedSl;
 
-    auto shDurLbl = panel->Make<xx::Label>();
-    shDurLbl->Init(11, {14.f, 228.f}, {0.f, 0.5f}, 15.f, {248, 178, 128, 255});
-    camShakeDurationLabel = shDurLbl;
-
-    auto shDurSl = panel->Make<xx::Slider>();
-    shDurSl->Init(12, {14.f, 239.f}, {0.f, 0.f}, {256.f, 22.f}, ShakeDurationToSlider(screenShakeDuration), shakeSliderCfg);
-    shDurSl->insetLeft = shDurSl->insetRight = 10.f;
-    shDurSl->FillTrans();
-    shDurSl->callbackWhenBlockMoving = true;
+    auto shDurSl = makeShakeSlider(221.f, ShakeDurationToSlider(screenShakeDuration), camShakeDurationLabel);
     shDurSl->onChanged = [this](double v) {
         double next = SliderToShakeDuration(v);
         if (std::abs(next - screenShakeDuration) > 1e-6) {
@@ -950,12 +1059,23 @@ void Game::InitLightUI() {
     };
     camShakeDurationSlider = shDurSl;
 
+    auto radiusSl = makeShakeSlider(264.f, ShakeRadiusToSlider(cameraShake.RadiusPx()), camShakeRadiusLabel);
+    radiusSl->onChanged = [this](double v) {
+        int radius = SliderToShakeRadius(v);
+        if (radius != cameraShake.RadiusPx()) {
+            cameraShake.SetRadiusPx(radius);
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    camShakeRadiusSlider = radiusSl;
+
     auto rangeLbl = panel->Make<xx::Label>();
-    rangeLbl->Init(11, {14.f, 276.f}, {0.f, 0.5f}, 15.f, {182, 206, 236, 255});
+    rangeLbl->Init(11, {14.f, 307.f}, {0.f, 0.5f}, 15.f, {182, 206, 236, 255});
     lightRangeLabel = rangeLbl;
 
     auto slider = panel->Make<xx::Slider>();
-    slider->Init(12, {14.f, 287.f}, {0.f, 0.f}, {256.f, 22.f}, LightRangeToSlider(view.lightRange));
+    slider->Init(12, {14.f, 317.f}, {0.f, 0.f}, {256.f, 20.f}, LightRangeToSlider(view.lightRange));
     slider->insetLeft = slider->insetRight = 10.f;
     slider->FillTrans();
     slider->callbackWhenBlockMoving = true;
@@ -970,11 +1090,11 @@ void Game::InitLightUI() {
     lightRangeSlider = slider;
 
     auto shipLbl = panel->Make<xx::Label>();
-    shipLbl->Init(11, {14.f, 324.f}, {0.f, 0.5f}, 15.f, {250, 214, 152, 255});
+    shipLbl->Init(11, {14.f, 350.f}, {0.f, 0.5f}, 15.f, {250, 214, 152, 255});
     shipSizeLabel = shipLbl;
 
     auto shipSl = panel->Make<xx::Slider>();
-    shipSl->Init(12, {14.f, 335.f}, {0.f, 0.f}, {256.f, 22.f}, ShipScaleToSlider(ship.sizeScale));
+    shipSl->Init(12, {14.f, 360.f}, {0.f, 0.f}, {256.f, 20.f}, ShipScaleToSlider(ship.sizeScale));
     shipSl->insetLeft = shipSl->insetRight = 10.f;
     shipSl->FillTrans();
     shipSl->callbackWhenBlockMoving = true;
@@ -996,11 +1116,11 @@ void Game::InitLightUI() {
     shipSizeSlider = shipSl;
 
     auto spdLbl = panel->Make<xx::Label>();
-    spdLbl->Init(11, {14.f, 372.f}, {0.f, 0.5f}, 15.f, {158, 232, 204, 255});
+    spdLbl->Init(11, {14.f, 393.f}, {0.f, 0.5f}, 15.f, {158, 232, 204, 255});
     shipSpeedLabel = spdLbl;
 
     auto spdSl = panel->Make<xx::Slider>();
-    spdSl->Init(12, {14.f, 383.f}, {0.f, 0.f}, {256.f, 22.f}, ShipSpeedToSlider(ship.speedScale));
+    spdSl->Init(12, {14.f, 403.f}, {0.f, 0.f}, {256.f, 20.f}, ShipSpeedToSlider(ship.speedScale));
     spdSl->insetLeft = spdSl->insetRight = 10.f;
     spdSl->FillTrans();
     spdSl->callbackWhenBlockMoving = true;
@@ -1018,11 +1138,11 @@ void Game::InitLightUI() {
     drillSliderCfg.bar = sparkBar;
 
     auto drRateLbl = panel->Make<xx::Label>();
-    drRateLbl->Init(11, {14.f, 420.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
+    drRateLbl->Init(11, {14.f, 436.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
     drillRateLabel = drRateLbl;
 
     auto drRateSl = panel->Make<xx::Slider>();
-    drRateSl->Init(12, {14.f, 431.f}, {0.f, 0.f}, {256.f, 22.f}, DrillRateToSlider(ship.drillAttackRate), drillSliderCfg);
+    drRateSl->Init(12, {14.f, 446.f}, {0.f, 0.f}, {256.f, 20.f}, DrillRateToSlider(ship.drillAttackRate), drillSliderCfg);
     drRateSl->insetLeft = drRateSl->insetRight = 10.f;
     drRateSl->FillTrans();
     drRateSl->callbackWhenBlockMoving = true;
@@ -1037,11 +1157,11 @@ void Game::InitLightUI() {
     drillRateSlider = drRateSl;
 
     auto drStrLbl = panel->Make<xx::Label>();
-    drStrLbl->Init(11, {14.f, 468.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
+    drStrLbl->Init(11, {14.f, 479.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
     drillStrengthLabel = drStrLbl;
 
     auto drStrSl = panel->Make<xx::Slider>();
-    drStrSl->Init(12, {14.f, 479.f}, {0.f, 0.f}, {256.f, 22.f}, DrillStrengthToSlider(ship.drillStrength), drillSliderCfg);
+    drStrSl->Init(12, {14.f, 489.f}, {0.f, 0.f}, {256.f, 20.f}, DrillStrengthToSlider(ship.drillStrength), drillSliderCfg);
     drStrSl->insetLeft = drStrSl->insetRight = 10.f;
     drStrSl->FillTrans();
     drStrSl->callbackWhenBlockMoving = true;
@@ -1059,11 +1179,11 @@ void Game::InitLightUI() {
     hpSliderCfg.bar = fogBar;
 
     auto drRecLbl = panel->Make<xx::Label>();
-    drRecLbl->Init(11, {14.f, 516.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
+    drRecLbl->Init(11, {14.f, 522.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
     drillRecoilLabel = drRecLbl;
 
     auto drRecSl = panel->Make<xx::Slider>();
-    drRecSl->Init(12, {14.f, 527.f}, {0.f, 0.f}, {256.f, 22.f}, DrillRecoilToSlider(ship.drillRecoil), drillSliderCfg);
+    drRecSl->Init(12, {14.f, 532.f}, {0.f, 0.f}, {256.f, 20.f}, DrillRecoilToSlider(ship.drillRecoil), drillSliderCfg);
     drRecSl->insetLeft = drRecSl->insetRight = 10.f;
     drRecSl->FillTrans();
     drRecSl->callbackWhenBlockMoving = true;
@@ -1078,11 +1198,11 @@ void Game::InitLightUI() {
     drillRecoilSlider = drRecSl;
 
     auto hpLbl = panel->Make<xx::Label>();
-    hpLbl->Init(11, {14.f, 564.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
+    hpLbl->Init(11, {14.f, 565.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
     tileHpLabel = hpLbl;
 
     auto hpSl = panel->Make<xx::Slider>();
-    hpSl->Init(12, {14.f, 575.f}, {0.f, 0.f}, {256.f, 22.f}, TileHpToSlider(ship.tileHp), hpSliderCfg);
+    hpSl->Init(12, {14.f, 575.f}, {0.f, 0.f}, {256.f, 20.f}, TileHpToSlider(ship.tileHp), hpSliderCfg);
     hpSl->insetLeft = hpSl->insetRight = 10.f;
     hpSl->FillTrans();
     hpSl->callbackWhenBlockMoving = true;
@@ -1097,13 +1217,13 @@ void Game::InitLightUI() {
     tileHpSlider = hpSl;
 
     auto crackLbl = panel->Make<xx::Label>();
-    crackLbl->Init(11, {14.f, 612.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
+    crackLbl->Init(11, {14.f, 608.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
     crackFadeLabel = crackLbl;
 
     auto crackSliderCfg = uiDefaults.slider;
     crackSliderCfg.bar = fogBar;
     auto crackSl = panel->Make<xx::Slider>();
-    crackSl->Init(12, {14.f, 623.f}, {0.f, 0.f}, {256.f, 22.f}, CrackFadeToSlider(ship.crackFadeMaxSeconds), crackSliderCfg);
+    crackSl->Init(12, {14.f, 618.f}, {0.f, 0.f}, {256.f, 20.f}, CrackFadeToSlider(ship.crackFadeMaxSeconds), crackSliderCfg);
     crackSl->insetLeft = crackSl->insetRight = 10.f;
     crackSl->FillTrans();
     crackSl->callbackWhenBlockMoving = true;
@@ -1118,16 +1238,17 @@ void Game::InitLightUI() {
     crackFadeSlider = crackSl;
 
     auto vfxLbl = panel->Make<xx::Label>();
-    vfxLbl->Init(11, {14.f, 662.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
+    vfxLbl->Init(11, {14.f, 656.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
     vfxStyleLabel = vfxLbl;
 
     auto vfxDd = panel->Make<xx::DropDownList>();
-    vfxDd->InitBegin(14, {14.f, 674.f}, {0.f, 0.f}, {256.f, 32.f}, uiDefaults);
+    vfxDd->InitBegin(14, {14.f, 667.f}, {0.f, 0.f}, {256.f, 32.f}, uiDefaults);
     vfxDd->items.Emplace(U"沙暴漫天 (浓雾碎石)");
     vfxDd->items.Emplace(U"熔岩爆裂 (火花余烬)");
     vfxDd->items.Emplace(U"晶石迸溅 (青蓝晶屑)");
     vfxDd->items.Emplace(U"经典碎石 (均衡特效)");
     vfxDd->items.Emplace(U"极简轻量 (低开销)");
+    vfxDd->items.Emplace(U"裂纹崩解 (多边形碎)");
     vfxDd->InitEnd(int32_t(ship.vfxStyle));
     vfxDd->onSelectedIndexChanged = [this](int32_t idx) {
         if (idx >= 0 && idx < int32_t(Ship::VfxStyle::Count)) {
@@ -1139,11 +1260,11 @@ void Game::InitLightUI() {
     vfxStyleList = vfxDd;
 
     auto pmLbl = panel->Make<xx::Label>();
-    pmLbl->Init(11, {14.f, 722.f}, {0.f, 0.5f}, 15.f, {134, 224, 255, 255});
+    pmLbl->Init(11, {14.f, 715.f}, {0.f, 0.5f}, 15.f, {134, 224, 255, 255});
     particleModeLabel = pmLbl;
 
     auto pmDd = panel->Make<xx::DropDownList>();
-    pmDd->InitBegin(13, {14.f, 734.f}, {0.f, 0.f}, {256.f, 32.f}, uiDefaults);
+    pmDd->InitBegin(13, {14.f, 726.f}, {0.f, 0.f}, {256.f, 32.f}, uiDefaults);
     pmDd->items.Emplace(U"GPU-A: CS模拟+1/4RT");
     pmDd->items.Emplace(U"CPU 直画 (原版基准)");
     pmDd->InitEnd(int32_t(particleMode));
@@ -1155,14 +1276,14 @@ void Game::InitLightUI() {
     particleModeList = pmDd;
 
     auto toggleBtn = panel->Make<xx::LabelButton>();
-    toggleBtn->Init(12, {14.f, 776.f}, {0.f, 0.f}, 15.f, {168.f, 32.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
+    toggleBtn->Init(12, {14.f, 768.f}, {0.f, 0.f}, 15.f, {168.f, 32.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
     toggleBtn->onClicked = [this] {
         SetVfxPanelOpen(!vfxPanelOpen, true);
     };
     vfxPanelToggleBtn = toggleBtn;
 
     auto saveBtn = panel->Make<xx::LabelButton>();
-    saveBtn->Init(12, {190.f, 776.f}, {0.f, 0.f}, 15.f, {80.f, 32.f}, "存盘", accentBtnCfg);
+    saveBtn->Init(12, {190.f, 768.f}, {0.f, 0.f}, 15.f, {80.f, 32.f}, "存盘", accentBtnCfg);
     saveBtn->onClicked = [this] {
         SaveSettingsNow(true);
     };
@@ -1171,7 +1292,8 @@ void Game::InitLightUI() {
     // Secondary per-VFX parameter tuning panel docked to the left of the primary panel.
     auto sub = ui->Make<LightPanel>();
     sub->screenAnchor = xx::ScreenAnchor::TopRight;
-    sub->Init(10, {-310.f, 16.f}, {1.f, 0.f}, {296.f, 558.f}, subPanelBg);
+    sub->scale = panelScale;
+    sub->Init(10, {-16.f - (panel->size.x + 10.f) * panelScale, 16.f}, {1.f, 0.f}, {296.f, 642.f}, subPanelBg);
     vfxPanel = sub;
 
     auto subTitle = sub->Make<xx::Label>();
@@ -1225,8 +1347,81 @@ void Game::InitLightUI() {
         vfxParamSliders[i] = sl;
     }
 
+    // Shared VFX playback & shockwave ring controls (always visible in sub-panel).
+    auto fracSpdLbl = sub->Make<xx::Label>();
+    fracSpdLbl->Init(11, {14.f, 494.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fractureSpeedLabel = fracSpdLbl;
+
+    auto fracSpdSl = sub->Make<xx::Slider>();
+    fracSpdSl->Init(12, {14.f, 504.f}, {0.f, 0.f}, {268.f, 22.f}, FractureSpeedToSlider(ship.fracturePlaySpeed), crackSliderCfg);
+    fracSpdSl->insetLeft = fracSpdSl->insetRight = 10.f;
+    fracSpdSl->FillTrans();
+    fracSpdSl->callbackWhenBlockMoving = true;
+    fracSpdSl->onChanged = [this](double v) {
+        double nextSpd = SliderToFractureSpeed(v);
+        if (std::abs(nextSpd - ship.fracturePlaySpeed) > 1e-6) {
+            ship.fracturePlaySpeed = nextSpd;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    fractureSpeedSlider = fracSpdSl;
+
+    auto ringCb = sub->Make<xx::CheckBox>();
+    ringCb->Init(12, {14.f, 536.f}, {0.f, 0.f}, {24.f, 24.f}, ship.shockRingsEnabled);
+    ringCb->onValueChanged = [this](bool on) {
+        ship.SetShockRingsEnabled(on);
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    shockRingCheck = ringCb;
+
+    auto ringLbl = sub->Make<xx::Label>();
+    ringLbl->Init(11, {48.f, 548.f}, {0.f, 0.5f}, 15.5f, {255, 212, 140, 255});
+    shockRingStateLabel = ringLbl;
+
+    // Fracture-only polygon shard controls (shown only when vfxStyle == Fracture).
+    auto fracCntLbl = sub->Make<xx::Label>();
+    fracCntLbl->Init(11, {14.f, 578.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fractureShardLabel = fracCntLbl;
+
+    auto fracCntSl = sub->Make<xx::Slider>();
+    fracCntSl->Init(12, {14.f, 588.f}, {0.f, 0.f}, {268.f, 22.f}, FractureShardsToSlider(ship.fractureShardCount), crackSliderCfg);
+    fracCntSl->insetLeft = fracCntSl->insetRight = 10.f;
+    fracCntSl->FillTrans();
+    fracCntSl->callbackWhenBlockMoving = true;
+    fracCntSl->onChanged = [this](double v) {
+        int nextCnt = SliderToFractureShards(v);
+        if (nextCnt != ship.fractureShardCount) {
+            ship.fractureShardCount = nextCnt;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    fractureShardSlider = fracCntSl;
+
+    auto fracFrontLbl = sub->Make<xx::Label>();
+    fracFrontLbl->Init(11, {14.f, 622.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fractureFrontLabel = fracFrontLbl;
+
+    auto fracFrontSl = sub->Make<xx::Slider>();
+    fracFrontSl->Init(12, {14.f, 632.f}, {0.f, 0.f}, {268.f, 22.f},
+        std::clamp(ship.fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio), crackSliderCfg);
+    fracFrontSl->insetLeft = fracFrontSl->insetRight = 10.f;
+    fracFrontSl->FillTrans();
+    fracFrontSl->callbackWhenBlockMoving = true;
+    fracFrontSl->onChanged = [this](double v) {
+        double nextRatio = std::clamp(std::round(v * 100.0) * 0.01, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio);
+        if (std::abs(nextRatio - ship.fractureFrontRatio) > 1e-6) {
+            ship.fractureFrontRatio = nextRatio;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    fractureFrontSlider = fracFrontSl;
+
     auto subReset = sub->Make<xx::LabelButton>();
-    subReset->Init(12, {14.f, 490.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重置当前");
+    subReset->Init(12, {14.f, 574.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重置当前");
     subReset->onClicked = [this] {
         ship.ResetActiveVfxParams();
         SyncVfxParamControls();
@@ -1236,7 +1431,7 @@ void Game::InitLightUI() {
     vfxResetBtn = subReset;
 
     auto subReload = sub->Make<xx::LabelButton>();
-    subReload->Init(12, {152.f, 490.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重新读档");
+    subReload->Init(12, {152.f, 574.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重新读档");
     subReload->onClicked = [this] {
         AppSettings loaded{};
         if (AppSettings::Load(configPath, loaded)) {
@@ -1252,7 +1447,7 @@ void Game::InitLightUI() {
     vfxReloadBtn = subReload;
 
     auto statusLbl = sub->Make<xx::Label>();
-    statusLbl->Init(11, {14.f, 540.f}, {0.f, 0.5f}, 13.5f, {158, 186, 218, 255});
+    statusLbl->Init(11, {14.f, 624.f}, {0.f, 0.5f}, 13.5f, {158, 186, 218, 255});
     vfxStatusLabel = statusLbl;
 
     SyncLightLabels();
@@ -1261,8 +1456,6 @@ void Game::InitLightUI() {
         statusLbl->SetText(vfxStatusStr);
     }
     panel->FillTransRecursive();
-    sub->FillTransRecursive();
-    sub->SetVisibleRecursive(showHud && vfxPanelOpen);
     if (ui) ui->Resize(xx::GameBase::scale);
 }
 
@@ -1297,7 +1490,28 @@ void Game::GfxInit() {
         ApplyRockPreviewCarves(world);
     }
     if (!rockPreview) {
+        if (shakeTest) {
+            // The shake fixture always starts with the smallest ship. The
+            // camera is set to MaxZoom below so the configured pixel distance
+            // can be observed without a long flight through the map.
+            ship.sizeScale = Ship::MinSizeScale;
+        }
         ship.Spawn(world);
+        if (shakeTest) {
+            auto const& cutter = ship.pose.BaseRig().Cutters().back();
+            Vec2d cutterPos = ship.pose.position + cutter.center * ship.sizeScale;
+            Vec2d dir = ship.pose.Forward();
+            // Use the LOD0 cell containing the cutter tip. A 1-cell fixture is
+            // therefore guaranteed to be immediately drillable at 1x.
+            double tileX = std::floor(cutterPos.x + dir.x * 0.05) + 0.5;
+            double tileY = std::floor(cutterPos.y + dir.y * 0.05) + 0.5;
+            world.SetupShakeTestTile(tileX, tileY);
+            followShip = true;
+            camOffset = {};
+            cameraStabilize = false;
+            scale = MaxZoom();
+            ClampCamera();
+        }
     }
 #ifdef _WIN32
     constexpr std::u32string_view kHudChars = U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+= ";
@@ -1333,6 +1547,11 @@ void Game::GfxInit() {
     if (initialScale > 0.0) {
         if (!rockPreview) scale = initialScale;
         ClampCamera();
+    }
+    if (shakeTest && !rockPreview) {
+        scale = MaxZoom();
+        ClampCamera();
+        ResetCameraStabilizer();
     }
     started = xx::PlatformTime();
     lastFrameTime = started;
@@ -1413,6 +1632,7 @@ void Game::Update() {
         world.Reset(world.worldSeed);
         view.Reset();
         ship.Spawn(world);
+        cameraShake.Reset();
         Home();
         lastDigPos.reset();
     }
@@ -1432,7 +1652,7 @@ void Game::Update() {
             if (auto pm = particleModeList.Lock()) pm->CloseList();
         }
         if (auto p = uiPanel.Lock()) p->SetVisibleRecursive(showHud);
-        if (auto vp = vfxPanel.Lock()) vp->SetVisibleRecursive(showHud && vfxPanelOpen);
+        SyncVfxPanelLayout();
     }
     if (enabled && keyboard[GLFW_KEY_G].Once()) {
         int nextIdx = (int(particleMode) + 1) % int(Ship::ParticleMode::Count);
@@ -1518,6 +1738,10 @@ void Game::Update() {
         input.thrust = 1.f;
         input.drill = true;
     }
+    if (shakeTest) {
+        input = {};
+        input.drill = true;
+    }
     bool aimDrive = pressing && !brushMode && !input.turn && !input.thrust && !demoMode;
 
     int steps = simClock.Advance(dtFrame);
@@ -1530,12 +1754,14 @@ void Game::Update() {
                 Vec2d delta{mx - ship.pose.position.x, my - ship.pose.position.y};
                 Vec2d dir = ship.pose.Forward();
                 double angle = std::atan2(dir.x * delta.y - dir.y * delta.x, Dot(dir, delta));
-                double stopR = 1.5 * ship.sizeScale;
+                double stopR = 1.5 * ship.HalfWidthCells();
                 drive.turn = float(std::clamp(angle * 4.0, -1.0, 1.0));
                 drive.thrust = (std::abs(angle) < 0.5 && Dot(delta, delta) > stopR * stopR) ? 1.f : 0.f;
                 drive.drill = std::abs(angle) < 0.5;
             }
             ship.Tick(world, drive);
+            float impulse = ship.TakePendingShake();
+            if (screenShake) cameraShake.Tick(impulse, screenShakeSpeed, screenShakeDuration);
             if (drive.turn != 0.f || drive.thrust != 0.f || drive.drill) {
                 followShip = true;
                 if (drive.thrust != 0.f || drive.turn != 0.f) camOffset *= 0.985;
@@ -1572,11 +1798,16 @@ void Game::UpdateCursor() {
     auto ocb = overlayCheck.Lock();
     auto scb = camStableCheck.Lock();
     auto shcb = camShakeCheck.Lock();
-    auto shStrSl = camShakeStrengthSlider.Lock();
+    auto shStrSl = camShakeSpeedSlider.Lock();
     auto shDurSl = camShakeDurationSlider.Lock();
+    auto shRadiusSl = camShakeRadiusSlider.Lock();
     auto sl = lightRangeSlider.Lock();
     auto ssl = shipSizeSlider.Lock();
     auto spd = shipSpeedSlider.Lock();
+    auto fsl = fractureSpeedSlider.Lock();
+    auto fcsl = fractureShardSlider.Lock();
+    auto ffsl = fractureFrontSlider.Lock();
+    auto rcb = shockRingCheck.Lock();
     auto vfx = vfxStyleList.Lock();
     auto pm = particleModeList.Lock();
     auto tbtn = vfxPanelToggleBtn.Lock();
@@ -1610,11 +1841,18 @@ void Game::UpdateCursor() {
                 break;
             }
         }
+        bool isFracture = (ship.vfxStyle == Ship::VfxStyle::Fracture);
+        overSubSlider = overSubSlider
+            || (fsl && (fsl->hovered || fsl->blockMoving))
+            || (rcb && rcb->hovered)
+            || (isFracture && ((fcsl && (fcsl->hovered || fcsl->blockMoving))
+                || (ffsl && (ffsl->hovered || ffsl->blockMoving))));
     }
     if ((cb && cb->hovered) || (wcb && wcb->hovered) || (ocb && ocb->hovered)
         || (scb && scb->hovered) || (shcb && shcb->hovered)
         || (shStrSl && (shStrSl->hovered || shStrSl->blockMoving))
         || (shDurSl && (shDurSl->hovered || shDurSl->blockMoving))
+        || (shRadiusSl && (shRadiusSl->hovered || shRadiusSl->blockMoving))
         || (sl && (sl->hovered || sl->blockMoving))
         || (ssl && (ssl->hovered || ssl->blockMoving))
         || (spd && (spd->hovered || spd->blockMoving))
@@ -1714,47 +1952,32 @@ void Game::PrepareFrame() {
     }
     double renderCamX = camX;
     double renderCamY = camY;
-    float shakeImpulse = ship.TakePendingShake();
-    double dtShake = std::clamp(lastFrameDt, 0.0, 0.05);
-    if (screenShake) {
-        if (shakeImpulse > 0.f) {
-            camShakeTrauma = std::min(1.0f, camShakeTrauma + shakeImpulse);
-        }
-        if (camShakeTrauma > 0.f) {
-            double dur = std::max(kMinShakeDuration, screenShakeDuration);
-            camShakeTrauma = std::max(0.0f, camShakeTrauma - float(dtShake / dur));
-        }
-        if (camShakeTrauma > 0.001f && screenShakeStrength > 0.01 && scale > 1e-6) {
-            // Scale attenuation relative to the ship's Home() view scale so zooming out reduces
-            // shake cleanly (and giant ships still feel punchy when viewed up close).
-            double winW = std::max(1.0, double(windowSize.x));
-            double winH = std::max(1.0, double(windowSize.y));
-            double refScale = std::max(1e-6, winH / (std::max(0.01, ship.LengthCells()) * 12.0));
-            double scaleAtten = std::clamp(scale / refScale, 0.0, 1.0);
+    Vec2d shakePx = cameraShake.OffsetPx();
+    if (screenShake && (shakePx.x != 0.0 || shakePx.y != 0.0) && scale > 1e-6) {
+        double winW = std::max(1.0, double(windowSize.x));
+        double winH = std::max(1.0, double(windowSize.y));
 
-            // Viewport proximity attenuation (ship culling): full shake while the ship overlaps
-            // the screen, smoothly fading to 0 as it moves farther off-screen.
-            double sx = (pose.position.x - camX) * scale + winW * 0.5;
-            double sy = (pose.position.y - camY) * scale + winH * 0.5;
-            double shipRadiusPx = ship.LengthCells() * 0.5 * scale;
-            double dxOut = std::max({0.0, -sx - shipRadiusPx, sx - shipRadiusPx - winW});
-            double dyOut = std::max({0.0, -sy - shipRadiusPx, sy - shipRadiusPx - winH});
-            double outDistPx = std::hypot(dxOut, dyOut);
-            double falloffPx = std::max(120.0, std::min(winW, winH) * 0.75);
-            double vt = std::clamp(1.0 - outDistPx / falloffPx, 0.0, 1.0);
-            double visAtten = vt * vt * (3.0 - 2.0 * vt);
+        // Reduce shake for large ships and for ships smaller than their Home() framing.
+        double sizeRatio = std::max(1.0, ship.sizeScale / Ship::MinSizeScale);
+        double sizeAtten = 1.0 / std::sqrt(sizeRatio);
+        double shipScreenLengthPx = std::max(0.0, ship.LengthCells() * scale);
+        double referenceShipLengthPx = std::max(1.0, winH / 12.0);
+        double displayAtten = std::clamp(shipScreenLengthPx / referenceShipLengthPx, 0.0, 1.0);
 
-            camShakePhase += dtShake * 58.0;
-            double ampPx = double(camShakeTrauma * camShakeTrauma) * screenShakeStrength * scaleAtten * visAtten;
-            if (ampPx > 0.01) {
-                double ox = (std::sin(camShakePhase * 1.0) * 0.65 + std::sin(camShakePhase * 2.31 + 1.1) * 0.35) * ampPx;
-                double oy = (std::cos(camShakePhase * 1.17 + 0.7) * 0.65 + std::sin(camShakePhase * 2.67 + 2.3) * 0.35) * ampPx;
-                renderCamX += ox / scale;
-                renderCamY += oy / scale;
-            }
-        }
-    } else {
-        camShakeTrauma = 0.f;
+        // Fade smoothly as the ship moves off-screen.
+        double sx = (pose.position.x - camX) * scale + winW * 0.5;
+        double sy = (pose.position.y - camY) * scale + winH * 0.5;
+        double shipRadiusPx = shipScreenLengthPx * 0.5;
+        double dxOut = std::max({0.0, -sx - shipRadiusPx, sx - shipRadiusPx - winW});
+        double dyOut = std::max({0.0, -sy - shipRadiusPx, sy - shipRadiusPx - winH});
+        double outDistPx = std::hypot(dxOut, dyOut);
+        double falloffPx = std::max(120.0, std::min(winW, winH) * 0.75);
+        double vt = std::clamp(1.0 - outDistPx / falloffPx, 0.0, 1.0);
+        double visAtten = vt * vt * (3.0 - 2.0 * vt);
+
+        double worldPerPixel = sizeAtten * displayAtten * visAtten / scale;
+        renderCamX += shakePx.x * worldPerPixel;
+        renderCamY += shakePx.y * worldPerPixel;
     }
     view.Prepare(world, renderCamX, renderCamY, scale, windowSize);
     view.PrepareShip(world, ship, pose, renderCamX, renderCamY, scale, windowSize, showOverlay, particleMode, pendingSimSteps);
@@ -1765,12 +1988,7 @@ void Game::PrepareFrame() {
         else std::snprintf(scaleStr, sizeof(scaleStr), "%.2e", scale);
         char buf[320];
         char shipStr[32];
-        double swCells = ship.WidthCells();
-        double slenCells = ship.LengthCells();
-        if (ship.sizeScale < 0.5)
-            std::snprintf(shipStr, sizeof(shipStr), "%.1fx%.1f", swCells, slenCells);
-        else
-            std::snprintf(shipStr, sizeof(shipStr), "%dx%d", int(std::lround(swCells)), int(std::lround(slenCells)));
+        std::snprintf(shipStr, sizeof(shipStr), "%gx%g", ship.WidthCells(), ship.LengthCells());
         char const* modeTag = (particleMode == Ship::ParticleMode::GpuQuarterRt) ? "GPU-A" : "CPU";
         uint32_t fogCount = 0u, solidCount = 0u;
         if (particleMode == Ship::ParticleMode::CpuDirect) {
