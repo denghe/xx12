@@ -21,6 +21,7 @@ struct View {
     void Reset();
     void SetLighting(bool enabled, int range);
     void SetWeathering(bool enabled);
+    void SetSkyLayers(bool farEnabled, bool nearEnabled);
     void Prepare(Terrain& world, double camX, double camY, double scale, xx::XY window);
     void PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
                      bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps);
@@ -33,6 +34,8 @@ struct View {
 
     bool lightingEnabled{true};
     bool weatheringEnabled{true};
+    bool skyFarEnabled{true};
+    bool skyNearEnabled{true};
     int lightRange{20};
 
     int activeLod{};
@@ -100,7 +103,7 @@ private:
         float tilePx{}, ageTicks{}, invMaxLife{}, burstScale{};
         float r{}, g{}, b{}, heat{};
         uint32_t cellX{}, cellY{};
-        float seedPhase{}, pad{};
+        float seedPhase{}, opacity{};
     };
     static_assert(sizeof(TileShardInstance) == 64);
 
@@ -118,6 +121,7 @@ private:
     xx::DX12Buffer fractureShardMetaBuf;
     std::array<std::vector<TileShardInstance>, Ship::FracturePlanCount> tileShardBuckets;
     float fractureFrontRatio{float(Ship::DefaultFractureFrontRatio)};
+    float fractureShardDrag{float(Ship::DefaultFractureShardDrag)};
     std::unordered_map<TileKey, xx::RGBA8, TileKeyHash> damagedTileColors;
     GpuParticleSystem gpuParticles;
     GpuParticleSystem::FrameInput gpuFrame{};

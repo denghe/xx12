@@ -81,7 +81,7 @@ void GpuParticleSystem::Init(xx::Texture const* vfxAtlasTex) {
     solidInsts.Init(kPoolSize * kParticleInstBytes, true);
 
     countersBuf.Init(32u, true);
-    drawArgsBuf.Init(64u, true);
+    drawArgsBuf.Init(96u, true);
     dispatchBackArgs.Init(16u, true);
     dispatchFrontArgs.Init(16u, true);
 
@@ -320,7 +320,7 @@ void GpuParticleSystem::DrawFogLayer(bool frontLayer) {
     if (lastFrameMode == Ship::ParticleMode::GpuQuarterRt) {
         xx::DX12BindTexture(0, frontLayer ? fogFrontRt : fogBackRt, linearClampSampler);
         compTexPipe.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        compTexPipe.Draw(3u, 1u);
+        compTexPipe.DrawIndirect(drawArgsBuf, 1u, frontLayer ? 80u : 64u);
         ++game.drawCall;
     }
 }

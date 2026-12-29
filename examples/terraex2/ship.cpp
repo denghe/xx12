@@ -87,7 +87,7 @@ void Ship::Spawn(Terrain& world) {
     impactFlashes.clear();
     impactFlashes.reserve(MaxImpactFlashes);
     tileFractures.clear();
-    tileFractures.reserve(MaxTileFractures);
+    tileFractures.reserve(size_t(DefaultFractureTiles));
     damagedTiles.clear();
     damagedTiles.reserve(MaxDamagedTiles);
     lastPhysLod = PhysLod();
@@ -689,7 +689,6 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
 
 void Ship::EmitFractureTile(int lod, int64_t tx, int64_t ty, double cellStep, Vec2d dir) {
     auto const& vp = ActiveVfxParams();
-    float lMul = float(vp.lifeScale);
     float vMul = float(vp.burstSpeed);
 
     double dlen = std::hypot(dir.x, dir.y);
@@ -707,7 +706,8 @@ void Ship::EmitFractureTile(int lod, int64_t tx, int64_t ty, double cellStep, Ve
     tf.ty = ty;
     tf.cellStep = cellStep;
     tf.age = 0.f;
-    tf.maxLife = std::max(18, int(std::lround((84.0 + 36.0 * Random()) * double(lMul))));
+    double shardLifeSeconds = std::clamp(fractureShardLifeSeconds, MinFractureShardLifeSeconds, MaxFractureShardLifeSeconds);
+    tf.maxLife = std::max(2, int(std::lround(shardLifeSeconds * SimulationClock::hz)));
     tf.heat = std::clamp(vp.sparkIntensity, 0.f, 1.5f);
     tf.impactDx = idx;
     tf.impactDy = idy;
@@ -716,7 +716,8 @@ void Ship::EmitFractureTile(int lod, int64_t tx, int64_t ty, double cellStep, Ve
     tf.planIndex = uint16_t((h >> 16) % uint32_t(FracturePlanCount));
     tf.colorReady = false;
 
-    if (tileFractures.size() < MaxTileFractures) {
+    size_t maxTiles = size_t(std::clamp(fractureMaxTiles, MinFractureTiles, MaxFractureTiles));
+    if (tileFractures.size() < maxTiles) {
         tileFractures.push_back(tf);
     } else {
         // Evict the oldest nearly-expired fracture tile.

@@ -10,7 +10,8 @@ cbuffer TileShardCB : register(b0) {
     float shardWidthTile;  // approx shard width in unit-tile space: 1.0 / sqrt(shardCount)
     float frontRatio;      // 0.0..1.0 fraction of shards drawn in front of ship
     uint passIsFront;      // 0 = behind ship, 1 = occluding ship
-    float2 _pad;
+    float linearDrag;      // linear flight damping coefficient (1/s), 0 = no damping
+    float angularDrag;     // rotational damping coefficient (1/s), 0 = no damping
 };
 
 struct ShardMeta {
@@ -38,7 +39,7 @@ struct VSIn {
     float4 params    : TEXCOORD5;  // x = tilePx, y = ageTicks, z = invMaxLife, w = burstScale
     float4 color     : COLOR0;     // rgb = exact base tile color, a = heat (seam glow)
     uint2  cell      : TEXCOORD6;  // broken tile world coord for Hash2D grain/orientation
-    float2 extra     : TEXCOORD7;  // x = seedPhase, y = unused
+    float2 extra     : TEXCOORD7;  // x = seedPhase, y = shard opacity (0..1)
 };
 
 struct VSOut {
@@ -96,10 +97,10 @@ VSOut TileShardVS(VSIn v) {
     }
 
     // Fade gently in second half; eroded pixel dissolve in final 42%.
-    float alpha = 1.0;
+    float alpha = saturate(v.extra.y);
     if (pAge > 0.50) {
         float ft = (pAge - 0.50) * 2.0;
-        alpha = 1.0 - ft * ft * (3.0 - 2.0 * ft);
+        alpha *= 1.0 - ft * ft * (3.0 - 2.0 * ft);
     }
     float dissolve = (pAge > 0.58) ? saturate((pAge - 0.58) / 0.42) : 0.0;
     // Shrink strictly <= 1.0 only near final dissolve so shard mass NEVER exceeds 1 tile.
@@ -109,12 +110,12 @@ VSOut TileShardVS(VSIn v) {
     float rnd = frac(sin((m.centerPos.x * 127.1 + m.centerPos.y * 311.7 + v.extra.x * 74.7)) * 43758.5453);
     float rnd2 = frac(sin((m.centerPos.x * 269.5 + m.centerPos.y * 183.3 + v.extra.x * 39.1)) * 43758.5453);
 
-    // Analytic exponential drag matching 120 Hz damping (d=0.974 linear, d=0.986 angular).
+    // Analytic exponential drag; defaults match 120 Hz damping (d=0.974 linear, d=0.986 angular).
     float tSec = max(0.0, ageTicks) * (1.0 / 120.0);
-    float kLin = 3.16;
-    float kRot = 1.69;
-    float posDrag = (1.0 - exp(-kLin * tSec)) / kLin;
-    float rotDrag = (1.0 - exp(-kRot * tSec)) / kRot;
+    float kLin = max(0.0, linearDrag);
+    float kRot = max(0.0, angularDrag);
+    float posDrag = (kLin > 1e-5) ? ((1.0 - exp(-kLin * tSec)) / kLin) : tSec;
+    float rotDrag = (kRot > 1e-5) ? ((1.0 - exp(-kRot * tSec)) / kRot) : tSec;
 
     // Initial velocity in tile units / sec; locked at tSec = 0 so intact tile cracks open cleanly.
     float burstMag = (1.6 + 2.4 * rnd + m.radialDist * 1.1) * burstScale;

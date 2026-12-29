@@ -521,6 +521,9 @@ void FinalizeArgsCS() {
     DrawArgs.Store4(16u, uint4(6u, frontFog, 0u, 0u));
     DrawArgs.Store4(32u, uint4(6u, exhaust,  0u, 0u));
     DrawArgs.Store4(48u, uint4(6u, solid,    0u, 0u));
+    // Fullscreen fog composite: skip when the layer has no visible sprites this frame.
+    DrawArgs.Store4(64u, uint4(3u, min(backFog, 1u),  0u, 0u));
+    DrawArgs.Store4(80u, uint4(3u, min(frontFog, 1u), 0u, 0u));
 
     // D3D12_DISPATCH_ARGUMENTS: { ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ }
     DispatchBackArgs.Store3(0u,  uint3((backFog  + 63u) / 64u, 1u, 1u));

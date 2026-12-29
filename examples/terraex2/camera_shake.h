@@ -71,4 +71,26 @@ private:
     float impact{};
 };
 
+// Converts CameraShake's design-pixel offset (same units as the UI) into a
+// world-space camera offset. Enlarging the window scales displayScale and the
+// world zoom together, so the shake keeps its visual proportion instead of
+// weakening; smaller ships and zoomed-out views still attenuate it.
+struct CameraShakeView {
+    double worldScale{1.0};         // world cells -> screen pixels
+    double windowHeight{1.0};       // physical window height in pixels
+    double shipScreenLengthPx{1.0}; // ship.LengthCells() * worldScale
+    double displayScale{1.0};       // GameBase::scale: design pixels -> physical pixels
+    double shipSizeAtten{1.0};      // 1x ship = 1, larger ships weaker
+    double visibilityAtten{1.0};    // fades as the ship leaves the screen
+
+    double DisplayAtten() const {
+        double referencePx = std::max(1.0, windowHeight / 12.0);
+        return std::clamp(shipScreenLengthPx / referencePx, 0.0, 1.0);
+    }
+
+    double WorldPerDesignPixel() const {
+        return shipSizeAtten * DisplayAtten() * visibilityAtten * displayScale / worldScale;
+    }
+};
+
 } // namespace terraex2

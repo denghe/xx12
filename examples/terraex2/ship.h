@@ -95,13 +95,25 @@ struct Ship {
     static constexpr double MinFractureFrontRatio = 0.0;
     static constexpr double MaxFractureFrontRatio = 1.0;
     static constexpr double DefaultFractureFrontRatio = 0.35;
+    static constexpr double MinFractureShardLifeSeconds = 0.5;
+    static constexpr double MaxFractureShardLifeSeconds = 60.0;
+    static constexpr double DefaultFractureShardLifeSeconds = 1.0;
+    static constexpr double MinFractureShardOpacity = 0.0;
+    static constexpr double MaxFractureShardOpacity = 1.0;
+    static constexpr double DefaultFractureShardOpacity = 1.0;
+    static constexpr double MinFractureShardDrag = 0.0;          // linear flight damping (1/s), 0 = no damping
+    static constexpr double MaxFractureShardDrag = 20.0;
+    static constexpr double DefaultFractureShardDrag = 3.16;
+    static constexpr double DefaultFractureShardSpinDrag = 1.69; // rotational damping at default linear drag
+    static constexpr int MinFractureTiles = 100;
+    static constexpr int MaxFractureTiles = 20000;
+    static constexpr int DefaultFractureTiles = 100;
     static constexpr int FracturePlanCount = 16;
     static constexpr int angles = 1440;
     static constexpr size_t MaxParticles = 6000;
     static constexpr size_t MaxFogParticles = 3000;
     static constexpr size_t MaxShockRings = 256;
     static constexpr size_t MaxImpactFlashes = 256;
-    static constexpr size_t MaxTileFractures = 96;
     static constexpr size_t MaxDamagedTiles = 4096;
 
     enum class ParticleMode : uint8_t {
@@ -234,7 +246,11 @@ struct Ship {
     double crackFadeMaxSeconds{DefaultCrackFadeSeconds};
     double fracturePlaySpeed{DefaultFracturePlaySpeed};
     int fractureShardCount{DefaultFractureShards};
+    int fractureMaxTiles{DefaultFractureTiles};
     double fractureFrontRatio{DefaultFractureFrontRatio};
+    double fractureShardLifeSeconds{DefaultFractureShardLifeSeconds};
+    double fractureShardOpacity{DefaultFractureShardOpacity};
+    double fractureShardDrag{DefaultFractureShardDrag};
     bool shockRingsEnabled{true};
     VfxStyle vfxStyle{VfxStyle::Sandstorm};
     std::array<VfxParams, size_t(VfxStyle::Count)> vfxParams{

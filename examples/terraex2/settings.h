@@ -59,6 +59,8 @@ struct AppSettings {
     bool lighting{true};
     int lightRange{20};
     bool weathering{true};
+    bool skyFar{true};
+    bool skyNear{true};
     bool showOverlay{false};
     bool cameraStabilize{false};
     bool screenShake{true};
@@ -74,6 +76,10 @@ struct AppSettings {
     double crackFadeSeconds{Ship::DefaultCrackFadeSeconds}; // hold + smooth fade-out max duration (1.0 .. 300.0 s)
     double fracturePlaySpeed{Ship::DefaultFracturePlaySpeed}; // tile fracture & particle playback speed (0.01 .. 2.00x)
     int fractureShardCount{Ship::DefaultFractureShards}; // exact Voronoi polygons per shattered tile (10 .. 500)
+    int fractureMaxTiles{Ship::DefaultFractureTiles}; // max live shattered tiles with polygon shards (100 .. 20000)
+    double fractureShardLifeSeconds{Ship::DefaultFractureShardLifeSeconds}; // polygon shard lifetime in seconds (0.5 .. 60.0)
+    double fractureShardOpacity{Ship::DefaultFractureShardOpacity}; // polygon shard opacity (0.0 .. 1.0)
+    double fractureShardDrag{Ship::DefaultFractureShardDrag}; // polygon shard linear flight damping (1/s, 0 .. 20)
     double fractureFrontRatio{Ship::DefaultFractureFrontRatio}; // fraction of fracture shards drawn in front of ship (0.0 .. 1.0)
     bool shockRings{true}; // expanding shatter shockwave rings (光圈爆开)
     Ship::VfxStyle vfxStyle{Ship::VfxStyle::Sandstorm};

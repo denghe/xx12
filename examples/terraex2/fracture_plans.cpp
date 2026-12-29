@@ -44,109 +44,111 @@ void GenerateSeeds(int planIdx, int count, Rng& rng, std::vector<Pt>& seeds, Pt&
     seeds.reserve(size_t(count));
 
     const float minDist = 0.22f / std::sqrt(float(std::max(1, count)));
-    const float minDist2 = minDist * minDist;
-    auto tooClose = [&](float x, float y, float scale2) -> bool {
-        float lim2 = minDist2 * scale2;
+    auto tooClose = [&](float x, float y, float spacingScale) -> bool {
+        float lim = minDist * spacingScale;
+        float lim2 = lim * lim;
         for (auto const& q : seeds) {
             float dx = x - q.x, dy = y - q.y;
             if (dx * dx + dy * dy < lim2) return true;
         }
         return false;
     };
-    auto tryAdd = [&](float x, float y, float scale2 = 1.0f) -> bool {
+    auto tryAdd = [&](float x, float y, float spacingScale = 1.0f) -> bool {
         if (x < 0.008f || x > 0.992f || y < 0.008f || y > 0.992f) return false;
-        if (tooClose(x, y, scale2)) return false;
+        if (tooClose(x, y, spacingScale)) return false;
         seeds.push_back({x, y});
         return true;
     };
 
-    const int archetype = planIdx & 3;
-    if (archetype == 0) {
-        // Archetype 0: Radial impact shatter (dense micro-shards around impact focus).
-        float edgePick = rng.NextF();
-        if (edgePick < 0.35f) impactFocus = {rng.Range(0.22f, 0.78f), rng.Range(0.14f, 0.32f)};
-        else if (edgePick < 0.65f) impactFocus = {rng.Range(0.18f, 0.38f), rng.Range(0.22f, 0.78f)};
-        else impactFocus = {rng.Range(0.28f, 0.72f), rng.Range(0.28f, 0.72f)};
-
-        tryAdd(impactFocus.x, impactFocus.y, 0.0f);
-        int tries = 0;
-        while (int(seeds.size()) < count && tries < count * 28) {
+    // Pack a dense hub of tiny grains; the surrounding anchors stay far apart
+    // so the Voronoi partition mixes huge slabs with pulverized crumbs.
+    constexpr float kClusterSpacing = 0.16f;
+    auto addCluster = [&](Pt center, int want, float spacingScale, float power) {
+        if (want <= 0) return;
+        float spacing = minDist * spacingScale;
+        float radius = std::min(0.24f, std::max(0.025f, spacing * std::sqrt(float(want)) * 1.35f));
+        int placed = 0, tries = 0;
+        while (placed < want && tries < want * 64) {
             ++tries;
             float ang = rng.Range(0.f, kTau);
-            float u = rng.NextF();
-            float rad = std::pow(u, 1.35f) * 0.92f;
-            float x = impactFocus.x + std::cos(ang) * rad;
-            float y = impactFocus.y + std::sin(ang) * rad;
-            float relax = (tries > count * 10) ? 0.25f : 1.0f;
-            tryAdd(x, y, relax);
+            float rad = std::pow(rng.NextF(), power) * radius;
+            if (tryAdd(center.x + std::cos(ang) * rad, center.y + std::sin(ang) * rad, spacingScale)) ++placed;
         }
+    };
+    auto addSparseAnchors = [&](int want, float spacingScale) {
+        int placed = 0, tries = 0;
+        while (placed < want && tries < want * 128) {
+            ++tries;
+            float scale = (tries > want * 64) ? spacingScale * 0.55f : spacingScale;
+            float x = rng.Range(0.02f, 0.98f);
+            float y = rng.Range(0.02f, 0.98f);
+            if (tryAdd(x, y, scale)) ++placed;
+        }
+    };
+
+    int sparseCount = std::clamp(int(std::lround(count * 0.28)), 3, 14);
+    if (sparseCount > count - 4) sparseCount = std::max(1, count - 4);
+    int clusterCount = count - sparseCount;
+
+    const int archetype = planIdx & 3;
+    if (archetype == 0) {
+        // Archetype 0: Radial impact — one pulverized hub with huge outer slabs.
+        float edgePick = rng.NextF();
+        if (edgePick < 0.35f) impactFocus = {rng.Range(0.22f, 0.78f), rng.Range(0.16f, 0.34f)};
+        else if (edgePick < 0.65f) impactFocus = {rng.Range(0.18f, 0.38f), rng.Range(0.22f, 0.78f)};
+        else impactFocus = {rng.Range(0.28f, 0.72f), rng.Range(0.28f, 0.72f)};
+        addCluster(impactFocus, clusterCount, kClusterSpacing, 1.35f);
+        addSparseAnchors(sparseCount, 1.85f);
     } else if (archetype == 1) {
-        // Archetype 1: Stratified basalt mosaic (jittered grid for natural stone chunks).
+        // Archetype 1: Basalt mosaic — big widely-spaced blocks plus a crushed pocket.
         impactFocus = {rng.Range(0.25f, 0.75f), rng.Range(0.25f, 0.75f)};
-        int cols = std::max(2, int(std::ceil(std::sqrt(float(count)))));
-        int rows = std::max(2, (count + cols - 1) / cols);
-        float cw = 1.0f / float(cols);
-        float ch = 1.0f / float(rows);
-        int placed = 0;
-        for (int r = 0; r < rows && placed < count; ++r) {
-            for (int c = 0; c < cols && placed < count; ++c) {
-                float x = (float(c) + rng.Range(0.10f, 0.90f)) * cw;
-                float y = (float(r) + rng.Range(0.10f, 0.90f)) * ch;
-                if (tryAdd(x, y, 0.35f)) ++placed;
-            }
-        }
+        addSparseAnchors(sparseCount, 2.15f);
+        Pt pocket{rng.Range(0.20f, 0.80f), rng.Range(0.20f, 0.80f)};
+        addCluster(pocket, clusterCount, kClusterSpacing, 1.2f);
+        if (int(seeds.size()) < count)
+            addCluster(pocket, count - int(seeds.size()), kClusterSpacing * 0.85f, 1.0f);
     } else if (archetype == 2) {
-        // Archetype 2: Diagonal shear fault (anisotropic cleavage slabs along a fault line).
+        // Archetype 2: Shear fault — a dense crushed knot on the fault, giant slabs at its sides.
         impactFocus = {rng.Range(0.20f, 0.80f), rng.Range(0.20f, 0.80f)};
         float theta = rng.Range(0.f, kTau);
         float ca = std::cos(theta), sa = std::sin(theta);
-        // Generate more tightly spaced along the normal to the fault line.
-        int tries = 0;
-        while (int(seeds.size()) < count && tries < count * 30) {
-            ++tries;
-            float u = rng.Range(-0.78f, 0.78f);
-            float v = rng.Range(-0.78f, 0.78f);
-            // Bias slightly toward a central diagonal band so slabs shatter along a fault.
-            if (rng.NextF() < 0.55f) v *= 0.42f;
-            float x = 0.5f + u * ca - v * sa;
-            float y = 0.5f + u * sa + v * ca;
-            float relax = (tries > count * 12) ? 0.25f : 0.75f;
-            tryAdd(x, y, relax);
-        }
+        auto faultPoint = [&]() {
+            float t = rng.Range(-0.34f, 0.34f);
+            float n = rng.Range(-0.035f, 0.035f);
+            return Pt{
+                std::clamp(0.5f + ca * t - sa * n, 0.12f, 0.88f),
+                std::clamp(0.5f + sa * t + ca * n, 0.12f, 0.88f)
+            };
+        };
+        int mainCount = (clusterCount >= 8) ? std::max(6, int(std::lround(clusterCount * 0.80))) : clusterCount;
+        addCluster(faultPoint(), mainCount, kClusterSpacing, 1.25f);
+        if (clusterCount > mainCount) addCluster(faultPoint(), clusterCount - mainCount, kClusterSpacing * 1.3f, 1.1f);
+        addSparseAnchors(sparseCount, 2.0f);
     } else {
-        // Archetype 3: Multi-focus crumble (2-3 impact hubs + background fill).
+        // Archetype 3: Multi-focus crumble — one dense rubble hub + a few minor hubs + giant slabs.
         int hubs = 2 + int(rng.NextU32() & 1u);
         Pt hubPts[3]{};
-        for (int h = 0; h < hubs; ++h) {
-            hubPts[h] = {rng.Range(0.18f, 0.82f), rng.Range(0.18f, 0.82f)};
-        }
+        for (int h = 0; h < hubs; ++h) hubPts[h] = {rng.Range(0.20f, 0.80f), rng.Range(0.20f, 0.80f)};
         impactFocus = hubPts[0];
-        int tries = 0;
-        while (int(seeds.size()) < count && tries < count * 30) {
-            ++tries;
-            float x{}, y{};
-            if (rng.NextF() < 0.72f) {
-                Pt hb = hubPts[rng.NextU32() % uint32_t(hubs)];
-                float ang = rng.Range(0.f, kTau);
-                float rad = std::pow(rng.NextF(), 1.4f) * 0.42f;
-                x = hb.x + std::cos(ang) * rad;
-                y = hb.y + std::sin(ang) * rad;
-            } else {
-                x = rng.Range(0.02f, 0.98f);
-                y = rng.Range(0.02f, 0.98f);
-            }
-            float relax = (tries > count * 12) ? 0.20f : 0.80f;
-            tryAdd(x, y, relax);
+        int mainCount = (clusterCount >= 8) ? std::max(6, int(std::lround(clusterCount * 0.78))) : clusterCount;
+        addCluster(hubPts[0], mainCount, kClusterSpacing, 1.25f);
+        int remaining = clusterCount - mainCount;
+        for (int h = 1; h < hubs && remaining > 0; ++h) {
+            int want = (h + 1 == hubs) ? remaining : std::max(1, remaining / (hubs - h));
+            addCluster(hubPts[h], want, kClusterSpacing * 1.25f, 1.1f);
+            remaining -= want;
         }
+        addSparseAnchors(sparseCount, 1.95f);
     }
 
     // Guaranteed fallback fill if rejection sampling came up short.
     int guard = 0;
-    while (int(seeds.size()) < count && guard < count * 64) {
+    while (int(seeds.size()) < count && guard < count * 256) {
         ++guard;
         float x = rng.Range(0.01f, 0.99f);
         float y = rng.Range(0.01f, 0.99f);
-        if (guard > count * 20 || !tooClose(x, y, 0.04f)) {
+        float scale = guard > count * 128 ? 0.05f : kClusterSpacing;
+        if (!tooClose(x, y, scale) || guard > count * 200) {
             seeds.push_back({x, y});
         }
     }

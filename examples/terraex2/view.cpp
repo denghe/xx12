@@ -1123,6 +1123,11 @@ void View::SetWeathering(bool enabled) {
     weatheringEnabled = enabled;
 }
 
+void View::SetSkyLayers(bool farEnabled, bool nearEnabled) {
+    skyFarEnabled = farEnabled;
+    skyNearEnabled = nearEnabled;
+}
+
 void View::EnsureFracturePlans(int shardCount) {
     int clamped = std::clamp(shardCount, Ship::MinFractureShards, Ship::MaxFractureShards);
     if (fracturePlans.requestedShards == clamped && fracturePlanVertBuf && fractureShardMetaBuf) return;
@@ -1972,6 +1977,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
 
     // 1b. GPU-instanced exact-area Voronoi polygon fracture plans (Fracture VFX style).
     fractureFrontRatio = float(std::clamp(ship.fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio));
+    fractureShardDrag = float(std::clamp(ship.fractureShardDrag, Ship::MinFractureShardDrag, Ship::MaxFractureShardDrag));
     if (ship.vfxStyle == Ship::VfxStyle::Fracture || !ship.tileFractures.empty()) {
         EnsureFracturePlans(ship.fractureShardCount);
     }
@@ -2010,7 +2016,8 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
                 float(tf.baseB) * (1.f / 255.f),
                 std::clamp(tf.heat, 0.f, 1.5f),
                 uint32_t(tf.tx), uint32_t(tf.ty),
-                tf.seedPhase, 0.f
+                tf.seedPhase,
+                float(std::clamp(ship.fractureShardOpacity, Ship::MinFractureShardOpacity, Ship::MaxFractureShardOpacity))
             });
         }
     }
@@ -2351,8 +2358,10 @@ void View::Draw() {
     auto& game = *xx::GameBase::instance;
     // 1. Deep-space parallax starry nebula sky (2 fullscreen tiled quads).
     auto& qSky = game.Quad();
-    qSky.DrawTilingOffset(&skyFar, skyFar.Rect(), {0.f, 0.f}, {0.f, 0.f}, skyScale, skyTiling, skyOffFar);
-    qSky.DrawTilingOffset(&skyNear, skyNear.Rect(), {0.f, 0.f}, {0.f, 0.f}, skyScale, skyNearTiling, skyOffNear);
+    if (skyFarEnabled)
+        qSky.DrawTilingOffset(&skyFar, skyFar.Rect(), {0.f, 0.f}, {0.f, 0.f}, skyScale, skyTiling, skyOffFar);
+    if (skyNearEnabled)
+        qSky.DrawTilingOffset(&skyNear, skyNear.Rect(), {0.f, 0.f}, {0.f, 0.f}, skyScale, skyNearTiling, skyOffNear);
 
     // 2. Asteroid terrain chunks (premultiplied alpha over starry sky using engine default blend state).
     if (!drawList.empty()) {
@@ -2435,18 +2444,22 @@ void View::Draw() {
             float shardWidthTile;
             float frontRatio;
             uint32_t passIsFront;
-            float pad[2];
+            float linearDrag;
+            float angularDrag;
         };
         float winW = std::max(1.f, game.windowSize.x);
         float winH = std::max(1.f, game.windowSize.y);
         float shardWidthTile = 1.f / std::sqrt(float(std::max(1, fracturePlans.requestedShards)));
+        float linearDrag = std::clamp(fractureShardDrag, 0.f, float(Ship::MaxFractureShardDrag));
+        float angularDrag = linearDrag * float(Ship::DefaultFractureShardSpinDrag / Ship::DefaultFractureShardDrag);
         TileShardCB cb{
             {2.f / winW, 2.f / winH},
             uint32_t(kRockTileStride),
             shardWidthTile,
             fractureFrontRatio,
             frontPass ? 1u : 0u,
-            {0.f, 0.f}
+            linearDrag,
+            angularDrag
         };
         xx::DX12SetDepth(false, false);
         xx::DX12SetRasterizer(D3D12_CULL_MODE_NONE);

@@ -268,6 +268,52 @@ int SliderToFractureShards(double v) {
     return std::clamp(int(std::lround(raw)), Ship::MinFractureShards, Ship::MaxFractureShards);
 }
 
+double FractureTilesToSlider(int count) {
+    double clamped = std::clamp(double(count), double(Ship::MinFractureTiles), double(Ship::MaxFractureTiles));
+    return std::log(clamped / double(Ship::MinFractureTiles)) /
+           std::log(double(Ship::MaxFractureTiles) / double(Ship::MinFractureTiles));
+}
+
+int SliderToFractureTiles(double v) {
+    double t = std::clamp(v, 0.0, 1.0);
+    double raw = double(Ship::MinFractureTiles) *
+                 std::pow(double(Ship::MaxFractureTiles) / double(Ship::MinFractureTiles), t);
+    if (raw < 500.0) raw = std::round(raw / 10.0) * 10.0;
+    else if (raw < 2000.0) raw = std::round(raw / 50.0) * 50.0;
+    else raw = std::round(raw / 100.0) * 100.0;
+    return std::clamp(int(std::lround(raw)), Ship::MinFractureTiles, Ship::MaxFractureTiles);
+}
+
+double FractureShardLifeToSlider(double seconds) {
+    double clamped = std::clamp(seconds, Ship::MinFractureShardLifeSeconds, Ship::MaxFractureShardLifeSeconds);
+    return std::log(clamped / Ship::MinFractureShardLifeSeconds) /
+           std::log(Ship::MaxFractureShardLifeSeconds / Ship::MinFractureShardLifeSeconds);
+}
+
+double SliderToFractureShardLife(double v) {
+    double t = std::clamp(v, 0.0, 1.0);
+    double s = Ship::MinFractureShardLifeSeconds *
+               std::pow(Ship::MaxFractureShardLifeSeconds / Ship::MinFractureShardLifeSeconds, t);
+    if (s < 10.0) s = std::round(s * 2.0) * 0.5;
+    else s = std::round(s);
+    return std::clamp(s, Ship::MinFractureShardLifeSeconds, Ship::MaxFractureShardLifeSeconds);
+}
+
+double SliderToFractureShardOpacity(double v) {
+    double raw = std::round(std::clamp(v, 0.0, 1.0) * 100.0) * 0.01;
+    return std::clamp(raw, Ship::MinFractureShardOpacity, Ship::MaxFractureShardOpacity);
+}
+
+double FractureShardDragToSlider(double drag) {
+    double span = Ship::MaxFractureShardDrag - Ship::MinFractureShardDrag;
+    return std::clamp((drag - Ship::MinFractureShardDrag) / span, 0.0, 1.0);
+}
+
+double SliderToFractureShardDrag(double v) {
+    double raw = Ship::MinFractureShardDrag + std::clamp(v, 0.0, 1.0) * (Ship::MaxFractureShardDrag - Ship::MinFractureShardDrag);
+    return std::clamp(std::round(raw * 100.0) * 0.01, Ship::MinFractureShardDrag, Ship::MaxFractureShardDrag);
+}
+
 std::string_view VfxStyleShortName(Ship::VfxStyle style) {
     switch (style) {
     case Ship::VfxStyle::Sandstorm: return "沙暴漫天";
@@ -507,6 +553,8 @@ AppSettings Game::SnapshotSettings() const {
     s.lighting = view.lightingEnabled;
     s.lightRange = view.lightRange;
     s.weathering = view.weatheringEnabled;
+    s.skyFar = view.skyFarEnabled;
+    s.skyNear = view.skyNearEnabled;
     s.showOverlay = showOverlay;
     s.cameraStabilize = cameraStabilize;
     s.screenShake = screenShake;
@@ -522,6 +570,10 @@ AppSettings Game::SnapshotSettings() const {
     s.crackFadeSeconds = ship.crackFadeMaxSeconds;
     s.fracturePlaySpeed = ship.fracturePlaySpeed;
     s.fractureShardCount = ship.fractureShardCount;
+    s.fractureMaxTiles = ship.fractureMaxTiles;
+    s.fractureShardLifeSeconds = ship.fractureShardLifeSeconds;
+    s.fractureShardOpacity = ship.fractureShardOpacity;
+    s.fractureShardDrag = ship.fractureShardDrag;
     s.fractureFrontRatio = ship.fractureFrontRatio;
     s.shockRings = ship.shockRingsEnabled;
     s.vfxStyle = ship.vfxStyle;
@@ -537,6 +589,7 @@ void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
     clean.Clamp();
     view.SetLighting(clean.lighting, clean.lightRange);
     view.SetWeathering(clean.weathering);
+    view.SetSkyLayers(clean.skyFar, clean.skyNear);
     showOverlay = clean.showOverlay;
     cameraStabilize = clean.cameraStabilize;
     screenShake = clean.screenShake;
@@ -564,6 +617,10 @@ void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
     ship.crackFadeMaxSeconds = clean.crackFadeSeconds;
     ship.fracturePlaySpeed = clean.fracturePlaySpeed;
     ship.fractureShardCount = clean.fractureShardCount;
+    ship.fractureMaxTiles = clean.fractureMaxTiles;
+    ship.fractureShardLifeSeconds = clean.fractureShardLifeSeconds;
+    ship.fractureShardOpacity = clean.fractureShardOpacity;
+    ship.fractureShardDrag = clean.fractureShardDrag;
     ship.fractureFrontRatio = clean.fractureFrontRatio;
     ship.SetShockRingsEnabled(clean.shockRings);
     ship.vfxParams = clean.vfxParams;
@@ -633,12 +690,20 @@ void Game::SyncVfxPanelLayout() {
     bool showFracture = showSub && isFracture;
     if (auto l = fractureShardLabel.Lock()) l->SetVisibleRecursive(showFracture);
     if (auto s = fractureShardSlider.Lock()) s->SetVisibleRecursive(showFracture);
+    if (auto l = fractureMaxTilesLabel.Lock()) l->SetVisibleRecursive(showFracture);
+    if (auto s = fractureMaxTilesSlider.Lock()) s->SetVisibleRecursive(showFracture);
     if (auto l = fractureFrontLabel.Lock()) l->SetVisibleRecursive(showFracture);
     if (auto s = fractureFrontSlider.Lock()) s->SetVisibleRecursive(showFracture);
+    if (auto l = fractureShardLifeLabel.Lock()) l->SetVisibleRecursive(showFracture);
+    if (auto s = fractureShardLifeSlider.Lock()) s->SetVisibleRecursive(showFracture);
+    if (auto l = fractureShardOpacityLabel.Lock()) l->SetVisibleRecursive(showFracture);
+    if (auto s = fractureShardOpacitySlider.Lock()) s->SetVisibleRecursive(showFracture);
+    if (auto l = fractureShardDragLabel.Lock()) l->SetVisibleRecursive(showFracture);
+    if (auto s = fractureShardDragSlider.Lock()) s->SetVisibleRecursive(showFracture);
 
-    float btnY = isFracture ? 668.f : 574.f;
-    float statusY = isFracture ? 718.f : 624.f;
-    float panelH = isFracture ? 736.f : 642.f;
+    float btnY = isFracture ? 844.f : 574.f;
+    float statusY = isFracture ? 894.f : 624.f;
+    float panelH = isFracture ? 912.f : 642.f;
 
     if (auto b = vfxResetBtn.Lock()) b->position.y = btnY;
     if (auto b = vfxReloadBtn.Lock()) b->position.y = btnY;
@@ -689,6 +754,14 @@ void Game::SyncAllControlsFromState() {
     }
     if (auto cb = weatherCheck.Lock()) {
         cb->SetValue(view.weatheringEnabled);
+        cb->FillTransRecursive();
+    }
+    if (auto cb = skyFarCheck.Lock()) {
+        cb->SetValue(view.skyFarEnabled);
+        cb->FillTransRecursive();
+    }
+    if (auto cb = skyNearCheck.Lock()) {
+        cb->SetValue(view.skyNearEnabled);
         cb->FillTransRecursive();
     }
     if (auto cb = overlayCheck.Lock()) {
@@ -755,8 +828,24 @@ void Game::SyncAllControlsFromState() {
         sl->SetValue(FractureShardsToSlider(ship.fractureShardCount));
         sl->FillTrans();
     }
+    if (auto sl = fractureMaxTilesSlider.Lock()) {
+        sl->SetValue(FractureTilesToSlider(ship.fractureMaxTiles));
+        sl->FillTrans();
+    }
     if (auto sl = fractureFrontSlider.Lock()) {
         sl->SetValue(std::clamp(ship.fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio));
+        sl->FillTrans();
+    }
+    if (auto sl = fractureShardLifeSlider.Lock()) {
+        sl->SetValue(FractureShardLifeToSlider(ship.fractureShardLifeSeconds));
+        sl->FillTrans();
+    }
+    if (auto sl = fractureShardOpacitySlider.Lock()) {
+        sl->SetValue(std::clamp(ship.fractureShardOpacity, Ship::MinFractureShardOpacity, Ship::MaxFractureShardOpacity));
+        sl->FillTrans();
+    }
+    if (auto sl = fractureShardDragSlider.Lock()) {
+        sl->SetValue(FractureShardDragToSlider(ship.fractureShardDrag));
         sl->FillTrans();
     }
     if (auto cb = shockRingCheck.Lock()) {
@@ -783,6 +872,14 @@ void Game::SyncLightLabels() {
     if (auto l = weatherStateLabel.Lock()) {
         l->SetText(view.weatheringEnabled ? "岩石风化: 开" : "岩石风化: 关");
         l->SetColor(view.weatheringEnabled ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
+    }
+    if (auto l = skyFarStateLabel.Lock()) {
+        l->SetText(view.skyFarEnabled ? "远景星空: 开" : "远景星空: 关");
+        l->SetColor(view.skyFarEnabled ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
+    }
+    if (auto l = skyNearStateLabel.Lock()) {
+        l->SetText(view.skyNearEnabled ? "近景星空: 开" : "近景星空: 关");
+        l->SetColor(view.skyNearEnabled ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
     }
     if (auto l = overlayStateLabel.Lock()) {
         l->SetText(showOverlay ? "物理碰撞环: 开" : "物理碰撞环: 关");
@@ -859,8 +956,23 @@ void Game::SyncLightLabels() {
     if (auto l = fractureShardLabel.Lock()) {
         l->SetText(std::format("碎片数量: {} 片", ship.fractureShardCount));
     }
+    if (auto l = fractureMaxTilesLabel.Lock()) {
+        l->SetText(std::format("破裂瓦片上限: {} 块", ship.fractureMaxTiles));
+    }
     if (auto l = fractureFrontLabel.Lock()) {
         l->SetText(std::format("碎片遮挡: {:.2f}", ship.fractureFrontRatio));
+    }
+    if (auto l = fractureShardLifeLabel.Lock()) {
+        if (ship.fractureShardLifeSeconds < 10.0)
+            l->SetText(std::format("碎片生存时长: {:.1f} 秒", ship.fractureShardLifeSeconds));
+        else
+            l->SetText(std::format("碎片生存时长: {:.0f} 秒", ship.fractureShardLifeSeconds));
+    }
+    if (auto l = fractureShardOpacityLabel.Lock()) {
+        l->SetText(std::format("碎片透明度: {:.2f}", ship.fractureShardOpacity));
+    }
+    if (auto l = fractureShardDragLabel.Lock()) {
+        l->SetText(std::format("碎片飞行阻尼: {:.2f}", ship.fractureShardDrag));
     }
     if (auto l = shockRingStateLabel.Lock()) {
         l->SetText(ship.shockRingsEnabled ? "光圈爆开: 开" : "光圈爆开: 关");
@@ -880,7 +992,7 @@ void Game::InitLightUI() {
         U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=%_<>!* ，"
         U"光照效果距离开关格岩石风化飞船尺寸物理碰撞环移速秒碎裂特效沙暴漫天浓雾熔爆火花余烬晶迸溅青蓝屑经典均衡极简轻量低销"
         U"展开参数收起存盘已调节密度持续时间范围透明前景强震屏冲击保重置当前新读档默认载入修改自动中失败未找到文件并从恢复有点"
-        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反崩解多边形倍遮挡圈最大半径";
+        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反崩解多边形倍遮挡圈最大半径远景近星空生存行阻尼破裂上限";
     xx::Shared<xx::BMFont> uiFont;
     uiFont.Emplace()->FillSystemFont(32, kUiChars, L"Microsoft YaHei");
 #else
@@ -947,7 +1059,7 @@ void Game::InitLightUI() {
     accentBtnCfg.textColor = {244, 250, 255, 255};
 
     ui.Emplace()->InitRoot();
-    constexpr float panelHeight = 814.f;
+    constexpr float panelHeight = 877.f;
     float panelScale = std::min(1.f, (designSize.y - 32.f) / panelHeight);
     auto panel = ui->Make<LightPanel>();
     panel->screenAnchor = xx::ScreenAnchor::TopRight;
@@ -1275,15 +1387,41 @@ void Game::InitLightUI() {
     };
     particleModeList = pmDd;
 
+    auto farCb = panel->Make<xx::CheckBox>();
+    farCb->Init(12, {14.f, 768.f}, {0.f, 0.f}, {24.f, 24.f}, view.skyFarEnabled);
+    farCb->onValueChanged = [this](bool on) {
+        view.SetSkyLayers(on, view.skyNearEnabled);
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    skyFarCheck = farCb;
+
+    auto farLbl = panel->Make<xx::Label>();
+    farLbl->Init(11, {48.f, 780.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    skyFarStateLabel = farLbl;
+
+    auto nearCb = panel->Make<xx::CheckBox>();
+    nearCb->Init(12, {14.f, 799.f}, {0.f, 0.f}, {24.f, 24.f}, view.skyNearEnabled);
+    nearCb->onValueChanged = [this](bool on) {
+        view.SetSkyLayers(view.skyFarEnabled, on);
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    skyNearCheck = nearCb;
+
+    auto nearLbl = panel->Make<xx::Label>();
+    nearLbl->Init(11, {48.f, 811.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    skyNearStateLabel = nearLbl;
+
     auto toggleBtn = panel->Make<xx::LabelButton>();
-    toggleBtn->Init(12, {14.f, 768.f}, {0.f, 0.f}, 15.f, {168.f, 32.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
+    toggleBtn->Init(12, {14.f, 831.f}, {0.f, 0.f}, 15.f, {168.f, 32.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
     toggleBtn->onClicked = [this] {
         SetVfxPanelOpen(!vfxPanelOpen, true);
     };
     vfxPanelToggleBtn = toggleBtn;
 
     auto saveBtn = panel->Make<xx::LabelButton>();
-    saveBtn->Init(12, {190.f, 768.f}, {0.f, 0.f}, 15.f, {80.f, 32.f}, "存盘", accentBtnCfg);
+    saveBtn->Init(12, {190.f, 831.f}, {0.f, 0.f}, 15.f, {80.f, 32.f}, "存盘", accentBtnCfg);
     saveBtn->onClicked = [this] {
         SaveSettingsNow(true);
     };
@@ -1400,12 +1538,31 @@ void Game::InitLightUI() {
     };
     fractureShardSlider = fracCntSl;
 
+    auto fracMaxLbl = sub->Make<xx::Label>();
+    fracMaxLbl->Init(11, {14.f, 622.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fractureMaxTilesLabel = fracMaxLbl;
+
+    auto fracMaxSl = sub->Make<xx::Slider>();
+    fracMaxSl->Init(12, {14.f, 632.f}, {0.f, 0.f}, {268.f, 22.f}, FractureTilesToSlider(ship.fractureMaxTiles), crackSliderCfg);
+    fracMaxSl->insetLeft = fracMaxSl->insetRight = 10.f;
+    fracMaxSl->FillTrans();
+    fracMaxSl->callbackWhenBlockMoving = true;
+    fracMaxSl->onChanged = [this](double v) {
+        int nextMax = SliderToFractureTiles(v);
+        if (nextMax != ship.fractureMaxTiles) {
+            ship.fractureMaxTiles = nextMax;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    fractureMaxTilesSlider = fracMaxSl;
+
     auto fracFrontLbl = sub->Make<xx::Label>();
-    fracFrontLbl->Init(11, {14.f, 622.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracFrontLbl->Init(11, {14.f, 666.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureFrontLabel = fracFrontLbl;
 
     auto fracFrontSl = sub->Make<xx::Slider>();
-    fracFrontSl->Init(12, {14.f, 632.f}, {0.f, 0.f}, {268.f, 22.f},
+    fracFrontSl->Init(12, {14.f, 676.f}, {0.f, 0.f}, {268.f, 22.f},
         std::clamp(ship.fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio), crackSliderCfg);
     fracFrontSl->insetLeft = fracFrontSl->insetRight = 10.f;
     fracFrontSl->FillTrans();
@@ -1419,6 +1576,66 @@ void Game::InitLightUI() {
         }
     };
     fractureFrontSlider = fracFrontSl;
+
+    auto fracLifeLbl = sub->Make<xx::Label>();
+    fracLifeLbl->Init(11, {14.f, 710.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fractureShardLifeLabel = fracLifeLbl;
+
+    auto fracLifeSl = sub->Make<xx::Slider>();
+    fracLifeSl->Init(12, {14.f, 720.f}, {0.f, 0.f}, {268.f, 22.f},
+        FractureShardLifeToSlider(ship.fractureShardLifeSeconds), crackSliderCfg);
+    fracLifeSl->insetLeft = fracLifeSl->insetRight = 10.f;
+    fracLifeSl->FillTrans();
+    fracLifeSl->callbackWhenBlockMoving = true;
+    fracLifeSl->onChanged = [this](double v) {
+        double nextSecs = SliderToFractureShardLife(v);
+        if (std::abs(nextSecs - ship.fractureShardLifeSeconds) > 1e-6) {
+            ship.fractureShardLifeSeconds = nextSecs;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    fractureShardLifeSlider = fracLifeSl;
+
+    auto fracOpaLbl = sub->Make<xx::Label>();
+    fracOpaLbl->Init(11, {14.f, 754.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fractureShardOpacityLabel = fracOpaLbl;
+
+    auto fracOpaSl = sub->Make<xx::Slider>();
+    fracOpaSl->Init(12, {14.f, 764.f}, {0.f, 0.f}, {268.f, 22.f},
+        std::clamp(ship.fractureShardOpacity, Ship::MinFractureShardOpacity, Ship::MaxFractureShardOpacity), crackSliderCfg);
+    fracOpaSl->insetLeft = fracOpaSl->insetRight = 10.f;
+    fracOpaSl->FillTrans();
+    fracOpaSl->callbackWhenBlockMoving = true;
+    fracOpaSl->onChanged = [this](double v) {
+        double nextOpacity = SliderToFractureShardOpacity(v);
+        if (std::abs(nextOpacity - ship.fractureShardOpacity) > 1e-6) {
+            ship.fractureShardOpacity = nextOpacity;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    fractureShardOpacitySlider = fracOpaSl;
+
+    auto fracDragLbl = sub->Make<xx::Label>();
+    fracDragLbl->Init(11, {14.f, 798.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fractureShardDragLabel = fracDragLbl;
+
+    auto fracDragSl = sub->Make<xx::Slider>();
+    fracDragSl->Init(12, {14.f, 808.f}, {0.f, 0.f}, {268.f, 22.f},
+        FractureShardDragToSlider(ship.fractureShardDrag), crackSliderCfg);
+    fracDragSl->insetLeft = fracDragSl->insetRight = 10.f;
+    fracDragSl->FillTrans();
+    fracDragSl->callbackWhenBlockMoving = true;
+    fracDragSl->onChanged = [this](double v) {
+        double nextDrag = SliderToFractureShardDrag(v);
+        if (std::abs(nextDrag - ship.fractureShardDrag) > 1e-6) {
+            ship.fractureShardDrag = nextDrag;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    fractureShardDragSlider = fracDragSl;
 
     auto subReset = sub->Make<xx::LabelButton>();
     subReset->Init(12, {14.f, 574.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重置当前");
@@ -1961,8 +2178,6 @@ void Game::PrepareFrame() {
         double sizeRatio = std::max(1.0, ship.sizeScale / Ship::MinSizeScale);
         double sizeAtten = 1.0 / std::sqrt(sizeRatio);
         double shipScreenLengthPx = std::max(0.0, ship.LengthCells() * scale);
-        double referenceShipLengthPx = std::max(1.0, winH / 12.0);
-        double displayAtten = std::clamp(shipScreenLengthPx / referenceShipLengthPx, 0.0, 1.0);
 
         // Fade smoothly as the ship moves off-screen.
         double sx = (pose.position.x - camX) * scale + winW * 0.5;
@@ -1975,7 +2190,9 @@ void Game::PrepareFrame() {
         double vt = std::clamp(1.0 - outDistPx / falloffPx, 0.0, 1.0);
         double visAtten = vt * vt * (3.0 - 2.0 * vt);
 
-        double worldPerPixel = sizeAtten * displayAtten * visAtten / scale;
+        double displayScale = std::max(0.1, double(xx::GameBase::scale));
+        CameraShakeView shakeView{scale, winH, shipScreenLengthPx, displayScale, sizeAtten, visAtten};
+        double worldPerPixel = shakeView.WorldPerDesignPixel();
         renderCamX += shakePx.x * worldPerPixel;
         renderCamY += shakePx.y * worldPerPixel;
     }

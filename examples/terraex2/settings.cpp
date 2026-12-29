@@ -76,6 +76,10 @@ void AppSettings::Clamp() {
     crackFadeSeconds = std::clamp(crackFadeSeconds, Ship::MinCrackFadeSeconds, Ship::MaxCrackFadeSeconds);
     fracturePlaySpeed = std::clamp(fracturePlaySpeed, Ship::MinFracturePlaySpeed, Ship::MaxFracturePlaySpeed);
     fractureShardCount = std::clamp(fractureShardCount, Ship::MinFractureShards, Ship::MaxFractureShards);
+    fractureMaxTiles = std::clamp(fractureMaxTiles, Ship::MinFractureTiles, Ship::MaxFractureTiles);
+    fractureShardLifeSeconds = std::clamp(fractureShardLifeSeconds, Ship::MinFractureShardLifeSeconds, Ship::MaxFractureShardLifeSeconds);
+    fractureShardOpacity = std::clamp(fractureShardOpacity, Ship::MinFractureShardOpacity, Ship::MaxFractureShardOpacity);
+    fractureShardDrag = std::clamp(fractureShardDrag, Ship::MinFractureShardDrag, Ship::MaxFractureShardDrag);
     fractureFrontRatio = std::clamp(fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio);
     if (uint8_t(vfxStyle) >= uint8_t(Ship::VfxStyle::Count))
         vfxStyle = Ship::VfxStyle::Sandstorm;
@@ -113,6 +117,8 @@ AppSettings AppSettings::Read(std::istream& in) {
             if (key == "lighting" && ParseBool(val, bv)) result.lighting = bv;
             else if (key == "light_range" && ParseDouble(val, dv)) result.lightRange = int(std::lround(dv));
             else if (key == "weathering" && ParseBool(val, bv)) result.weathering = bv;
+            else if (key == "sky_far" && ParseBool(val, bv)) result.skyFar = bv;
+            else if (key == "sky_near" && ParseBool(val, bv)) result.skyNear = bv;
             else if (key == "show_overlay" && ParseBool(val, bv)) result.showOverlay = bv;
             else if (key == "camera_stabilize" && ParseBool(val, bv)) result.cameraStabilize = bv;
             else if (key == "screen_shake" && ParseBool(val, bv)) result.screenShake = bv;
@@ -134,6 +140,10 @@ AppSettings AppSettings::Read(std::istream& in) {
             else if (key == "crack_fade_seconds" && ParseDouble(val, dv)) result.crackFadeSeconds = dv;
             else if (key == "fracture_play_speed" && ParseDouble(val, dv)) result.fracturePlaySpeed = dv;
             else if (key == "fracture_shard_count" && ParseDouble(val, dv)) result.fractureShardCount = int(std::lround(dv));
+            else if (key == "fracture_max_tiles" && ParseDouble(val, dv)) result.fractureMaxTiles = int(std::lround(dv));
+            else if (key == "fracture_shard_life_seconds" && ParseDouble(val, dv)) result.fractureShardLifeSeconds = dv;
+            else if (key == "fracture_shard_opacity" && ParseDouble(val, dv)) result.fractureShardOpacity = dv;
+            else if (key == "fracture_shard_drag" && ParseDouble(val, dv)) result.fractureShardDrag = dv;
             else if (key == "fracture_front_ratio" && ParseDouble(val, dv)) result.fractureFrontRatio = dv;
             else if (key == "shock_rings" && ParseBool(val, bv)) result.shockRings = bv;
             else if (key == "vfx_style" && Ship::ParseVfxStyle(val, st)) result.vfxStyle = st;
@@ -168,6 +178,8 @@ void AppSettings::Write(std::ostream& out) const {
         << "lighting = " << (clean.lighting ? 1 : 0) << "\n"
         << "light_range = " << clean.lightRange << "\n"
         << "weathering = " << (clean.weathering ? 1 : 0) << "\n"
+        << "sky_far = " << (clean.skyFar ? 1 : 0) << "\n"
+        << "sky_near = " << (clean.skyNear ? 1 : 0) << "\n"
         << "show_overlay = " << (clean.showOverlay ? 1 : 0) << "\n"
         << "camera_stabilize = " << (clean.cameraStabilize ? 1 : 0) << "\n"
         << "screen_shake = " << (clean.screenShake ? 1 : 0) << "\n"
@@ -185,6 +197,10 @@ void AppSettings::Write(std::ostream& out) const {
         << "crack_fade_seconds = " << clean.crackFadeSeconds << "\n"
         << "fracture_play_speed = " << clean.fracturePlaySpeed << "\n"
         << "fracture_shard_count = " << clean.fractureShardCount << "\n"
+        << "fracture_max_tiles = " << clean.fractureMaxTiles << "\n"
+        << "fracture_shard_life_seconds = " << std::fixed << std::setprecision(2) << clean.fractureShardLifeSeconds << "\n"
+        << "fracture_shard_opacity = " << std::fixed << std::setprecision(2) << clean.fractureShardOpacity << "\n"
+        << "fracture_shard_drag = " << std::fixed << std::setprecision(2) << clean.fractureShardDrag << "\n"
         << "fracture_front_ratio = " << clean.fractureFrontRatio << "\n"
         << "shock_rings = " << (clean.shockRings ? 1 : 0) << "\n"
         << "vfx_style = " << Ship::VfxStyleKey(clean.vfxStyle) << "\n"

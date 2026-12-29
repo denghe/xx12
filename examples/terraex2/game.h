@@ -63,6 +63,10 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Label> lightStateLabel;
     xx::Weak<xx::CheckBox> weatherCheck;
     xx::Weak<xx::Label> weatherStateLabel;
+    xx::Weak<xx::CheckBox> skyFarCheck;
+    xx::Weak<xx::Label> skyFarStateLabel;
+    xx::Weak<xx::CheckBox> skyNearCheck;
+    xx::Weak<xx::Label> skyNearStateLabel;
     xx::Weak<xx::CheckBox> overlayCheck;
     xx::Weak<xx::Label> overlayStateLabel;
     xx::Weak<xx::CheckBox> camStableCheck;
@@ -95,8 +99,16 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Slider> fractureSpeedSlider;
     xx::Weak<xx::Label> fractureShardLabel;
     xx::Weak<xx::Slider> fractureShardSlider;
+    xx::Weak<xx::Label> fractureMaxTilesLabel;
+    xx::Weak<xx::Slider> fractureMaxTilesSlider;
     xx::Weak<xx::Label> fractureFrontLabel;
     xx::Weak<xx::Slider> fractureFrontSlider;
+    xx::Weak<xx::Label> fractureShardLifeLabel;
+    xx::Weak<xx::Slider> fractureShardLifeSlider;
+    xx::Weak<xx::Label> fractureShardOpacityLabel;
+    xx::Weak<xx::Slider> fractureShardOpacitySlider;
+    xx::Weak<xx::Label> fractureShardDragLabel;
+    xx::Weak<xx::Slider> fractureShardDragSlider;
     xx::Weak<xx::CheckBox> shockRingCheck;
     xx::Weak<xx::Label> shockRingStateLabel;
     xx::Weak<xx::Label> vfxStyleLabel;
