@@ -1,5 +1,6 @@
 #pragma once
 #include "pch.h"
+#include <array>
 
 struct SceneShaderQuad : xx::SceneBase {
 	xx::Shared<xx::Texture> tex;
@@ -83,6 +84,22 @@ struct SceneShaderTiled : xx::SceneBase {
 	xx::Shared<xx::TiledTexture> mapTex;
 	float t{};
 	void Init();
+	void Update() override;
+	void Draw() override;
+};
+
+struct SceneShaderTiledEx : xx::SceneBase {
+	static constexpr int cols = 22, rows = 16;
+	static constexpr XY tileSize{ 40, 31 };
+	xx::Frame background, atlas;
+	xx::TiledTexture mapTex;
+	std::array<uint16_t, cols * rows> cells{};
+	xx::Shared<xx::Label> info;
+	float t{}, scale{};
+	XY center{}, highlight{};
+	int split{}, hovered{ -1 }, shownId{ -1 };
+	void Init();
+	void SetSplit(int step);
 	void Update() override;
 	void Draw() override;
 };

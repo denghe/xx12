@@ -22,6 +22,13 @@
 | Vector | 截击机、信用点、护盾和推力 | 星区、距离和舰船数 | 太空舰队 |
 | Loot | 盗贼、金币、生命和经验 | 道具、数量和售价 | 火炬地牢 |
 
+## Shader 示例
+
+主菜单的中间列和右列共有 15 个示例，覆盖引擎初始化的 11 个 shader。入口见 [scene_menu.cpp](scene_menu.cpp)，各场景的初始化和绘制见 [scene_shaders.cpp](scene_shaders.cpp)。其中 `QuadGray`、`QuadOutline`、`QuadTilingOffset` 和 `QuadSDF` 演示 `Quad` 的不同绘制模式。
+
+- **Tiled**：每格用两个 8 位数分别表示单行图集索引和亮度。
+- **TiledEx**：`SceneShaderTiledEx` 把 [Alpine](ui/alpine.png) 按 40 × 31 像素划成 22 列、16 行。`LoadTiledTextureEx` 为每格保存一个 16 位索引。按行编号的 0～351 还原山景，65535 超出这张图的范围，露出下层的 [Orbit](ui/orbit.png) 星空。移动鼠标查看格子坐标和当前索引，按住空格暂停切换，松开继续。
+
 ## Windows · RPG 背包与装备
 
 从主菜单的 **UI Windows (Inventory)** 或顶部 **Windows** 进入。九套主题共用一个角色和同一份物品表，适合对比配色、边框和稀有度标识。

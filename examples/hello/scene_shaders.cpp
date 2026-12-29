@@ -2,8 +2,8 @@
 #include "game.h"
 #include "scene_menu.h"
 #include "scene_shaders.h"
+#include "ui_gallery.h"
 #include <cmath>
-#include <array>
 
 namespace {
 
@@ -630,5 +630,64 @@ void SceneShaderQuadGoldenRays::Draw() {
 	rays.Draw(center, t, r,
 		{ 255, 255, 250, 255 }, { 255, 224, 112, 255 },
 		24.f, 2.f, 1.1f, 0.1f, 0.1f, 2.0f, 1.0f, 1.0f);
+	SceneBase::Draw();
+}
+
+// -----------------------------------------------------------------------------
+// 15. Shader_TiledEx
+// -----------------------------------------------------------------------------
+constexpr std::string_view cTileLegend = "Alpine: IDs 0-351   |   ID 65535: transparent, showing Orbit";
+
+void SceneShaderTiledEx::Init() {
+	SetupShaderHud(ui, "Shader_TiledEx", "16-bit tile IDs  |  22 x 16 grid, 40 x 31 px per tile  |  Hover to inspect  |  Hold Space to pause");
+	background = gallery::Resource(L"ORBIT");
+	// Read the existing 880 x 496 illustration as a grid. TiledEx clamps samples inside each cell.
+	atlas = gallery::Resource(L"ALPINE");
+	SetSplit(cols);
+	info = ui->Make<xx::Label>();
+	info->screenAnchor = xx::ScreenAnchor::Center;
+	info->Init(10, { 0, 322 }, .5f, 20, 0xBCD9FF_rgb).SetText(cTileLegend);
+}
+
+void SceneShaderTiledEx::SetSplit(int step) {
+	split = step;
+	for (int y = 0; y < rows; ++y) {
+		// Offset the wipe by up to two tiles per row, in half-tile steps.
+		int stagger = y * 7 % 9 - 4;
+		for (int x = 0; x < cols; ++x) {
+			int id = y * cols + x;
+			// IDs 0..351 restore the original image. An out-of-range ID lets the background show through.
+			cells[id] = 2 * x + stagger < split ? uint16_t(id) : UINT16_MAX;
+		}
+	}
+	if (!mapTex.texture) mapTex = xx::LoadTiledTextureEx(cells.data(), cols, rows);
+	else mapTex.texture.Upload(cells.data(), cols * sizeof(uint16_t));
+}
+
+void SceneShaderTiledEx::Update() {
+	if (!gg.keyboard[GLFW_KEY_SPACE]) t += gg.delta;
+	int step = cols + int(std::round((cols + 4) * std::sin(t * .55f)));
+	if (step != split) SetSplit(step);
+
+	center = gg.windowSize * .5f;
+	scale = gg.scale * 1.15f;
+	auto origin = center - atlas.Size() * (.5f * scale);
+	auto cell = ((gg.mousePos - origin) / (tileSize * scale)).Floor();
+	bool inside = gg.mouseInWindow && !gg.GameInputBlocked() && !cell.IsOutOfEdge(mapTex.mapSize);
+	int index = inside ? int(cell.y) * cols + int(cell.x) : -1;
+	int id = inside ? cells[index] : -1;
+	highlight = origin + cell * tileSize * scale;
+	if (index == hovered && id == shownId) return;
+	hovered = index;
+	shownId = id;
+	if (!inside) info->SetText(cTileLegend);
+	else info->SetText(std::format("Cell ({}, {})   |   ID {}   |   {}", index % cols, index / cols, id,
+		id == UINT16_MAX ? "Transparent: Orbit" : "Alpine"));
+}
+
+void SceneShaderTiledEx::Draw() {
+	gg.Quad().DrawFrame(background, center, scale);
+	gg.TiledEx().Alloc(atlas, &mapTex)->Fill(center / scale, scale, tileSize);
+	if (hovered >= 0) gg.Quad().DrawRoundRect(highlight, tileSize * scale, 0, {}, 2.f * gg.scale, xx::RGBA8_White, 0);
 	SceneBase::Draw();
 }
