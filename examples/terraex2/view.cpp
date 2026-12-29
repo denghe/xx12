@@ -381,6 +381,7 @@ constexpr xx::UVRect kUvBoulder[4]{{0, 32, 32, 32}, {32, 32, 32, 32}, {64, 32, 3
 constexpr xx::UVRect kUvShard[2]{{0, 64, 32, 32}, {32, 64, 32, 32}};
 constexpr xx::UVRect kUvDust[2]{{64, 64, 32, 32}, {96, 64, 32, 32}};
 constexpr xx::UVRect kUvSpark{0, 96, 64, 32};
+constexpr xx::UVRect kUvCrackHeat[2]{{64, 96, 32, 32}, {96, 96, 32, 32}};
 constexpr xx::UVRect kUvSandCloud[2]{{128, 0, 64, 64}, {192, 0, 64, 64}};
 constexpr xx::UVRect kUvGrit[2]{{128, 64, 64, 64}, {192, 64, 64, 64}};
 
@@ -452,12 +453,13 @@ xx::Texture CreateVfxAtlas() {
                         168.f, 206.f, 245.f, stage == 0 ? 0.45f : 0.35f);
                 // Deep dark fracture groove.
                 drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * wScale * 1.15f, 8.f, 12.f, 20.f, 0.92f);
-                // Glowing molten drill heat inside deeper cracks (stages 1 & 2).
+                // Glowing molten drill heat lives in separate atlas cells (kUvCrackHeat[0..1])
+                // so it cools and fades out independently with DamagedTile::heat.
                 if (stage == 1) {
-                    drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * 0.75f, 255.f, 132.f, 38.f, 0.85f, true);
+                    drawSeg(64, 96, s.x0, s.y0, s.x1, s.y1, s.w * 0.75f, 255.f, 132.f, 38.f, 0.85f, true);
                 } else if (stage == 2) {
-                    drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * 1.05f, 255.f, 110.f, 24.f, 0.95f, true);
-                    drawSeg(ox, 0, s.x0, s.y0, s.x1, s.y1, s.w * 0.55f, 255.f, 244.f, 186.f, 0.95f, true);
+                    drawSeg(96, 96, s.x0, s.y0, s.x1, s.y1, s.w * 1.05f, 255.f, 110.f, 24.f, 0.95f, true);
+                    drawSeg(96, 96, s.x0, s.y0, s.x1, s.y1, s.w * 0.55f, 255.f, 244.f, 186.f, 0.95f, true);
                 }
             }
         };
@@ -1561,13 +1563,18 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
             pos += kShakeOffsets[age] * amp;
         }
 
-        int stage = (d.damage <= 1) ? 0 : (d.damage == 2 ? 1 : 2);
+        float ratio = float(d.damage) / float(std::max<uint8_t>(1, d.maxHp));
+        int stage = (ratio < 0.4f) ? 0 : (ratio < 0.75f ? 1 : 2);
         // Deterministic quarter-turn orientation per tile so adjacent cracks look organic.
         float rot = float(((d.tx * 73856093LL) ^ (d.ty * 19349663LL)) & 3) * 1.5707963f;
         uint8_t rTint = uint8_t(std::clamp(int(225.f + 30.f * d.heat), 0, 255));
         uint8_t gTint = uint8_t(std::clamp(int(215.f + 35.f * d.heat), 0, 255));
         uint8_t bTint = uint8_t(std::clamp(int(230.f - 45.f * d.heat), 0, 255));
         vfxBack.emplace_back().Fill(kUvCrack[stage], pos, drawPx / 32.f, rot, {rTint, gTint, bTint, 255});
+        if (stage >= 1 && d.heat > 0.02f) {
+            uint8_t h = uint8_t(std::clamp(int(d.heat * 255.f), 0, 255));
+            vfxBack.emplace_back().Fill(kUvCrackHeat[stage - 1], pos, drawPx / 32.f, rot, {h, h, h, h});
+        }
 
         if (d.heat > 0.25f && hotTileGlows < 16 && shipLights.size() < 64) {
             uint8_t ga = uint8_t(std::clamp(int(d.heat * 135.f), 0, 255));

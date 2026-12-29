@@ -59,6 +59,10 @@ struct AppSettings {
     int lightRange{20};
     bool weathering{true};
     bool showOverlay{false};
+    bool cameraStabilize{false};
+    bool screenShake{true};
+    double screenShakeStrength{6.0}; // max amplitude in pixels (0.0 .. 24.0)
+    double screenShakeDuration{0.30}; // trauma decay time in seconds (0.05 .. 1.50)
     double shipScale{1.0};
     double shipSpeed{1.0};
     Ship::VfxStyle vfxStyle{Ship::VfxStyle::Sandstorm};

@@ -155,7 +155,7 @@ struct Ship {
         int lod{};
         int64_t tx{}, ty{};
         uint8_t damage{};
-        uint8_t maxHp{3};
+        uint8_t maxHp{5};
         int lastHitTick{};
         float heat{}; // 0..1 drill friction heat glow
     };
@@ -189,6 +189,7 @@ struct Ship {
     float exhaust{};      // 0..1 forward travel indicator
     float drillHeat{};    // 0..1 active drill-rock friction glow
     float shatterShake{}; // 0..1 subtle decaying screen shake trauma on shatter
+    float pendingShake{}; // accumulated tile-shatter trauma consumed by camera shake each frame
     Vec2d drillContactPos{};
     bool drilling{};
     int ticks{};
@@ -216,6 +217,7 @@ struct Ship {
     void ResetActiveVfxParams() { ActiveVfxParams() = DefaultVfxParams(vfxStyle); }
     void SetUseGpuParticles(bool enabled);
     void ClearParticles();
+    float TakePendingShake() { float v = pendingShake; pendingShake = 0.f; return v; }
     void Spawn(Terrain& world);
     void SetSizeScale(Terrain& world, double newScale);
     void SetSpeedScale(double newSpeedScale);

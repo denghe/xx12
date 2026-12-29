@@ -76,6 +76,7 @@ void Ship::Spawn(Terrain& world) {
     exhaust = 0.f;
     drillHeat = 0.f;
     shatterShake = 0.f;
+    pendingShake = 0.f;
     drillContactPos = pose.position;
     cooldown = 0;
     drilling = false;
@@ -619,6 +620,12 @@ void Ship::EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTil
         }
     }
 
+    // Camera shatter impulse (independent of VFX style so explicit UI shake always works).
+    {
+        float impulse = 0.55f + std::min(0.45f, float(n) * 0.05f);
+        pendingShake = std::min(1.5f, pendingShake + impulse);
+    }
+
     if (vp.shakeScale > 0.01f) {
         float shakeBoost = (isSand ? 0.42f : isMolten ? 0.48f : 0.34f) * vp.shakeScale;
         shatterShake = std::min(1.5f, shatterShake + shakeBoost + std::min(0.35f, float(n) * 0.032f) * vp.shakeScale);
@@ -693,7 +700,7 @@ void Ship::Drill(Terrain& world) {
         damagedTiles.clear();
     }
 
-    constexpr uint8_t kMaxHp = 3;
+    constexpr uint8_t kMaxHp = 5;
     double coreMargin = 0.55 * skin;
     scratchClear.clear();
     scratchHit.clear();
@@ -887,7 +894,7 @@ void Ship::Tick(Terrain& world, Input input) {
     }
 
     if (cooldown) --cooldown;
-    if (drilling && !cooldown) Drill(world);
+    if (!cooldown) Drill(world);
 
     double travel = Dot(pose.position - previous.position, dir) / dt;
     double forward = std::clamp(travel, 0.0, std::max(0.0, speed));

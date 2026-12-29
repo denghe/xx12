@@ -63,6 +63,8 @@ float VfxParamDesc::FromSlider(double sliderValue) const {
 
 void AppSettings::Clamp() {
     lightRange = std::clamp(lightRange, kMinLightRange, kMaxLightRange);
+    screenShakeStrength = std::clamp(screenShakeStrength, 0.0, 24.0);
+    screenShakeDuration = std::clamp(screenShakeDuration, 0.05, 1.50);
     shipScale = std::clamp(shipScale, Ship::MinSizeScale, Ship::MaxSizeScale);
     shipSpeed = std::clamp(shipSpeed, Ship::MinSpeedScale, Ship::MaxSpeedScale);
     if (uint8_t(vfxStyle) >= uint8_t(Ship::VfxStyle::Count))
@@ -100,6 +102,10 @@ AppSettings AppSettings::Read(std::istream& in) {
             else if (key == "light_range" && ParseDouble(val, dv)) result.lightRange = int(std::lround(dv));
             else if (key == "weathering" && ParseBool(val, bv)) result.weathering = bv;
             else if (key == "show_overlay" && ParseBool(val, bv)) result.showOverlay = bv;
+            else if (key == "camera_stabilize" && ParseBool(val, bv)) result.cameraStabilize = bv;
+            else if (key == "screen_shake" && ParseBool(val, bv)) result.screenShake = bv;
+            else if (key == "screen_shake_strength" && ParseDouble(val, dv)) result.screenShakeStrength = dv;
+            else if (key == "screen_shake_duration" && ParseDouble(val, dv)) result.screenShakeDuration = dv;
             else if (key == "ship_scale" && ParseDouble(val, dv)) result.shipScale = dv;
             else if (key == "ship_speed" && ParseDouble(val, dv)) result.shipSpeed = dv;
             else if (key == "vfx_style" && Ship::ParseVfxStyle(val, st)) result.vfxStyle = st;
@@ -133,7 +139,11 @@ void AppSettings::Write(std::ostream& out) const {
         << "light_range = " << clean.lightRange << "\n"
         << "weathering = " << (clean.weathering ? 1 : 0) << "\n"
         << "show_overlay = " << (clean.showOverlay ? 1 : 0) << "\n"
+        << "camera_stabilize = " << (clean.cameraStabilize ? 1 : 0) << "\n"
+        << "screen_shake = " << (clean.screenShake ? 1 : 0) << "\n"
         << std::fixed << std::setprecision(2)
+        << "screen_shake_strength = " << clean.screenShakeStrength << "\n"
+        << "screen_shake_duration = " << clean.screenShakeDuration << "\n"
         << "ship_scale = " << clean.shipScale << "\n"
         << "ship_speed = " << clean.shipSpeed << "\n"
         << "vfx_style = " << Ship::VfxStyleKey(clean.vfxStyle) << "\n"

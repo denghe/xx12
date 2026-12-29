@@ -134,6 +134,27 @@ double SliderToShipSpeed(double v) {
     return std::clamp(s, Ship::MinSpeedScale, Ship::MaxSpeedScale);
 }
 
+constexpr double kMaxShakeStrength = 24.0;
+constexpr double kMinShakeDuration = 0.05;
+constexpr double kMaxShakeDuration = 1.50;
+
+double ShakeStrengthToSlider(double s) {
+    return std::clamp(s / kMaxShakeStrength, 0.0, 1.0);
+}
+
+double SliderToShakeStrength(double v) {
+    return std::clamp(std::round(std::clamp(v, 0.0, 1.0) * kMaxShakeStrength * 2.0) * 0.5, 0.0, kMaxShakeStrength);
+}
+
+double ShakeDurationToSlider(double d) {
+    return std::clamp((d - kMinShakeDuration) / (kMaxShakeDuration - kMinShakeDuration), 0.0, 1.0);
+}
+
+double SliderToShakeDuration(double v) {
+    double raw = kMinShakeDuration + std::clamp(v, 0.0, 1.0) * (kMaxShakeDuration - kMinShakeDuration);
+    return std::clamp(std::round(raw * 20.0) * 0.05, kMinShakeDuration, kMaxShakeDuration);
+}
+
 std::string_view VfxStyleShortName(Ship::VfxStyle style) {
     switch (style) {
     case Ship::VfxStyle::Sandstorm: return "沙暴漫天";
@@ -277,6 +298,14 @@ void Game::ClampCamera() {
     camY = std::clamp(camY, 0.0, double(Terrain::MapSize));
 }
 
+void Game::ResetCameraStabilizer() {
+    camStableInit = false;
+    prevTargetX = camX;
+    prevTargetY = camY;
+    camVelX = camVelY = 0.0;
+    camStableVelX = camStableVelY = 0.0;
+}
+
 void Game::ZoomTo(double targetScale, xx::XY anchor) {
     auto [wx, wy] = ScreenToWorld(anchor);
     scale = std::clamp(targetScale, minScale, maxScale);
@@ -286,6 +315,8 @@ void Game::ZoomTo(double targetScale, xx::XY anchor) {
     ClampCamera();
     if (followShip) {
         camOffset = {camX - ship.pose.position.x, camY - ship.pose.position.y};
+        prevTargetX = camX;
+        prevTargetY = camY;
     }
 }
 
@@ -297,6 +328,7 @@ void Game::Home() {
     scale = std::clamp(double(windowSize.y) / (ship.LengthCells() * 12.0), minScale, maxScale);
     lastDigPos.reset();
     ClampCamera();
+    ResetCameraStabilizer();
 }
 
 double Game::FitScale() const {
@@ -311,6 +343,7 @@ void Game::FitWholeMap() {
     scale = FitScale();
     lastDigPos.reset();
     ClampCamera();
+    ResetCameraStabilizer();
 }
 
 void Game::SetScalePreset(int slot) {
@@ -352,6 +385,10 @@ AppSettings Game::SnapshotSettings() const {
     s.lightRange = view.lightRange;
     s.weathering = view.weatheringEnabled;
     s.showOverlay = showOverlay;
+    s.cameraStabilize = cameraStabilize;
+    s.screenShake = screenShake;
+    s.screenShakeStrength = screenShakeStrength;
+    s.screenShakeDuration = screenShakeDuration;
     s.shipScale = ship.sizeScale;
     s.shipSpeed = ship.speedScale;
     s.vfxStyle = ship.vfxStyle;
@@ -368,6 +405,12 @@ void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
     view.SetLighting(clean.lighting, clean.lightRange);
     view.SetWeathering(clean.weathering);
     showOverlay = clean.showOverlay;
+    cameraStabilize = clean.cameraStabilize;
+    screenShake = clean.screenShake;
+    screenShakeStrength = clean.screenShakeStrength;
+    screenShakeDuration = clean.screenShakeDuration;
+    camShakeTrauma = 0.f;
+    ResetCameraStabilizer();
     double oldScale = ship.sizeScale;
     if (adjustCamera) {
         ship.SetSizeScale(world, clean.shipScale);
@@ -486,6 +529,22 @@ void Game::SyncAllControlsFromState() {
         cb->SetValue(showOverlay);
         cb->FillTransRecursive();
     }
+    if (auto cb = camStableCheck.Lock()) {
+        cb->SetValue(cameraStabilize);
+        cb->FillTransRecursive();
+    }
+    if (auto cb = camShakeCheck.Lock()) {
+        cb->SetValue(screenShake);
+        cb->FillTransRecursive();
+    }
+    if (auto sl = camShakeStrengthSlider.Lock()) {
+        sl->SetValue(ShakeStrengthToSlider(screenShakeStrength));
+        sl->FillTrans();
+    }
+    if (auto sl = camShakeDurationSlider.Lock()) {
+        sl->SetValue(ShakeDurationToSlider(screenShakeDuration));
+        sl->FillTrans();
+    }
     if (auto sl = lightRangeSlider.Lock()) {
         sl->SetValue(LightRangeToSlider(view.lightRange));
         sl->FillTrans();
@@ -523,6 +582,30 @@ void Game::SyncLightLabels() {
         l->SetText(showOverlay ? "物理碰撞环: 开" : "物理碰撞环: 关");
         l->SetColor(showOverlay ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
     }
+    if (auto l = camStableStateLabel.Lock()) {
+        l->SetText(cameraStabilize ? "屏幕防抖: 开" : "屏幕防抖: 关");
+        l->SetColor(cameraStabilize ? xx::RGBA8{158, 232, 204, 255} : xx::RGBA8{145, 160, 184, 255});
+    }
+    if (auto l = camShakeStateLabel.Lock()) {
+        l->SetText(screenShake ? "镜头震动: 开" : "镜头震动: 关");
+        l->SetColor(screenShake ? xx::RGBA8{255, 198, 134, 255} : xx::RGBA8{145, 160, 184, 255});
+    }
+    if (auto l = camShakeStrengthLabel.Lock()) {
+        l->SetText(std::format("震动强度: {:.1f} px", screenShakeStrength));
+        l->SetColor(screenShake ? xx::RGBA8{248, 178, 128, 255} : xx::RGBA8{120, 134, 156, 255});
+    }
+    if (auto s = camShakeStrengthSlider.Lock()) {
+        s->enabled = screenShake;
+        s->FillTrans();
+    }
+    if (auto l = camShakeDurationLabel.Lock()) {
+        l->SetText(std::format("震动时长: {:.2f} 秒", screenShakeDuration));
+        l->SetColor(screenShake ? xx::RGBA8{248, 178, 128, 255} : xx::RGBA8{120, 134, 156, 255});
+    }
+    if (auto s = camShakeDurationSlider.Lock()) {
+        s->enabled = screenShake;
+        s->FillTrans();
+    }
     if (auto l = lightRangeLabel.Lock()) {
         l->SetText(std::format("光照距离: {} 格", view.lightRange));
         l->SetColor(view.lightingEnabled ? xx::RGBA8{182, 206, 236, 255} : xx::RGBA8{120, 134, 156, 255});
@@ -557,7 +640,7 @@ void Game::InitLightUI() {
         U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=%_<>!* ，"
         U"光照效果距离开关格岩石风化飞船尺寸物理碰撞环移速秒碎裂特效沙暴漫天浓雾熔爆火花余烬晶迸溅青蓝屑经典均衡极简轻量低销"
         U"展开参数收起存盘已调节密度持续时间范围透明前景强震屏冲击保重置当前新读档默认载入修改自动中失败未找到文件并从恢复有点"
-        U"粒子渲染模拟瓦片早退直画原版基准切换";
+        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长";
     xx::Shared<xx::BMFont> uiFont;
     uiFont.Emplace()->FillSystemFont(32, kUiChars, L"Microsoft YaHei");
 #else
@@ -626,7 +709,7 @@ void Game::InitLightUI() {
     ui.Emplace()->InitRoot();
     auto panel = ui->Make<LightPanel>();
     panel->screenAnchor = xx::ScreenAnchor::TopRight;
-    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, 472.f}, panelBg);
+    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, 656.f}, panelBg);
     uiPanel = panel;
 
     auto cb = panel->Make<xx::CheckBox>();
@@ -668,12 +751,81 @@ void Game::InitLightUI() {
     overlayLbl->Init(11, {48.f, 94.f}, {0.f, 0.5f}, 18.f, {230, 240, 255, 255});
     overlayStateLabel = overlayLbl;
 
+    auto scb = panel->Make<xx::CheckBox>();
+    scb->Init(12, {14.f, 116.f}, {0.f, 0.f}, {24.f, 24.f}, cameraStabilize);
+    scb->onValueChanged = [this](bool on) {
+        cameraStabilize = on;
+        ResetCameraStabilizer();
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    camStableCheck = scb;
+
+    auto stableLbl = panel->Make<xx::Label>();
+    stableLbl->Init(11, {48.f, 128.f}, {0.f, 0.5f}, 18.f, {230, 240, 255, 255});
+    camStableStateLabel = stableLbl;
+
+    auto shcb = panel->Make<xx::CheckBox>();
+    shcb->Init(12, {14.f, 150.f}, {0.f, 0.f}, {24.f, 24.f}, screenShake);
+    shcb->onValueChanged = [this](bool on) {
+        screenShake = on;
+        if (!on) camShakeTrauma = 0.f;
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    camShakeCheck = shcb;
+
+    auto shakeLbl = panel->Make<xx::Label>();
+    shakeLbl->Init(11, {48.f, 162.f}, {0.f, 0.5f}, 18.f, {230, 240, 255, 255});
+    camShakeStateLabel = shakeLbl;
+
+    auto shakeSliderCfg = uiDefaults.slider;
+    shakeSliderCfg.bar = sparkBar;
+
+    auto shStrLbl = panel->Make<xx::Label>();
+    shStrLbl->Init(11, {14.f, 192.f}, {0.f, 0.5f}, 16.f, {248, 178, 128, 255});
+    camShakeStrengthLabel = shStrLbl;
+
+    auto shStrSl = panel->Make<xx::Slider>();
+    shStrSl->Init(12, {14.f, 208.f}, {0.f, 0.f}, {256.f, 28.f}, ShakeStrengthToSlider(screenShakeStrength), shakeSliderCfg);
+    shStrSl->insetLeft = shStrSl->insetRight = 10.f;
+    shStrSl->FillTrans();
+    shStrSl->callbackWhenBlockMoving = true;
+    shStrSl->onChanged = [this](double v) {
+        double next = SliderToShakeStrength(v);
+        if (std::abs(next - screenShakeStrength) > 1e-6) {
+            screenShakeStrength = next;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    camShakeStrengthSlider = shStrSl;
+
+    auto shDurLbl = panel->Make<xx::Label>();
+    shDurLbl->Init(11, {14.f, 250.f}, {0.f, 0.5f}, 16.f, {248, 178, 128, 255});
+    camShakeDurationLabel = shDurLbl;
+
+    auto shDurSl = panel->Make<xx::Slider>();
+    shDurSl->Init(12, {14.f, 266.f}, {0.f, 0.f}, {256.f, 28.f}, ShakeDurationToSlider(screenShakeDuration), shakeSliderCfg);
+    shDurSl->insetLeft = shDurSl->insetRight = 10.f;
+    shDurSl->FillTrans();
+    shDurSl->callbackWhenBlockMoving = true;
+    shDurSl->onChanged = [this](double v) {
+        double next = SliderToShakeDuration(v);
+        if (std::abs(next - screenShakeDuration) > 1e-6) {
+            screenShakeDuration = next;
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    camShakeDurationSlider = shDurSl;
+
     auto rangeLbl = panel->Make<xx::Label>();
-    rangeLbl->Init(11, {14.f, 124.f}, {0.f, 0.5f}, 16.f, {182, 206, 236, 255});
+    rangeLbl->Init(11, {14.f, 308.f}, {0.f, 0.5f}, 16.f, {182, 206, 236, 255});
     lightRangeLabel = rangeLbl;
 
     auto slider = panel->Make<xx::Slider>();
-    slider->Init(12, {14.f, 140.f}, {0.f, 0.f}, {256.f, 28.f}, LightRangeToSlider(view.lightRange));
+    slider->Init(12, {14.f, 324.f}, {0.f, 0.f}, {256.f, 28.f}, LightRangeToSlider(view.lightRange));
     slider->insetLeft = slider->insetRight = 10.f;
     slider->FillTrans();
     slider->callbackWhenBlockMoving = true;
@@ -688,11 +840,11 @@ void Game::InitLightUI() {
     lightRangeSlider = slider;
 
     auto shipLbl = panel->Make<xx::Label>();
-    shipLbl->Init(11, {14.f, 182.f}, {0.f, 0.5f}, 16.f, {250, 214, 152, 255});
+    shipLbl->Init(11, {14.f, 366.f}, {0.f, 0.5f}, 16.f, {250, 214, 152, 255});
     shipSizeLabel = shipLbl;
 
     auto shipSl = panel->Make<xx::Slider>();
-    shipSl->Init(12, {14.f, 198.f}, {0.f, 0.f}, {256.f, 28.f}, ShipScaleToSlider(ship.sizeScale));
+    shipSl->Init(12, {14.f, 382.f}, {0.f, 0.f}, {256.f, 28.f}, ShipScaleToSlider(ship.sizeScale));
     shipSl->insetLeft = shipSl->insetRight = 10.f;
     shipSl->FillTrans();
     shipSl->callbackWhenBlockMoving = true;
@@ -705,6 +857,7 @@ void Game::InitLightUI() {
                 scale = std::clamp(scale * (oldScale / ship.sizeScale), minScale, maxScale);
                 camOffset *= (ship.sizeScale / oldScale);
                 ClampCamera();
+                ResetCameraStabilizer();
             }
             SyncLightLabels();
             MarkSettingsDirty();
@@ -713,11 +866,11 @@ void Game::InitLightUI() {
     shipSizeSlider = shipSl;
 
     auto spdLbl = panel->Make<xx::Label>();
-    spdLbl->Init(11, {14.f, 240.f}, {0.f, 0.5f}, 16.f, {158, 232, 204, 255});
+    spdLbl->Init(11, {14.f, 424.f}, {0.f, 0.5f}, 16.f, {158, 232, 204, 255});
     shipSpeedLabel = spdLbl;
 
     auto spdSl = panel->Make<xx::Slider>();
-    spdSl->Init(12, {14.f, 256.f}, {0.f, 0.f}, {256.f, 28.f}, ShipSpeedToSlider(ship.speedScale));
+    spdSl->Init(12, {14.f, 440.f}, {0.f, 0.f}, {256.f, 28.f}, ShipSpeedToSlider(ship.speedScale));
     spdSl->insetLeft = spdSl->insetRight = 10.f;
     spdSl->FillTrans();
     spdSl->callbackWhenBlockMoving = true;
@@ -732,11 +885,11 @@ void Game::InitLightUI() {
     shipSpeedSlider = spdSl;
 
     auto vfxLbl = panel->Make<xx::Label>();
-    vfxLbl->Init(11, {14.f, 298.f}, {0.f, 0.5f}, 16.f, {255, 198, 134, 255});
+    vfxLbl->Init(11, {14.f, 482.f}, {0.f, 0.5f}, 16.f, {255, 198, 134, 255});
     vfxStyleLabel = vfxLbl;
 
     auto vfxDd = panel->Make<xx::DropDownList>();
-    vfxDd->InitBegin(14, {14.f, 314.f}, {0.f, 0.f}, {256.f, 36.f}, uiDefaults);
+    vfxDd->InitBegin(14, {14.f, 498.f}, {0.f, 0.f}, {256.f, 36.f}, uiDefaults);
     vfxDd->items.Emplace(U"沙暴漫天 (浓雾碎石)");
     vfxDd->items.Emplace(U"熔岩爆裂 (火花余烬)");
     vfxDd->items.Emplace(U"晶石迸溅 (青蓝晶屑)");
@@ -753,11 +906,11 @@ void Game::InitLightUI() {
     vfxStyleList = vfxDd;
 
     auto pmLbl = panel->Make<xx::Label>();
-    pmLbl->Init(11, {14.f, 362.f}, {0.f, 0.5f}, 16.f, {134, 224, 255, 255});
+    pmLbl->Init(11, {14.f, 546.f}, {0.f, 0.5f}, 16.f, {134, 224, 255, 255});
     particleModeLabel = pmLbl;
 
     auto pmDd = panel->Make<xx::DropDownList>();
-    pmDd->InitBegin(13, {14.f, 378.f}, {0.f, 0.f}, {256.f, 36.f}, uiDefaults);
+    pmDd->InitBegin(13, {14.f, 562.f}, {0.f, 0.f}, {256.f, 36.f}, uiDefaults);
     pmDd->items.Emplace(U"GPU-A: CS模拟+1/4RT");
     pmDd->items.Emplace(U"CPU 直画 (原版基准)");
     pmDd->InitEnd(int32_t(particleMode));
@@ -769,14 +922,14 @@ void Game::InitLightUI() {
     particleModeList = pmDd;
 
     auto toggleBtn = panel->Make<xx::LabelButton>();
-    toggleBtn->Init(12, {14.f, 424.f}, {0.f, 0.f}, 15.f, {168.f, 34.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
+    toggleBtn->Init(12, {14.f, 608.f}, {0.f, 0.f}, 15.f, {168.f, 34.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
     toggleBtn->onClicked = [this] {
         SetVfxPanelOpen(!vfxPanelOpen, true);
     };
     vfxPanelToggleBtn = toggleBtn;
 
     auto saveBtn = panel->Make<xx::LabelButton>();
-    saveBtn->Init(12, {190.f, 424.f}, {0.f, 0.f}, 15.f, {80.f, 34.f}, "存盘", accentBtnCfg);
+    saveBtn->Init(12, {190.f, 608.f}, {0.f, 0.f}, 15.f, {80.f, 34.f}, "存盘", accentBtnCfg);
     saveBtn->onClicked = [this] {
         SaveSettingsNow(true);
     };
@@ -994,6 +1147,7 @@ void Game::Update() {
     double now = xx::PlatformTime();
     double dtFrame = std::clamp(now - lastFrameTime, 1e-5, 0.25);
     lastFrameTime = now;
+    lastFrameDt = dtFrame;
     smoothFps = smoothFps * 0.92 + (1.0 / dtFrame) * 0.08;
 
     bool enabled = focused && !(console && console->visible);
@@ -1086,6 +1240,7 @@ void Game::Update() {
         camY -= double(mousePos.y - previousMouse.y) / scale;
         ClampCamera();
         followShip = false;
+        ResetCameraStabilizer();
     }
     panning = drag;
     previousMouse = mousePos;
@@ -1166,6 +1321,10 @@ void Game::UpdateCursor() {
     auto cb = lightCheck.Lock();
     auto wcb = weatherCheck.Lock();
     auto ocb = overlayCheck.Lock();
+    auto scb = camStableCheck.Lock();
+    auto shcb = camShakeCheck.Lock();
+    auto shStrSl = camShakeStrengthSlider.Lock();
+    auto shDurSl = camShakeDurationSlider.Lock();
     auto sl = lightRangeSlider.Lock();
     auto ssl = shipSizeSlider.Lock();
     auto spd = shipSpeedSlider.Lock();
@@ -1204,6 +1363,9 @@ void Game::UpdateCursor() {
         }
     }
     if ((cb && cb->hovered) || (wcb && wcb->hovered) || (ocb && ocb->hovered)
+        || (scb && scb->hovered) || (shcb && shcb->hovered)
+        || (shStrSl && (shStrSl->hovered || shStrSl->blockMoving))
+        || (shDurSl && (shDurSl->hovered || shDurSl->blockMoving))
         || (sl && (sl->hovered || sl->blockMoving))
         || (ssl && (ssl->hovered || ssl->blockMoving))
         || (spd && (spd->hovered || spd->blockMoving))
@@ -1236,9 +1398,65 @@ void Game::PrepareFrame() {
     }
     auto pose = ship.Interpolate(simClock.fraction);
     if (followShip) {
-        camX = pose.position.x + camOffset.x;
-        camY = pose.position.y + camOffset.y;
+        double targetX = pose.position.x + camOffset.x;
+        double targetY = pose.position.y + camOffset.y;
+        if (cameraStabilize) {
+            double dtCam = std::clamp(lastFrameDt, 0.0, 0.05);
+            if (!camStableInit || dtCam <= 1e-6) {
+                camX = targetX;
+                camY = targetY;
+                prevTargetX = targetX;
+                prevTargetY = targetY;
+                camVelX = camVelY = 0.0;
+                camStableVelX = camStableVelY = 0.0;
+                camStableInit = true;
+            } else {
+                // Moving-average velocity feed-forward + critically damped spring (SmoothDamp):
+                // suppresses per-tile start/stop drill surges while keeping the ship centered at
+                // any speed scale and ship size.
+                constexpr double kVelTau = 0.20;
+                constexpr double kSmoothTime = 0.10;
+                double instVx = (targetX - prevTargetX) / dtCam;
+                double instVy = (targetY - prevTargetY) / dtCam;
+                prevTargetX = targetX;
+                prevTargetY = targetY;
+
+                double velAlpha = 1.0 - std::exp(-dtCam / kVelTau);
+                camStableVelX += (instVx - camStableVelX) * velAlpha;
+                camStableVelY += (instVy - camStableVelY) * velAlpha;
+
+                double goalX = targetX + camStableVelX * kSmoothTime;
+                double goalY = targetY + camStableVelY * kSmoothTime;
+
+                double omega = 2.0 / kSmoothTime;
+                double expF = std::exp(-omega * dtCam);
+                auto dampAxis = [&](double& pos, double& vel, double goal) {
+                    double x = pos - goal;
+                    double temp = (vel + omega * x) * dtCam;
+                    vel = (vel - omega * temp) * expF;
+                    pos = goal + (x + temp) * expF;
+                };
+                dampAxis(camX, camVelX, goalX);
+                dampAxis(camY, camVelY, goalY);
+
+                double maxLag = std::max(2.0, ship.LengthCells() * 2.5);
+                double dx = targetX - camX;
+                double dy = targetY - camY;
+                double dist = std::hypot(dx, dy);
+                if (dist > maxLag) {
+                    double pull = (dist - maxLag) / dist;
+                    camX += dx * pull;
+                    camY += dy * pull;
+                }
+            }
+        } else {
+            camX = targetX;
+            camY = targetY;
+            camStableInit = false;
+        }
         ClampCamera();
+    } else {
+        camStableInit = false;
     }
     if (showBrush) {
         brushCenter = mousePos;
@@ -1247,11 +1465,26 @@ void Game::PrepareFrame() {
     }
     double renderCamX = camX;
     double renderCamY = camY;
-    if (ship.shatterShake > 0.01f && scale > 1e-6) {
-        double ampPx = double(ship.shatterShake * ship.shatterShake) * 2.4;
-        double ang = double(ship.ticks) * 2.71828;
-        renderCamX += (std::cos(ang) * ampPx) / scale;
-        renderCamY += (std::sin(ang * 1.61803) * ampPx) / scale;
+    float shakeImpulse = ship.TakePendingShake();
+    double dtShake = std::clamp(lastFrameDt, 0.0, 0.05);
+    if (screenShake) {
+        if (shakeImpulse > 0.f) {
+            camShakeTrauma = std::min(1.0f, camShakeTrauma + shakeImpulse);
+        }
+        if (camShakeTrauma > 0.f) {
+            double dur = std::max(kMinShakeDuration, screenShakeDuration);
+            camShakeTrauma = std::max(0.0f, camShakeTrauma - float(dtShake / dur));
+        }
+        if (camShakeTrauma > 0.001f && screenShakeStrength > 0.01 && scale > 1e-6) {
+            camShakePhase += dtShake * 58.0;
+            double ampPx = double(camShakeTrauma * camShakeTrauma) * screenShakeStrength;
+            double ox = (std::sin(camShakePhase * 1.0) * 0.65 + std::sin(camShakePhase * 2.31 + 1.1) * 0.35) * ampPx;
+            double oy = (std::cos(camShakePhase * 1.17 + 0.7) * 0.65 + std::sin(camShakePhase * 2.67 + 2.3) * 0.35) * ampPx;
+            renderCamX += ox / scale;
+            renderCamY += oy / scale;
+        }
+    } else {
+        camShakeTrauma = 0.f;
     }
     view.Prepare(world, renderCamX, renderCamY, scale, windowSize);
     view.PrepareShip(ship, pose, renderCamX, renderCamY, scale, windowSize, showOverlay, particleMode, pendingSimSteps);

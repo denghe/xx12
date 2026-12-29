@@ -41,6 +41,10 @@ struct Game final : xx::GameBase {
     bool rockPreview{};
     bool openVfxMenuOnStart{};
     bool showOverlay{};
+    bool cameraStabilize{};
+    bool screenShake{true};
+    double screenShakeStrength{6.0};
+    double screenShakeDuration{0.30};
     bool vfxPanelOpen{};
     bool fitMap{}, failed{};
     bool showHud{true};
@@ -59,6 +63,14 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Label> weatherStateLabel;
     xx::Weak<xx::CheckBox> overlayCheck;
     xx::Weak<xx::Label> overlayStateLabel;
+    xx::Weak<xx::CheckBox> camStableCheck;
+    xx::Weak<xx::Label> camStableStateLabel;
+    xx::Weak<xx::CheckBox> camShakeCheck;
+    xx::Weak<xx::Label> camShakeStateLabel;
+    xx::Weak<xx::Label> camShakeStrengthLabel;
+    xx::Weak<xx::Slider> camShakeStrengthSlider;
+    xx::Weak<xx::Label> camShakeDurationLabel;
+    xx::Weak<xx::Slider> camShakeDurationSlider;
     xx::Weak<xx::Label> lightRangeLabel;
     xx::Weak<xx::Slider> lightRangeSlider;
     xx::Weak<xx::Label> shipSizeLabel;
@@ -91,7 +103,14 @@ struct Game final : xx::GameBase {
     double camX{}, camY{}, scale{8.0};
     Vec2d camOffset{};
     bool followShip{true};
+    bool camStableInit{};
+    double prevTargetX{}, prevTargetY{};
+    double camVelX{}, camVelY{};
+    double camStableVelX{}, camStableVelY{};
+    float camShakeTrauma{};
+    double camShakePhase{};
     double lastFrameTime{};
+    double lastFrameDt{};
     double smoothFps{60.0};
     double smoothSimMs{};
     int brushLevel{3}; // 0 = single point, 1..8 = screen-adaptive circular brush
@@ -130,6 +149,7 @@ private:
     void SyncVfxParamControls();
     void SyncAllControlsFromState();
     void ClampCamera();
+    void ResetCameraStabilizer();
     void ZoomTo(double targetScale, xx::XY anchor);
     void Home();
     void FitWholeMap();
