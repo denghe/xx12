@@ -8,18 +8,30 @@ constexpr xx::RGBA8 kOrange{255,165,0,255};
 constexpr xx::RGBA8 kHudGold{255,207,55,255};
 constexpr xx::RGBA8 kShadow{0,0,0,255};
 constexpr xx::RGBA8 kRed{255,64,64,255};
-constexpr const char* kInventoryHelp =
-    "CLICK THE INV BUTTON (BOTTOM RIGHT) OR\nPRESS THE 'I' KEY TO ACCESS YOUR INVENTORY.";
-constexpr const char* kMapHelp =
-    "CLICK THE MAP BUTTON (BOTTOM RIGHT) OR PRESS\nTHE 'M' KEY TO ACCESS THE MAP DISPLAY.";
-constexpr const char* kShopHelp =
-    "REMEMBER YOU CAN TELEPORT BACK TO THE SHOP\nFROM ANY ROOM BY CLICKING ON THE SHOP ICON\nON THE MAP DISPLAY.";
-constexpr const char* kInventoryTutorial =
-    "CLICK AND DRAG A WEAPON OR UPGRADE TO THE APPROPRIATE\nSLOTS ON THE LEFT.\nSELL UNWANTED WEAPON AND UPGRADE ITEMS IN THE SHOP.";
-constexpr const char* kMapTutorial =
-    "THE YELLOW PLAYER ICON IS YOUR CURRENT LOCATION. RED ROOMS WITH\nSTARS ARE MISSION OBJECTIVE ROOMS. CLICK ON ANY ROOM WITH A\nTELEPORT ICON OR THE SHOP ICON TO MOVE TO THAT ROOM.";
-constexpr const char* kShopTutorial =
-    "WELCOME TO MY SHOP PITIFUL HUMAN.\n       (DRAG AN ITEM TO YOUR INVENTORY TO BUY,\n       OR TO THE SHOP TO SELL.)";
+constexpr RoboLine kInventoryHelp{
+    "CLICK THE INV BUTTON (BOTTOM RIGHT) OR\nPRESS THE 'I' KEY TO ACCESS YOUR INVENTORY.",
+    "点击右下角的「背包」按钮，\n或按 I 键打开背包。"
+};
+constexpr RoboLine kMapHelp{
+    "CLICK THE MAP BUTTON (BOTTOM RIGHT) OR PRESS\nTHE 'M' KEY TO ACCESS THE MAP DISPLAY.",
+    "点击右下角的「地图」按钮，\n或按 M 键打开地图。"
+};
+constexpr RoboLine kShopHelp{
+    "REMEMBER YOU CAN TELEPORT BACK TO THE SHOP\nFROM ANY ROOM BY CLICKING ON THE SHOP ICON\nON THE MAP DISPLAY.",
+    "消灭当前房间的所有敌人后，\n点击地图上的商店图标即可传送回商店。"
+};
+constexpr RoboLine kInventoryTutorial{
+    "CLICK AND DRAG A WEAPON OR UPGRADE TO THE APPROPRIATE\nSLOTS ON THE LEFT.\nSELL UNWANTED WEAPON AND UPGRADE ITEMS IN THE SHOP.",
+    "将武器或模块拖到左侧对应的槽位即可装备。\n不需要的装备可以卖给商店。"
+};
+constexpr RoboLine kMapTutorial{
+    "THE YELLOW PLAYER ICON IS YOUR CURRENT LOCATION. RED ROOMS WITH\nSTARS ARE MISSION OBJECTIVE ROOMS. CLICK ON ANY ROOM WITH A\nTELEPORT ICON OR THE SHOP ICON TO MOVE TO THAT ROOM.",
+    "黄色图标代表你，红星代表任务目标。\n消灭当前房间的所有敌人后，\n点击传送点或商店图标即可传送。"
+};
+constexpr RoboLine kShopTutorial{
+    "WELCOME TO MY SHOP PITIFUL HUMAN.\n       (DRAG AN ITEM TO YOUR INVENTORY TO BUY,\n       OR TO THE SHOP TO SELL.)",
+    "欢迎光临，可怜的人类。\n把商品拖进背包就能买下，\n把装备拖到货架上就能卖掉。"
+};
 constexpr int kShopStockSlots=21;
 
 // GameObjectFilterTextType: 5x speed added to the 1/3 text-speed factor (1.6667 chars/tick), 40 tick start delay.
@@ -51,7 +63,7 @@ void TitleText(Game& g, std::string_view text, XY p, float size, xx::RGBA8 color
 
 // HUDDisplay shopkeeper panel: shop_character.png with a talking droid/alien portrait and typewriter text.
 // centerY is the panel centre (83 for Map/Inventory/Shop); portraitY is the Robot centre.
-void DrawShopkeeper(Game& g, bool alien, std::string const& speech, float centerY, float portraitY) {
+void DrawShopkeeper(Game& g, bool alien, std::string_view speech, float centerY, float portraitY) {
     if (g.assets.commWindow.tex) g.DrawFrameStage(g.assets.commWindow,{400.f,centerY},{.5f,.5f});
     int shown=TypedChars(g.uiTicks, speech.size());
     bool typing=shown<int(speech.size());
@@ -60,7 +72,7 @@ void DrawShopkeeper(Game& g, bool alien, std::string const& speech, float center
     auto& portrait=frames[frame];
     if (portrait.tex) g.DrawFrameStage(portrait,{156.f,portraitY},{.5f,.5f});
     if (shown>0 && g.assets.fontChrome) {
-        std::string_view text(speech.data(),size_t(shown));
+        auto text=TypedPrefix(speech,shown);
         // Measured against the original: left edge x=251, first glyph row y=44 for centerY=83.
         float y=centerY-42.f;
         g.hudShadow.SetEx(g.assets.fontChrome,text,g.StageToWorld({252.1f,y+1.1f}),18.f*g.scale,kShadow,{0,0},22.5f*g.scale);
@@ -84,9 +96,11 @@ void DrawOkAt(Game& g, XY center, float offsetY=0.f) {
     }
     if (g.assets.okButton.tex) g.DrawFrameStage(g.assets.okButton,c,{.5f,.5f},{s,s});
     if (g.assets.fontChrome) {
-        g.hudShadow.SetEx(g.assets.fontChrome,"OK",g.StageToWorld({c.x+3.f+1.2f,c.y+2.2f+1.2f}),26.f*g.scale,kShadow,{.5f,.5f});
+        float size=(g.chinese?22.f:26.f)*g.scale;
+        float y=g.chinese?c.y:c.y+2.2f;
+        g.hudShadow.SetEx(g.assets.fontChrome,Tr("OK", "确定"),g.StageToWorld({c.x+3.f+1.2f,y+1.2f}),size,kShadow,{.5f,.5f});
         g.hudShadow.DrawCached();
-        g.hudLabel.SetEx(g.assets.fontChrome,"OK",g.StageToWorld({c.x+3.f,c.y+2.2f}),26.f*g.scale,kCyan,{.5f,.5f});
+        g.hudLabel.SetEx(g.assets.fontChrome,Tr("OK", "确定"),g.StageToWorld({c.x+3.f,y}),size,kCyan,{.5f,.5f});
         g.hudLabel.DrawCached();
     }
 }
@@ -108,19 +122,19 @@ void GridRow(Game& g, GridText const& gl, int row, int col, std::string_view tex
 
 void DrawStatsText(Game& g, float dy) {
     auto gl=MakeGrid(Game::invStatsTopLeft.x,Game::invStatsTopLeft.y-2.f+dy,253,152,2,6,24,8,24,-2.f);
-    GridRow(g,gl,0,0,"NAME:");
-    GridRow(g,gl,0,1,g.saveName);
-    GridRow(g,gl,2,0,"EXP LEVEL:");
+    GridRow(g,gl,0,0,Tr("NAME:", "名字"));
+    GridRow(g,gl,0,1,g.ProfileLabel(g.saveSlot,g.saveName));
+    GridRow(g,gl,2,0,Tr("EXP LEVEL:", "等级"));
     GridRow(g,gl,2,1,std::format("{}",g.level));
-    GridRow(g,gl,3,0,"MAX SHIELDS:");
+    GridRow(g,gl,3,0,Tr("MAX SHIELDS:", "护盾上限"));
     GridRow(g,gl,3,1,std::format("{:.0f}",g.Capacity()));
-    GridRow(g,gl,4,0,"DAMAGE:");
+    GridRow(g,gl,4,0,Tr("DAMAGE:", "伤害倍率"));
     float damage=1.f+.05f*(g.level-1);
     std::string damageText=std::format("{:.2f}",std::floor(damage*100.f)/100.f);
     if (damageText.size()>3 && damageText.ends_with("00")) damageText.resize(damageText.size()-2);
     else if (damageText.ends_with('0')) damageText.pop_back();
     GridRow(g,gl,4,1,damageText+"x");
-    GridRow(g,gl,5,0,"TOTAL KILLS:");
+    GridRow(g,gl,5,0,Tr("TOTAL KILLS:", "累计击杀"));
     GridRow(g,gl,5,1,std::format("{}",g.totalKills));
 }
 
@@ -132,61 +146,64 @@ void DrawItemInfo(Game& g, bool shop, float dy) {
     float top=(shop?Game::shopDescriptTopLeft.y:Game::invDescriptTopLeft.y)+dy;
     int w=shop?253:294, h=shop?152:197;
     // Inventory.getDescriptionContainer: fillWithText(descriptionContainer, 2, 7, 16, 24, 8, 24, small?4:0)
-    auto gl=MakeGrid(left,top,w,h,2,7,24,8,24,shop?4:0);
+    auto gl=MakeGrid(left,top,w,h,2,7,24,8,24,shop?4.f:0.f);
     bool gun=it.Gun();
     bool locked=it.Required()>g.level;
-    constexpr const char* tiers[]{"LIGHT","MEDIUM","HEAVY"};
-    constexpr const char* gunNames[]{"BLASTER","SHOTGUN","GRENADE","LASER","PULSE GUN"};
-    struct UpgradeInfo { const char* name; const char* line1; const char* line2; const char* units; };
-    constexpr UpgradeInfo upgrades[]{
-        {"RIOT SHIELD","EXTRA PROTECTION FOR THE FRONT","OF YOUR ROBOT ONLY.","EXTRA SHIELD: "},
-        {"SHIELD CHARGER","BOOSTS YOUR SHIELDS AFTER YOU CLEAR","EACH ROOM. REUSABLE.","BOOST:"},
-        {"CASH SENSOR","INCREASES THE SIZE OF ENEMY CASH","DROPS.","EXTRA CASH: "},
-        {"REVENGE DETONATOR","DETONATES IF YOUR HEALTH IS LOW,","DESTROYING NEARBY ENEMIES.","DAMAGE:"},
-        {"RARE WEAPON SENSOR","INCREASES YOUR CHANCE OF FINDING","RARE WEAPONS.","BONUS: "},
-        {"EMERGENCY REPAIR","GIVES A BOOST WHEN YOUR SHIELDS","ARE LOW. ONE USE ONLY.","SHIELD BOOST:"}
+    struct UpgradeInfo { RoboLine line1, line2, units; };
+    static constexpr UpgradeInfo upgrades[]{
+        {{"EXTRA PROTECTION FOR THE FRONT","减少机甲正面受到的伤害。"},{"OF YOUR ROBOT ONLY.",""},{"EXTRA SHIELD: ","正面减伤"}},
+        {{"BOOSTS YOUR SHIELDS AFTER YOU CLEAR","消灭房间内的所有敌人后，"},{"EACH ROOM. REUSABLE.","自动恢复一定量的护盾。"},{"BOOST:","恢复量"}},
+        {{"INCREASES THE SIZE OF ENEMY CASH","增加敌人掉落的现金。"},{"DROPS.",""},{"EXTRA CASH: ","现金加成"}},
+        {{"DETONATES IF YOUR HEALTH IS LOW,","护盾低于 10% 时引爆，"},{"DESTROYING NEARBY ENEMIES.","对附近敌人造成伤害。"},{"DAMAGE:","爆炸伤害"}},
+        {{"INCREASES YOUR CHANCE OF FINDING","提高找到稀有武器的概率。"},{"RARE WEAPONS.",""},{"BONUS: ","概率加成"}},
+        {{"GIVES A BOOST WHEN YOUR SHIELDS","护盾低于 25% 时自动"},{"ARE LOW. ONE USE ONLY.","恢复护盾，仅可使用一次。"},{"SHIELD BOOST:","恢复量"}}
     };
     bool buy=shop && idx>=Game::stockStart;
     int value=it.Value()*(buy?7:1);
     if (gun) {
-        std::string name=std::format("{} {}",tiers[(it.id-1)%3],gunNames[it.Family()]);
         static constexpr int gunDamage[]={0,1,2,3,2,3,5,10,20,30,35,45,55,10,15,20};
         static constexpr int gunInterval[]={0,20,17,14,50,60,70,60,70,80,80,80,80,20,20,20};
         // WeaponBase.getText: WEAPON, properties line1, properties line2, DAMAGE, RATE OF FIRE, VALUE, REQUIRED LEVEL
-        GridRow(g,gl,0,0,"WEAPON:",kOrange); GridRow(g,gl,0,1,name,kOrange);
-        std::string flavor;
-        if (it.mods&Item::Pierce) flavor+="PIERCING, ";
-        if (it.mods&Item::Knockback) flavor+="KNOCKBACK, ";
-        if (it.mods&Item::Freeze) flavor+="FREEZE, ";
-        if (it.rapid) flavor+=std::format("RAPID FIRE +{}%, ",it.rapid);
-        if (it.boost) flavor+=std::format("SPEED +{}%, ",it.boost);
-        if (!flavor.empty()) flavor.resize(flavor.size()-2); else flavor="NO SPECIAL ABILITIES.";
+        GridRow(g,gl,0,0,Tr("WEAPON:", "武器"),kOrange); GridRow(g,gl,0,1,it.Name(),kOrange);
+        std::string flavor, bonuses;
+        auto add=[&](std::string& line, std::string_view part) {
+            if (!line.empty()) line+=Tr(", ", "  ");
+            line+=part;
+        };
+        if (it.mods&Item::Pierce) add(flavor,Tr("PIERCING","穿透"));
+        if (it.mods&Item::Knockback) add(flavor,Tr("KNOCKBACK","击退"));
+        if (it.mods&Item::Freeze) add(flavor,Tr("FREEZE","冰冻"));
+        auto& row=(g.chinese && !flavor.empty())?bonuses:flavor;
+        if (it.rapid) add(row,TrFmt("RAPID FIRE +{}%","射击间隔 -{}%",it.rapid));
+        if (it.boost) add(row,TrFmt("SPEED +{}%","弹速 +{}%",it.boost));
+        if (flavor.empty()) flavor=Tr("NO SPECIAL ABILITIES.","无特殊效果");
         GridRow(g,gl,1,0,flavor,kOrange);
-        GridRow(g,gl,3,0,"DAMAGE:");
-        GridRow(g,gl,3,1,std::format("{}",gunDamage[it.id]));
-        GridRow(g,gl,4,0,"RATE OF FIRE:");
+        GridRow(g,gl,2,0,bonuses,kOrange);
+        GridRow(g,gl,3,0,Tr("DAMAGE:", "伤害"));
+        GridRow(g,gl,3,1,std::format("{}{}",gunDamage[it.id],g.chinese && it.Family()==1?" × 4":""));
+        GridRow(g,gl,4,0,Tr("RATE OF FIRE:", "射速"));
         int interval=std::max(1,it.Interval()>0?it.Interval():gunInterval[it.id]);
         std::string rofText=std::format("{:.2f}",std::floor(100.f/interval*100.f)/100.f);
         while (rofText.find('.')!=std::string::npos && rofText.back()=='0') rofText.pop_back();
         if (rofText.ends_with('.')) rofText.pop_back();
-        GridRow(g,gl,4,1,rofText+" PER SECOND");
-        GridRow(g,gl,5,0,"VALUE:",kOrange);
+        GridRow(g,gl,4,1,rofText+Tr(" PER SECOND", " 发/秒"));
+        GridRow(g,gl,5,0,Tr("VALUE:", buy?"买入价":"卖出价"),kOrange);
         GridRow(g,gl,5,1,std::format("${}",value),kOrange);
         if (!shop) {
-            GridRow(g,gl,6,0,"REQUIRED LEVEL",locked?kRed:kCyan);
+            GridRow(g,gl,6,0,Tr("REQUIRED LEVEL", "所需等级"),locked?kRed:kCyan);
             GridRow(g,gl,6,1,std::format("{}",it.Required()),locked?kRed:kCyan);
         }
     } else {
         auto& u=upgrades[std::clamp(it.id-16,0,5)];
-        GridRow(g,gl,0,0,"ITEM:",kOrange); GridRow(g,gl,0,1,u.name,kOrange);
-        GridRow(g,gl,2,0,u.line1);
-        GridRow(g,gl,3,0,u.line2);
-        std::string units=u.units;
-        bool percent=it.id!=19 && it.id!=21;
+        GridRow(g,gl,0,0,Tr("ITEM:", "模块"),kOrange); GridRow(g,gl,0,1,it.Name(),kOrange);
+        GridRow(g,gl,2,0,u.line1.Get());
+        GridRow(g,gl,3,0,u.line2.Get());
+        // The charger restores shield points, unlike the percentage-based sensors.
+        bool percent=it.id!=19 && it.id!=21 && (!g.chinese || it.id!=17);
         std::string attrText=std::format("{}{}",it.attribute,percent?"%":"");
-        GridRow(g,gl,5,0,"VALUE:",kOrange);
+        GridRow(g,gl,5,0,Tr("VALUE:", buy?"买入价":"卖出价"),kOrange);
         GridRow(g,gl,5,1,std::format("${}",value),kOrange);
-        GridRow(g,gl,6,0,units);
+        GridRow(g,gl,6,0,u.units.Get());
         GridRow(g,gl,6,1,attrText);
     }
 }
@@ -311,16 +328,16 @@ void DrawMapTokens(Game& g, float dy) {
 }
 
 void DrawPauseScreen(Game& g, float dy) {
-    TitleText(g,"GAME PAUSED",{402.f,240.f+dy},40.f,kOrange,{.5f,.5f});
+    TitleText(g,Tr("GAME PAUSED", "游戏暂停"),{402.f,240.f+dy},40.f,kOrange,{.5f,.5f});
     auto button=[&](std::string_view label, XY center, XY textPos) {
         XY c{center.x,center.y+dy};
         bool over=g.HitButton(center,Game::pauseButtonSize);
         auto& frame=over?g.assets.menuTemplateOver:g.assets.menuTemplate;
         if (frame.tex) g.DrawFrameStage(frame,c,{.5f,.5f},{.95f,.95f});
-        TitleText(g,label,{textPos.x,textPos.y+dy},26.f,kOrange,{0.f,.5f});
+        TitleText(g,label,{textPos.x,textPos.y+dy},g.chinese?22.f:26.f,kOrange,{0.f,.5f});
     };
-    button("MAIN MENU",Game::pauseQuitCenter,{341.f,Game::pauseQuitCenter.y-1.f});
-    button("CONTINUE",Game::pauseContinueCenter,{341.f,Game::pauseContinueCenter.y-1.f});
+    button(Tr("MAIN MENU", "保存退出"),Game::pauseQuitCenter,{341.f,Game::pauseQuitCenter.y-1.f});
+    button(Tr("CONTINUE", "继续游戏"),Game::pauseContinueCenter,{341.f,Game::pauseContinueCenter.y-1.f});
 }
 
 void DrawHelpScreen(Game& g, float dy) {
@@ -401,9 +418,9 @@ void Game::CloseInventoryScreen() {
         if (credits<500 && std::none_of(gear.begin()+bagStart,gear.begin()+stockStart,[](auto& it){return it.Gun();})) {
             credits=0;
             gear[0]=gear[1]=Item{1};
-            notice="BACKUP WEAPONS GRANTED";
+            notice=Tr("BACKUP WEAPONS GRANTED", "已配发备用武器");
             SaveGame();
-        } else notice="NO WEAPON EQUIPPED";
+        } else notice=Tr("NO WEAPON EQUIPPED", "尚未装备武器");
         noticeTicks=200;
     }
     uiSpeech.clear();
@@ -418,15 +435,15 @@ void Game::TriggerHelp() {
     for (int i=0;i<stockStart;++i) if (gear[i].Gun()) { hasGuns=true; break; }
     if (!inventoryHelp && roomsExplored>10 && hasGuns) {
         inventoryHelp=true;
-        SetHudSpeech(kInventoryHelp);
+        SetHudSpeech(std::string(kInventoryHelp.Get()));
         screen=RoboScreen::GameHelp;
     } else if (!mapHelp && roomsExplored>5) {
         mapHelp=true;
-        SetHudSpeech(kMapHelp);
+        SetHudSpeech(std::string(kMapHelp.Get()));
         screen=RoboScreen::GameHelp;
     } else if (!shopHelp && credits>500) {
         shopHelp=true;
-        SetHudSpeech(kShopHelp);
+        SetHudSpeech(std::string(kShopHelp.Get()));
         screen=RoboScreen::GameHelp;
     }
 }
@@ -502,17 +519,17 @@ void Game::DrawHudScreen() {
     switch (screen) {
     case RoboScreen::Inventory:
         DrawInventoryScreen(*this,dy);
-        DrawShopkeeper(*this,false,uiSpeech.empty()?std::string(kInventoryTutorial):uiSpeech,83.f+dy,80.5f+dy);
+        DrawShopkeeper(*this,false,uiSpeech.empty()?kInventoryTutorial.Get():uiSpeech,83.f+dy,80.5f+dy);
         DrawOkAt(*this,hudOkCenter,dy);
         break;
     case RoboScreen::Shop:
         DrawInventoryScreen(*this,dy);
-        DrawShopkeeper(*this,true,uiSpeech.empty()?std::string(kShopTutorial):uiSpeech,83.f+dy,80.5f+dy);
+        DrawShopkeeper(*this,true,uiSpeech.empty()?kShopTutorial.Get():uiSpeech,83.f+dy,80.5f+dy);
         DrawOkAt(*this,hudOkCenter,dy);
         break;
     case RoboScreen::Map:
         DrawMapGrid(*this,dy);
-        DrawShopkeeper(*this,false,uiSpeech.empty()?std::string(kMapTutorial):uiSpeech,83.f+dy,80.5f+dy);
+        DrawShopkeeper(*this,false,uiSpeech.empty()?kMapTutorial.Get():uiSpeech,83.f+dy,80.5f+dy);
         DrawOkAt(*this,hudOkCenter,dy);
         DrawMapTokens(*this,dy);
         break;

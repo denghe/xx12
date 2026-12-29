@@ -164,7 +164,7 @@ class Driver:
         end = min(self.deadline, time.monotonic()+4)
         last = ''
         while time.monotonic() < end:
-            lines = self.trace.read_text().splitlines()
+            lines = self.trace.read_text(encoding="utf-8").splitlines()
             if lines:
                 last = lines[-1]
                 if last.startswith(expected):
@@ -505,13 +505,14 @@ def shop_and_inventory(exe,root,timeout):
         d.key("W",.69)
         d.key("D",1.15)
         d.wait("shop 1 idle")
+    # Check the localized warning and the original English slot errors in the same run.
     save.unlink(missing_ok=True)
-    with launch(exe,root,timeout,"--state","game") as d:
+    with launch(exe,root,timeout,"--state","game","--lang","zh") as d:
         enter_shop(d)
         data,items = read_profile(save)
         require(len(items)==23 and items[0][0]==items[1][0]==1,"starting loadout or stock")
         d.drag((414,184),(414,388))
-        require("INSUFFICIENT" in " ".join(d.wait("shop 1 idle drag=-1")),"missing funds warning")
+        require("现金不足" in d.wait("shop 1 idle drag=-1"),"missing Chinese funds warning")
         require(read_profile(save)==(data,items),"unpaid purchase")
     save.write_text("version=2\nname=TRADER\nepisode=0\nroomX=2\nroomY=4\nlevel=6\ncredits=10150\n"
                     "stockTicks=6000\nitem=0 1 0 0 0 0\nitem=1 1 0 0 0 0\nitem=8 15 0 0 0 0\n"
@@ -522,7 +523,7 @@ def shop_and_inventory(exe,root,timeout):
     stock1,stock2,stock3,stock4,emptyStock = (414,184),(456,184),(498,184),(540,184),(414,226)
     gun1,gun3,gun4,unit = (200,347),(131,436),(327,436),(131,507)
     bag1,bag2,bag3 = (414,388),(456,388),(498,388)
-    with launch(exe,root,timeout,"--state","game") as d:
+    with launch(exe,root,timeout,"--state","game","--lang","en") as d:
         enter_shop(d)
         before = read_profile(save)
         for source,target,error in [(emptyStock,bag1,""),(bag1,gun3,"LEVEL 30"),
@@ -691,7 +692,7 @@ if __name__ == "__main__":
         os.environ["LOCALAPPDATA"] = tmp
         root = Path(tmp)/"xx12"/"Robokill"
         root.mkdir(parents=True)
-        with log.open("w",buffering=1) as stream:
+        with log.open("w",buffering=1,encoding="utf-8") as stream:
             from contextlib import redirect_stdout
             with redirect_stdout(stream):
                 for test in (tutorial_gate,run,shop_and_inventory,pickups,missions):

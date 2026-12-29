@@ -8,29 +8,15 @@ constexpr GunSpec guns[]{
     {5,10,60},{10,20,70},{15,30,80}, {16,35,80},{21,45,80},{26,55,80},
     {20,10,20},{25,15,20},{30,20,20}
 };
-constexpr const char* names[]{"BLASTER","SHOTGUN","GRENADE","LASER","PULSE GUN"};
-struct Upgrade { const char* name; const char* image; int episode, low, high, cost; };
-constexpr Upgrade upgrades[]{
-    {"RIOT SHIELD","itemshield",1,4,15,100}, {"SHIELD CHARGER","itemrecharge",0,5,30,60},
-    {"CASH SENSOR","itemmoregold",3,4,20,50}, {"REVENGE DETONATOR","itemrevenge",2,15,100,4},
-    {"RARE WEAPON SENSOR","itemmagicfind",4,4,10,200}, {"EMERGENCY REPAIR","itemmedkit",0,20,300,2}
+constexpr RoboLine names[]{
+    {"BLASTER","爆能枪"}, {"SHOTGUN","霰弹枪"}, {"GRENADE","榴弹炮"}, {"LASER","激光枪"}, {"PULSE GUN","脉冲枪"}
 };
-std::string ItemName(Item const& item) {
-    if (!item.Gun()) return upgrades[item.id-16].name;
-    constexpr const char* tiers[]{"LIGHT","MEDIUM","HEAVY"};
-    return std::format("{} {}",tiers[(item.id-1)%3],names[item.Family()]);
-}
-std::string ItemFlavor(Item const& item) {
-    if (!item.Gun()) return std::format("{} +{}",upgrades[item.id-16].name,item.attribute);
-    std::string text;
-    if (item.mods&Item::Pierce) text+="PIERCING, ";
-    if (item.mods&Item::Knockback) text+="KNOCKBACK, ";
-    if (item.mods&Item::Freeze) text+="FREEZE, ";
-    if (item.rapid) text+=std::format("RAPID FIRE +{}%, ",item.rapid);
-    if (item.boost) text+=std::format("SPEED +{}%, ",item.boost);
-    if (!text.empty()) text.resize(text.size()-2);
-    return text.empty()?"NO SPECIAL ABILITIES.":text;
-}
+struct Upgrade { RoboLine name; const char* image; int episode, low, high, cost; };
+constexpr Upgrade upgrades[]{
+    {{"RIOT SHIELD","防暴盾"},"itemshield",1,4,15,100}, {{"SHIELD CHARGER","护盾充能器"},"itemrecharge",0,5,30,60},
+    {{"CASH SENSOR","现金探测器"},"itemmoregold",3,4,20,50}, {{"REVENGE DETONATOR","复仇引爆器"},"itemrevenge",2,15,100,4},
+    {{"RARE WEAPON SENSOR","稀有武器探测器"},"itemmagicfind",4,4,10,200}, {{"EMERGENCY REPAIR","应急维修包"},"itemmedkit",0,20,300,2}
+};
 constexpr xx::RGBA8 gold{255,205,70,255}, white{213,235,255,255};
 constexpr float pi=3.14159265f;
 }
@@ -45,16 +31,30 @@ int Item::Value() const {
     return Family()==4?value*pulse[id-13]/100:value;
 }
 
+std::string Item::Name(bool titleCase) const {
+    if (!Gun()) return std::string(upgrades[id-16].name.Get());
+    constexpr RoboLine tiers[]{ {"LIGHT","轻型"}, {"MEDIUM","中型"}, {"HEAVY","重型"} };
+    auto name=TrFmt("{} {}", "{}{}", tiers[(id-1)%3].Get(), names[Family()].Get());
+    if (titleCase && !gg.chinese) {
+        for (size_t i=1;i<name.size();++i)
+            if (name[i-1]!=' ' && name[i]>='A' && name[i]<='Z') name[i]+=('a'-'A');
+    }
+    return name;
+}
+
 std::string Item::Description() const {
-    if (!Gun()) return std::format("{}   +{}",upgrades[id-16].name,attribute);
-    constexpr const char* tiers[]{"LIGHT","MEDIUM","HEAVY"};
-    auto text=std::format("{} {}    LV {}\nDAMAGE {}{}    INTERVAL {} MS",
-        tiers[(id-1)%3],names[Family()],Required(),guns[id].damage,Family()==1?" X 4":"",Interval()*10);
-    if (mods&Pierce) text+="\nPIERCING";
-    if (rapid) text+=std::format("\nFIRE RATE +{}%",rapid);
-    if (mods&Knockback) text+="\nKNOCKBACK";
-    if (mods&Freeze) text+="\nFREEZE";
-    if (boost) text+=std::format("\nSPEED +{}%",boost);
+    if (!Gun()) {
+        bool percent=gg.chinese && (id==16 || id==18 || id==20);
+        return std::format("{}   +{}{}",Name(),attribute,percent?"%":"");
+    }
+    auto text=TrFmt("{}    LV {}\nDAMAGE {}{}    INTERVAL {} MS",
+        "{}    需要 {} 级\n伤害 {}{}    射击间隔 {} 毫秒",
+        Name(),Required(),guns[id].damage,Family()==1?Tr(" X 4"," × 4"):"",Interval()*10);
+    if (mods&Pierce) text+=Tr("\nPIERCING", "\n穿透");
+    if (rapid) text+=TrFmt("\nFIRE RATE +{}%", "\n射击间隔 -{}%",rapid);
+    if (mods&Knockback) text+=Tr("\nKNOCKBACK", "\n击退");
+    if (mods&Freeze) text+=Tr("\nFREEZE", "\n冰冻");
+    if (boost) text+=TrFmt("\nSPEED +{}%", "\n弹速 +{}%",boost);
     return text;
 }
 
@@ -189,33 +189,32 @@ void Game::MoveItem(int from,int to) {
     };
     auto fits=[&](int slot,Item const& it) {
         if (slot>=bagStart || !it.id) return true;
-        if ((slot<4)!=it.Gun()) { fail(slot<4?"WEAPONS ONLY":"UPGRADES ONLY"); return false; }
+        if ((slot<4)!=it.Gun()) { fail(slot<4?Tr("WEAPONS ONLY", "这里只能装备武器"):Tr("UPGRADES ONLY", "这里只能安装模块")); return false; }
         if (it.Required()>level) {
-            fail(std::format("REQUIRES LEVEL {}",it.Required()));
+            fail(TrFmt("REQUIRES LEVEL {}", "需要 {} 级才能装备",it.Required()));
             // Inventory.doNoEquip -> speak(3) (only the shop has a voice for it).
             if (screen==RoboScreen::Shop) PlayShopVoice(3);
             return false;
         }
         return true;
     };
-    if (buy && target.id) { fail("CHOOSE AN EMPTY SLOT"); return; }
+    if (buy && target.id) { fail(Tr("CHOOSE AN EMPTY SLOT", "请拖到空槽位")); return; }
     if (!fits(to,item) || (!sell && !fits(from,target))) return;
     int price=item.Value()*(buy?7:1);
-    if (buy && credits<price) { fail("INSUFFICIENT CASH"); PlayShopVoice(3); return; }
+    if (buy && credits<price) { fail(Tr("INSUFFICIENT CASH", "现金不足")); PlayShopVoice(3); return; }
     if (sell) {
         credits+=price;
-        auto name=ItemName(item);
+        auto name=item.Name();
         item={};
-        notice=std::format("SOLD   +${}",price);
-        SetHudSpeech(std::format("YOU SOLD A {} FOR ${}.",name,price));
+        notice=TrFmt("SOLD   +${}", "已出售   +${}",price);
+        SetHudSpeech(TrFmt("YOU SOLD A {} FOR ${}.", "你卖出了{}，获得 ${}。",name,price));
         PlayShopVoice(2);
     } else {
         if (buy) credits-=price;
-        auto name=ItemName(item);
         std::swap(item,target);
-        notice=buy?std::format("PURCHASED   -${}",price):"";
+        notice=buy?TrFmt("PURCHASED   -${}", "已购买   -${}",price):"";
         if (buy) {
-            SetHudSpeech(std::format("YOU BOUGHT A {} FOR ${}.",name,price));
+            SetHudSpeech(TrFmt("YOU BOUGHT A {} FOR ${}.", "你买下了{}，花费 ${}。",target.Name(),price));
             PlayShopVoice(1);
         } else uiSpeech.clear();
     }
@@ -352,7 +351,7 @@ bool Game::AddToBag(Item item) {
     auto last=gear.begin()+stockStart;
     auto slot=std::find_if(gear.begin()+bagStart,last,[](auto& it){return !it.id;});
     if (slot==last) {
-        notice="BACKPACK FULL";
+        notice=Tr("BACKPACK FULL", "背包已满");
         noticeTicks=150;
         return false;
     }
@@ -371,7 +370,7 @@ void Game::DropLoot(XY pos,int rank,bool crate) {
         if (!std::ranges::any_of(room.objects,[](auto& o){return o.type==28;})) {
             if (std::hypot(player.x-pos.x,player.y-pos.y)>120) {
                 traps.push_back(pos);
-                AddPickupText("TRAP!",{255,72,62,255},{pos.x-5,pos.y-32});
+                AddPickupText(Tr("TRAP!", "陷阱！"),{255,72,62,255},{pos.x-5,pos.y-32});
                 hasHadTrap=true;
                 enraged=true;
             }
@@ -407,7 +406,7 @@ void Game::DropLoot(XY pos,int rank,bool crate) {
         if (item.Gun()) hadWeaponPickup=true;
         else hadItemPickup=true;
         // A weapon found inside a crate shows the gold "HIDDEN ITEM!" PickupText.
-        if (crate && item.Gun()) AddPickupText("HIDDEN ITEM!",{255,207,55,255},{pos.x-5,pos.y-32});
+        if (crate && item.Gun()) AddPickupText(Tr("HIDDEN ITEM!", "发现隐藏物品！"),{255,207,55,255},{pos.x-5,pos.y-32});
     }
     Drop drop{roomX,roomY,FreePosition(pos,14),item};
     drop.tutorial=tutorial;

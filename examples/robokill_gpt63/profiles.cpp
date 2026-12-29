@@ -21,6 +21,12 @@ bool ReplaceFileData(std::filesystem::path const& path, std::string const& data)
 }
 }
 
+// Keep the stored name (and its editable ASCII form) identical across locales.
+std::string Game::ProfileLabel(int slot, std::string const& name) const {
+    if (chinese && name==DefaultName(slot)) return std::format("档案 {}",slot+1);
+    return name;
+}
+
 std::filesystem::path Game::SaveSlotPath(int slot) const {
     return saveRoot / std::format("profile{}.sav",slot);
 }
@@ -347,7 +353,7 @@ void Game::LeaveGame() {
 }
 
 std::string Game::SaveSlotSummary(int slot) const {
-    if (!occupied[slot]) return std::format("{:02}    EMPTY    /    NEW GAME",slot+1);
+    if (!occupied[slot]) return TrFmt("{:02}    EMPTY    /    NEW GAME", "{:02}    空档案    /    新游戏",slot+1);
     int lv=1, ep=0, x=0, y=0, cash=0, kills=0;
     std::ifstream in(SaveSlotPath(slot));
     for (std::string line; std::getline(in,line);) {
@@ -363,7 +369,7 @@ std::string Game::SaveSlotSummary(int slot) const {
         if (key=="score") value>>kills;
         if (key=="totalkills") value>>kills;
     }
-    return std::format("{:02}    {}    /    LV {}\nEP {}   ROOM {},{}    CASH {}   KILLS {}",slot+1,ReadSaveName(slot),lv,ep+1,x,y,cash,kills);
+    return TrFmt("{:02}    {}    /    LV {}\nEP {}   ROOM {},{}    CASH {}   KILLS {}", "{:02}    {}    /    等级 {}\n任务 {}   房间 {},{}    现金 {}   击杀 {}",slot+1,ProfileLabel(slot,ReadSaveName(slot)),lv,ep+1,x,y,cash,kills);
 }
 
 void Game::RefreshSlots() {
@@ -373,11 +379,11 @@ void Game::RefreshSlots() {
         occupied[i]=std::filesystem::exists(SaveSlotPath(i),ec);
     }
     if (editingSaveName || deleteConfirm) {
-        auto msg = editingSaveName ? std::format("EDIT PROFILE {:02}\n\n{}_\n\nA-Z   0-9   SPACE   /   20 MAX",saveSlot+1,saveNameDraft)
-            : std::format("DELETE PROFILE {:02}?\n\n{}\n\nTHIS CANNOT BE UNDONE",saveSlot+1,saveName);
+        auto msg = editingSaveName ? TrFmt("EDIT PROFILE {:02}\n\n{}_\n\nA-Z   0-9   SPACE   /   20 MAX", "修改档案 {:02} 的名字\n\n{}_\n\n可用英文字母、数字和空格，最多 20 个字符",saveSlot+1,saveNameDraft)
+            : TrFmt("DELETE PROFILE {:02}?\n\n{}\n\nTHIS CANNOT BE UNDONE", "删除档案 {:02}？\n\n{}\n\n删除后无法恢复",saveSlot+1,ProfileLabel(saveSlot,saveName));
         DrawText(labels[15],msg,{400,270},15,gold,{.5f,.5f});
-        DrawText(acceptLabel,editingSaveName?"SAVE  /  ENTER":"DELETE  /  Y",{295,365},13,gold,{.5f,.5f});
-        DrawText(cancelLabel,"CANCEL  /  ESC",{505,365},13,normal,{.5f,.5f});
+        DrawText(acceptLabel,editingSaveName?Tr("SAVE  /  ENTER", "回车  保存"):Tr("DELETE  /  Y", "Y  删除"),{295,365},13,gold,{.5f,.5f});
+        DrawText(cancelLabel,Tr("CANCEL  /  ESC", "Esc  取消"),{505,365},13,normal,{.5f,.5f});
     }
     slotsDirty = false;
     ++slotTextRevision;

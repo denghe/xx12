@@ -42,9 +42,15 @@ static int32_t RunApp(int argc, char** argv) {
     xx::LogInit(requestedLogPath);
     auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
     RoboInstallCrashHandler();
+    gg.chinese = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
     for (int i = 1; i < argc; ++i) {
         std::string_view arg = argv[i];
         if (arg == "--headless") gg.headless = true;
+        else if (arg == "--lang" && i + 1 < argc) {
+            std::string_view lang = argv[++i];
+            if (lang == "zh" || lang == "zh-CN") gg.chinese = true;
+            else if (lang == "en") gg.chinese = false;
+        }
         else if (arg == "--campaign-test") gg.campaignTest = true;
         else if (arg == "--verify-rooms") gg.verifyRooms = true;
         else if (arg == "--trace-input") gg.traceInput = true;

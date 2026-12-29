@@ -10,17 +10,22 @@ constexpr xx::RGBA8 kTitleShadow{ 0, 0, 0, 255 };
 constexpr xx::RGBA8 kStoryCyan{ 0, 253, 253, 255 };
 constexpr xx::RGBA8 kUnregisteredGray{ 68, 68, 68, 255 };
 
-constexpr std::string_view kStorySource[3] = {
-    "MERCENARY SHIP: DARKSTAR \nLOCATION: ENTERING ORBIT AROUND MARS",
-    "DESTINATION: SPACE STATION TITAN PRIME \nSTATUS: OVERRUN BY HOSTILE ROBOT FORCES",
-    "MISSION: LIBERATE TITAN PRIME",
+constexpr RoboLine kStorySource[3] = {
+    { "MERCENARY SHIP: DARKSTAR \nLOCATION: ENTERING ORBIT AROUND MARS",
+      "佣兵舰「暗星号」\n正在进入火星轨道" },
+    { "DESTINATION: SPACE STATION TITAN PRIME \nSTATUS: OVERRUN BY HOSTILE ROBOT FORCES",
+      "目的地：「泰坦一号」空间站\n空间站已被敌方机器人占领" },
+    { "MISSION: LIBERATE TITAN PRIME", "任务目标：夺回「泰坦一号」空间站" },
 };
-constexpr char const* kTitleSource[3] = { "START", "OPTIONS", "CREDITS" };
-constexpr std::string_view kOptionTitles[3] = { "Music", "Sound", "Level of Detail" };
-constexpr std::string_view kOptionButtons[7] = { "OFF", "ON", "OFF", "ON", "LOW", "HIGH", "BACK" };
-constexpr std::string_view kCreditTexts[7] = {
-    "CREDITS", "PROGRAMMING", "MICHAEL REITZENSTEIN", "GRAPHICS AND SFX",
-    "ROD SMITH", "COPYRIGHT 2008 ROCK SOLID GAMES", "BACK",
+constexpr RoboLine kTitleSource[] = { {"START","开始游戏"}, {"OPTIONS","游戏设置"}, {"CREDITS","制作人员"} };
+constexpr RoboLine kOptionTitles[] = { {"Music","音乐"}, {"Sound","音效"}, {"Level of Detail","画面细节"} };
+constexpr RoboLine kOptionButtons[] = {
+    {"OFF","关闭"}, {"ON","开启"}, {"OFF","关闭"}, {"ON","开启"}, {"LOW","低"}, {"HIGH","高"}, {"BACK","返回"},
+};
+constexpr RoboLine kCreditTexts[] = {
+    {"CREDITS","制作人员"}, {"PROGRAMMING","程序设计"}, {"MICHAEL REITZENSTEIN","MICHAEL REITZENSTEIN"},
+    {"GRAPHICS AND SFX","美术与音效"}, {"ROD SMITH","ROD SMITH"},
+    {"COPYRIGHT 2008 ROCK SOLID GAMES","版权所有  2008 ROCK SOLID GAMES"}, {"BACK","返回"},
 };
 
 // Original MainMenu layout: Vert/Horiz at 100 Hz with 161x45 buttons scaled
@@ -369,10 +374,10 @@ void Game::StepStoryTick(int scene) {
         if (scene == 2) for (auto& e : ship2Fx) e.Advance();
         if (scene == 3) for (auto& e : ship1Fx) e.Advance();
         if (storyTicks == 40) textVoice = PlaySfx(sndTextPrint);
-        int chars = std::clamp(int(float(storyTicks - 38) / 1.25f), 0, int(kStorySource[scene - 1].size()));
+        int chars = std::clamp(int(float(storyTicks - 38) / 1.25f), 0, int(kStorySource[scene - 1].en.size()));
         if (chars != storyShownChars) AdvanceStoryText(scene, chars);
         // Typing finished: Story.finishSound() stops the typewriter clip.
-        if (textVoice && chars >= int(kStorySource[scene - 1].size())) StopVoice(textVoice, "textPrint");
+        if (textVoice && chars >= int(kStorySource[scene - 1].en.size())) StopVoice(textVoice, "textPrint");
     }
 }
 
@@ -389,8 +394,7 @@ void Game::StepMenuTick() {
 void Game::AdvanceStoryText(int scene, int chars) {
     storyShownChars = chars;
     if (!assets.fontChrome || scale <= 0.f) return;
-    std::string_view source = kStorySource[scene - 1];
-    std::string_view value = source.substr(0, size_t(std::clamp(chars, 0, int(source.size()))));
+    auto value = kStorySource[scene - 1].Typed(chars);
     storyText.SetEx(assets.fontChrome, value, StageToWorld({ 10.f, 84.5f }), 20.f * scale, kStoryCyan, { 0.f, 0.f }, 24.5f * scale);
     storyShadow.SetEx(assets.fontChrome, value, StageToWorld({ 11.2f, 85.7f }), 20.f * scale, kTitleShadow, { 0.f, 0.f }, 24.5f * scale);
 }
@@ -471,6 +475,12 @@ void Game::RefreshMenuText() {
     menuTextTo = menuToPage; menuTextSlots = slotTextRevision; menuTextMission = currentMission;
     menuTextName = enterNameRevision; menuTextScale = scale;
     auto setTextColored = [&](RoboText& shadow, RoboText& label, std::string_view value, XY p, float size, float shadowOffset, XY anchor, uint8_t alpha) {
+        // Centre Chinese button captions in the space to the left of the star.
+        if (chinese && anchor.x == 0.f) {
+            p.x += 45.f;
+            anchor.x = .5f;
+            size = std::min(size, 22.f);
+        }
         auto gold = kTitleGold; gold.a = alpha;
         auto shade = kTitleShadow; shade.a = alpha;
         shadow.SetEx(assets.fontTitle, value, StageToWorld({ p.x + shadowOffset, p.y + shadowOffset }), size * scale, shade, anchor);
@@ -480,39 +490,46 @@ void Game::RefreshMenuText() {
         setTextColored(shadow, label, value, p, size, shadowOffset, anchor, 255);
     };
     for (int i = 0; i < 3; ++i) {
-        XY p = { 340.f + MenuSlideOffset(0, kMainDx[i]), 249.f + 53.f * i };
-        setText(titleShadows[i], titleLabels[i], kTitleSource[i], p, 25.f, 1.5f, { 0.f, .5f });
+        XY p = { 340.f + MenuSlideOffset(0, kMainDx[i]), (chinese ? 247.f : 249.f) + 53.f * i };
+        setText(titleShadows[i], titleLabels[i], kTitleSource[i].Get(), p, 25.f, 1.5f, { 0.f, .5f });
     }
-    skipShadow.SetEx(assets.fontTitle, "SKIP", StageToWorld({ 710.5f, 540.5f }), 25.f * scale, kTitleShadow, { 0.f, .5f });
-    skipLabel.SetEx(assets.fontTitle, "SKIP", StageToWorld({ 709.f, 539.f }), 25.f * scale, kTitleGold, { 0.f, .5f });
+    float skipX = chinese ? 699.f : 709.f;
+    float skipSize = (chinese ? 22.f : 25.f) * scale;
+    skipShadow.SetEx(assets.fontTitle, Tr("SKIP", "跳过"), StageToWorld({ skipX + 1.5f, 540.5f }), skipSize, kTitleShadow, { 0.f, .5f });
+    skipLabel.SetEx(assets.fontTitle, Tr("SKIP", "跳过"), StageToWorld({ skipX, 539.f }), skipSize, kTitleGold, { 0.f, .5f });
     if (assets.fontChrome)
-        unregisteredLabel.SetEx(assets.fontChrome, "Unregistered", StageToWorld({ notifierX + 26.f, 533.f }), 18.f * scale, kUnregisteredGray, { 0.f, 0.f });
+        unregisteredLabel.SetEx(assets.fontChrome, Tr("Unregistered", "未注册"), StageToWorld({ notifierX + (chinese ? 58.f : 26.f), 533.f }), 18.f * scale, kUnregisteredGray, { 0.f, 0.f });
     for (int i = 0; i < 3; ++i) {
         XY p = { 400.f + MenuSlideOffset(1, kOptionTitleDx[i]), kOptionTitleY[i] };
-        setText(optionLabelShadows[i], optionLabels[i], kOptionTitles[i], p, 32.f, 1.9f, { .5f, .5f });
+        setText(optionLabelShadows[i], optionLabels[i], kOptionTitles[i].Get(), p, 32.f, 1.9f, { .5f, .5f });
     }
     for (int i = 0; i < 7; ++i) {
         XY c = OptionButtonCenter(i);
         XY p = { c.x + MenuSlideOffset(1, kOptionButtonDx[i]) - 60.f, c.y };
-        setText(optionButtonShadows[i], optionButtonLabels[i], kOptionButtons[i], p, 25.f, 1.5f, { 0.f, .5f });
+        setText(optionButtonShadows[i], optionButtonLabels[i], kOptionButtons[i].Get(), p, 25.f, 1.5f, { 0.f, .5f });
     }
-    constexpr float creditSizes[6] = { 48.f, 32.f, 32.f, 32.f, 32.f, 32.f };
+    const float creditSizes[6] = { 48.f, chinese ? 23.f : 32.f, 32.f, chinese ? 23.f : 32.f, 32.f, chinese ? 25.f : 32.f };
     for (int i = 0; i < 6; ++i) {
         XY p = { 400.f + MenuSlideOffset(2, kCreditDx[i]), kCreditTextY[i] };
-        setText(creditShadows[i], creditLabels[i], kCreditTexts[i], p, creditSizes[i], i == 0 ? 2.8f : 1.9f, { .5f, .5f });
+        setText(creditShadows[i], creditLabels[i], kCreditTexts[i].Get(), p, creditSizes[i], i == 0 ? 2.8f : 1.9f, { .5f, .5f });
     }
     XY back = { 400.f + MenuSlideOffset(2, kCreditDx[6]) - 60.f, kCreditBackY };
-    setText(creditShadows[6], creditLabels[6], kCreditTexts[6], back, 25.f, 1.5f, { 0.f, .5f });
+    setText(creditShadows[6], creditLabels[6], kCreditTexts[6].Get(), back, 25.f, 1.5f, { 0.f, .5f });
     for (int i = 0; i < 6; ++i) {
-        std::string label = i < 5 ? (occupied[i] ? ReadSaveName(i) : "(EMPTY SLOT)") : "BACK";
+        std::string label = i < 5 ? (occupied[i] ? ProfileLabel(i,ReadSaveName(i)) : Tr("(EMPTY SLOT)", "新建档案")) : Tr("BACK", "返回");
         XY c = SaveSlotButtonCenter(i);
         XY p = { c.x + MenuSlideOffset(3, kSlotDx[i]) - 60.f, c.y };
-        setText(slotButtonShadows[i], slotButtonLabels[i], label, p, i < 5 ? 22.f : 25.f, i < 5 ? 1.3f : 1.5f, { 0.f, .5f });
+        float size = i < 5 ? 22.f : 25.f;
+        if (i < 5 && occupied[i]) {
+            float width = assets.fontTitle->TextWidth(xx::StringU8ToU32(label), size);
+            if (width > 100.f) size *= 100.f / width;
+        }
+        setText(slotButtonShadows[i], slotButtonLabels[i], label, p, size, i < 5 ? 1.3f : 1.5f, { 0.f, .5f });
     }
     // enterName(): title, input text and CONTINUE; all three slide down from
     // y = -600 with the 100 Hz sqrt ease.
     float nameDy = MenuSlideOffsetY(4, kNameDy);
-    setText(enterNameShadows[0], enterNameLabels[0], "ENTER YOUR NAME:", { 400.f, kNameTitleY + nameDy }, 48.f, 2.8f, { .5f, .5f });
+    setText(enterNameShadows[0], enterNameLabels[0], Tr("ENTER YOUR NAME:", "请输入名字"), { 400.f, kNameTitleY + nameDy }, 48.f, 2.8f, { .5f, .5f });
     float nameWidth{};
     for (unsigned char ch : enterNameDraft) {
         if (auto* glyph = assets.fontTitle->Get(ch))
@@ -520,28 +537,32 @@ void Game::RefreshMenuText() {
     }
     enterNameTextWidth = nameWidth;
     setText(enterNameShadows[1], enterNameLabels[1], enterNameDraft, { 400.f, kNameInputY + nameDy }, 48.f, 2.8f, { .5f, .5f });
-    setText(enterNameShadows[2], enterNameLabels[2], "CONTINUE", { 340.f, kNameContinueY + nameDy }, 25.f, 1.5f, { 0.f, .5f });
+    setText(enterNameShadows[2], enterNameLabels[2], Tr("CONTINUE", "继续"), { 340.f, kNameContinueY + nameDy }, 25.f, 1.5f, { 0.f, .5f });
+    if (chinese) {
+        setText(enterNameShadows[3], enterNameLabels[3], "可用英文字母、数字和空格，最多 12 个字符",
+            { 400.f, 323.f + nameDy }, 17.f, 1.2f, { .5f, .5f });
+    }
     // startButtons(): SELECT A MISSION, three episode columns and BACK.
-    setText(missionTitleShadow, missionTitle, "SELECT A MISSION",
+    setText(missionTitleShadow, missionTitle, Tr("SELECT A MISSION", "选择任务"),
         { 400.f + MenuSlideOffset(5, kMissionTitleDx), kMissionTitleY }, 32.f, 1.9f, { .5f, .5f });
     constexpr int firstMissionInColumn[3] = { 0, 4, 7 };
     for (int c = 0; c < 3; ++c) {
         uint8_t alpha = firstMissionInColumn[c] <= currentMission ? uint8_t(255) : uint8_t(153);
-        auto label = std::format("EPISODE {}", c + 1);
+        auto label = TrFmt("EPISODE {}", "第 {} 章", c + 1);
         XY p = { kMissionColX[c] + MenuSlideOffset(5, kMissionColDx[c]), kMissionEpisodeY };
         setTextColored(missionEpisodeShadows[c], missionEpisodeLabels[c], label, p, 32.f, 1.9f, { .5f, .5f }, alpha);
     }
     for (int i = 0; i < 10; ++i) {
         XY c = MissionButtonCenter(i);
         XY p = { c.x + MenuSlideOffset(5, kMissionColDx[MissionColumn(i)]) - 60.f, c.y };
-        auto label = std::format("MISSION {}", i + 1);
+        auto label = TrFmt("MISSION {}", "任务 {}", i + 1);
         uint8_t alpha = i <= currentMission ? uint8_t(255) : uint8_t(128);
         setTextColored(missionButtonShadows[i], missionButtonLabels[i], label, p, 25.f, 1.5f, { 0.f, .5f }, alpha);
     }
     XY ending = MissionEndingCenter();
     XY endingText = { ending.x + MenuSlideOffset(5, kMissionColDx[2]) - 60.f, ending.y };
-    setText(missionButtonShadows[10], missionButtonLabels[10], "ENDING", endingText, 25.f, 1.5f, { 0.f, .5f });
-    setText(missionButtonShadows[11], missionButtonLabels[11], "BACK",
+    setText(missionButtonShadows[10], missionButtonLabels[10], Tr("ENDING", "结局"), endingText, 25.f, 1.5f, { 0.f, .5f });
+    setText(missionButtonShadows[11], missionButtonLabels[11], Tr("BACK", "返回"),
         { 400.f + MenuSlideOffset(5, kMissionBackDx) - 60.f, kMissionBackY }, 25.f, 1.5f, { 0.f, .5f });
 }
 
@@ -928,7 +949,7 @@ void Game::DrawMenuItems() {
                 DrawMenuButtonVisual(c, hover, false, false, down);
             }
             if (!probeNoText) {
-                for (int i = 0; i < 3; ++i) {
+                for (size_t i = 0; i < enterNameLabels.size(); ++i) {
                     enterNameShadows[i].DrawCached();
                     enterNameLabels[i].DrawCached();
                 }

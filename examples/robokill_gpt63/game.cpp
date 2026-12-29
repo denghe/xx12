@@ -19,17 +19,27 @@ float LevelUpSlideY(int ticks) {
 constexpr xx::RGBA8 kBlue{ 40, 145, 220, 255 };
 constexpr xx::RGBA8 kPanel{ 5, 13, 28, 235 };
 constexpr float kPi = 3.14159265358979323846f;
-constexpr std::string_view kCommTexts[10]{
-    "THE MAIN LIFT IS OFFLINE.     \nTRY AND FIND A SERVICE LIFT TO DECK 1.         \nGOOD LUCK.",
-    "OK, WE NEED TO SET UP A BASE OF OPERATIONS ON THIS DECK.      \nYOUR MISSION PLAN IS TO ... *(GARBLED TAUNT)*",
-    "LOCATE AND DESTROY THE FOUR MANUFACTURING UNITS ON THIS DECK.",
-    "THIS IS THE POWER GENERATION FACILITY. \nFIND THE MAIN CONTROL COMPUTER AND SHUT IT DOWN.",
-    "I'M GETTING DISTRESS CALLS FROM SURVIVORS TRAPPED IN THE SHUTTLE BAYS.    \nDO WHATEVER YOU CAN TO HELP THEM.",
-    "FIND AND SECURE THE DECK LIFT AND DESTROY ALL TARGETS OF OPPORTUNITY. ",
-    "MAYDAY.         \nWE ARE UNDER ATTACK. WE NEED YOUR ASSISTANCE. \nGET TO THE DOCKS IMMEDIATELY.",
-    "THE ENEMY ARE PREPARING ASSASSIN BOTS TO USE AGAINST YOU.   \nHUNT THEM DOWN BEFORE THEY COME ONLINE.",
-    "BEFORE YOU MOVE UP TO THE COMMAND DECK, RAID THE ARMOURY. \nTHERE ARE FOUR RARE WEAPONS TO FIND.",
-    "WE'RE GETTING MASSIVE ROBOT PRODUCTION READINGS FROM THE DECKS BELOW.\nWE CANNOT STOP THEM.\nFIND THE COMMAND ROOM AND SET A COURSE FOR THE SUN.",
+constexpr RoboLine kCommTexts[10]{
+    { "THE MAIN LIFT IS OFFLINE.     \nTRY AND FIND A SERVICE LIFT TO DECK 1.         \nGOOD LUCK.",
+      "主升降梯停运了。\n找到检修升降梯，前往 1 号甲板。\n祝你好运。" },
+    { "OK, WE NEED TO SET UP A BASE OF OPERATIONS ON THIS DECK.      \nYOUR MISSION PLAN IS TO ... *(GARBLED TAUNT)*",
+      "我们得在这层甲板上建立行动基地。\n你的任务是……\n（通讯受到干扰）基地是我们机器人的了！" },
+    { "LOCATE AND DESTROY THE FOUR MANUFACTURING UNITS ON THIS DECK.",
+      "找到这层甲板上的四条机器人生产线，\n把它们全部摧毁。" },
+    { "THIS IS THE POWER GENERATION FACILITY. \nFIND THE MAIN CONTROL COMPUTER AND SHUT IT DOWN.",
+      "这里是发电区。\n找到主控电脑，关闭它。" },
+    { "I'M GETTING DISTRESS CALLS FROM SURVIVORS TRAPPED IN THE SHUTTLE BAYS.    \nDO WHATEVER YOU CAN TO HELP THEM.",
+      "穿梭机库里有幸存者发来求救信号。\n想办法救出他们，掩护穿梭机撤离！" },
+    { "FIND AND SECURE THE DECK LIFT AND DESTROY ALL TARGETS OF OPPORTUNITY. ",
+      "找到并控制甲板升降梯，\n消灭沿途所有敌人。" },
+    { "MAYDAY.         \nWE ARE UNDER ATTACK. WE NEED YOUR ASSISTANCE. \nGET TO THE DOCKS IMMEDIATELY.",
+      "紧急求救！\n我们遭到袭击，需要支援！\n立刻赶往停靠区！" },
+    { "THE ENEMY ARE PREPARING ASSASSIN BOTS TO USE AGAINST YOU.   \nHUNT THEM DOWN BEFORE THEY COME ONLINE.",
+      "敌人准备用刺客机器人对付你。\n趁它们还没启动，找到并摧毁它们。" },
+    { "BEFORE YOU MOVE UP TO THE COMMAND DECK, RAID THE ARMOURY. \nTHERE ARE FOUR RARE WEAPONS TO FIND.",
+      "前往指挥甲板之前，先去一趟军械库。\n那里藏着四件稀有武器，把它们找出来。" },
+    { "WE'RE GETTING MASSIVE ROBOT PRODUCTION READINGS FROM THE DECKS BELOW.\nWE CANNOT STOP THEM.\nFIND THE COMMAND ROOM AND SET A COURSE FOR THE SUN.",
+      "下层甲板的生产线还在大量制造机器人。\n我们已经阻止不了它们了。\n找到指挥室，让空间站飞向太阳！" },
 };
 }
 
@@ -48,18 +58,33 @@ XY Game::WorldToStage(XY p) const {
 }
 
 xx::Frame Game::LoadFrame(std::string_view name) {
-    auto local = std::filesystem::path("assets/images") / std::string(name);
-    auto source = std::filesystem::path("examples/robokill_gpt63/assets/images") / std::string(name);
-    if (std::filesystem::exists(local)) return TryLoadFrame(local.string());
-    if (std::filesystem::exists(source)) return TryLoadFrame(source.string());
+    for (auto dir : { "assets/images", "examples/robokill_gpt63/assets/images" }) {
+        std::filesystem::path root(dir);
+        if (chinese) {
+            auto translated = root / "zh" / name;
+            if (std::filesystem::exists(translated)) return TryLoadFrame(translated.string());
+        }
+        auto path = root / name;
+        if (std::filesystem::exists(path)) return TryLoadFrame(path.string());
+    }
     return {};
 }
 
 xx::Shared<xx::SoundSource> Game::LoadSound(std::string_view name, bool looping) {
-    auto local = std::filesystem::path("assets/sounds") / std::string(name);
-    auto source = std::filesystem::path("examples/robokill_gpt63/assets/sounds") / std::string(name);
-    if (std::filesystem::exists(local)) return TryLoadSoundSource(local.string(), looping);
-    if (std::filesystem::exists(source)) return TryLoadSoundSource(source.string(), looping);
+    for (auto dir : { "assets/sounds", "examples/robokill_gpt63/assets/sounds" }) {
+        std::filesystem::path root(dir);
+        if (chinese) {
+            auto translated = root / "zh" / name;
+            if (std::filesystem::exists(translated)) {
+                if (auto clip = TryLoadSoundSource(translated.string(), looping)) {
+                    if (traceInput) AudioLog(std::format("load zh/{}", name));
+                    return clip;
+                }
+            }
+        }
+        auto path = root / name;
+        if (std::filesystem::exists(path)) return TryLoadSoundSource(path.string(), looping);
+    }
     return {};
 }
 
@@ -75,7 +100,7 @@ std::vector<RoboRoomDef> const& EpisodeRooms(int episode) {
 }
 
 void Game::Init() {
-    title = "Robokill - native C++23 port";
+    title = Tr("Robokill - native C++23 port", "Robokill - 机械杀手：泰坦一号");
     designSize = minSize = { cStageW, cStageH };
     windowSize = { 1000, 750 };
     clearColor = { 2, 5, 12, 255 };
@@ -310,31 +335,16 @@ void RoboText::SetEx(xx::Shared<xx::BMFont> font, std::string_view text, XY pos,
 }
 
 void Game::DrawText(RoboText& text, std::string_view value, XY p, float size, xx::RGBA8 color, XY anchor) {
-    text.SetEx(uiDefaults.font, value, StageToWorld(p), size * scale, color, anchor);
+    if (chinese) size = std::max(size, 17.f);
+    text.SetEx(chinese ? assets.fontChrome : uiDefaults.font, value, StageToWorld(p), size * scale, color, anchor);
 }
 
 void Game::RefreshTextLayout() {
     if (scale <= 0.f) return;
     slotsDirty = true;
-    DrawText(saveErrorLabel,"SAVE FAILED   /   CHECK FILE ACCESS",{400,472},13,{255,120,90,255},{.5f,.5f});
+    DrawText(saveErrorLabel,Tr("SAVE FAILED   /   CHECK FILE ACCESS", "存档失败，请检查文件写入权限"),{400,472},13,{255,120,90,255},{.5f,.5f});
     lastScale = scale;
-    DrawText(titleText, "ROBOKILL", { 400, 115 }, 34, kGold, { .5f, .5f });
-    DrawText(subtitleText, "MERCENARY SHIP: DARKSTAR", { 400, 151 }, 13, { 180, 205, 230, 255 }, { .5f, .5f });
-    DrawText(helpText, "ARROWS / WASD MOVE    MOUSE FIRE    I INVENTORY    M MAP    P PAUSE", { 400, 578 }, 10, { 170, 190, 220, 255 }, { .5f, .5f });
-    DrawText(creditsText, "ROBOKILL  |  ROCK SOLID GAMES 2008\nNATIVE C++23 / DIRECTX 12 PORT", { 400, 300 }, 15, { 220, 230, 245, 255 }, { .5f, .5f });
-    DrawText(overlayText, "", { 400, 300 }, 20, kGold, { .5f, .5f });
-    DrawText(hudText, "", { 10, 10 }, 10, { 235, 240, 255, 255 }, { 0.f, 0.f });
-    DrawText(labels[0], "MERCENARY SHIP: DARKSTAR\nLOCATION: ENTERING ORBIT AROUND MARS\n\nPRESS ENTER OR CLICK TO SKIP", { 400, 486 }, 16, { 235, 240, 255, 255 }, { .5f, .5f });
-    DrawText(labels[1], "START", { 400, 245 }, 16, kGold, { .5f, .5f });
-    DrawText(labels[2], "HOW TO PLAY", { 400, 305 }, 16, kGold, { .5f, .5f });
-    DrawText(labels[3], "CREDITS", { 400, 365 }, 16, kGold, { .5f, .5f });
-    DrawText(labels[4], "HOW TO PLAY\n\nMOVE WITH ARROWS OR W A S D\nAIM WITH THE MOUSE AND HOLD LEFT BUTTON TO FIRE\nVISIT THE SHOP TILE TO BUY AND SELL GEAR\nI   DRAG TO EQUIP     M   OBJECTIVES AND TELEPORTS\n\nPRESS ENTER, ESC OR CLICK TO RETURN", { 400, 310 }, 14, { 230, 235, 250, 255 }, { .5f, .5f });
-    DrawText(labels[5], "PRESS ENTER, ESC OR CLICK TO RETURN", { 400, 470 }, 12, kGold, { .5f, .5f });
-    DrawText(labels[6], "MAP DISPLAY", { 400, 70 }, 24, kGold, { .5f, .5f });
-    DrawText(labels[13], "SELECT PROFILE", { 400, 92 }, 24, kGold, { .5f, .5f });
-    DrawText(labels[14], "1-5 PLAY    UP/DOWN SELECT    F2 EDIT    DEL DELETE    ESC BACK", { 400, 510 }, 11, { 195, 215, 240, 255 }, { .5f, .5f });
-
-    DrawText(labels[10], "GAME PAUSED\n\nP / ENTER   RESUME\n\nS   SAVE AND EXIT TO PROFILES", { 400, 300 }, 17, kGold, { .5f, .5f });
+    DrawText(labels[0], Tr("MERCENARY SHIP: DARKSTAR\nLOCATION: ENTERING ORBIT AROUND MARS\n\nPRESS ENTER OR CLICK TO SKIP", "佣兵舰「暗星号」\n正在进入火星轨道\n\n按回车键或单击鼠标跳过"), { 400, 486 }, 16, { 235, 240, 255, 255 }, { .5f, .5f });
     RefreshDynamicText();
     RefreshMenuText();
     RefreshStoryText();
@@ -342,9 +352,6 @@ void Game::RefreshTextLayout() {
 
 void Game::RefreshDynamicText() {
     if (scale <= 0.f) return;
-    // Map / Inventory / Shop / Pause / Help are painted directly from the original
-    // HUDDisplay assets in DrawHudScreen(); the old debug text labels are unused.
-    DrawText(labels[6],"",{0,0},10,{0,0,0,0});
     if (screen==RoboScreen::LevelUp) {
         // InventoryScreen.LevelUp: separate SFC text objects in fixed slots (size 28 stats,
         // size 70 level number centred in the star, size 24 typed unlock line, OK button label).
@@ -352,42 +359,36 @@ void Game::RefreshDynamicText() {
         auto put=[&](RoboText& t,std::string const& s,XY p,float size,xx::RGBA8 c,XY anchor) {
             t.SetEx(assets.fontChrome,s,StageToWorld({p.x,p.y+dy}),size*scale,c,anchor);
         };
-        put(levelShieldLabel,"Shields",{205,273},28,kLevelGold,{0.f,0.f});
+        put(levelShieldLabel,Tr("Shields", "护盾"),{205,273},28,kLevelGold,{0.f,0.f});
         put(levelShieldPlus,"+",{285,273},28,kLevelGold,{0.f,0.f});
         put(levelShieldValue,levelUpShieldCount>0?std::to_string(levelUpShieldCount):"",{313,273},28,
             levelUpShieldCount>=10?kLevelMaxGold:kLevelGold,{0.f,0.f});
-        put(levelDamageLabel,"Damage",{375,273},28,kLevelGold,{0.f,0.f});
+        put(levelDamageLabel,Tr("Damage", "伤害"),{375,273},28,kLevelGold,{0.f,0.f});
         put(levelDamagePlus,"+",{455,273},28,kLevelGold,{0.f,0.f});
         put(levelDamageValue,levelUpDamageCount>0?std::format("{}%",levelUpDamageCount):"",{475,273},28,
             levelUpDamageCount>=5?kLevelMaxGold:kLevelGold,{0.f,0.f});
         put(labels[8],std::format("{:02}",level),{597,250},70,kLevelNumberGold,{.5f,.5f});
         std::string available;
         if (levelUpTicks>=140) {
-            constexpr std::pair<int,std::string_view> unlocked[]{
-                {1,"Light Blaster"},{2,"Light Shotgun"},{3,"Medium Blaster"},
-                {5,"Light Grenade"},{6,"Medium Shotgun"},{8,"Heavy Blaster"},
-                {10,"Medium Grenade"},{12,"Heavy Shotgun"},{15,"Heavy Grenade"},
-                {16,"Light Laser"},{20,"Light Pulse Gun"},{21,"Medium Laser"},
-                {25,"Medium Pulse Gun"},{26,"Heavy Laser"},{30,"Heavy Pulse Gun"}
-            };
-            for (auto [required,name] : unlocked) if (required==level) {
-                available=std::format("{} Now Available",name);
+            for (int id=1; id<=15; ++id) {
+                Item gun{id};
+                if (gun.Required()!=level) continue;
+                available=TrFmt("{} Now Available", "已解锁{}", gun.Name(true));
                 // GameObjectFilterTextType created at tick 140: speed 5/2, offset 40.
-                int visible=int((levelUpTicks-140-40+2)/2.5f);
-                if (visible<=0) available.clear();
-                else if (visible<int(available.size())) available.resize(size_t(visible));
+                int visible=std::max(0,int((levelUpTicks-140-40+2)/2.5f));
+                available.resize(TypedPrefix(available,visible).size());
                 break;
             }
         }
         put(labels[7],available,{204,317},24,kLevelGold,{0.f,0.f});
-        put(levelOkLabel,"OK",{502,332},26,kLevelGold,{0.f,.5f});
+        put(levelOkLabel,Tr("OK", "确定"),{chinese?490.f:502.f,332},chinese?22.f:26.f,kLevelGold,{0.f,.5f});
     }
     if (screen==RoboScreen::Complete) {
-        DrawText(labels[8],std::format("{}\n{}\nLV {}     CASH ${}     KILLS {}",
-            episode==9?"CAMPAIGN COMPLETE":std::format("MISSION {:02}",episode+1),ObjectiveText(),level,credits,score),
+        DrawText(labels[8],TrFmt("{}\n{}\nLV {}     CASH ${}     KILLS {}", "{}\n{}\n等级 {}     现金 ${}     击杀 {}",
+            episode==9?Tr("CAMPAIGN COMPLETE", "战役通关"):TrFmt("MISSION {:02}", "任务 {:02}",episode+1),ObjectiveText(),level,credits,score),
             {400,285},16,{216,238,255,255},{.5f,.5f});
-        DrawText(labels[9],episode==9?"REPLAY   /   ENTER":"NEXT MISSION   /   ENTER",{288,390},13,kGold,{.5f,.5f});
-        DrawText(labels[12],"PROFILES   /   ESC",{530,390},13,kGold,{.5f,.5f});
+        DrawText(labels[9],episode==9?Tr("REPLAY   /   ENTER", "回车  重新挑战"):Tr("NEXT MISSION   /   ENTER", "回车  下一个任务"),{288,390},13,kGold,{.5f,.5f});
+        DrawText(labels[12],Tr("PROFILES   /   ESC", "Esc  返回档案"),{530,390},13,kGold,{.5f,.5f});
     }
     if (screen == RoboScreen::End) {
         // End.as texts: font SFC size 28, color 0xFFAA00, left column x=132 and value column x=517.
@@ -399,13 +400,16 @@ void Game::RefreshDynamicText() {
         auto setEnd=[&](RoboText& t,std::string const& value,XY p) {
             t.SetEx(assets.fontChrome,value,StageToWorld(p),28.f*scale,kGold,{0.f,0.f});
         };
-        setEnd(labels[8],"Total Cash Gained Before Destruction:",{132,252});
-        setEnd(labels[9],"Total Number Of Robots Destroyed:",{132,281});
+        setEnd(labels[8],Tr("Total Cash Gained Before Destruction:", "空间站毁灭前持有的现金"),{132,252});
+        setEnd(labels[9],Tr("Total Number Of Robots Destroyed:", "累计消灭的机器人"),{132,281});
         setEnd(labels[10],"$"+withCommas(endCash),{517,252});
         setEnd(labels[11],withCommas(endKills),{517,281});
-        DrawText(labels[12],"OK   /   ENTER",{647,328},13,kGold,{.5f,.5f});
+        DrawText(labels[12],Tr("OK   /   ENTER", "回车  确定"),{647,328},13,kGold,{.5f,.5f});
     }
-    if (screen == RoboScreen::GameOver) labels[11].SetEx(uiDefaults.font, std::format("MISSION FAILED\n\nSCORE {:05d}\nENTER RETRY    ESC PROFILES", score), StageToWorld({ 400, 300 }), 20.f * scale, { 255, 210, 120, 255 }, { .5f, .5f });
+    if (screen == RoboScreen::GameOver) {
+        DrawText(labels[11],TrFmt("MISSION FAILED\n\nSCORE {:05d}\nENTER RETRY    ESC PROFILES",
+            "任务失败\n\n得分 {:05d}\n回车重试    Esc 返回档案",score),{400,300},20,{255,210,120,255},{.5f,.5f});
+    }
     if (screen == RoboScreen::SaveSlots && slotsDirty) RefreshSlots();
 }
 
@@ -501,7 +505,7 @@ void Game::SkipCommWindow() {
 void Game::StepCommWindow() {
     if (controlHelp.active && controlHelp.slideTicks < 80) ++controlHelp.slideTicks;
     if (!commWindow.active) return;
-    int length = int(kCommTexts[std::clamp(episode, 0, 9)].size());
+    int length = int(kCommTexts[std::clamp(episode, 0, 9)].en.size());
     if (commWindow.killed) {
         ++commWindow.killTicks;
         if (commWindow.killTicks > 20) {
@@ -557,7 +561,7 @@ void Game::StepCommWindow() {
 void Game::DrawCommWindow() {
     if (!commWindow.active) return;
     auto text = kCommTexts[std::clamp(episode, 0, 9)];
-    int length = int(text.size());
+    int length = int(text.en.size());
     float fadeIn = std::clamp(commWindow.ticks / 30.f, 0.f, 1.f);
     float fadeOut = 1.f;
     if (commWindow.killed)
@@ -573,7 +577,7 @@ void Game::DrawCommWindow() {
     if (assets.foreman[frame].tex)
         DrawFrameStage(assets.foreman[frame], { 156.f, 118.5f }, { .5f, .5f }, { 1.f, 1.f }, { v, v, v, v });
     if (commWindow.ticks >= 40 && commWindow.textShown > 0 && assets.fontChrome) {
-        auto shown = text.substr(0, size_t(std::clamp(commWindow.textShown, 0, length)));
+        auto shown = text.Typed(commWindow.textShown);
         uint8_t ta = v;
         RoboText shadow, body;
         shadow.SetEx(assets.fontChrome, shown, StageToWorld({ 247.1f, 75.1f }), 18.f * scale, { 0, 0, 0, ta }, { 0.f, 0.f }, 22.5f * scale);
@@ -596,8 +600,9 @@ void Game::DrawCommWindow() {
     }
     if (assets.fontChrome) {
         RoboText shadow, label;
-        shadow.SetEx(assets.fontChrome, "SKIP", StageToWorld({ 287.5f, 160.5f }), 26.f * scale, { 0, 0, 0, v }, { .5f, .5f });
-        label.SetEx(assets.fontChrome, "SKIP", StageToWorld({ 286.f, 159.f }), 26.f * scale, { 0, 253, 253, v }, { .5f, .5f });
+        float size = (chinese ? 22.f : 26.f) * scale;
+        shadow.SetEx(assets.fontChrome, Tr("SKIP", "跳过"), StageToWorld({ 287.5f, 160.5f }), size, { 0, 0, 0, v }, { .5f, .5f });
+        label.SetEx(assets.fontChrome, Tr("SKIP", "跳过"), StageToWorld({ 286.f, 159.f }), size, { 0, 253, 253, v }, { .5f, .5f });
         shadow.DrawCached();
         label.DrawCached();
     }
@@ -813,7 +818,7 @@ void Game::StepAmbush() {
     ++ambushProgress;
     if (ambushProgress==100) {
         // GameLevel._update: ambushProgress == 100 -> "AMBUSH!" + Sounds.trap.
-        AddRewardText("AMBUSH!",{255,72,62,255});
+        AddRewardText(Tr("AMBUSH!", "遭遇伏击！"),{255,72,62,255});
         PlaySfx(sndTrap);
     }
     bool expedite=false;
@@ -823,7 +828,7 @@ void Game::StepAmbush() {
         // GameLevel.expediateAmbush: every enemy finishes teleporting at once.
         for (auto& e : enemies) if (e.teleporting>=0 && e.teleporting<50) e.teleporting=50;
         if (ambushProgress<100) {
-            AddRewardText("AMBUSH!",{255,72,62,255});
+            AddRewardText(Tr("AMBUSH!", "遭遇伏击！"),{255,72,62,255});
             PlaySfx(sndTrap);
         }
         ambushActive=false;
@@ -911,9 +916,10 @@ void Game::FinishDeath() {
     std::vector<std::string> messages;
     int toll=0;
     if (reclaimed>0) {
-        messages.push_back(reclaimed==1?"ROBOTS HAVE RECLAIMED 1 ROOM":std::format("ROBOTS HAVE RECLAIMED {} ROOMS",reclaimed));
+        if (reclaimed==1) messages.push_back(Tr("ROBOTS HAVE RECLAIMED 1 ROOM", "机器人重新占领了 1 个房间"));
+        else messages.push_back(TrFmt("ROBOTS HAVE RECLAIMED {} ROOMS", "机器人重新占领了 {} 个房间",reclaimed));
         toll=std::min(credits,(level+1)*50);
-        if (toll>0) messages.push_back(std::format("DEATH TAKES A TOLL OF -${}",toll));
+        if (toll>0) messages.push_back(TrFmt("DEATH TAKES A TOLL OF -${}", "阵亡损失 ${}",toll));
     }
     credits=std::max(0,credits-toll);
     // resetPlayer(): shields refill, inventory/level/xp/cash/kills/keys/help carry over.
@@ -1005,7 +1011,7 @@ void Game::StepGame(Controls input) {
         queuedXP=0; // PlayerBase._update: queuedLevelUp = false while falling.
         EmitParticles("fall",player,0.f,int(RoboFxLayer::AbovePlayer));
         PlaySfx(sndTrap);
-        AddRewardText("WARNING: TAKE CARE AROUND EDGES",{255,72,62,255},{400,300},0,200);
+        AddRewardText(Tr("WARNING: TAKE CARE AROUND EDGES", "警告！小心坠落"),{255,72,62,255},{400,300},0,200);
     }
     StepCombat(.01f);
     if (playerFalling>0 || dying) {
@@ -1278,8 +1284,8 @@ void Game::Draw() {
             // the drop, gold #FFAA00 with GameObjectFilterBlink (100 tick interval).
             int phase=(gameTicks+int(drop.pos.x*3.f+drop.pos.y*7.f))%100;
             if (phase<=50) {
-                hudLabel.SetEx(assets.fontChrome,"PICK ME UP!",StageToWorld({drop.pos.x,drop.pos.y-20}),
-                    10.f*scale,{255,170,0,255},{.5f,.5f});
+                hudLabel.SetEx(assets.fontChrome,Tr("PICK ME UP!", "拾取武器"),StageToWorld({drop.pos.x,drop.pos.y-20}),
+                    (chinese?14.f:10.f)*scale,{255,170,0,255},{.5f,.5f});
                 hudLabel.DrawCached();
             }
         }
@@ -1294,7 +1300,7 @@ void Game::Draw() {
         for (auto const& p : pickupTexts) {
             float a=p.age<10?p.age/10.f:p.age<100?1.f:std::clamp(1.f-(p.age-100)/10.f,0.f,1.f);
             auto c=p.color; c.a=uint8_t(std::lround(c.a*a));
-            hudLabel.SetEx(assets.fontChrome,p.text,StageToWorld(p.pos),10.f*scale,c,{.5f,.5f});
+            hudLabel.SetEx(assets.fontChrome,p.text,StageToWorld(p.pos),(chinese?14.f:10.f)*scale,c,{.5f,.5f});
             hudLabel.DrawCached();
         }
     }
@@ -1347,7 +1353,7 @@ void Game::Draw() {
     // shields < 0.2 and enemies remain (hidden while ticks % 60 < 30).
     if (playerAlpha>.001f && !enemies.empty() && shield<.2f && (gameTicks%60)>=30 && assets.fontChrome) {
         auto c=xx::RGBA8{255,72,62,uint8_t(std::lround(255*playerAlpha))};
-        hudLabel.SetEx(assets.fontChrome,"SHIELDS CRITICAL!",StageToWorld({player.x,player.y-32.f}),10.f*scale,c,{.5f,.5f});
+        hudLabel.SetEx(assets.fontChrome,Tr("SHIELDS CRITICAL!", "护盾告急！"),StageToWorld({player.x,player.y-32.f}),(chinese?14.f:10.f)*scale,c,{.5f,.5f});
         hudLabel.DrawCached();
     }
     DrawCombatOverlay();
@@ -1440,7 +1446,6 @@ void Game::Draw() {
         labels[11].DrawCached();
     }
     if (commWindow.active) DrawCommWindow();
-    overlayText.DrawCached();
     if (saveError) saveErrorLabel.DrawCached();
 }
 

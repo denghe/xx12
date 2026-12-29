@@ -129,6 +129,7 @@ struct Item {
     int Required() const;
     int Value() const;
     int Interval() const;
+    std::string Name(bool titleCase=false) const;
     std::string Description() const;
 };
 
@@ -354,7 +355,6 @@ struct Game : xx::GameBaseEx {
     std::array<int, 4> respawnGlowPhase{};
     std::array<int, 3> shopGlowPhase{};
     std::array<int, 4> weaponShotCount{};
-    RoboText titleText, subtitleText, hudText, helpText, overlayText, creditsText;
     std::array<RoboText, 16> labels;
     RoboText levelShieldLabel, levelShieldPlus, levelShieldValue;
     RoboText levelDamageLabel, levelDamagePlus, levelDamageValue, levelOkLabel;
@@ -367,7 +367,7 @@ struct Game : xx::GameBaseEx {
     std::array<RoboText, 7> optionButtonLabels, optionButtonShadows;
     std::array<RoboText, 7> creditLabels, creditShadows;
     std::array<RoboText, 6> slotButtonLabels, slotButtonShadows;
-    std::array<RoboText, 3> enterNameLabels, enterNameShadows;
+    std::array<RoboText, 4> enterNameLabels, enterNameShadows;
     std::array<RoboText, 12> missionButtonLabels, missionButtonShadows;
     std::array<RoboText, 3> missionEpisodeLabels, missionEpisodeShadows;
     RoboText missionTitle, missionTitleShadow;
@@ -397,6 +397,7 @@ struct Game : xx::GameBaseEx {
     bool soundOn{ true }, detailHigh{ true };
     bool skipHover{};
     double menuAccum{};
+    bool chinese{};
     bool headless{};
     bool resetSaveRequested{};
     int requestedSaveSlot{-1}, requestedWeapon{-1};
@@ -642,6 +643,7 @@ struct Game : xx::GameBaseEx {
     void CommitSaveNameEdit();
     void CancelSaveNameEdit();
     std::string ReadSaveName(int slot) const;
+    std::string ProfileLabel(int slot, std::string const& name) const;
     bool IsSolidAt(XY p, float radius, bool flying = false, bool pitsSolid = true) const;
     void MoveActor(XY& p, XY delta, float radius, bool flying = false, bool pitsSolid = true);
     xx::Frame LoadFrame(std::string_view name);
@@ -689,3 +691,29 @@ struct Game : xx::GameBaseEx {
 };
 
 extern Game gg;
+
+inline char const* Tr(char const* en, char const* zh) {
+    return gg.chinese ? zh : en;
+}
+
+template<typename... Args>
+std::string TrFmt(std::format_string<Args...> en, std::format_string<Args...> zh, Args&&... args) {
+    return std::format(gg.chinese ? zh : en, std::forward<Args>(args)...);
+}
+
+// Keep the original typewriter clock, but never expose a partial UTF-8 character.
+inline std::string_view TypedPrefix(std::string_view text, size_t bytes) {
+    if (bytes >= text.size()) return text;
+    while (bytes && (static_cast<unsigned char>(text[bytes]) & 0xc0) == 0x80) --bytes;
+    return text.substr(0, bytes);
+}
+
+struct RoboLine {
+    std::string_view en, zh;
+    std::string_view Get() const { return gg.chinese ? zh : en; }
+    // The English reveal duration also controls the voice and teleport gate.
+    std::string_view Typed(int step) const {
+        auto text = Get();
+        return TypedPrefix(text, text.size() * std::clamp(step, 0, int(en.size())) / en.size());
+    }
+};
