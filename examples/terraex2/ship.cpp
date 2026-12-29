@@ -73,12 +73,13 @@ void Ship::Spawn(Terrain& world) {
     sizeScale = std::clamp(sizeScale, MinSizeScale, MaxSizeScale);
     pose = previous = {{world.homeX, world.homeY}, 0.25};
     speed = 0.0;
+    recoilVel = {};
     exhaust = 0.f;
     drillHeat = 0.f;
     shatterShake = 0.f;
     pendingShake = 0.f;
     drillContactPos = pose.position;
-    cooldown = 0;
+    drillAccum = 1.0;
     drilling = false;
     particles.clear();
     particles.reserve(MaxParticles);
@@ -109,6 +110,7 @@ void Ship::SetSizeScale(Terrain& world, double newScale) {
     newScale = std::clamp(newScale, MinSizeScale, MaxSizeScale);
     if (std::abs(newScale - sizeScale) < 1e-6) return;
     sizeScale = newScale;
+    recoilVel = {};
     damagedTiles.clear();
     lastPhysLod = PhysLod();
     Pose orig = pose;
@@ -216,6 +218,23 @@ void Ship::ClearParticles() {
 
 void Ship::SetSpeedScale(double newSpeedScale) {
     speedScale = std::clamp(newSpeedScale, MinSpeedScale, MaxSpeedScale);
+}
+
+void Ship::SetTileHp(int newTileHp) {
+    int clamped = std::clamp(newTileHp, MinTileHp, MaxTileHp);
+    if (clamped == tileHp) return;
+    tileHp = clamped;
+    uint16_t maxHp = uint16_t(tileHp);
+    for (auto& [k, d] : damagedTiles) {
+        if (d.maxHp == 0) {
+            d.maxHp = maxHp;
+            continue;
+        }
+        double ratio = std::clamp(double(d.damage) / double(d.maxHp), 0.0, 1.0);
+        int scaled = int(std::lround(ratio * double(maxHp)));
+        d.damage = uint16_t(std::clamp(scaled, 0, int(maxHp) - 1));
+        d.maxHp = maxHp;
+    }
 }
 
 void Ship::SetVfxStyle(VfxStyle style) {
@@ -670,14 +689,13 @@ bool Ship::Resolve(Terrain& world, int lod) {
     return deepestContact().depth < residualLimit;
 }
 
-void Ship::Drill(Terrain& world) {
+bool Ship::Drill(Terrain& world) {
     auto const& rig = pose.BaseRig();
     int lod = PhysLod();
     double cellStep = double(Terrain::CellSize(lod));
 
-    // Unified LOD-adaptive progressive tile damage for all ship sizes (1x .. 200x).
-    // skin >= 0.75 * cellStep guarantees tiles touching the cutter box corners are always reached.
-    double skin = std::max(0.75 * cellStep, 0.22 * sizeScale + 0.35 * cellStep) + std::max(0.0, speed) * dt;
+    // Concentric cutter reach (1.15x physical cutter radius) tested against tile AABBs,
+    // so attack geometry matches the visual drill ring at every ship scale (0.1x .. 200x).
     auto cutters = rig.Cutters();
     Vec2d c0 = pose.position + cutters[0].center * sizeScale;
     double r0 = cutters[0].radius * sizeScale;
@@ -685,48 +703,84 @@ void Ship::Drill(Terrain& world) {
     double r1 = cutters[1].radius * sizeScale;
 
     scratchCells.clear();
-    world.CollectSolidCells(c0.x, c0.y, r0 + skin, lod, scratchCells, 256);
-    world.CollectSolidCells(c1.x, c1.y, r1 + skin, lod, scratchCells, 256);
-    if (scratchCells.empty()) return;
+    world.CollectSolidCells(c0.x, c0.y, r0 * DrillReachScale, lod, scratchCells, 256);
+    world.CollectSolidCells(c1.x, c1.y, r1 * DrillReachScale, lod, scratchCells, 256);
+    if (scratchCells.empty()) return false;
 
     std::sort(scratchCells.begin(), scratchCells.end());
     scratchCells.erase(std::unique(scratchCells.begin(), scratchCells.end()), scratchCells.end());
 
-    cooldown = std::max(1, int(std::lround(double(hitInterval) / std::sqrt(std::max(0.25, speedScale)))));
     drillHeat = 1.0f;
     drillContactPos = pose.position + cutters[1].center * sizeScale;
 
-    if (damagedTiles.size() > MaxDamagedTiles) {
-        damagedTiles.clear();
+    if (drillRecoil > 0.0) {
+        double mass = std::max(0.5, sizeScale);
+        double kick = drillRecoil / mass;
+        recoilVel.x -= rig.forward.x * kick;
+        recoilVel.y -= rig.forward.y * kick;
+        double maxRecoilSpd = std::min(120.0, std::max(drillRecoil * 3.0, 12.0));
+        double curLenSq = recoilVel.x * recoilVel.x + recoilVel.y * recoilVel.y;
+        if (curLenSq > maxRecoilSpd * maxRecoilSpd) {
+            recoilVel *= (maxRecoilSpd / std::sqrt(curLenSq));
+        }
+        if (speed > 0.0) {
+            speed = std::max(0.0, speed - kick);
+        }
     }
 
-    constexpr uint8_t kMaxHp = 5;
-    double coreMargin = 0.55 * skin;
+    if (damagedTiles.size() > MaxDamagedTiles) {
+        std::vector<std::pair<int, TileKey>> byAge;
+        byAge.reserve(damagedTiles.size());
+        for (auto const& [k, v] : damagedTiles) {
+            byAge.push_back({v.lastHitTick, k});
+        }
+        size_t keep = MaxDamagedTiles - MaxDamagedTiles / 4;
+        size_t drop = byAge.size() - keep;
+        std::nth_element(byAge.begin(), byAge.begin() + drop, byAge.end(),
+                         [](auto const& a, auto const& b) { return a.first < b.first; });
+        for (size_t i = 0; i < drop; ++i) {
+            damagedTiles.erase(byAge[i].second);
+        }
+    }
+
+    uint16_t maxHp = uint16_t(std::clamp(tileHp, MinTileHp, MaxTileHp));
+    int baseDmg = std::clamp(drillStrength, MinDrillStrength, MaxDrillStrength);
     scratchClear.clear();
     scratchHit.clear();
 
+    auto distToBox = [](Vec2d c, double bx0, double by0, double step) {
+        double nx = std::clamp(c.x, bx0, bx0 + step);
+        double ny = std::clamp(c.y, by0, by0 + step);
+        return std::hypot(c.x - nx, c.y - ny);
+    };
+
     for (auto [tx, ty] : scratchCells) {
-        Vec2d pt{(double(tx) + 0.5) * cellStep, (double(ty) + 0.5) * cellStep};
-        double d0 = std::hypot(pt.x - c0.x, pt.y - c0.y) - r0;
-        double d1 = std::hypot(pt.x - c1.x, pt.y - c1.y) - r1;
-        double dist = std::min(d0, d1);
-        uint8_t dmgStep = (dist <= coreMargin) ? 2u : 1u;
+        double bx0 = double(tx) * cellStep;
+        double by0 = double(ty) * cellStep;
+        double d0 = distToBox(c0, bx0, by0, cellStep) - r0;
+        double d1 = distToBox(c1, bx0, by0, cellStep) - r1;
+        int dmgStep = (d0 <= r0 * 0.05 || d1 <= r1 * 0.05) ? baseDmg * 2 : baseDmg;
 
         TileKey key{uint8_t(lod), int32_t(tx), int32_t(ty)};
         auto& entry = damagedTiles[key];
         if (entry.maxHp == 0) {
-            entry = {lod, tx, ty, 0, kMaxHp, ticks, 1.0f};
+            entry = {lod, tx, ty, 0, maxHp, ticks, 1.0f};
+        } else if (entry.maxHp != maxHp) {
+            double ratio = std::clamp(double(entry.damage) / double(entry.maxHp), 0.0, 1.0);
+            int scaled = int(std::lround(ratio * double(maxHp)));
+            entry.damage = uint16_t(std::clamp(scaled, 0, int(maxHp) - 1));
+            entry.maxHp = maxHp;
         }
         entry.lod = lod;
         entry.tx = tx;
         entry.ty = ty;
-        entry.maxHp = kMaxHp;
+        entry.maxHp = maxHp;
         entry.lastHitTick = ticks;
         entry.heat = 1.0f;
-        uint8_t nextDmg = uint8_t(std::min<int>(kMaxHp, int(entry.damage) + int(dmgStep)));
-        entry.damage = nextDmg;
+        int nextDmg = std::min<int>(int(maxHp), int(entry.damage) + dmgStep);
+        entry.damage = uint16_t(nextDmg);
 
-        if (nextDmg >= kMaxHp) {
+        if (nextDmg >= int(maxHp)) {
             scratchClear.push_back({tx, ty});
             damagedTiles.erase(key);
         } else {
@@ -761,6 +815,7 @@ void Ship::Drill(Terrain& world) {
             Resolve(world, lod);
         }
     }
+    return true;
 }
 
 void Ship::Tick(Terrain& world, Input input) {
@@ -773,11 +828,12 @@ void Ship::Tick(Terrain& world, Input input) {
     shatterShake *= 0.84f;
     if (shatterShake < 0.005f) shatterShake = 0.f;
 
-    // Cool down damaged tiles & prune erased/stale tiles immediately so cracks never float over air.
+    // Cool down damaged tiles & prune erased or fully faded tiles so cracks never float over air or pop out.
+    int maxCrackAge = CrackTotalTicks();
     for (auto it = damagedTiles.begin(); it != damagedTiles.end(); ) {
         auto& d = it->second;
         d.heat *= 0.93f;
-        if (ticks - d.lastHitTick > 480 || !world.IsSolidAt(d.lod, d.tx, d.ty)) {
+        if (ticks - d.lastHitTick >= maxCrackAge || !world.IsSolidAt(d.lod, d.tx, d.ty)) {
             it = damagedTiles.erase(it);
         } else {
             ++it;
@@ -871,34 +927,70 @@ void Ship::Tick(Terrain& world, Input input) {
     pose.heading += double(input.turn) * turnRate * dt;
     Vec2d dir = pose.Forward();
 
-    double maxFwd = BaseMaxForwardSpeed * sizeScale * spdMul;
-    double maxRev = BaseMaxReverseSpeed * sizeScale * spdMul;
-    double accel = BaseAccel * sizeScale * std::max(0.5, spdMul);
+    double baseMaxFwd = BaseMaxForwardSpeed * sizeScale * spdMul;
+    double baseMaxRev = BaseMaxReverseSpeed * sizeScale * spdMul;
+    double baseAccel = BaseAccel * sizeScale * std::max(0.5, spdMul);
+    double boostMul = input.boost ? BoostSpeedMul : 1.0;
+    double maxFwd = baseMaxFwd * boostMul;
+    double maxRev = baseMaxRev * boostMul;
+    bool overspeed = (speed > baseMaxFwd + 1e-6) || (speed < -baseMaxRev - 1e-6);
+    double accel = baseAccel * ((input.boost || overspeed) ? BoostSpeedMul : 1.0);
     double target = double(input.thrust) * (input.thrust < 0.f ? maxRev : maxFwd);
     speed += std::clamp(target - speed, -accel * dt, accel * dt);
 
     drilling = input.drill || input.thrust > 0.f;
-    double step = speed * dt;
-    if (drilling && input.turn == 0.f && step > 0.0) {
-        step = DrillAdvance(world, step, lastPhysLod);
-    }
-    pose.position += dir * step;
+    double rawStep = speed * dt;
+    double moveLen = std::hypot(dir.x * rawStep + recoilVel.x * dt, dir.y * rawStep + recoilVel.y * dt);
     double margin = 2.5 * sizeScale;
-    pose.position.x = std::clamp(pose.position.x, margin, double(Terrain::MapSize) - margin);
-    pose.position.y = std::clamp(pose.position.y, margin, double(Terrain::MapSize) - margin);
+    double maxSubStep = std::max(0.25 * sizeScale, 0.25 * double(Terrain::CellSize(lastPhysLod)));
+    int subSteps = (moveLen > maxSubStep) ? std::clamp(int(std::ceil(moveLen / maxSubStep)), 1, 16) : 1;
 
-    if (!Resolve(world, lastPhysLod)) {
-        pose = previous;
+    bool resolved = true;
+    Pose safePose = previous;
+    for (int s = 0; s < subSteps; ++s) {
+        double step = rawStep / double(subSteps);
+        double stepRecX = recoilVel.x * dt / double(subSteps);
+        double stepRecY = recoilVel.y * dt / double(subSteps);
+        if (drilling && (input.turn == 0.f || input.boost) && step > 0.0) {
+            double clamped = DrillAdvance(world, step, lastPhysLod);
+            if (clamped < step) {
+                step = clamped;
+                speed = clamped * double(subSteps) / dt;
+            }
+        }
+        pose.position.x = std::clamp(pose.position.x + dir.x * step + stepRecX, margin, double(Terrain::MapSize) - margin);
+        pose.position.y = std::clamp(pose.position.y + dir.y * step + stepRecY, margin, double(Terrain::MapSize) - margin);
+        if (!Resolve(world, lastPhysLod)) {
+            resolved = false;
+            break;
+        }
+        safePose = pose;
+        if (drilling && (input.turn == 0.f || input.boost) && rawStep > 0.0 && step <= 0.0) {
+            break;
+        }
+    }
+    if (!resolved) {
+        pose = safePose;
         dir = pose.Forward();
         speed = 0.0;
+        recoilVel = {};
+    }
+    recoilVel *= std::exp(-dt / 0.08);
+    if (recoilVel.x * recoilVel.x + recoilVel.y * recoilVel.y < 1e-6) {
+        recoilVel = {};
     }
 
-    if (cooldown) --cooldown;
-    if (!cooldown) Drill(world);
+    double rate = std::clamp(drillAttackRate, MinDrillRate, MaxDrillRate);
+    if (drillAccum < 1.0) {
+        drillAccum = std::min(1.0, drillAccum + rate * dt);
+    }
+    if (drillAccum >= 1.0 && Drill(world)) {
+        drillAccum -= 1.0;
+    }
 
     double travel = Dot(pose.position - previous.position, dir) / dt;
     double forward = std::clamp(travel, 0.0, std::max(0.0, speed));
-    exhaust = std::lerp(exhaust, float(forward / std::max(maxFwd, 1e-6)), 0.1f);
+    exhaust = std::lerp(exhaust, float(std::min(1.0, forward / std::max(baseMaxFwd, 1e-6))), 0.1f);
 
     Vec2d nozzle = pose.position - dir * NozzleOffset();
     int sparks = int(4.f * exhaust + 0.5f);

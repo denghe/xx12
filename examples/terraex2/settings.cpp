@@ -63,10 +63,15 @@ float VfxParamDesc::FromSlider(double sliderValue) const {
 
 void AppSettings::Clamp() {
     lightRange = std::clamp(lightRange, kMinLightRange, kMaxLightRange);
-    screenShakeStrength = std::clamp(screenShakeStrength, 0.0, 24.0);
+    screenShakeStrength = std::clamp(screenShakeStrength, 0.0, 48.0);
     screenShakeDuration = std::clamp(screenShakeDuration, 0.05, 1.50);
     shipScale = std::clamp(shipScale, Ship::MinSizeScale, Ship::MaxSizeScale);
     shipSpeed = std::clamp(shipSpeed, Ship::MinSpeedScale, Ship::MaxSpeedScale);
+    drillAttackRate = std::clamp(drillAttackRate, Ship::MinDrillRate, Ship::MaxDrillRate);
+    drillStrength = std::clamp(drillStrength, Ship::MinDrillStrength, Ship::MaxDrillStrength);
+    drillRecoil = std::clamp(drillRecoil, Ship::MinDrillRecoil, Ship::MaxDrillRecoil);
+    tileHp = std::clamp(tileHp, Ship::MinTileHp, Ship::MaxTileHp);
+    crackFadeSeconds = std::clamp(crackFadeSeconds, Ship::MinCrackFadeSeconds, Ship::MaxCrackFadeSeconds);
     if (uint8_t(vfxStyle) >= uint8_t(Ship::VfxStyle::Count))
         vfxStyle = Ship::VfxStyle::Sandstorm;
     if (uint8_t(particleMode) >= uint8_t(Ship::ParticleMode::Count))
@@ -108,6 +113,11 @@ AppSettings AppSettings::Read(std::istream& in) {
             else if (key == "screen_shake_duration" && ParseDouble(val, dv)) result.screenShakeDuration = dv;
             else if (key == "ship_scale" && ParseDouble(val, dv)) result.shipScale = dv;
             else if (key == "ship_speed" && ParseDouble(val, dv)) result.shipSpeed = dv;
+            else if (key == "drill_attack_rate" && ParseDouble(val, dv)) result.drillAttackRate = dv;
+            else if (key == "drill_strength" && ParseDouble(val, dv)) result.drillStrength = int(std::lround(dv));
+            else if (key == "drill_recoil" && ParseDouble(val, dv)) result.drillRecoil = dv;
+            else if (key == "tile_hp" && ParseDouble(val, dv)) result.tileHp = int(std::lround(dv));
+            else if (key == "crack_fade_seconds" && ParseDouble(val, dv)) result.crackFadeSeconds = dv;
             else if (key == "vfx_style" && Ship::ParseVfxStyle(val, st)) result.vfxStyle = st;
             else if (key == "particle_mode" && Ship::ParseParticleMode(val, pm)) result.particleMode = pm;
             else if (key == "vfx_panel_open" && ParseBool(val, bv)) result.vfxPanelOpen = bv;
@@ -146,6 +156,11 @@ void AppSettings::Write(std::ostream& out) const {
         << "screen_shake_duration = " << clean.screenShakeDuration << "\n"
         << "ship_scale = " << clean.shipScale << "\n"
         << "ship_speed = " << clean.shipSpeed << "\n"
+        << "drill_attack_rate = " << clean.drillAttackRate << "\n"
+        << "drill_strength = " << clean.drillStrength << "\n"
+        << "drill_recoil = " << clean.drillRecoil << "\n"
+        << "tile_hp = " << clean.tileHp << "\n"
+        << "crack_fade_seconds = " << clean.crackFadeSeconds << "\n"
         << "vfx_style = " << Ship::VfxStyleKey(clean.vfxStyle) << "\n"
         << "particle_mode = " << Ship::ParticleModeKey(clean.particleMode) << "\n"
         << "vfx_panel_open = " << (clean.vfxPanelOpen ? 1 : 0) << "\n";

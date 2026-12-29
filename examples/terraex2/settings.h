@@ -61,10 +61,15 @@ struct AppSettings {
     bool showOverlay{false};
     bool cameraStabilize{false};
     bool screenShake{true};
-    double screenShakeStrength{6.0}; // max amplitude in pixels (0.0 .. 24.0)
+    double screenShakeStrength{6.0}; // max amplitude in pixels (0.0 .. 48.0)
     double screenShakeDuration{0.30}; // trauma decay time in seconds (0.05 .. 1.50)
     double shipScale{1.0};
     double shipSpeed{1.0};
+    double drillAttackRate{Ship::DefaultDrillRate};
+    int drillStrength{Ship::DefaultDrillStrength};
+    double drillRecoil{Ship::DefaultDrillRecoil};
+    int tileHp{Ship::DefaultTileHp};
+    double crackFadeSeconds{Ship::DefaultCrackFadeSeconds}; // hold + smooth fade-out max duration (1.0 .. 300.0 s)
     Ship::VfxStyle vfxStyle{Ship::VfxStyle::Sandstorm};
     Ship::ParticleMode particleMode{Ship::ParticleMode::GpuQuarterRt};
     bool vfxPanelOpen{false};

@@ -21,7 +21,7 @@ struct View {
     void SetLighting(bool enabled, int range);
     void SetWeathering(bool enabled);
     void Prepare(Terrain& world, double camX, double camY, double scale, xx::XY window);
-    void PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
+    void PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
                      bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps);
     void Draw();
 
@@ -102,6 +102,7 @@ private:
     std::vector<xx::Shader_QuadData> shipMotes; // engine plume + exhaust motes (whiteTex)
     std::vector<GlowItem> shipLights;
     std::vector<RingItem> shipRings;
+    std::vector<xx::Shader_QuadData> overlayQuads; // debug collision tile AABBs & center dots (whiteTex)
     xx::XY skyScale{1.f, 1.f};
     xx::XY skyTiling{1.f, 1.f};
     xx::XY skyNearTiling{1.f, 1.f};

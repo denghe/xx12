@@ -86,7 +86,7 @@ struct Terrain {
     double SweepCutterDistance(double cx, double cy, double radius, double dirX, double dirY, double maxStep, int lod);
     uint64_t CountSolidInCircle(double cx, double cy, double radius, int lod);
 
-    // Collects solid cells inside a circle at the given LOD (for progressive drill damage).
+    // Collects solid cells whose AABB overlaps a circle at the given LOD (for progressive drill damage).
     void CollectSolidCells(double cx, double cy, double radius, int lod, std::vector<std::pair<int64_t, int64_t>>& out, size_t limit);
     // Returns true if the cached chunk at (lod, tx, ty) is currently solid.
     bool IsSolidAt(int lod, int64_t tx, int64_t ty) const;

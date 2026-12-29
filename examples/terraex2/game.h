@@ -17,7 +17,7 @@ namespace terraex2 {
 
 struct Game final : xx::GameBase {
     static constexpr double minScale = 3.5e-7;
-    static constexpr double maxScale = 64.0;
+    static constexpr double maxScale = 256.0;
 
     std::filesystem::path capturePath;
     std::filesystem::path configPath;
@@ -77,6 +77,16 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Slider> shipSizeSlider;
     xx::Weak<xx::Label> shipSpeedLabel;
     xx::Weak<xx::Slider> shipSpeedSlider;
+    xx::Weak<xx::Label> drillRateLabel;
+    xx::Weak<xx::Slider> drillRateSlider;
+    xx::Weak<xx::Label> drillStrengthLabel;
+    xx::Weak<xx::Slider> drillStrengthSlider;
+    xx::Weak<xx::Label> drillRecoilLabel;
+    xx::Weak<xx::Slider> drillRecoilSlider;
+    xx::Weak<xx::Label> tileHpLabel;
+    xx::Weak<xx::Slider> tileHpSlider;
+    xx::Weak<xx::Label> crackFadeLabel;
+    xx::Weak<xx::Slider> crackFadeSlider;
     xx::Weak<xx::Label> vfxStyleLabel;
     xx::Weak<xx::DropDownList> vfxStyleList;
     xx::Weak<xx::Label> particleModeLabel;
@@ -101,6 +111,7 @@ struct Game final : xx::GameBase {
     SimulationClock simClock;
     View view;
     double camX{}, camY{}, scale{8.0};
+    double lastViewUiScale{1.0};
     Vec2d camOffset{};
     bool followShip{true};
     bool camStableInit{};
@@ -148,6 +159,8 @@ private:
     void SyncLightLabels();
     void SyncVfxParamControls();
     void SyncAllControlsFromState();
+    double MinZoom() const;
+    double MaxZoom() const;
     void ClampCamera();
     void ResetCameraStabilizer();
     void ZoomTo(double targetScale, xx::XY anchor);

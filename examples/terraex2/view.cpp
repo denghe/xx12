@@ -1467,7 +1467,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
     }
 }
 
-void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
+void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
                        bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps) {
     using P = Ship::Particle;
     vfxBack.clear();
@@ -1477,6 +1477,7 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
     shipMotes.clear();
     shipLights.clear();
     shipRings.clear();
+    overlayQuads.clear();
     hasShipQuad = false;
     fxHdrActive = xx::DXGetOutputInfo().hdrActive;
     // In HDR mode emissive front quads split into vfxEmissive so Draw() can apply kHdrEmissiveGain.
@@ -1546,6 +1547,8 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
 
     // 1. Damaged rock tile fracture overlays (micro-shake + progressive cracks + molten drill heat).
     constexpr xx::XY kShakeOffsets[Ship::hitInterval]{{-1.f, 0.f}, {1.f, -1.f}, {1.f, 0.f}, {0.f, 1.f}, {-1.f, -0.5f}};
+    int const crackHoldTicks = ship.CrackHoldTicks();
+    int const crackFadeTicks = ship.CrackFadeTicks();
     int hotTileGlows = 0;
     for (auto const& [key, d] : ship.damagedTiles) {
         double cellStep = double(Terrain::CellSize(d.lod));
@@ -1558,28 +1561,53 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
         if (drawPx < 2.0f) continue;
 
         int age = ship.ticks - d.lastHitTick;
+        float fade = 1.f;
+        if (age > crackHoldTicks) {
+            float t = std::clamp(float(age - crackHoldTicks) / float(crackFadeTicks), 0.f, 1.f);
+            // Smoothstep fade-out so cracks dissolve seamlessly to zero before removal.
+            fade = 1.f - t * t * (3.f - 2.f * t);
+        }
+        if (fade <= 0.002f) continue;
+
         if (age >= 0 && age < Ship::hitInterval) {
             float amp = std::clamp(drawPx * 0.08f, 1.2f, 3.6f);
             pos += kShakeOffsets[age] * amp;
         }
 
-        float ratio = float(d.damage) / float(std::max<uint8_t>(1, d.maxHp));
-        int stage = (ratio < 0.4f) ? 0 : (ratio < 0.75f ? 1 : 2);
+        float ratio = std::clamp(float(d.damage) / float(std::max<uint16_t>(1, d.maxHp)), 0.f, 1.f);
+        int stage = (ratio < 1.f / 3.f) ? 0 : (ratio < 2.f / 3.f ? 1 : 2);
         // Deterministic quarter-turn orientation per tile so adjacent cracks look organic.
         float rot = float(((d.tx * 73856093LL) ^ (d.ty * 19349663LL)) & 3) * 1.5707963f;
-        uint8_t rTint = uint8_t(std::clamp(int(225.f + 30.f * d.heat), 0, 255));
-        uint8_t gTint = uint8_t(std::clamp(int(215.f + 35.f * d.heat), 0, 255));
-        uint8_t bTint = uint8_t(std::clamp(int(230.f - 45.f * d.heat), 0, 255));
-        vfxBack.emplace_back().Fill(kUvCrack[stage], pos, drawPx / 32.f, rot, {rTint, gTint, bTint, 255});
-        if (stage >= 1 && d.heat > 0.02f) {
-            uint8_t h = uint8_t(std::clamp(int(d.heat * 255.f), 0, 255));
-            vfxBack.emplace_back().Fill(kUvCrackHeat[stage - 1], pos, drawPx / 32.f, rot, {h, h, h, h});
+        RGBA8 crackTint{
+            uint8_t(std::clamp(int(225.f + 30.f * d.heat), 0, 255)),
+            uint8_t(std::clamp(int(215.f + 35.f * d.heat), 0, 255)),
+            uint8_t(std::clamp(int(230.f - 45.f * d.heat), 0, 255)),
+            255
+        };
+        // Smooth opacity & crossfade driven by exact damage/maxHp ratio so high-HP tiles progress visibly.
+        float crackVis = 0.50f + 0.50f * ratio;
+        float stageFade = fade * crackVis;
+        vfxBack.emplace_back().Fill(kUvCrack[stage], pos, drawPx / 32.f, rot, xx::Premultiply(crackTint, stageFade));
+        if (stage < 2) {
+            float nextEdge = float(stage + 1) / 3.f;
+            float blend = std::clamp((ratio - (nextEdge - 0.14f)) / 0.14f, 0.f, 1.f);
+            blend = blend * blend * (3.f - 2.f * blend);
+            if (blend > 0.01f) {
+                vfxBack.emplace_back().Fill(kUvCrack[stage + 1], pos, drawPx / 32.f, rot, xx::Premultiply(crackTint, stageFade * blend));
+            }
+        }
+        float heatScale = std::clamp((ratio - 0.25f) / 0.75f, 0.f, 1.f);
+        if (stage >= 1 && d.heat > 0.02f && heatScale > 0.01f) {
+            uint8_t h = uint8_t(std::clamp(int(d.heat * fade * heatScale * 255.f), 0, 255));
+            if (h > 0) vfxBack.emplace_back().Fill(kUvCrackHeat[stage - 1], pos, drawPx / 32.f, rot, {h, h, h, h});
         }
 
         if (d.heat > 0.25f && hotTileGlows < 16 && shipLights.size() < 64) {
-            uint8_t ga = uint8_t(std::clamp(int(d.heat * 135.f), 0, 255));
-            shipLights.push_back({pos, drawPx * 1.15f, {255, 138, 42, ga}, 1.35f});
-            ++hotTileGlows;
+            uint8_t ga = uint8_t(std::clamp(int(d.heat * fade * 135.f), 0, 255));
+            if (ga > 0) {
+                shipLights.push_back({pos, drawPx * 1.15f, {255, 138, 42, ga}, 1.35f});
+                ++hotTileGlows;
+            }
         }
     }
 
@@ -1640,15 +1668,101 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
     }
 
     if (showOverlay) {
-        auto addRing = [&](CircleD const& c, RGBA8 color) {
-            float r = float(c.radius * ship.sizeScale * scale);
+        auto addRing = [&](Vec2d worldCenter, double worldRadius, RGBA8 color, float thickPx = 2.2f) {
+            float r = float(worldRadius * scale);
             if (r < 1.f) return;
-            xx::XY pos = toScreen(pose.position + c.center * ship.sizeScale);
-            shipRings.push_back({pos, r, std::clamp(1.f - 2.2f / r, 0.f, 0.99f), color});
+            xx::XY pos = toScreen(worldCenter);
+            if (pos.x < -r - 8.f || pos.x > window.x + r + 8.f || pos.y < -r - 8.f || pos.y > window.y + r + 8.f) return;
+            shipRings.push_back({pos, r, std::clamp(1.f - thickPx / r, 0.f, 0.99f), color});
         };
+        auto addBoxOutline = [&](double wx0, double wy0, double wx1, double wy1, RGBA8 color, float t = 1.6f) {
+            xx::XY p0 = toScreen({wx0, wy0});
+            xx::XY p1 = toScreen({wx1, wy1});
+            float w = p1.x - p0.x;
+            float h = p1.y - p0.y;
+            float cx = (p0.x + p1.x) * 0.5f;
+            float cy = (p0.y + p1.y) * 0.5f;
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {cx, p0.y}, {w, t}, 0.f, color);
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {cx, p1.y}, {w, t}, 0.f, color);
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {p0.x, cy}, {t, h}, 0.f, color);
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {p1.x, cy}, {t, h}, 0.f, color);
+        };
+
         auto const& rig = pose.BaseRig();
-        for (auto const& c : std::span{rig.hull}.first<2>()) addRing(c, 0x67dbff_rgb);
-        for (auto const& c : rig.Cutters()) addRing(c, 0xffbd44_rgb);
+        int physLod = ship.PhysLod();
+        double cellStep = double(Terrain::CellSize(physLod));
+        auto cutters = rig.Cutters();
+        Vec2d c0 = pose.position + cutters[0].center * ship.sizeScale;
+        double r0 = cutters[0].radius * ship.sizeScale;
+        Vec2d c1 = pose.position + cutters[1].center * ship.sizeScale;
+        double r1 = cutters[1].radius * ship.sizeScale;
+        double reach0 = r0 * Ship::DrillReachScale;
+        double reach1 = r1 * Ship::DrillReachScale;
+
+        // Visible/nearby solid tile collision shapes at physLod:
+        // - Green box: exact AABB used by Resolve() and Drill() (circle-vs-AABB)
+        // - Magenta circle: inscribed r=0.5*step circle used by SweepCutterDistance()
+        // - Yellow center dot: tile center reference
+        // - Bright red: tile AABB currently overlapping a drill attack ring (r * DrillReachScale)
+        float cellPx = float(cellStep * scale);
+        if (cellPx >= 10.f) {
+            double halfW = double(window.x) * 0.5 / scale;
+            double halfH = double(window.y) * 0.5 / scale;
+            int64_t maxAxis = Terrain::MapSize / int64_t(Terrain::CellSize(physLod));
+            int64_t tx0 = std::clamp(int64_t(std::floor((camX - halfW) / cellStep)) - 1, int64_t(0), maxAxis - 1);
+            int64_t tx1 = std::clamp(int64_t(std::floor((camX + halfW) / cellStep)) + 1, int64_t(0), maxAxis - 1);
+            int64_t ty0 = std::clamp(int64_t(std::floor((camY - halfH) / cellStep)) - 1, int64_t(0), maxAxis - 1);
+            int64_t ty1 = std::clamp(int64_t(std::floor((camY + halfH) / cellStep)) + 1, int64_t(0), maxAxis - 1);
+            // If zoomed out enough to show > ~22x22 tiles, focus the overlay window around the ship so nearby tiles stay visible.
+            constexpr int64_t kMaxSpan = 22;
+            if ((tx1 - tx0) > kMaxSpan || (ty1 - ty0) > kMaxSpan) {
+                int64_t stx = int64_t(std::floor(pose.position.x / cellStep));
+                int64_t sty = int64_t(std::floor(pose.position.y / cellStep));
+                int64_t halfSpan = kMaxSpan / 2;
+                tx0 = std::max(tx0, stx - halfSpan);
+                tx1 = std::min(tx1, stx + halfSpan);
+                ty0 = std::max(ty0, sty - halfSpan);
+                ty1 = std::min(ty1, sty + halfSpan);
+            }
+            auto circleHitsAabb = [](Vec2d c, double r, double bx0, double by0, double bx1, double by1) {
+                double dx = c.x - std::clamp(c.x, bx0, bx1);
+                double dy = c.y - std::clamp(c.y, by0, by1);
+                return dx * dx + dy * dy <= r * r;
+            };
+            int drawnTiles = 0;
+            constexpr int kMaxOverlayTiles = 400;
+            for (int64_t ty = ty0; ty <= ty1 && drawnTiles < kMaxOverlayTiles; ++ty) {
+                for (int64_t tx = tx0; tx <= tx1 && drawnTiles < kMaxOverlayTiles; ++tx) {
+                    if (!world.IsSolidAt(physLod, tx, ty)) continue;
+                    double bx0 = double(tx) * cellStep;
+                    double by0 = double(ty) * cellStep;
+                    double bx1 = bx0 + cellStep;
+                    double by1 = by0 + cellStep;
+                    Vec2d tc{bx0 + 0.5 * cellStep, by0 + 0.5 * cellStep};
+                    bool inDrillReach = circleHitsAabb(c0, reach0, bx0, by0, bx1, by1) ||
+                                        circleHitsAabb(c1, reach1, bx0, by0, bx1, by1);
+
+                    RGBA8 boxCol = inDrillReach ? RGBA8{255, 76, 76, 240} : RGBA8{86, 255, 148, 200};
+                    RGBA8 ringCol = inDrillReach ? RGBA8{255, 108, 72, 235} : RGBA8{255, 118, 220, 195};
+                    RGBA8 dotCol = inDrillReach ? RGBA8{255, 96, 96, 255} : RGBA8{255, 255, 176, 235};
+                    addBoxOutline(bx0, by0, bx1, by1, boxCol, inDrillReach ? 2.4f : 1.5f);
+                    addRing(tc, cellStep * 0.5, ringCol, inDrillReach ? 2.4f : 1.6f);
+                    float dotSz = std::clamp(cellPx * 0.045f, 3.5f, 7.0f);
+                    overlayQuads.emplace_back().Fill({0, 0, 1, 1}, toScreen(tc), {dotSz, dotSz}, 0.f, dotCol);
+                    ++drawnTiles;
+                }
+            }
+        }
+
+        // Ship rear hull (cyan), front cutters (amber), and concentric Drill() reach (red, 1.15x cutter radius).
+        for (auto const& c : std::span{rig.hull}.first<2>()) {
+            addRing(pose.position + c.center * ship.sizeScale, c.radius * ship.sizeScale, 0x67dbff_rgb);
+        }
+        for (auto const& c : cutters) {
+            double r = c.radius * ship.sizeScale;
+            addRing(pose.position + c.center * ship.sizeScale, r, 0xffbd44_rgb);
+            addRing(pose.position + c.center * ship.sizeScale, r * Ship::DrillReachScale, {255, 92, 92, 220}, 1.8f);
+        }
     }
 
     // 4. Miner sprite & engine candle-flame plume.
@@ -1906,13 +2020,17 @@ void View::Draw() {
         }
     }
 
-    // 7. Shatter shockwave rings + optional hull collision rings.
+    // 7. Shatter shockwave rings + optional hull/tile collision overlay.
     if (!shipRings.empty()) {
         auto& q = game.Quad();
         float const ringGain = fxHdrActive ? kHdrRingGain : 1.f;
         for (auto const& r : shipRings) {
             q.DrawRing(r.pos, r.radius, r.inner, r.color, 0.f, 0.f, 0.5f, 0.f, ringGain);
         }
+    }
+    if (!overlayQuads.empty()) {
+        auto& q = game.Quad();
+        std::copy(overlayQuads.begin(), overlayQuads.end(), q.Alloc(white, int(overlayQuads.size())));
     }
 }
 

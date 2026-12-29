@@ -1136,7 +1136,7 @@ void Terrain::CollectSolidCells(double cx, double cy, double radius, int lod, st
     for (int cyi = cy0; cyi <= cy1 && out.size() < limit; ++cyi) {
         double y0 = double(cyi) * worldW;
         int ly0 = std::max(0, int(std::floor((cy - radius - y0) / step)));
-        int ly1 = std::min(ChunkSize - 1, int(std::ceil((cy + radius - y0) / step)));
+        int ly1 = std::min(ChunkSize - 1, int(std::floor((cy + radius - y0) / step)));
         for (int cxi = cx0; cxi <= cx1 && out.size() < limit; ++cxi) {
             Chunk const* ch = GetChunk(lod, cxi, cyi);
             if (!ch || ch->kind == Kind::Empty) continue;
@@ -1144,12 +1144,14 @@ void Terrain::CollectSolidCells(double cx, double cy, double radius, int lod, st
             int64_t baseX = int64_t(cxi) * ChunkSize;
             int64_t baseY = int64_t(cyi) * ChunkSize;
             for (int y = ly0; y <= ly1 && out.size() < limit; ++y) {
-                double dy = (y0 + (double(y) + 0.5) * step) - cy;
+                double by0 = y0 + double(y) * step;
+                double by1 = by0 + step;
+                double dy = cy - std::clamp(cy, by0, by1);
                 double rem = r2 - dy * dy;
                 if (rem < 0.0) continue;
                 double halfX = std::sqrt(rem);
-                int a = std::max(0, int(std::ceil((cx - halfX - x0) / step - 0.5)));
-                int b = std::min(ChunkSize - 1, int(std::floor((cx + halfX - x0) / step - 0.5)));
+                int a = std::max(0, int(std::floor((cx - halfX - x0) / step)));
+                int b = std::min(ChunkSize - 1, int(std::floor((cx + halfX - x0) / step)));
                 if (a > b) continue;
                 if (ch->kind == Kind::Full) {
                     for (int x = a; x <= b && out.size() < limit; ++x)

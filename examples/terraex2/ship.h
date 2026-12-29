@@ -2,6 +2,7 @@
 #include "terrain.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -57,7 +58,7 @@ struct TileKeyHash {
 };
 
 struct Ship {
-    static constexpr double MinSizeScale = 1.0;   // 2 x 4 cells
+    static constexpr double MinSizeScale = 0.1;   // 0.2 x 0.4 cells
     static constexpr double MaxSizeScale = 200.0; // 400 x 800 cells (Tier 1 max, cutter r <= 202 < 256)
     static constexpr double MinSpeedScale = 0.25;
     static constexpr double MaxSpeedScale = 5.0;
@@ -68,13 +69,29 @@ struct Ship {
     static constexpr double BaseMaxForwardSpeed = 10.4;
     static constexpr double BaseMaxReverseSpeed = 6.0;
     static constexpr double BaseAccel = 27.0;
+    static constexpr double BoostSpeedMul = 20.0;
     static constexpr int hitInterval = 5;
+    static constexpr double MinDrillRate = 1.0;       // attacks per second
+    static constexpr double MaxDrillRate = 120.0;     // up to once per simulation tick
+    static constexpr double DefaultDrillRate = 24.0;  // matches hitInterval=5 at 120 Hz
+    static constexpr int MinDrillStrength = 1;
+    static constexpr int MaxDrillStrength = 50;
+    static constexpr int DefaultDrillStrength = 1;
+    static constexpr double MinDrillRecoil = 0.0;
+    static constexpr double MaxDrillRecoil = 50.0;
+    static constexpr double DefaultDrillRecoil = 6.0;
+    static constexpr int MinTileHp = 1;
+    static constexpr int MaxTileHp = 100;
+    static constexpr int DefaultTileHp = 5;
+    static constexpr double MinCrackFadeSeconds = 1.0;
+    static constexpr double MaxCrackFadeSeconds = 300.0; // 5 minutes max
+    static constexpr double DefaultCrackFadeSeconds = 8.0; // ~4.0s hold + ~4.0s smooth fade-out
     static constexpr int angles = 1440;
     static constexpr size_t MaxParticles = 6000;
     static constexpr size_t MaxFogParticles = 3000;
     static constexpr size_t MaxShockRings = 256;
     static constexpr size_t MaxImpactFlashes = 256;
-    static constexpr size_t MaxDamagedTiles = 512;
+    static constexpr size_t MaxDamagedTiles = 4096;
 
     enum class ParticleMode : uint8_t {
         GpuQuarterRt    = 0, // 组合A: GPU Compute 模拟 + 1/4 离屏雾效 RT
@@ -131,6 +148,7 @@ struct Ship {
         float thrust{};
         float turn{};
         bool drill{};
+        bool boost{};
     };
 
     struct Particle {
@@ -154,8 +172,8 @@ struct Ship {
     struct DamagedTile {
         int lod{};
         int64_t tx{}, ty{};
-        uint8_t damage{};
-        uint8_t maxHp{5};
+        uint16_t damage{};
+        uint16_t maxHp{5};
         int lastHitTick{};
         float heat{}; // 0..1 drill friction heat glow
     };
@@ -177,6 +195,11 @@ struct Ship {
     Pose pose{}, previous{};
     double sizeScale{1.0};
     double speedScale{1.0};
+    double drillAttackRate{DefaultDrillRate};
+    int drillStrength{DefaultDrillStrength};
+    double drillRecoil{DefaultDrillRecoil};
+    int tileHp{DefaultTileHp};
+    double crackFadeMaxSeconds{DefaultCrackFadeSeconds};
     VfxStyle vfxStyle{VfxStyle::Sandstorm};
     std::array<VfxParams, size_t(VfxStyle::Count)> vfxParams{
         DefaultVfxParams(VfxStyle::Sandstorm),
@@ -186,6 +209,7 @@ struct Ship {
         DefaultVfxParams(VfxStyle::Minimal)
     };
     double speed{};
+    Vec2d recoilVel{};    // damped backward kickback velocity (world cells/sec) on tile hit
     float exhaust{};      // 0..1 forward travel indicator
     float drillHeat{};    // 0..1 active drill-rock friction glow
     float shatterShake{}; // 0..1 subtle decaying screen shake trauma on shatter
@@ -210,6 +234,13 @@ struct Ship {
     double LengthCells() const { return BaseLength * sizeScale; }
     double NozzleOffset() const { return BaseNozzleOffset * sizeScale; }
     double MinerPixel() const { return BaseMinerPixel * sizeScale; }
+    int CrackTotalTicks() const {
+        double secs = std::clamp(crackFadeMaxSeconds, MinCrackFadeSeconds, MaxCrackFadeSeconds);
+        return std::max(2, int(std::lround(secs * SimulationClock::hz)));
+    }
+    int CrackHoldTicks() const { return CrackTotalTicks() / 2; }
+    int CrackFadeTicks() const { return std::max(1, CrackTotalTicks() - CrackHoldTicks()); }
+    static constexpr double DrillReachScale = 1.15; // concentric drill attack ring = 1.15x cutter radius
     int PhysLod() const;
 
     VfxParams& ActiveVfxParams() { return vfxParams[size_t(vfxStyle) % size_t(VfxStyle::Count)]; }
@@ -221,12 +252,13 @@ struct Ship {
     void Spawn(Terrain& world);
     void SetSizeScale(Terrain& world, double newScale);
     void SetSpeedScale(double newSpeedScale);
+    void SetTileHp(int newTileHp);
     void SetVfxStyle(VfxStyle style);
     void Tick(Terrain& world, Input input);
     Pose Interpolate(double fraction) const;
 
 private:
-    int cooldown{};
+    double drillAccum{1.0};
     uint32_t rng{32997u};
     size_t replaceCursor{};
     size_t fogReplaceCursor{};
@@ -240,7 +272,7 @@ private:
     void Emit(Vec2d p, Vec2d velocity, Particle::Kind kind);
     void EmitHitVfx(std::span<std::pair<int64_t, int64_t> const> hitTiles, double cellStep, Vec2d dir);
     void EmitShatterVfx(std::span<std::pair<int64_t, int64_t> const> brokenTiles, double cellStep, Vec2d dir);
-    void Drill(Terrain& world);
+    bool Drill(Terrain& world);
     double DrillAdvance(Terrain& world, double step, int lod) const;
     bool Resolve(Terrain& world, int lod);
     void CarveHullClearance(Terrain& world);
