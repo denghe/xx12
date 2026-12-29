@@ -17,6 +17,8 @@ file(MAKE_DIRECTORY "${shader_dir}")
 add_executable(cake3d_gpu_bake bake.cpp "${reference}/geometry.cpp")
 target_link_libraries(cake3d_gpu_bake PRIVATE xx12::xx12)
 target_compile_features(cake3d_gpu_bake PRIVATE cxx_std_23)
+target_include_directories(cake3d_gpu_bake PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(cake3d_gpu_bake PRIVATE CAKE_GPU_RECIPE=1)
 set(scene_path "${shader_dir}/$<CONFIG>/scene")
 add_custom_command(OUTPUT "${scene_path}.rc" "${scene_path}.bin"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}/$<CONFIG>"
@@ -34,6 +36,11 @@ add_executable(cake3d_gpu WIN32 main.cpp game.h game.cpp game_input.cpp renderer
 target_link_libraries(cake3d_gpu PRIVATE xx12::xx12 d2d1)
 target_compile_features(cake3d_gpu PRIVATE cxx_std_23)
 target_include_directories(cake3d_gpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${shader_dir}" "${reference}")
+
+# Application icon, captured from the live cake3d_gpu scene.
+set(CAKE_ICON "${CMAKE_CURRENT_SOURCE_DIR}/cake3d_gpu.ico")
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cake3d_gpu.rc.in" "${shader_dir}/cake3d_gpu.rc" @ONLY)
+target_sources(cake3d_gpu PRIVATE "${shader_dir}/cake3d_gpu.rc")
 
 function(cake_gpu_shader source entry profile)
     set(input "${CMAKE_CURRENT_SOURCE_DIR}/${source}.hlsl")
@@ -64,6 +71,11 @@ add_custom_command(OUTPUT "${gpu_tables}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/make_gpu_tables.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/../cake3d/tables.h" VERBATIM)
 target_sources(cake3d_gpu PRIVATE "${gpu_tables}")
+
+foreach(entry PlateCS CaramelCS SpoonCS LinenCS LeavesCS SkyCS DeskCS BerriesCS CalyxCS
+              SugarCS GoldCS HollyCS BulbsCS GlowsCS NeedlesCS BranchesCS)
+    cake_gpu_shader(gpu_scene ${entry} cs "${gpu_tables}")
+endforeach()
 
 set(grid "${CMAKE_CURRENT_SOURCE_DIR}/grid.h")
 cake_gpu_shader(gpu_volume GenerateVolume cs "${grid}")

@@ -1,5 +1,8 @@
 #include "geometry.h"
 #include "tables.h"
+#ifdef CAKE_GPU_RECIPE
+#include "gpu_scene_recipe.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -411,9 +414,13 @@ void BuildMintLeaves(Mesh& leaves) {
 
 void AddSugarCrystal(Mesh& sugar, Random& rng, Float3 position, float radius) {
     Float3 angles{rng(0, 6.3f), rng(0, 6.3f), rng(0, 6.3f)};
+    float yScale = rng(0.48f, 1.7f) * radius;
+#ifdef CAKE_GPU_RECIPE
+    recipe::recordSugar(position.x, position.y, position.z, radius, angles.x, angles.y, angles.z, yScale);
+#endif
     auto rotation = Rotation::X(angles.x) * Rotation::Y(angles.y) * Rotation::Z(angles.z);
     AddCrystal(sugar, tables::icosahedron, tables::icosahedronIndices, position, rotation,
-               {radius, rng(0.48f, 1.7f) * radius, radius * 0.87f});
+               {radius, yScale, radius * 0.87f});
 }
 
 void BuildBerries(SceneAssets& assets, Random& rng) {
@@ -429,7 +436,11 @@ void BuildBerries(SceneAssets& assets, Random& rng) {
         {{-0.047f, 0.302f, -0.183f}, 0.184f, {0.12f, 0.88f, 0.44f}},
     };
     for (auto const& [center, radius, tipDirection] : berries) {
-        AddSphere(assets.berries, center, radius, 56, 44, {rng(0.91f, 1.14f), 0.012f, 0.019f}, 0.963f);
+        Float3 berryColor{rng(0.91f, 1.14f), 0.012f, 0.019f};
+#ifdef CAKE_GPU_RECIPE
+        recipe::recordBerry(berryColor.x, berryColor.y, berryColor.z);
+#endif
+        AddSphere(assets.berries, center, radius, 56, 44, berryColor, 0.963f);
         Float3 tip = xx::Normalize3(tipDirection);
         Transform calyx{center + tip * (radius * 0.925f), Rotation::FromUp(tip)};
         AddSphere(assets.calyx, calyx.Apply({0, 0.006f, 0}), 0.026f, 10, 7);
@@ -477,8 +488,13 @@ void BuildGoldFlakes(Mesh& gold, Random& rng) {
         if (std::hypot(x - 0.17f, z - 0.22f) > 1.19f) {
             continue;
         }
+        float scaleX = rng(0.008f, 0.034f);
+        float scaleZ = rng(0.006f, 0.02f);
+#ifdef CAKE_GPU_RECIPE
+        recipe::recordGold(x, 0.007f, z, angle * 4, scaleX, 0.0027f, scaleZ);
+#endif
         AddCrystal(gold, tables::dodecahedron, tables::dodecahedronIndices, {x, 0.007f, z}, Rotation::Y(angle * 4),
-                   {rng(0.008f, 0.034f), 0.0027f, rng(0.006f, 0.02f)});
+                   {scaleX, 0.0027f, scaleZ});
     }
 }
 
@@ -534,6 +550,9 @@ void EnforceMinRadius(Float3& point, float radius) {
 // Sample the closed Catmull-Rom curve by distance and spread the residual
 // rotation around the loop so the cable joins smoothly at the seam.
 void AddCable(Mesh& mesh, std::span<Float3 const> points, Float3 color) {
+#ifdef CAKE_GPU_RECIPE
+    recipe::recordCable(points.data(), points.size(), color.x, color.y, color.z);
+#endif
     constexpr int samples = 200, segments = 350, sides = 5;
     std::array<float, samples + 1> lengths{};
     auto at = [&](float t) { return SampleCurve(points, t, CurveTopology::Closed); };
@@ -596,6 +615,11 @@ void AddCable(Mesh& mesh, std::span<Float3 const> points, Float3 color) {
 
 void AddPineShoot(SceneAssets& assets, Random& rng, Float3 start, Float3 end, float scale, int count, Float3 bark) {
     auto& needles = assets.needles;
+#ifdef CAKE_GPU_RECIPE
+    recipe::recordShoot(start.x, start.y, start.z, end.x, end.y, end.z, scale, uint32_t(count), rng.seed);
+    recipe::recordBranchCylinder(start.x, start.y, start.z, end.x, end.y, end.z, 0.023f * scale, 0.42f,
+                                 bark.x, bark.y, bark.z);
+#endif
     AddCylinder(assets.branches, start, end, 0.023f * scale, bark);
     Float3 direction = xx::Normalize3(end - start);
     Float3 axis = xx::Normalize3(xx::Cross3(direction, worldUp));
@@ -629,6 +653,10 @@ void AddPineShoot(SceneAssets& assets, Random& rng, Float3 start, Float3 end, fl
 }
 
 void AddPineSprig(SceneAssets& assets, Random& rng, Float3 start, Float3 end, float size, Float3 bark) {
+#ifdef CAKE_GPU_RECIPE
+    recipe::recordBranchCylinder(start.x, start.y, start.z, end.x, end.y, end.z, 0.044f * size, 0.42f,
+                                 bark.x, bark.y, bark.z);
+#endif
     AddCylinder(assets.branches, start, end, 0.044f * size, bark);
     Float3 direction = xx::Normalize3(end - start);
     Float3 sideways = xx::Normalize3(xx::Cross3(direction, worldUp));
@@ -701,8 +729,16 @@ void BuildHollyClusters(SceneAssets& assets, Random& rng) {
             EnforceMinRadius(center, 4.12f);
             AddCylinder(assets.branches, base, center, 0.012f, twigs);
             float radius = rng(cluster.berryRadius * 0.75f, cluster.berryRadius * 1.31f);
+#ifdef CAKE_GPU_RECIPE
+            recipe::recordBranchCylinder(base.x, base.y, base.z, center.x, center.y, center.z, 0.012f, 0.42f,
+                                         twigs.x, twigs.y, twigs.z);
+            recipe::recordHolly(center.x, center.y, center.z, radius);
+#endif
             AddSphere(assets.holly, center, radius, 18, 12);
             Float3 tip = center + xx::Normalize3(Float3{rng(-0.6f, 0.6f), rng(0.2f, 0.8f), 0.6f}) * radius;
+#ifdef CAKE_GPU_RECIPE
+            recipe::recordBranchSphere(tip.x, tip.y, tip.z, 0.021f, spot.x, spot.y, spot.z);
+#endif
             AddSphere(assets.branches, tip, 0.021f, 6, 5, spot);
         }
     };
@@ -717,6 +753,9 @@ void BuildHollyClusters(SceneAssets& assets, Random& rng) {
 }
 
 void AddBulb(SceneAssets& assets, Float3 position, float scale) {
+#ifdef CAKE_GPU_RECIPE
+    recipe::recordBulb(position.x, position.y, position.z, scale);
+#endif
     AddSphere(assets.bulbs, position, 0.026f * scale, 12, 8, {8.4f, 3.9f, 0.82f});
     AddSurface(assets.glows, 1, 1, [&](float s, float t, int) { return Vertex::Glow(position, scale, s, t); },
                {.generateNormals = false});

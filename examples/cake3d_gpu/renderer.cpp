@@ -1,5 +1,6 @@
 #include "renderer.h"
 #include "baked_scene.h"
+#include "gpu_scene_recipe.h"
 #include "gpu_volume.h"
 #include "hud.h"
 #include "simulation.h"
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include "MeshVS.h"
@@ -38,6 +40,22 @@
 #include "ScreenVS.h"
 #include "PostPS.h"
 #include "OverlayPS.h"
+#include "PlateCS.h"
+#include "CaramelCS.h"
+#include "SpoonCS.h"
+#include "LinenCS.h"
+#include "LeavesCS.h"
+#include "SkyCS.h"
+#include "DeskCS.h"
+#include "BerriesCS.h"
+#include "CalyxCS.h"
+#include "SugarCS.h"
+#include "GoldCS.h"
+#include "HollyCS.h"
+#include "BulbsCS.h"
+#include "GlowsCS.h"
+#include "NeedlesCS.h"
+#include "BranchesCS.h"
 
 namespace cake {
 using namespace xx;
@@ -280,6 +298,11 @@ struct Renderer::Impl {
     ObjectConstants world, tray, spoonObject, puddingObject, biteObject;
     GarnishObjects garnish;
 
+    xx::DX12Buffer shootDesc, branchDesc, cablePoint, hollyDesc, bulbDesc, sugarDesc, goldDesc, berryDesc;
+    xx::DX12Compute plateGen, caramelGen, spoonGen, linenGen, leavesGen, skyGen, deskGen;
+    xx::DX12Compute berriesGen, calyxGen, sugarGen, goldGen, hollyGen, bulbsGen, glowsGen;
+    xx::DX12Compute needlesGen, branchesGen;
+
     bool redraw{}, bakeRoomAtlas{}, refreshSpoonAtlas{};
     bool hasBite{}, hasGarnish{}, firstFrame = true;
 
@@ -330,39 +353,156 @@ void Renderer::Impl::Init(GpuVolume& gpu) {
     auto resource = FindResourceW(nullptr, MAKEINTRESOURCEW(101), MAKEINTRESOURCEW(10));
     auto bytes = resource ? SizeofResource(nullptr, resource) : 0;
     auto data = resource ? static_cast<uint8_t const*>(LockResource(LoadResource(nullptr, resource))) : nullptr;
-    if (!data) throw std::runtime_error("Missing baked scene");
+    if (!data || bytes < sizeof(recipe::SceneBlobHeader)) throw std::runtime_error("Missing scene recipe");
     std::span<uint8_t const> blob(data, bytes);
-    auto read = [&](UINT size) {
-        if (!size || size > blob.size()) throw std::runtime_error("Truncated baked scene");
+    auto read = [&](size_t size) {
+        if (!size || size > blob.size()) throw std::runtime_error("Truncated scene recipe");
         auto start = blob.data();
         blob = blob.subspan(size);
         return start;
     };
-    noiseMap.texture.Init(64, 66 * 64, rgba8);
-    noiseMap.texture.Upload(read(64 * 66 * 64 * 4), 256);
-    noiseMap.sampler = MakeSampler(SamplerPreset::LinearWrap);
-    auto upload = [&](DX12Buffer& buffer, UINT stride) {
-        UINT size;
-        std::memcpy(&size, read(sizeof(size)), sizeof(size));
-        if (size % stride) throw std::runtime_error("Invalid baked scene stride");
-        auto src = read(size);
-        buffer.Init(size);
-        buffer.Upload(src, size);
-        return size / stride;
+    recipe::SceneBlobHeader header;
+    std::memcpy(&header, read(sizeof(header)), sizeof(header));
+    if (header.magic != recipe::sceneMagic || header.version != recipe::sceneVersion)
+        throw std::runtime_error("Unsupported scene recipe");
+
+    std::array<std::vector<BoundingBox>, 4> boxSets;
+    for (int i = 0; i < 4; ++i) {
+        size_t size = size_t(header.boxCount[i]) * sizeof(BoundingBox);
+        boxSets[i].resize(header.boxCount[i]);
+        if (size) std::memcpy(boxSets[i].data(), read(size), size);
+    }
+    recipe::SceneRecipe recipe;
+    auto loadArray = [&](auto& vec, uint32_t count) {
+        using T = typename std::decay_t<decltype(vec)>::value_type;
+        vec.resize(count);
+        size_t size = size_t(count) * sizeof(T);
+        if (size) std::memcpy(vec.data(), read(size), size);
     };
-    ForEachProp(meshes, [&](MeshBuffer& mesh) {
-        upload(mesh.vertices, sizeof(Vertex));
-        mesh.count = upload(mesh.indices, sizeof(uint32_t));
-    });
+    loadArray(recipe.shoots, header.shootCount);
+    loadArray(recipe.branches, header.branchCount);
+    loadArray(recipe.cablePoints, header.cablePointCount);
+    loadArray(recipe.holly, header.hollyCount);
+    loadArray(recipe.bulbs, header.bulbCount);
+    loadArray(recipe.sugar, header.sugarCount);
+    loadArray(recipe.gold, header.goldCount);
+    loadArray(recipe.berries, header.berryCount);
+    if (!blob.empty()) throw std::runtime_error("Unexpected trailing scene recipe data");
+
+    auto uploadDesc = [&](DX12Buffer& buffer, auto const& vec) {
+        if (vec.empty()) return;
+        UINT size = UINT(vec.size() * sizeof(vec.front()));
+        buffer.Init(size, false);
+        buffer.Upload(vec.data(), size);
+    };
+    uploadDesc(shootDesc, recipe.shoots);
+    uploadDesc(branchDesc, recipe.branches);
+    uploadDesc(cablePoint, recipe.cablePoints);
+    uploadDesc(hollyDesc, recipe.holly);
+    uploadDesc(bulbDesc, recipe.bulbs);
+    uploadDesc(sugarDesc, recipe.sugar);
+    uploadDesc(goldDesc, recipe.gold);
+    uploadDesc(berryDesc, recipe.berries);
+
+    // The noise atlas is a plain 32-bit LCG stream; generate it at startup
+    // instead of storing the wrapped 1 MiB texture in the executable.
+    std::vector<uint8_t> rawNoise(64 * 64 * 64 * 4);
+    uint32_t noiseSeed = 35171059u;
+    for (auto& byte : rawNoise) {
+        noiseSeed = noiseSeed * 1664525u + 1013904223u;
+        byte = uint8_t(float(noiseSeed) / 4294967296.0f * 256.0f);
+    }
+    std::vector<uint8_t> noiseAtlas(64 * 66 * 64 * 4);
+    for (int z = 0; z < 64; ++z) {
+        for (int row = 0; row < 66; ++row) {
+            auto src = rawNoise.data() + (z * 64 + (row + 63) % 64) * 256;
+            std::memcpy(noiseAtlas.data() + (z * 66 + row) * 256, src, 256);
+        }
+    }
+    noiseMap.texture.Init(64, 66 * 64, rgba8);
+    noiseMap.texture.Upload(noiseAtlas.data(), 256);
+    noiseMap.sampler = MakeSampler(SamplerPreset::LinearWrap);
+
+    auto initMesh = [&](MeshBuffer& mesh, int prop) {
+        UINT vertexBytes = header.vertexCount[prop] * UINT(sizeof(Vertex));
+        UINT indexBytes = header.indexCount[prop] * UINT(sizeof(uint32_t));
+        if (vertexBytes) mesh.vertices.Init(vertexBytes, true);
+        if (indexBytes) mesh.indices.Init(indexBytes, true);
+        mesh.count = header.indexCount[prop];
+    };
+    initMesh(meshes.plate, recipe::Plate);
+    initMesh(meshes.caramel, recipe::Caramel);
+    initMesh(meshes.spoon, recipe::Spoon);
+    initMesh(meshes.leaves, recipe::Leaves);
+    initMesh(meshes.berries, recipe::Berries);
+    initMesh(meshes.calyx, recipe::Calyx);
+    initMesh(meshes.sugar, recipe::Sugar);
+    initMesh(meshes.gold, recipe::Gold);
+    initMesh(meshes.desk, recipe::Desk);
+    initMesh(meshes.linen, recipe::Linen);
+    initMesh(meshes.sky, recipe::Sky);
+    initMesh(meshes.needles, recipe::Needles);
+    initMesh(meshes.branches, recipe::Branches);
+    initMesh(meshes.holly, recipe::Holly);
+    initMesh(meshes.bulbs, recipe::Bulbs);
+    initMesh(meshes.glows, recipe::Glows);
+    int boxIndex = 0;
     ForEachChunkedProp(meshes, [&](ChunkedMesh& mesh, UINT chunkSize) {
         mesh.chunkSize = chunkSize;
-        UINT chunks = (mesh.count + chunkSize - 1) / chunkSize;
-        UINT size = chunks * UINT(sizeof(BoundingBox));
-        auto boxes = read(size);
-        mesh.bounds.resize(chunks);
-        std::memcpy(mesh.bounds.data(), boxes, size);
+        mesh.bounds = std::move(boxSets[boxIndex++]);
+        if (mesh.bounds.size() != (mesh.count + chunkSize - 1) / chunkSize)
+            throw std::runtime_error("Scene chunk bounds mismatch");
     });
-    if (!blob.empty()) throw std::runtime_error("Unexpected baked scene data");
+
+    // Scene generation is a one-time startup pass. The resulting buffers feed the
+    // existing render, shadow, reflection and picking pipelines unchanged.
+    plateGen.Init(shaderPlateCS);
+    caramelGen.Init(shaderCaramelCS);
+    spoonGen.Init(shaderSpoonCS);
+    linenGen.Init(shaderLinenCS);
+    leavesGen.Init(shaderLeavesCS);
+    skyGen.Init(shaderSkyCS);
+    deskGen.Init(shaderDeskCS);
+    berriesGen.Init(shaderBerriesCS);
+    calyxGen.Init(shaderCalyxCS);
+    sugarGen.Init(shaderSugarCS);
+    goldGen.Init(shaderGoldCS);
+    hollyGen.Init(shaderHollyCS);
+    bulbsGen.Init(shaderBulbsCS);
+    glowsGen.Init(shaderGlowsCS);
+    needlesGen.Init(shaderNeedlesCS);
+    branchesGen.Init(shaderBranchesCS);
+
+    struct Job {
+        uint32_t vertexCount, indexCount, param0, param1;
+    };
+    auto dispatchFlat = [&](DX12Compute& gen, MeshBuffer& mesh, int prop, std::initializer_list<DX12Buffer> srvs) {
+        Job job{header.vertexCount[prop], header.indexCount[prop], 0, 0};
+        UINT total = job.vertexCount + job.indexCount;
+        gen.Dispatch((total + 255) / 256, 1, srvs, {mesh.vertices, mesh.indices}, &job, sizeof(job));
+    };
+    auto dispatchGroups = [&](DX12Compute& gen, MeshBuffer& mesh, int prop, UINT groups,
+                              std::initializer_list<DX12Buffer> srvs) {
+        Job job{header.vertexCount[prop], header.indexCount[prop], 0, 0};
+        gen.Dispatch(groups, 1, srvs, {mesh.vertices, mesh.indices}, &job, sizeof(job));
+    };
+    dispatchFlat(plateGen, meshes.plate, recipe::Plate, {});
+    dispatchFlat(caramelGen, meshes.caramel, recipe::Caramel, {});
+    dispatchFlat(spoonGen, meshes.spoon, recipe::Spoon, {});
+    dispatchFlat(linenGen, meshes.linen, recipe::Linen, {});
+    dispatchFlat(leavesGen, meshes.leaves, recipe::Leaves, {});
+    dispatchFlat(skyGen, meshes.sky, recipe::Sky, {});
+    dispatchFlat(deskGen, meshes.desk, recipe::Desk, {});
+    dispatchFlat(berriesGen, meshes.berries, recipe::Berries, {berryDesc});
+    dispatchFlat(sugarGen, meshes.sugar, recipe::Sugar, {sugarDesc});
+    dispatchFlat(goldGen, meshes.gold, recipe::Gold, {goldDesc});
+    dispatchFlat(hollyGen, meshes.holly, recipe::Holly, {hollyDesc});
+    dispatchFlat(bulbsGen, meshes.bulbs, recipe::Bulbs, {bulbDesc});
+    dispatchFlat(glowsGen, meshes.glows, recipe::Glows, {bulbDesc});
+    dispatchGroups(calyxGen, meshes.calyx, recipe::Calyx, 18, {});
+    dispatchGroups(needlesGen, meshes.needles, recipe::Needles, header.shootCount, {shootDesc});
+    dispatchGroups(branchesGen, meshes.branches, recipe::Branches, header.branchCount, {branchDesc, cablePoint});
+
     gpu.SetSpoon(meshes.spoon.vertices, meshes.spoon.indices, meshes.spoon.count);
     shadowMap.texture.Init(1024, 1024, DXGI_FORMAT_R32_FLOAT, true, 1, {255, 255, 255, 255});
     shadowMap.sampler = MakeSampler(SamplerPreset::PointClamp);
