@@ -2,6 +2,12 @@
 
 本项目从同目录的 `robokill.swf` 移植到 C++23 / xx12，使用 800×600 舞台。运行时读取 `assets/` 中的图像和 24 kbps Opus 音频，无需 Flash Player。
 
+## 界面语言
+
+每次启动读取当前用户的 Windows 显示语言。中文系统使用简体中文，其余系统使用英文。可用 `--lang zh` 或 `--lang en` 临时覆盖本次启动的界面和语音语言。两种语言共用存档，名字仍用英文字母、数字和空格输入。
+
+中文贴图位于 `assets/images/zh/`，未替换的图片沿用原资源。中文已烘焙到随游戏发布的位图字体。更新中文文案或重新导出英文字体后，在仓库根目录执行 `python examples/robokill_gpt63/tools/generate_ui_fonts.py --zh C:/Windows/Fonts/NotoSansSC-VF.ttf` 可刷新字图。下文用原版英文按钮名标明对应操作。
+
 ## 开场、加载与标题
 
 普通启动会按原版顺序播放：加载画面 → 三段开场动画 → 标题页。加载界面使用原版 `loadingImage`、进度条与四角圆角贴图，含淡入、进度填充、淡出，最短 6.5 秒；按 Esc / Enter 或点击可提前跳过。开场三段对应 `Story` / `Story2` / `Story3`，保留原版底图、叠加特效、飞船位移、逐字打印文本、黑色淡入淡出和右下角 SKIP 按钮，同样可用 Esc / Enter 跳过。
@@ -29,7 +35,7 @@ cmake --build cmake-build-release --target robokill_gpt63
 - 选关页点击已解锁的 MISSION 会从该关起点开始，保留档案中的角色等级、经验、现金和装备。完成关卡后解锁下一关，全部完成后解锁 ENDING；`currentmission` 随版本 3 存档保存。点击 `ENDING` 进入结算场景查看当前档案的现金与累计击杀数，确认后返回标题页。
 - 使用 WASD 或方向键移动，鼠标瞄准，按住左键让已装备的枪械按各自射速开火。数字键 1～5 或 Q/E 可把拥有且等级足够的武器换到第一枪位。清敌后朝门口移动，金色钥匙可开锁。
 - 进入关卡起始房间时按原版显示 Foreman 通讯窗（面板淡入、Foreman 说话/眨眼动画、逐字打字与任务语音，超时自动淡出，可点击 SKIP 立即淡出）。第一关通讯窗结束后左侧滑入 ControlHelp 操作提示面板，换房两次后移除；通讯窗显示期间玩家保持待传送状态，关闭后才触发传送入场光效。按原版 `PlayerBase.beforeTeleporting()` / `MainScene.hasCommWindow()`：传送前（含通讯窗期间及关闭后的 80 tick）玩家固定在落点，不能移动、转向或开火，且不能打开背包、地图和暂停菜单。
-- 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。第一次进关时，尚未打开过背包则 INV 按钮间歇发出白色光晕，打开过背包后改为 MAP 按钮发光，两者都打开过之后不再发光（对应 `MainScene._update` 的 `inventoryHelp` / `mapHelp`）。暂停后按 S 保存并返回选档页。
+- 点击右下角按钮或用 M、I、P 打开地图、背包和暂停菜单。第一次进关时，尚未打开过背包则 INV 按钮间歇发出白色光晕，打开过背包后改为 MAP 按钮发光，两者都打开过之后不再发光（对应 `MainScene._update` 的 `inventoryHelp` / `mapHelp`）。暂停后点击「保存退出」返回选档页，按 P 或 Esc 继续游戏。
 - 地图、背包、商店、暂停和帮助界面按原版 `InventoryScreen` 布局绘制：面板边框、标题、属性与说明文字、武器/升级槽、7×4 背包格、OK 按钮均使用原版坐标与字号。玩家挂接的全部武器绘制在躯干之下、头部与肩甲之下，头部和肩部会遮住枪身根部，与原版 `ZOrder` 分层一致。
 - 五个槽位分别保存到 `%LOCALAPPDATA%\xx12\Robokill\profile0.sav` 至 `profile4.sav`。磁盘序号从 0 开始。
 - 按 F2 / N 修改所选槽位名称。最多 20 个大写英文字母、数字或空格。Backspace 退格，Enter 确认，Esc 取消。为空槽保存名称会创建初始进度。
@@ -44,6 +50,8 @@ cmake --build cmake-build-release --target robokill_gpt63
 - 结算页按 Enter 或点击 NEXT MISSION 进入下一关。保留角色、现金和装备，重置地图、钥匙和货架。按 Esc 返回选档，再次读档会恢复结算页。最后一关可选择 REPLAY，带着角色和装备重玩。
 
 ## 音效与语音
+
+中文模式优先加载 `assets/sounds/zh/` 中的同名 Opus，单条缺失或解码失败时沿用对应原声。十关通讯、任务完成、升级、拾取钥匙和两级护盾警报共 15 条中文配音，以原声为参考在本机使用 Qwen3-TTS 合成，游戏运行时无需语音模型。第二关保留通讯干扰，并将插话的机器人嘲讽译成中文。商店老板的外星语保留原声。
 
 音效库按原版 `Audio/GameSound.as` 的 `eqVolume` 与 `minDelay` 从 `assets/sounds/` 的 `*_embed.opus` 加载，背景音乐按 `GameSoundScene` 状态机处理。主要行为与原版调用点对应：
 

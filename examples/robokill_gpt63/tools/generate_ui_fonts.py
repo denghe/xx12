@@ -9,6 +9,13 @@ Then run:
     python examples/robokill_gpt63/tools/generate_ui_fonts.py <font_dir> \
         examples/robokill_gpt63/assets/fonts
 
+To refresh the Chinese glyphs in either the exported or checked-in atlases:
+
+    python examples/robokill_gpt63/tools/generate_ui_fonts.py --zh C:/Windows/Fonts/NotoSansSC-VF.ttf
+
+The Chinese glyphs are rasterized from Noto Sans SC (SIL Open Font License).
+The game needs only the resulting atlases, not the system font or Python.
+
 SFChromeFenders.fnt is used for story/typewriter text and "Unregistered".
 TitleItalic.fnt is SF Chrome Fenders with the synthetic oblique used by the
 original title buttons (FFDec's SFC.ttf export has wider, overlapping advances).
@@ -93,7 +100,64 @@ def make_font(ttf: Path, out_base: Path, size: int, font_name: str, shear: float
     print(f'{out_base.name}: {size}px, atlas {atlas.size}, line {line_h}, {len(chars)} glyphs')
 
 
+def add_chinese(base: Path, ttf: str, chars: list[str], italic: bool) -> None:
+    # Reuse the ASCII glyphs and metrics so updating a translation needs no SWF export.
+    fnt = base.with_suffix('.fnt')
+    data = bytearray(fnt.read_bytes())
+    offsets = {}
+    pos = 4
+    while pos < len(data):
+        block, length = struct.unpack_from('<BI', data, pos)
+        offsets[block] = pos + 5
+        pos += 5 + length
+    size, = struct.unpack_from('<h', data, offsets[1])
+    line_h, _, width = struct.unpack_from('<HHH', data, offsets[2])
+    record = struct.Struct('<I HHHH hhh BB')
+    ascii_chars = [r for r in record.iter_unpack(data[offsets[4]:]) if r[0] < 128]
+    top = max(r[2] + r[4] for r in ascii_chars) + 2
+    png = base.with_name(base.name + '_0.png')
+    font = ImageFont.truetype(ttf, round(size * .90))
+    font.set_variation_by_axes([850 if italic else 550])
+    shear = .16 if italic else 0
+    cell = size + 10
+    cols = width // cell
+    atlas = Image.new('L', (width, top + (len(chars) + cols - 1) // cols * cell))
+    with Image.open(png) as old:
+        atlas.paste(old.getchannel('A').crop((0, 0, width, top)))
+    _, y1, _, y2 = font.getbbox('中')
+    origin_y = (line_h - y1 - y2) // 2
+    records = bytearray(b''.join(record.pack(*r) for r in ascii_chars))
+    for i, ch in enumerate(chars):
+        glyph = Image.new('L', (cell, cell))
+        ImageDraw.Draw(glyph).text((5, 5 + origin_y), ch, font=font, fill=255)
+        if shear:
+            glyph = glyph.transform(glyph.size, Image.AFFINE, (1, shear, -shear * cell / 2, 0, 1, 0),
+                                    resample=Image.BICUBIC)
+        box = glyph.getbbox()
+        if not box or min(box[:2]) == 0 or max(box[2:]) == cell:
+            raise ValueError(f'Missing or clipped glyph {ch}')
+        x, y = i % cols * cell, top + i // cols * cell
+        atlas.paste(glyph, (x, y))
+        left, upper, right, lower = box
+        records += record.pack(ord(ch), x + left, y + upper, right - left, lower - upper,
+                               left - 5, upper - 5, round(font.getlength(ch)), 0, 0)
+    image = Image.new('RGBA', atlas.size, (255, 255, 255, 0))
+    image.putalpha(atlas)
+    image.save(png, optimize=True)
+    struct.pack_into('<H', data, offsets[2] + 6, atlas.height)
+    struct.pack_into('<I', data, offsets[4] - 4, len(records))
+    fnt.write_bytes(data[:offsets[4]] + records)
+    print(f'{base.name}: {atlas.size}, {len(chars)} Chinese glyphs')
+
+
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == '--zh':
+        root = Path(__file__).resolve().parents[1]
+        chars = sorted({ch for pattern in ('*.cpp', '*.h') for path in root.glob(pattern)
+                        for ch in path.read_text(encoding='utf-8') if ord(ch) >= 128})
+        for name in ('SFChromeFenders', 'TitleItalic'):
+            add_chinese(root / 'assets/fonts' / name, sys.argv[2], chars, name == 'TitleItalic')
+        return
     if len(sys.argv) != 3:
         raise SystemExit('usage: generate_ui_fonts.py <ffdec-font-dir> <out-dir>')
     fonts = Path(sys.argv[1])

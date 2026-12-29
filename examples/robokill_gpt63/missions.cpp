@@ -6,6 +6,13 @@ int Game::GoalQuota() const {
 }
 
 std::string Game::ObjectiveText() const {
+    if (chinese) {
+        static constexpr char const* goals[]{
+            "抵达检修升降梯", "建立行动基地", "摧毁机器人生产线", "关闭主控电脑", "掩护穿梭机撤离",
+            "控制甲板升降梯", "支援停靠区", "摧毁刺客机器人", "找到稀有武器", "控制指挥室"
+        };
+        return std::format("{}   {} / {}",goals[episode],objectives.size(),GoalQuota());
+    }
     const char* goal=episode==2?"MANUFACTURING UNITS DESTROYED":
         episode==4?"SHUTTLES RESCUED":episode==7?"ASSASSIN BOTS DESTROYED":
         episode==8?"RARE WEAPONS FOUND":"FINAL ROOMS CLEARED";
@@ -23,7 +30,7 @@ void Game::UpdateMission() {
         if (finalWave>0 && finalWave<=1000) {
             ++finalWave;
             if (finalWave==100) {
-                AddRewardText("INCOMING!",{255,72,62,255});
+                AddRewardText(Tr("INCOMING!", "敌军增援来袭！"),{255,72,62,255});
                 PlaySfx(sndTrap);
             }
             if (finalWave<=1000 && finalWave%100==0) {
@@ -70,7 +77,7 @@ void Game::UpdateMission() {
             PlaySfx(sndPickupKey); // PickupKey
         } else if (chest && room.Has(7)) {
             if (std::none_of(gear.begin()+bagStart,gear.begin()+stockStart,[](auto& it){return !it.id;})) {
-                notice="BACKPACK FULL";
+                notice=Tr("BACKPACK FULL", "背包已满");
                 noticeTicks=150;
                 return false;
             }
@@ -78,7 +85,7 @@ void Game::UpdateMission() {
             PlaySfx(sndTreasureOpen);
             AddToBag(GenerateItem(false,true));
             PlaySfx(sndPickupWeapon);
-            notice="RARE WEAPON FOUND";
+            notice=Tr("RARE WEAPON FOUND", "找到稀有武器！");
             noticeTicks=150;
         } else {
             if (chest) PlaySfx(sndTreasureOpen);
