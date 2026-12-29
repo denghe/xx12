@@ -33,7 +33,7 @@ struct ParticleInstance {
     float  cosRot;     // cos(rotation)
     float  sinRot;     // sin(rotation)
     uint   color;      // packed premultiplied RGBA8
-    uint   pad;
+    uint   flags;      // bit 0: emissive VFX (receives HDR gain when HDR output is active)
 };
 
 static const uint kPoolSize = 65536u;
@@ -353,7 +353,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
 
     ParticleInstance inst;
     inst.screenPos = screenPos;
-    inst.pad = 0u;
+    inst.flags = 0u;
     float s, c;
     sincos(p.rotation, s, c);
     inst.cosRot = c;
@@ -385,6 +385,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.uvMin = float2(float(variant & 3u) * 32.0f, 32.0f) * kInvAtlas;
         inst.uvSize = float2(32.0f, 32.0f) * kInvAtlas;
         inst.color = PremultiplyPack(tint, fade);
+        if (moltenRock) inst.flags = 1u;
     } else if (kind == kKindShard) {
         float pSize = p.size * scale * (0.40f + 0.60f * fade);
         if (pSize < 1.0f) return;
@@ -393,6 +394,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.uvMin = float2(float(variant & 1u) * 32.0f, 64.0f) * kInvAtlas;
         inst.uvSize = float2(32.0f, 32.0f) * kInvAtlas;
         inst.color = PackRGBA8(float4(base * (fade / 255.0f), (165.0f / 255.0f) * fade));
+        inst.flags = 1u;
     } else if (kind == kKindSpark) {
         float spd = length(p.vel);
         float lenPx = clamp((p.size * 0.75f + spd * 0.032f) * scale, 3.5f, 44.0f) * (0.35f + 0.65f * t);
@@ -411,6 +413,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.uvMin = float2(0.0f, 96.0f) * kInvAtlas;
         inst.uvSize = float2(64.0f, 32.0f) * kInvAtlas;
         inst.color = PackRGBA8(float4(base * (fade / 255.0f), (42.0f / 255.0f) * fade));
+        inst.flags = 1u;
     } else if (kind == kKindEmber) {
         float pSize = max(2.2f, p.size * scale * 2.1f * fade);
         bool cyanEmber = (variant & 2u) != 0u;
@@ -421,6 +424,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.uvMin = float2(96.0f, 0.0f) * kInvAtlas;
         inst.uvSize = float2(32.0f, 32.0f) * kInvAtlas;
         inst.color = PackRGBA8(float4(base * (fade / 255.0f), (56.0f / 255.0f) * fade));
+        inst.flags = 1u;
     } else { // Exhaust
         float exFade = min(1.0f, p.life * 0.06f);
         float pSize = p.size * scale * exFade;
@@ -440,6 +444,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.uvMin = float2(0.0f, 0.0f);
         inst.uvSize = float2(0.0f, 0.0f); // solid quad
         inst.color = PremultiplyPack(col, exFade);
+        inst.flags = 1u;
         toExhaust = true;
         if (normSize > 0.105f) {
             ParticleInstance glow;
@@ -450,7 +455,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
             glow.cosRot = c;
             glow.sinRot = s;
             glow.color = PackRGBA8(float4(float3(60.0f, 175.0f, 255.0f) * (0.45f * exFade / 255.0f), (18.0f / 255.0f) * exFade));
-            glow.pad = 0u;
+            glow.flags = 1u;
             uint glowIdx;
             Counters.InterlockedAdd(8u, 1u, glowIdx);
             if (glowIdx < kPoolSize) ExhaustOut[glowIdx] = glow;
@@ -515,7 +520,8 @@ static const float2 kQuadUVs[6] = {
 #ifdef GFX_SOLID
 cbuffer DrawCB : register(b0) {
     float2 invHalfTarget; // { 2.0 / width, 2.0 / height }
-    float2 pad;
+    float  hdrGain;       // HDR emissive RGB gain (1.0 in SDR)
+    float  pad;
 };
 StructuredBuffer<ParticleInstance> Instances : register(t0);
 Texture2D AtlasTex : register(t1);
@@ -540,6 +546,7 @@ SolidPSIn SolidParticleVS(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     o.pos = float4(p.x * invHalfTarget.x - 1.0f, 1.0f - p.y * invHalfTarget.y, 0.0f, 1.0f);
     o.uv = inst.uvMin + kQuadUVs[vid] * inst.uvSize;
     o.color = UnpackRGBA8(inst.color);
+    if (inst.flags & 1u) o.color.rgb *= hdrGain;
     o.solidFlag = (inst.uvSize.x == 0.0f) ? 1u : 0u;
     return o;
 }

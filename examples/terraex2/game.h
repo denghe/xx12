@@ -26,6 +26,8 @@ struct Game final : xx::GameBase {
     bool saveConfigOnStart{};
     double runSeconds{}, started{};
     double initialScale{};
+    std::optional<double> rockPreviewOffsetX;
+    std::optional<double> rockPreviewOffsetY;
     std::optional<double> cliShipScale;
     std::optional<double> cliShipSpeed;
     std::optional<Ship::VfxStyle> cliVfxStyle;
@@ -36,6 +38,7 @@ struct Game final : xx::GameBase {
     std::optional<bool> cliShowOverlay;
     std::optional<bool> cliOpenVfxPanel;
     bool demoMode{};
+    bool rockPreview{};
     bool openVfxMenuOnStart{};
     bool showOverlay{};
     bool vfxPanelOpen{};

@@ -130,6 +130,7 @@ void GpuParticleSystem::PrepareFrame(FrameInput& input) {
 
     EnsureTargets(input.winW, input.winH);
     lastFrameMode = input.mode;
+    curHdrFxGain = std::clamp(input.hdrFxGain, 1.f, 4.f);
 
     if (input.clearPending) {
         Reset();
@@ -300,7 +301,7 @@ void GpuParticleSystem::DrawSolidLayer(bool exhaustLayer) {
     xx::DX12SetBlend(game.blendDefault);
     xx::DX12BindTexture(1, *vfxAtlas);
 
-    DrawCB dcb{2.0f / float(curWinW), 2.0f / float(curWinH), 0.f, 0.f};
+    DrawCB dcb{2.0f / float(curWinW), 2.0f / float(curWinH), curHdrFxGain, 0.f};
     solidPipe.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     solidPipe.SetConstants(0, &dcb, sizeof(dcb), true, false);
     solidPipe.SetBuffer(0, exhaustLayer ? exhaustInsts : solidInsts);

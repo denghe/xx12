@@ -29,6 +29,7 @@ public:
         float fogGrowMul{1.f};
         float fogAlpha{0.34f};
         float fogFrontAlpha{0.18f};
+        float hdrFxGain{1.f}; // HDR emissive particle RGB gain; 1 in SDR.
         bool allowEmit{true};
         bool clearPending{};
         std::vector<Ship::PendingGpuParticle> spawnFog;
@@ -132,6 +133,7 @@ private:
     uint32_t curWinW{}, curWinH{};
     uint32_t fogW{}, fogH{};
     Ship::ParticleMode lastFrameMode{Ship::ParticleMode::GpuQuarterRt};
+    float curHdrFxGain{1.f};
     bool frameReady{};
 
     // Combo A: 1/4-res hardware render targets

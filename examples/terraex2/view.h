@@ -91,12 +91,14 @@ private:
     GpuParticleSystem gpuParticles;
     GpuParticleSystem::FrameInput gpuFrame{};
     bool gpuFrameActive{};
+    bool fxHdrActive{}; // HDR swapchain active this frame: boost emissive VFX above paper white.
     Ship::ParticleMode particleMode{Ship::ParticleMode::GpuQuarterRt};
     xx::Shader_QuadData shipQuad{};
     bool hasShipQuad{};
-    std::vector<xx::Shader_QuadData> vfxBack;   // damaged tile cracks + swirling dust & back sandstorm clouds (vfxAtlas)
-    std::vector<xx::Shader_QuadData> vfxFront;  // faceted rock boulders, grit sprays, shards, velocity sparks, embers (vfxAtlas)
-    std::vector<xx::Shader_QuadData> vfxHaze;   // foreground billowing sandstorm veil (vfxAtlas)
+    std::vector<xx::Shader_QuadData> vfxBack;     // damaged tile cracks + swirling dust & back sandstorm clouds (vfxAtlas)
+    std::vector<xx::Shader_QuadData> vfxFront;    // non-emissive front quads: faceted rock boulders, grit sprays (vfxAtlas)
+    std::vector<xx::Shader_QuadData> vfxEmissive; // HDR-only split of emissive front quads (impact stars, molten debris, shards, sparks, embers)
+    std::vector<xx::Shader_QuadData> vfxHaze;     // foreground billowing sandstorm veil (vfxAtlas)
     std::vector<xx::Shader_QuadData> shipMotes; // engine plume + exhaust motes (whiteTex)
     std::vector<GlowItem> shipLights;
     std::vector<RingItem> shipRings;
@@ -133,7 +135,7 @@ private:
     int AcquireSlot(uint64_t key);
     void EnsureFallback(Terrain& world, bool bakeShaded);
     void EmitFallback(int lod, int cx, int cy, float sx0, float sy0, float sw, float sh);
-    void BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx, int cy);
+    void BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int lod, int cx, int cy);
     void BakeFlatPixels(xx::Texture& tex, Terrain::Chunk const* center);
 };
 

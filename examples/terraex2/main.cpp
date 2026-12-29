@@ -61,6 +61,16 @@ static int RunApp(int argc, char** argv) {
             game.saveConfigOnStart = true;
         } else if (arg == "--demo") {
             game.demoMode = true;
+        } else if (arg == "--rock-preview") {
+            game.rockPreview = true;
+        } else if (arg == "--rock-preview-offset" && i + 2 < argc) {
+            char* endX{};
+            char* endY{};
+            double x = std::strtod(argv[++i], &endX);
+            double y = std::strtod(argv[++i], &endY);
+            if (*endX || *endY || !std::isfinite(x) || !std::isfinite(y)) return 1;
+            game.rockPreviewOffsetX = x;
+            game.rockPreviewOffsetY = y;
         } else if (arg == "--overlay") {
             game.cliShowOverlay = true;
         } else if (arg == "--no-light") {

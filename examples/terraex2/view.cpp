@@ -8,6 +8,14 @@ namespace {
 
 using xx::RGBA8;
 
+// HDR-only VFX overdrive. In HDR mode the scene target is RGBA16F, so emissive RGB above 1.0
+// survives into the scRGB compositor (203-nit paper white -> ~1000-nit highlights on Deck OLED).
+// SDR keeps gain 1.0 and its original RGBA8-clamped colors.
+constexpr float kHdrEmissiveGain = 2.0f; // sparks, embers, shards, molten debris, exhaust particles, impact stars
+constexpr float kHdrGlowGain = 2.2f;     // additive radial glows (engine/drill/impact/hot-tile/ember halos)
+constexpr float kHdrMoteGain = 1.8f;     // opaque engine plume tongues / exhaust motes
+constexpr float kHdrRingGain = 2.0f;     // expanding shatter shockwave rings
+
 // Starlit cosmic asteroid basalt palette (premultiplied alpha; 0 = fully transparent starry sky).
 constexpr RGBA8 kTransparent{0, 0, 0, 0};
 constexpr RGBA8 kPitchBlack{0, 0, 0, 255};
@@ -230,17 +238,78 @@ inline float RockVNoise(double x, double y) {
     return ab + (de - ab) * fy;
 }
 
-// World-anchored weathering factor in [0.50, 1.0]: purely a function of (px, py),
-// never dependent on mutable neighbor offsets, so destroying adjacent rock never
-// flips cells between dark crevices and bright lips or turns solid rock transparent.
-inline float SampleRockWeatherKeep(uint32_t px, uint32_t py) {
-    float wear = RockVNoise(double(px) * 0.16 + 31.0, double(py) * 0.16 + 31.0);
-    float wearMask = Smoothstep(0.24f, 0.78f, wear);
-    float veinNoise = RockVNoise(double(px) * 0.38 + 73.0, double(py) * 0.38 + 19.0);
-    float ridge = 1.f - std::abs(veinNoise * 2.f - 1.f);
-    float crevice = Smoothstep(0.68f, 0.96f, ridge) * wearMask;
-    float chip = Smoothstep(0.64f, 0.96f, RockHash21(px + 79u, py + 79u)) * wearMask;
-    return 1.f - std::clamp(crevice * 0.38f + chip * 0.24f, 0.f, 0.50f);
+struct RockMaterial {
+    float brightness;
+};
+
+// Material is a property of the world cell. Brightness is quantized per larger
+// world tile, while cracks are sampled on a coarser lattice so their paths have
+// a deliberate stepped, pixel-art shape. Both scales grow with LOD to avoid
+// turning a coarse overview into a sparse sample of high-frequency noise.
+inline RockMaterial SampleRockMaterial(uint32_t px, uint32_t py, uint32_t cellStep) {
+    // Keep the material attached to the rendered world cell. Large material
+    // tiles made the zoomed preview look like a checkerboard of giant panels.
+    uint32_t tileStep = std::max(1u, cellStep);
+    uint32_t tileX = px / tileStep;
+    uint32_t tileY = py / tileStep;
+    float tileValue = RockHash21(tileX + 0x31u, tileY + 0xA7u);
+    float brightness = 0.985f + 0.03f * (std::floor(tileValue * 4.f) / 3.f);
+
+    return {brightness};
+}
+
+// Lighting is a stable world field. The terrain distance transform is allowed
+// to describe the contour, but it must not recolor a solid pixel when a
+// neighboring chunk is mined.
+inline float StableRockLight(uint32_t px, uint32_t py, int lightRange) {
+    float field = 0.94f + 0.06f * RockVNoise(double(px) * 0.0000012 + 17.0, double(py) * 0.0000012 + 29.0);
+    float range = float(std::clamp(lightRange - View::MinLightRange, 0, View::MaxLightRange - View::MinLightRange)) /
+        float(View::MaxLightRange - View::MinLightRange);
+    return field * (0.90f + 0.10f * range);
+}
+
+// Rock pixels stay opaque. Nearest filtering preserves the deliberate stepped
+// pixel blocks used by the zoomed reference; air remains transparent.
+inline float RockContourCoverage(uint8_t d) {
+    return d ? 1.f : 0.f;
+}
+
+struct BevelOffset {
+    int8_t dx, dy;
+    int8_t lipOx, lipOy;
+    uint8_t d2;
+    bool isExposedLip;
+    float depth;
+};
+
+// Ordered nearest-first offsets reproduce the original TerraEx bevel shape.
+// The distance transform still decides whether a pixel is rock; this table
+// only selects the nearest air direction for the edge material.
+std::vector<BevelOffset> const& BevelOffsets() {
+    static std::vector<BevelOffset> const table = [] {
+        constexpr int radius = 4;
+        std::vector<BevelOffset> v;
+        v.reserve(68);
+        for (int dy = -radius; dy <= radius; ++dy) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                int d2 = dx * dx + dy * dy;
+                if (d2 == 0 || d2 >= (radius + 1) * (radius + 1)) continue;
+                int lox = dx, loy = dy;
+                if (std::abs(lox) > std::abs(loy)) lox -= std::clamp(lox, -1, 1);
+                else loy -= std::clamp(loy, -1, 1);
+                float inset = std::sqrt(float(d2)) - 1.f;
+                float depth = (1.f + std::floor(inset * (254.f / float(radius)) + 0.5f)) / 255.f;
+                v.push_back({int8_t(dx), int8_t(dy), int8_t(lox), int8_t(loy), uint8_t(d2), d2 == 1, depth});
+            }
+        }
+        std::sort(v.begin(), v.end(), [](BevelOffset const& a, BevelOffset const& b) {
+            if (a.d2 != b.d2) return a.d2 < b.d2;
+            if (a.dy != b.dy) return a.dy < b.dy;
+            return a.dx < b.dx;
+        });
+        return v;
+    }();
+    return table;
 }
 
 constexpr int kMinerWidth = 36, kMinerHeight = 18;
@@ -692,6 +761,8 @@ void View::Init(RGBA8 bgColor) {
     scratchPixels.fill(kTransparent);
 
     // Pre-allocate the entire GPU texture pool once at startup -> zero runtime CreateCommittedResource stalls.
+    // The rock preview is pixel-art at high zoom. Nearest filtering keeps each
+    // baked world cell as a crisp block; all RGB inputs remain world anchored.
     pool.clear();
     pool.resize(PoolSize);
     for (auto& slot : pool) {
@@ -761,7 +832,7 @@ int View::AcquireSlot(uint64_t key) {
     return victim;
 }
 
-void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx, int cy) {
+void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int lod, int cx, int cy) {
     constexpr int S = Terrain::ChunkSize; // 128
     if (!lightingEnabled && !weatheringEnabled) {
         BakeFlatPixels(tex, grid[1][1]);
@@ -771,10 +842,11 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx
     static constexpr float kBayer[4]{-0.375f, 0.125f, 0.375f, -0.125f};
     constexpr float kBodyR = 0.21f, kBodyG = 0.24f, kBodyB = 0.29f;
     constexpr float kTintR = 192.f, kTintG = 200.f, kTintB = 216.f;
-    uint32_t basePx = uint32_t(cx) * uint32_t(S);
-    uint32_t basePy = uint32_t(cy) * uint32_t(S);
+    uint32_t cellStep = uint32_t(Terrain::CellSize(lod));
+    uint32_t basePx = uint32_t(int64_t(cx) * Terrain::ChunkWorldSize(lod));
+    uint32_t basePy = uint32_t(int64_t(cy) * Terrain::ChunkWorldSize(lod));
 
-    // Fast path: unlit weathered interior chunk surrounded completely by full rock -> skip Chamfer & bevel scan.
+    // Fast path: unlit weathered interior chunk surrounded completely by full rock -> skip Chamfer scan.
     if (!lightingEnabled && weatheringEnabled) {
         bool allFull = true;
         for (int gy = 0; gy < 3 && allFull; ++gy)
@@ -783,22 +855,15 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx
         if (allFull) {
             for (int y = 0; y < S; ++y) {
                 RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
-                uint32_t py = basePy + uint32_t(y);
-                int bayerRow = (y & 1) << 1;
-                uint32_t cellY = py >> 2;
-                uint32_t spotX = 1u + (cellY & 1u) * 2u;
-                uint32_t pyMod3 = py & 3u;
+                uint32_t py = basePy + uint32_t(y) * cellStep;
                 for (int x = 0; x < S; ++x) {
-                    uint32_t px = basePx + uint32_t(x);
-                    float weatherKeep = SampleRockWeatherKeep(px, py);
-                    float grain = 0.82f + 0.18f * RockHash21(px >> 3, py >> 3) + 0.18f * RockVNoise(double(px) * 0.08, double(py) * 0.08);
-                    uint32_t cellX = px >> 2;
-                    if ((px & 3u) == spotX && pyMod3 == (1u + (cellX & 1u))) {
-                        float fleck = RockHash21(cellX + 41u, cellY + 41u);
-                        grain += (fleck < 0.08f) ? -0.24f : (0.54f + 0.42f * fleck);
-                    }
-                    grain *= (0.76f + 0.24f * weatherKeep);
-                    float bayer = kBayer[bayerRow | (x & 1)];
+                    uint32_t px = basePx + uint32_t(x) * cellStep;
+                    auto material = SampleRockMaterial(px, py, cellStep);
+                    // A fully enclosed chunk has no visible edge. Its material
+                    // brightness stays uniform; cracks are edge-only.
+                    float grain = material.brightness;
+                    uint32_t cellX = px / cellStep, cellY = py / cellStep;
+                    float bayer = kBayer[((cellY & 1u) << 1) | (cellX & 1u)];
                     dstRow[x] = {
                         ClampU8(kBodyR * grain * kTintR + bayer),
                         ClampU8(kBodyG * grain * kTintG + bayer),
@@ -913,89 +978,129 @@ void View::BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int cx
         for (int y = 0; y < S; ++y) {
             uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
             RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
-            int bayerRow = (y & 1) << 1;
-            uint32_t hy = uint32_t(y) * 151u;
             for (int x = 0; x < S; ++x) {
                 uint8_t d = srcRow[x];
                 if (d == 0) {
                     dstRow[x] = kTransparent;
-                } else if (d >= maxD) {
-                    dstRow[x] = kPitchBlack;
                 } else {
-                    auto const& lc = lightLut[d];
-                    float bayer = kBayer[bayerRow | (x & 1)];
-                    float gr = (float(((uint32_t(x) * 73u) ^ hy) & 3u) - 1.5f) * lc.grain;
+                    uint32_t px = basePx + uint32_t(x) * cellStep;
+                    uint32_t worldPy = basePy + uint32_t(y) * cellStep;
+                    auto material = SampleRockMaterial(px, worldPy, cellStep);
+                    float atten = StableRockLight(px, worldPy, lightRange);
+                    uint32_t cellX = px / cellStep, cellY = worldPy / cellStep;
+                    float bayer = kBayer[((cellY & 1u) << 1) | (cellX & 1u)];
+                    float coverage = RockContourCoverage(d);
+                    float grain = material.brightness;
+                    float r = 0.34f * grain * 192.f * atten;
+                    float g = 0.38f * grain * 200.f * atten;
+                    float b = 0.46f * grain * 216.f * atten;
                     dstRow[x] = {
-                        ClampU8(lc.r + gr + bayer),
-                        ClampU8(lc.g + gr + bayer),
-                        ClampU8(lc.b + gr * 1.15f + bayer),
-                        255
+                        ClampU8((r + bayer) * coverage),
+                        ClampU8((g + bayer) * coverage),
+                        ClampU8((b + bayer) * coverage),
+                        ClampU8(255.f * coverage)
                     };
                 }
             }
         }
     } else {
-        // World-anchored weathered rock bevel (monotonic Chamfer depth + world-fixed crevices, 8-band faceted rim, stippled body) * lighting.
+        // World-anchored TerraEx bevel. The distance field selects rock and
+        // the nearest air direction selects edge relief; material itself is
+        // still sampled from world coordinates.
+        auto const& offsets = BevelOffsets();
         for (int y = 0; y < S; ++y) {
             uint8_t const* srcRow = distBuf.data() + size_t(y + pad) * W + pad;
             RGBA8* dstRow = scratchPixels.data() + size_t(y) * S;
-            uint32_t py = basePy + uint32_t(y);
-            int bayerRow = (y & 1) << 1;
-            uint32_t cellY = py >> 2;
-            uint32_t spotX = 1u + (cellY & 1u) * 2u;
-            uint32_t pyMod3 = py & 3u;
+            uint32_t py = basePy + uint32_t(y) * cellStep;
             for (int x = 0; x < S; ++x) {
                 uint8_t d = srcRow[x];
                 if (d == 0) {
                     dstRow[x] = kTransparent;
                     continue;
                 }
-                if (lightingEnabled && d >= maxD) {
-                    dstRow[x] = kPitchBlack;
-                    continue;
-                }
 
-                uint32_t px = basePx + uint32_t(x);
-                float weatherKeep = SampleRockWeatherKeep(px, py);
-                float grain = 0.82f + 0.18f * RockHash21(px >> 3, py >> 3) + 0.18f * RockVNoise(double(px) * 0.08, double(py) * 0.08);
-                uint32_t cellX = px >> 2;
-                if ((px & 3u) == spotX && pyMod3 == (1u + (cellX & 1u))) {
-                    float fleck = RockHash21(cellX + 41u, cellY + 41u);
-                    grain += (fleck < 0.08f) ? -0.24f : (0.54f + 0.42f * fleck);
-                }
-                grain *= (0.76f + 0.24f * weatherKeep);
+                uint32_t px = basePx + uint32_t(x) * cellStep;
+                auto material = SampleRockMaterial(px, py, cellStep);
+                float grain = material.brightness;
                 float r = kBodyR * grain;
                 float g = kBodyG * grain;
                 float b = kBodyB * grain;
 
-                if (d < 15) {
-                    // Chamfer 3-4 distance d in [3..14] maps smoothly and monotonically to bevel depth [0..1).
-                    float depth = std::clamp(float(int(d) - 3) * (1.f / 12.f), 0.f, 1.f);
-                    float face = RockVNoise((double(px) + 0.5) * 0.32 + 11.0, (double(py) + 0.5) * 0.32 + 11.0);
-                    float facet = Smoothstep(0.24f, 0.76f, face);
-                    float lip = 1.f - depth;
-                    float relief = lip * (0.40f + 0.60f * lip) * (0.52f + 0.48f * facet) * (0.35f + 0.65f * weatherKeep);
+                BevelOffset const* hit = nullptr;
+                float split = 0.f;
+                // Match the original bevel search, but use the current chunk's
+                // distance buffer so the 3x3 neighborhood remains seam-safe.
+                if (d <= 14) {
+                    uint8_t const* centerPtr = srcRow + x;
+                    for (auto const& o : offsets) {
+                        if (centerPtr[int(o.dy) * W + int(o.dx)] == 0) {
+                            hit = &o;
+                            break;
+                        }
+                    }
+                    if (hit) {
+                        // Use a world-grid segment along the contour tangent.
+                        // Sharing one seed across three cells makes the crack
+                        // read as a short stepped path instead of isolated
+                        // dark squares, while its world position stays stable
+                        // when neighboring chunks are rebaked.
+                        int64_t worldX = int64_t(px / cellStep);
+                        int64_t worldY = int64_t(py / cellStep);
+                        int tangentX = -int(hit->dy);
+                        int tangentY = int(hit->dx);
+                        int64_t along = worldX * tangentX + worldY * tangentY;
+                        int64_t normal = worldX * int(hit->dx) + worldY * int(hit->dy);
+                        int64_t segment = along / 3;
+                        uint32_t seedX = uint32_t(segment) + uint32_t(normal * 0x9E3779B9u);
+                        uint32_t seedY = uint32_t(normal) + uint32_t(segment * 0x85EBCA6Bu);
+                        float segmentNoise = RockHash21(seedX, seedY);
+                        float wear = RockVNoise(double(segment) * 0.13 + double(normal) * 0.018 + 31.0,
+                                                double(normal) * 0.07 - double(segment) * 0.021 + 17.0);
+                        float threshold = 0.74f + 0.12f * Smoothstep(0.24f, 0.78f, wear);
+                        float splitCandidate = Smoothstep(threshold, threshold + 0.10f, segmentNoise);
+                        // Cracks belong to the visible outer two bevel bands.
+                        // Include diagonal lips so the cut follows a sloped
+                        // contour; fade it before the body begins.
+                        float rimFactor = std::clamp(1.f - hit->depth / 0.34f, 0.f, 1.f);
+                        split = splitCandidate * rimFactor;
+                    }
+                }
+
+                if (hit) {
+                    float face = RockVNoise((double(px) + 0.5) * 0.32 + 11.0,
+                                            (double(py) + 0.5) * 0.32 + 11.0);
+                    float facet = Smoothstep(0.28f, 0.72f, face);
+                    float lip = 1.f - hit->depth;
+                    float relief = lip * (0.40f + 0.60f * lip) * (0.52f + 0.48f * facet);
                     float band = std::floor(relief * 8.f + 0.5f) / 8.f;
-                    float rimTone = 0.62f + 0.38f * weatherKeep;
-                    float hiR = 0.94f * rimTone;
-                    float hiG = 1.00f * rimTone;
-                    float hiB = 1.10f * rimTone;
-                    float br = r + (hiR - r) * band;
-                    float bg = g + (hiG - g) * band;
-                    float bb = b + (hiB - b) * band;
-                    float blend = Smoothstep(0.74f, 1.f, depth);
+                    float br = kBodyR + (0.94f - kBodyR) * band;
+                    float bg = kBodyG + (1.00f - kBodyG) * band;
+                    float bb = kBodyB + (1.10f - kBodyB) * band;
+                    if (split > 0.f) {
+                        float cut = 0.62f * split * split;
+                        float crack = 0.46f + 0.54f * Smoothstep(cut, cut + 0.18f, hit->depth);
+                        br *= crack;
+                        bg *= crack;
+                        bb *= crack;
+                    }
+                    float blend = Smoothstep(0.74f, 1.f, hit->depth);
                     r = br + (r - br) * blend;
                     g = bg + (g - bg) * blend;
                     b = bb + (b - bb) * blend;
                 }
 
-                float atten = lightingEnabled ? lightLut[d].atten : 1.f;
-                float bayer = kBayer[bayerRow | (x & 1)];
+                // Distance d controls only contour coverage. The RGB field is
+                // anchored to the world pixel, so mining a neighbor cannot
+                // recolor a rock pixel that remains present.
+                float atten = lightingEnabled ? StableRockLight(px, py, lightRange) : 1.f;
+                float coverage = RockContourCoverage(d);
+                uint32_t cellX = px / cellStep, cellY = py / cellStep;
+                float bayer = kBayer[((cellY & 1u) << 1) | (cellX & 1u)];
                 dstRow[x] = {
-                    ClampU8(r * kTintR * atten + bayer),
-                    ClampU8(g * kTintG * atten + bayer),
-                    ClampU8(b * kTintB * atten + bayer),
-                    255
+                    ClampU8((r * kTintR * atten + bayer) * coverage),
+                    ClampU8((g * kTintG * atten + bayer) * coverage),
+                    ClampU8((b * kTintB * atten + bayer) * coverage),
+                    ClampU8(255.f * coverage)
                 };
             }
         }
@@ -1053,7 +1158,7 @@ void View::EnsureFallback(Terrain& world, bool bakeShaded) {
 
             bool allFull = false;
             uint64_t sig = ComputeSignature(grid, styleSig, allFull);
-            bool deepShortcut = allFull && (lightingEnabled || !weatheringEnabled);
+            bool deepShortcut = allFull && !lightingEnabled && !weatheringEnabled;
             fb.empty = false;
             fb.deepFull = deepShortcut;
             if (deepShortcut) {
@@ -1078,7 +1183,7 @@ void View::EnsureFallback(Terrain& world, bool bakeShaded) {
                     fb.flatSignature = flatSig;
                 }
                 if (needShaded) {
-                    BakePixels(fb.tex, grid, cx, cy);
+                    BakePixels(fb.tex, grid, lod, cx, cy);
                     fb.signature = sig;
                     ++bakedThisFrame;
                 }
@@ -1163,9 +1268,11 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
     skyOffFar = {float(Wrap01(starPanFarX + logDrift * 0.35)), float(Wrap01(starPanFarY - logDrift * 0.25))};
     skyOffNear = {float(Wrap01(starPanNearX - logDrift * 0.85)), float(Wrap01(starPanNearY + logDrift * 0.65))};
 
-    // Pick LOD so each 128-cell chunk stays >= 144 screen pixels wide (1.125..2.25 px/cell, <= 448 chunks on 4K < PoolSize).
+    // Keep native 1x terrain at LOD0. Using LOD1 at scale 1 makes every baked
+    // texel cover a 2x2 screen block, which turns the contour into visible
+    // stair steps. LOD0 still fits comfortably in the preallocated pool.
     int lod = 0;
-    while (lod < Terrain::MaxLod && double(Terrain::ChunkWorldSize(lod)) * scale < 144.0) ++lod;
+    while (lod < Terrain::MaxLod && double(Terrain::ChunkWorldSize(lod)) * scale < 128.0) ++lod;
     activeLod = lod;
 
     EnsureFallback(world, lod == Terrain::FallbackLod);
@@ -1310,7 +1417,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
 
         bool allFull = false;
         uint64_t sig = ComputeSignature(grid, styleSig, allFull);
-        if (allFull && (lightingEnabled || !weatheringEnabled)) {
+        if (allFull && !lightingEnabled && !weatheringEnabled) {
             ++visibleChunks;
             ++visibleDeepFull;
             drawList.push_back({white, {0, 0, 1, 1}, {cell.sx0, cell.sy0}, {cell.sw, cell.sh}, deepColor});
@@ -1325,7 +1432,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
             auto& slot = pool[slotIdx];
             slot.lastUsedFrame = frameCounter;
             if (slot.signature != sig) {
-                BakePixels(slot.tex, grid, cell.cx, cell.cy);
+                BakePixels(slot.tex, grid, lod, cell.cx, cell.cy);
                 slot.signature = sig;
                 ++bakedThisFrame;
             }
@@ -1340,7 +1447,7 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
                 continue;
             }
             auto& slot = pool[slotIdx];
-            BakePixels(slot.tex, grid, cell.cx, cell.cy);
+            BakePixels(slot.tex, grid, lod, cell.cx, cell.cy);
             slot.signature = sig;
             ++coldBaked;
             ++bakedThisFrame;
@@ -1363,11 +1470,16 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
     using P = Ship::Particle;
     vfxBack.clear();
     vfxFront.clear();
+    vfxEmissive.clear();
     vfxHaze.clear();
     shipMotes.clear();
     shipLights.clear();
     shipRings.clear();
     hasShipQuad = false;
+    fxHdrActive = xx::DXGetOutputInfo().hdrActive;
+    // In HDR mode emissive front quads split into vfxEmissive so Draw() can apply kHdrEmissiveGain.
+    // In SDR they stay in vfxFront to preserve the exact original batch and draw order.
+    auto& vfxHot = fxHdrActive ? vfxEmissive : vfxFront;
 
     auto toScreen = [&](Vec2d p) -> xx::XY {
         return {
@@ -1385,6 +1497,7 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
     auto const& vpTop = ship.ActiveVfxParams();
     this->particleMode = particleMode;
     gpuFrameActive = (particleMode == Ship::ParticleMode::GpuQuarterRt);
+    gpuFrame.hdrFxGain = fxHdrActive ? kHdrEmissiveGain : 1.f;
     if (gpuFrameActive) {
         gpuFrame.mode = particleMode;
         gpuFrame.camX = camX;
@@ -1498,7 +1611,7 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
                 float starPx = rad * 0.68f * t;
                 float sm = std::min(1.25f, sparkMul);
                 RGBA8 coreCol{ClampU8(255.f * t * sm), ClampU8(236.f * t * sm), ClampU8(175.f * t * sm), ClampU8(48.f * t * sm)};
-                vfxFront.emplace_back().Fill(kUvStar, pos, starPx / 32.f, float(fl.life) * 0.2f, coreCol);
+                vfxHot.emplace_back().Fill(kUvStar, pos, starPx / 32.f, float(fl.life) * 0.2f, coreCol);
             }
         }
     }
@@ -1624,7 +1737,7 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
                 uint8_t(std::clamp(int((moltenRock ? 140.f : 248.f) - 72.f * hot), 0, 255)),
                 255
             };
-            vfxFront.emplace_back().Fill(kUvBoulder[p.variant & 3], pos, pSize / 32.f, p.rotation, xx::Premultiply(tint, fade));
+            (moltenRock ? vfxHot : vfxFront).emplace_back().Fill(kUvBoulder[p.variant & 3], pos, pSize / 32.f, p.rotation, xx::Premultiply(tint, fade));
             break;
         }
         case P::Shard: {
@@ -1637,7 +1750,7 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
                 uint8_t(float(base.b) * fade),
                 uint8_t(165.f * fade) // bright crystal sheen with partial additive pop
             };
-            vfxFront.emplace_back().Fill(kUvShard[p.variant & 1], pos, pSize / 32.f, p.rotation, col);
+            vfxHot.emplace_back().Fill(kUvShard[p.variant & 1], pos, pSize / 32.f, p.rotation, col);
             break;
         }
         case P::Spark: {
@@ -1661,7 +1774,7 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
                 uint8_t(float(base.b) * fade),
                 uint8_t(42.f * fade)
             };
-            vfxFront.emplace_back().Fill(kUvSpark, pos, {lenPx / 64.f, widPx / 32.f}, p.rotation, col);
+            vfxHot.emplace_back().Fill(kUvSpark, pos, {lenPx / 64.f, widPx / 32.f}, p.rotation, col);
             break;
         }
         case P::Ember: {
@@ -1676,7 +1789,7 @@ void View::PrepareShip(Ship& ship, Ship::Pose pose, double camX, double camY, do
                 uint8_t(float(base.b) * fade),
                 uint8_t(56.f * fade)
             };
-            vfxFront.emplace_back().Fill(kUvStar, pos, pSize / 32.f, p.rotation, col);
+            vfxHot.emplace_back().Fill(kUvStar, pos, pSize / 32.f, p.rotation, col);
             if (t > 0.55f && shipLights.size() < 96) {
                 RGBA8 glow = cyanEmber ? RGBA8{92, 220, 255, uint8_t(70.f * fade)} : RGBA8{255, 140, 42, uint8_t(75.f * fade)};
                 shipLights.push_back({pos, pSize * 1.45f, glow, 1.4f});
@@ -1739,11 +1852,19 @@ void View::Draw() {
     // 4. Engine & drill/shatter glows, exhaust plume, and miner ship sprite.
     {
         auto& q = game.Quad();
+        float const glowGain = fxHdrActive ? kHdrGlowGain : 1.f;
         for (auto const& light : shipLights) {
-            q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity);
+            q.DrawGlow(light.pos, light.radius, light.color, 2, 0, light.intensity, glowGain);
         }
         if (!shipMotes.empty()) {
-            std::copy(shipMotes.begin(), shipMotes.end(), q.Alloc(white, int(shipMotes.size())));
+            if (fxHdrActive) {
+                xx::Shader_QuadExtra ex;
+                ex.colorMult = kHdrMoteGain;
+                auto* dst = q.Alloc(white, int(shipMotes.size()), xx::QuadMode::Normal, xx::QuadAnchorMode::Center, &ex);
+                std::copy(shipMotes.begin(), shipMotes.end(), dst);
+            } else {
+                std::copy(shipMotes.begin(), shipMotes.end(), q.Alloc(white, int(shipMotes.size())));
+            }
         }
     }
     if (gpuFrameActive) {
@@ -1765,6 +1886,13 @@ void View::Draw() {
         if (!vfxFront.empty()) {
             std::copy(vfxFront.begin(), vfxFront.end(), q.Alloc(&vfxAtlas, int(vfxFront.size())));
         }
+        // HDR-only emissive split (impact stars, molten debris, shards, sparks, embers): RGB boosted above paper white.
+        if (!vfxEmissive.empty()) {
+            xx::Shader_QuadExtra ex;
+            ex.colorMult = fxHdrActive ? kHdrEmissiveGain : 1.f;
+            auto* dst = q.Alloc(&vfxAtlas, int(vfxEmissive.size()), xx::QuadMode::Normal, xx::QuadAnchorMode::Center, &ex);
+            std::copy(vfxEmissive.begin(), vfxEmissive.end(), dst);
+        }
         // 6. Foreground billowing sandstorm haze veil (1 batched vfxAtlas draw call when active).
         if (!vfxHaze.empty()) {
             std::copy(vfxHaze.begin(), vfxHaze.end(), q.Alloc(&vfxAtlas, int(vfxHaze.size())));
@@ -1774,8 +1902,9 @@ void View::Draw() {
     // 7. Shatter shockwave rings + optional hull collision rings.
     if (!shipRings.empty()) {
         auto& q = game.Quad();
+        float const ringGain = fxHdrActive ? kHdrRingGain : 1.f;
         for (auto const& r : shipRings) {
-            q.DrawRing(r.pos, r.radius, r.inner, r.color);
+            q.DrawRing(r.pos, r.radius, r.inner, r.color, 0.f, 0.f, 0.5f, 0.f, ringGain);
         }
     }
 }
