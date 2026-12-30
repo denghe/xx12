@@ -219,6 +219,17 @@ Cell Mineral(Body const& b, int x, int y, PlanetNoise const& noise, int i, int j
     return Cell(layer % 2 ? g.mantle : g.rock);
 }
 
+// Light can change across a seam, including diagonally, without any change
+// to the material or the exposed edges of the neighboring tiles.
+void InvalidateTerrain(Universe& world, int x0, int y0, int x1, int y1) {
+    constexpr int pad = Universe::lightBorder;
+    int lastX = std::min(world.size.x - 1, x1 + pad) / S;
+    int lastY = std::min(world.size.y - 1, y1 + pad) / S;
+    for (int y = std::max(0, y0 - pad) / S; y <= lastY; ++y)
+        for (int x = std::max(0, x0 - pad) / S; x <= lastX; ++x)
+            world.chunks[y * Universe::cols + x].renderDirty = true;
+}
+
 } // namespace
 
 Universe::Universe() : chunks(count) {}
@@ -315,12 +326,7 @@ bool Universe::EnsureChunk(int id) {
         // Generation is persisted with the explored fog state even before any
         // cell is mined, so a saved world does not have to regenerate terrain.
         chunk.revision = 1;
-        // TileIndex samples cardinal neighbors. A cached edge drawn against
-        // missing terrain must lose its exposed bevel when rock appears.
-        if (ox) chunks[id-1].renderDirty = true;
-        if (ox+S < W) chunks[id+1].renderDirty = true;
-        if (oy) chunks[id-cols].renderDirty = true;
-        if (oy+S < W) chunks[id+cols].renderDirty = true;
+        InvalidateTerrain(*this, ox, oy, ox+S-1, oy+S-1);
     }
     chunk.generated = true;
     chunk.renderDirty = chunk.overviewDirty = true;
@@ -432,8 +438,6 @@ void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken) {
             if (!c.cells) continue;
             auto p = c.cells->data() + Index(first,y);
             int n = x - first;
-            bool left = first % S == 0 && !terra::Empty(p[0]);
-            bool right = x % S == 0 && !terra::Empty(p[n-1]);
             int changed = 0;
             for (int i = 0; i < n;) {
                 int gx = first + i;
@@ -457,11 +461,8 @@ void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken) {
                 if (!c.occupied) { c.cells.reset(); c.health.reset(); }
             }
             c.revision += changed;
-            c.renderDirty = c.overviewDirty = true;
-            if (left && first) chunks[id-1].renderDirty = true;
-            if (right && x < size.x) chunks[id+1].renderDirty = true;
-            if (y && y % S == 0) chunks[id-cols].renderDirty = true;
-            if (y+1 < size.y && (y+1) % S == 0) chunks[id+cols].renderDirty = true;
+            c.overviewDirty = true;
+            InvalidateTerrain(*this, first, y, x-1, y);
         }
     };
     // The giant circles are disjoint. Split the row at their boundaries so

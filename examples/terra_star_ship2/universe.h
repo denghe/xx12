@@ -35,6 +35,9 @@ struct Body {
 struct Universe {
     static constexpr int width = 65536, side = 256, cols = width / side, count = cols * cols;
     static constexpr int tile = 16;
+    // Distance field, two cells of smoothing and one shared texel per edge.
+    static constexpr int lightRadius = 10;
+    static constexpr int lightBorder = lightRadius + 2 + 1;
     static_assert(width % side == 0);
     // Fog of war: one bit per fogBlock x fogBlock cells, packed 8 blocks per
     // byte along X. That byte layout is uploaded directly as an R8 texture

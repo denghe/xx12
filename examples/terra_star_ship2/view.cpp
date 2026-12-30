@@ -9,6 +9,8 @@
 #include "exhaust.ps.h"
 #include "fog.vs.h"
 #include "fog.ps.h"
+#include "terrain.vs.h"
+#include "terrain.ps.h"
 #include <fstream>
 
 namespace terra_star {
@@ -17,6 +19,28 @@ namespace {
 using namespace terra;
 using xx::RGBA8;
 constexpr int S = Universe::side, T = Universe::tile, N = Universe::cols;
+
+struct TerrainParams {
+    xx::XY uCxy;
+    xx::XY atlasSize;
+    float tileSize;
+    float ambientFloor;
+    float exposurePeak;
+    float reserved;
+};
+constexpr float terrainAmbientFloor = 0.f;    // deep rock fades to full black
+constexpr float terrainExposurePeak = 1.06f;
+
+struct TerrainInstance {
+    xx::XY topLeft;
+    xx::XY size;
+    xx::XY mapSize;
+    xx::XY originCell;
+    float mip;
+    float cellPixels;
+    float jagged;
+    float reserved;
+};
 
 // Tileable dust clouds and pinprick stars at screen scale. The stars stay
 // visible through both mined cells and the gaps between overview pages.
@@ -111,6 +135,20 @@ void View::LoadAssets() {
         xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
         xx::DX12Binding::Texture(0), xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1)
     });
+    terrain.Init(terrain_vs, terrain_ps, {
+        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
+        xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0),
+        xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1),
+        xx::DX12Binding::Texture(2), xx::DX12Binding::Sampler(2)
+    }, {
+        {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, topLeft), true},
+        {"SIZE", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, size), true},
+        {"MAPSIZE", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, mapSize), true},
+        {"ORIGIN", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, originCell), true},
+        {"PARAMS", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(TerrainInstance, mip), true}
+    }, sizeof(xx::XY), sizeof(TerrainInstance));
+    static constexpr xx::XY terrainCorners[4] = {{0,0},{0,1},{1,0},{1,1}};
+    terrain.UpdateVertices(terrainCorners, 4);
     tiles.resize(S*S);
 }
 
@@ -223,7 +261,7 @@ void View::Update(Universe& world, xx::Camera const& camera) {
                     p.upload = false;
                 }
                 xx::XY origin{float(px*pageChunks*S*T), float(py*pageChunks*S*T)};
-                visible.push_back({id, camera.ToScreenPos(origin)});
+                visible.push_back({id, camera.ToScreenPos(origin), {}, {}, {}, {}});
             }
         }
         return;
@@ -231,6 +269,8 @@ void View::Update(Universe& world, xx::Camera const& camera) {
     constexpr float ratio = float(tilePixels)/T;
     tileScale = camera.scale / ratio;
     mipLevel = std::clamp(std::round(-std::log2(tileScale)), 0.f, float(levels-1));
+    cellPixels = float(T) * camera.scale;
+    jaggedFade = std::clamp((cellPixels - 8.f) / 12.f, 0.f, 1.f);
     std::erase_if(maps, [&](auto& entry) {
         int x = entry.first % N, y = entry.first / N;
         return x < x0-1 || x > x1 || y < y0-1 || y > y1 || !world.chunks[entry.first].cells;
@@ -239,7 +279,8 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         int id = y*N+x;
         auto& c = world.chunks[id];
         if (!c.cells) continue;
-        auto& map = maps[id];
+        auto& cm = maps[id];
+        auto& map = cm.map;
         int w = std::min(S,world.size.x-x*S), h = std::min(S,world.size.y-y*S);
         bool resize = !map.texture || map.mapSize != xx::XYi{w,h};
         if (resize || c.renderDirty) {
@@ -247,10 +288,17 @@ void View::Update(Universe& world, xx::Camera const& camera) {
                 tiles[j*w+i] = world.TileIndex(x*S+i, y*S+j);
             if (resize) map = xx::LoadTiledTextureEx(tiles.data(), w, h);
             else map.texture.Upload(tiles.data(), w*sizeof(uint16_t));
+            UpdateLightMap(cm.light, world, x*S, y*S, w, h);
             c.renderDirty = false;
         }
         xx::XY center{(x*S+w*.5f)*T, (y*S+h*.5f)*T};
-        visible.push_back({id, (center-from)*ratio});
+        xx::XY pos = (center-from)*ratio;
+        xx::XY mapSize{float(w), float(h)};
+        xx::XY uvSize = mapSize * float(tilePixels);
+        xx::XY screenSize = uvSize * tileScale;
+        xx::XY screenTopLeft = (pos - uvSize * .5f) * tileScale;
+        visible.push_back({id, pos, screenTopLeft, screenSize, mapSize,
+                           xx::XY{float(x*S), float(y*S)}});
     }
     // Cracks replace tile health bars: damaged tiles reveal deterministic
     // fracture spokes that grow as health drops, matching the shard lines
@@ -316,6 +364,79 @@ void View::Update(Universe& world, xx::Camera const& camera) {
     }
 }
 
+void View::UpdateLightMap(xx::Texture& light, Universe const& world, int originX, int originY, int w, int h) {
+    constexpr int border = Universe::lightBorder;
+    // Distances are in tenths of a cell. Saturate beyond the last lit texel.
+    constexpr uint16_t inf = Universe::lightRadius * 10 + 5;
+    int lw = w + 2*border, lh = h + 2*border;
+    terrainDist.assign(size_t(lw)*lh, inf);     // rock: distance to open space
+    terrainCaveDist.assign(size_t(lw)*lh, inf); // cave floor: distance to rock
+    for (int ly = 0; ly < lh; ++ly) for (int lx = 0; lx < lw; ++lx) {
+        int gx = originX + lx - border, gy = originY + ly - border;
+        Cell cell = vacuum;
+        if (gx >= 0 && gy >= 0 && gx < world.size.x && gy < world.size.y) cell = world.Get(gx,gy);
+        bool solid = !terra::Empty(cell);
+        size_t idx = size_t(ly)*lw + lx;
+        terrainDist[idx] = solid ? inf : 0;
+        terrainCaveDist[idx] = solid ? 0 : inf;
+    }
+    auto chamfer = [&](std::vector<uint16_t>& f) {
+        for (int y = 0; y < lh; ++y) for (int x = 0; x < lw; ++x) {
+            auto idx = size_t(y)*lw + x;
+            if (!f[idx]) continue;
+            int v = f[idx];
+            if (x) v = std::min(v, int(f[idx-1]) + 10);
+            if (y) {
+                v = std::min(v, int(f[idx-lw]) + 10);
+                if (x) v = std::min(v, int(f[idx-lw-1]) + 14);
+                if (x+1 < lw) v = std::min(v, int(f[idx-lw+1]) + 14);
+            }
+            f[idx] = uint16_t(std::min(v, int(inf)));
+        }
+        for (int y = lh-1; y >= 0; --y) for (int x = lw-1; x >= 0; --x) {
+            auto idx = size_t(y)*lw + x;
+            if (!f[idx]) continue;
+            int v = f[idx];
+            if (x+1 < lw) v = std::min(v, int(f[idx+1]) + 10);
+            if (y+1 < lh) {
+                v = std::min(v, int(f[idx+lw]) + 10);
+                if (x) v = std::min(v, int(f[idx+lw-1]) + 14);
+                if (x+1 < lw) v = std::min(v, int(f[idx+lw+1]) + 14);
+            }
+            f[idx] = uint16_t(std::min(v, int(inf)));
+        }
+    };
+    chamfer(terrainDist);
+    chamfer(terrainCaveDist);
+    // One distance is zero at every cell. Smooth the distance to the wall
+    // on both sides with a separable binomial kernel, reusing the scratch
+    // buffers. This rounds off ridges where two openings meet.
+    for (size_t i = 0; i < terrainDist.size(); ++i) terrainDist[i] += terrainCaveDist[i];
+    auto blur = [](uint16_t const* p, int stride) {
+        return p[-2*stride] + 4*p[-stride] + 6*p[0] + 4*p[stride] + p[2*stride];
+    };
+    // Retain a matching neighbor texel on every side for bilinear sampling.
+    w += 2;
+    h += 2;
+    constexpr int offset = border - 1;
+    for (int y = offset-2; y < offset+h+2; ++y) for (int x = offset; x < offset+w; ++x) {
+        int i = y*lw+x;
+        terrainCaveDist[i] = uint16_t(blur(&terrainDist[i], 1));
+    }
+    terrainLight.resize(size_t(w)*h);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        int i = (y+offset)*lw + x+offset;
+        float depth = blur(&terrainCaveDist[i], lw) / (16.f * 16.f * 10.f) - .5f;
+        terrainLight[size_t(y)*w+x] = uint8_t(depth * (255.f / Universe::lightRadius) + .5f);
+    }
+    if (!light.texture || int(light.size.x) != w || int(light.size.y) != h) {
+        light = xx::LoadTexture(terrainLight.data(), w, h, xx::TextureFormat::R8);
+        light.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
+    } else {
+        light.texture.Upload(terrainLight.data(), w);
+    }
+}
+
 void View::PrepareBackdrop(xx::XY window) {
     showBoundary = false;
     sky.offset = {};
@@ -373,11 +494,35 @@ void View::Draw(Ship const& ship) {
             q.Draw(&tex, tex.Rect(), v.pos, 0, overviewScale);
         }
     } else if (!visible.empty()) {
-        auto& shader = game.TiledEx();
-        for (auto& v : visible) {
-            auto item = shader.Alloc(&atlas, &maps.at(v.id));
-            item->Fill(v.pos, tileScale, tilePixels);
-            item->mipLevel = mipLevel;
+        game.ShaderEnd();
+        terrain.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        TerrainParams params{};
+        params.uCxy = {2.f / game.windowSize.x, -2.f / game.windowSize.y};
+        params.atlasSize = {float(atlas.size.x), float(atlas.size.y)};
+        params.tileSize = float(terra::tilePixels);
+        params.ambientFloor = terrainAmbientFloor;
+        params.exposurePeak = terrainExposurePeak;
+        params.reserved = 0.f;
+        terrain.SetConstants(0, &params, sizeof(params), true, true);
+        for (auto const& v : visible) {
+            auto& cm = maps.at(v.id);
+            if (!cm.map.texture || !cm.light.texture) continue;
+            TerrainInstance inst{};
+            inst.topLeft = v.topLeft;
+            inst.size = v.size;
+            inst.mapSize = v.mapSize;
+            inst.originCell = v.originCell;
+            inst.mip = mipLevel;
+            inst.cellPixels = cellPixels;
+            inst.jagged = jaggedFade;
+            inst.reserved = 0.f;
+            terrain.UpdateInstances(&inst, 1);
+            xx::DXBindTexture(0, atlas);
+            xx::DXBindTexture(1, cm.map);
+            xx::DXBindTexture(2, cm.light);
+            terrain.Draw(4, 1);
+            ++game.drawCall;
+            game.drawVerts += 6;
         }
     }
     if (!cracks.empty()) {

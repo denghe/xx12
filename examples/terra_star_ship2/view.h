@@ -14,24 +14,33 @@ struct View {
     static constexpr int pageChunks = 8, pages = Universe::cols / pageChunks;
     static_assert(Universe::cols % pageChunks == 0);
     static constexpr int step = 8, pageSize = pageChunks * Universe::side / step;
-    struct Visible { int id; xx::XY pos; };
+    struct Visible {
+        int id; xx::XY pos;
+        xx::XY topLeft, size, mapSize, originCell;
+    };
     struct CrackDraw { xx::XY center; float length, thickness, angle; xx::RGBA8 color; };
+    struct ChunkMap {
+        xx::TiledTexture map;
+        xx::Texture light;
+    };
     struct Page {
         std::vector<xx::RGBA8> pixels;
         xx::Texture texture;
         bool upload{};
     };
     std::array<Page, pages * pages> overview;
-    std::unordered_map<int, xx::TiledTexture> maps;
+    std::unordered_map<int, ChunkMap> maps;
     FractureSettings fractureSettings;
     std::unordered_map<uint64_t, TileFracture> fractures;
     std::vector<Visible> visible;
     std::vector<CrackDraw> cracks;
     std::vector<uint16_t> tiles;
+    std::vector<uint16_t> terrainDist, terrainCaveDist;
+    std::vector<uint8_t> terrainLight;
     xx::Texture atlas, stars, noise, fogMask;
     uint64_t fogUploadedRevision = ~uint64_t{};
     std::array<xx::RGBA8, terra::materialCount> overviewColors{};
-    xx::DX12Pipeline boundary, exhaust, fog;
+    xx::DX12Pipeline boundary, exhaust, fog, terrain;
     struct SkyParams {
         xx::XY start, end; // projected world bounds, in pixels
         xx::XY offset, invTextureSize;
@@ -44,6 +53,7 @@ struct View {
     static_assert(sizeof(FogParams) == 48);
     xx::XY skyScale{};
     float tileScale{}, mipLevel{}, overviewScale{};
+    float cellPixels{}, jaggedFade{};
     bool showOverview{}, showBoundary{}, showRoom{};
 
     void LoadAssets();
@@ -58,6 +68,7 @@ struct View {
 private:
     void RefreshPage(Universe& world, int px, int py);
     void UploadFog(Universe const& world);
+    void UpdateLightMap(xx::Texture& light, Universe const& world, int originX, int originY, int w, int h);
 };
 
 } // namespace terra_star

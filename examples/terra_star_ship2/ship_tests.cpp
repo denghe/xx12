@@ -1499,6 +1499,16 @@ void Health() {
     Check(world.Damage(128,128,1) && world.Get(128,128) == vacuum, "terrain destruction");
     world.chunks[1].renderDirty = false;
     Check(world.Damage(255,128,10) && world.chunks[1].renderDirty, "refresh neighboring chunk");
+    auto& right = world.chunks[1];
+    auto& below = world.chunks[Universe::cols];
+    auto& diagonal = world.chunks[Universe::cols+1];
+    right.renderDirty = below.renderDirty = diagonal.renderDirty = false;
+    world.Dig({235,235,1});
+    Check(!right.renderDirty && !below.renderDirty && !diagonal.renderDirty,
+          "interior digging keeps other light maps cached");
+    world.Dig({252,252,1});
+    Check(right.renderDirty && below.renderDirty && diagonal.renderDirty,
+          "digging near a corner refreshes light across both seams and the diagonal");
     world.bodies.push_back({128,128,1600,0,1});
     world.IndexGiants();
     Check(world.Damage(129,128,10) && world.Get(129,128) == terra::Cave, "giant surface survives");
@@ -1909,7 +1919,10 @@ void FlightIntoFog() {
 
     Universe seam;
     seam.Plan(2026);
+    auto& across = seam.chunks[Universe::Id(c,c-1)];
+    across.renderDirty = false;
     seam.EnsureChunkAt(c-1,c);
+    Check(across.renderDirty, "generating rock invalidates diagonal light maps");
     auto& left = seam.chunks[Universe::Id(c-1,c)];
     left.renderDirty = false;
     auto old = seam.TileIndex(c-1,c);
