@@ -7,8 +7,6 @@
 #include "boundary.ps.h"
 #include "exhaust.vs.h"
 #include "exhaust.ps.h"
-#include "fog.vs.h"
-#include "fog.ps.h"
 #include "ship_detail.vs.h"
 #include "ship_detail.ps.h"
 #include "terrain.vs.h"
@@ -194,10 +192,6 @@ void View::LoadAssets() {
         xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0),
         xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1)
     });
-    fog.Init(fog_vs, fog_ps, {
-        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
-        xx::DX12Binding::Texture(0), xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1)
-    });
     terrain.Init(terrain_vs, terrain_ps, {
         xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
         xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0),
@@ -223,6 +217,10 @@ void View::Reset() {
     cracks.clear();
     for (auto& page : overview) page = {};
     fogUploadedRevision = ~uint64_t{};
+    fogCurrentBits.clear();
+    fogPreviousBits.clear();
+    fogOverlay = {};
+    fogFade = 0;
 }
 
 void View::RefreshPage(Universe& world, int px, int py) {
@@ -252,18 +250,48 @@ void View::RefreshPage(Universe& world, int px, int py) {
     }
 }
 
-void View::UploadFog(Universe const& world) {
-    // The packed fog bits are already in the R8 texture layout: width is
-    // fogPackedWidth bytes (8 blocks per byte), height is fogSide rows.
-    constexpr int width = Universe::fogPackedWidth, height = Universe::fogSide;
-    auto data = const_cast<uint8_t*>(world.explored.data());
-    if (!fogMask.texture) {
-        fogMask = xx::LoadTexture(data, width, height, xx::TextureFormat::R8);
-        fogMask.SetParm(xx::TextureFilter::Nearest, xx::TextureWrap::Clamp);
-    } else {
-        fogMask.texture.Upload(data, width);
+void View::UploadFog(Universe const& world, xx::Camera const& camera) {
+    constexpr int overlayWidth = 320, overlayHeight = 180;
+    auto& game = *xx::GameBase::instance;
+    auto const& bits = world.explored;
+    bool changed = fogUploadedRevision != world.exploredRevision;
+    if (changed || fogCurrentBits.empty()) {
+        if (fogCurrentBits.empty()) fogPreviousBits = bits;
+        else fogPreviousBits = fogCurrentBits;
+        fogCurrentBits = bits;
+        fogUploadedRevision = world.exploredRevision;
+        if (!fogPreviousBits.empty() && fogPreviousBits != fogCurrentBits) fogFade = 1.f;
     }
-    fogUploadedRevision = world.exploredRevision;
+    auto exploredAt = [](std::vector<uint8_t> const& data, int x, int y) {
+        if (data.empty() || x < 0 || y < 0 || x >= Universe::fogSide || y >= Universe::fogSide) return 0.f;
+        auto byte = data[size_t(y) * Universe::fogPackedWidth + (x >> 3)];
+        return float((byte >> (x & 7)) & 1);
+    };
+    auto smoothExplored = [&](std::vector<uint8_t> const& data, float x, float y) {
+        int bx = int(std::floor(x / Universe::fogBlock));
+        int by = int(std::floor(y / Universe::fogBlock));
+        return .5f * exploredAt(data, bx, by)
+             + .125f * (exploredAt(data, bx + 1, by) + exploredAt(data, bx - 1, by)
+                      + exploredAt(data, bx, by + 1) + exploredAt(data, bx, by - 1));
+    };
+    std::vector<RGBA8> pixels(size_t(overlayWidth) * overlayHeight, {0,0,0,255});
+    for (int y = 0; y < overlayHeight; ++y) for (int x = 0; x < overlayWidth; ++x) {
+        xx::XY screen{(x + .5f) * game.windowSize.x / overlayWidth,
+                      (y + .5f) * game.windowSize.y / overlayHeight};
+        auto cell = camera.ToLogicPos(screen) / T;
+        float clear = std::clamp(smoothExplored(fogCurrentBits, cell.x, cell.y), 0.f, 1.f);
+        float oldClear = std::clamp(smoothExplored(fogPreviousBits, cell.x, cell.y), 0.f, 1.f);
+        float newlyRevealed = std::clamp(clear - oldClear, 0.f, 1.f);
+        float alpha = std::clamp(1.f - clear + newlyRevealed * fogFade, 0.f, 1.f);
+        pixels[size_t(y) * overlayWidth + x].a = uint8_t(alpha * 255.f + .5f);
+    }
+    if (!fogOverlay.texture) {
+        fogOverlay = xx::LoadTexture(pixels.data(), overlayWidth, overlayHeight, xx::TextureFormat::RGBA8);
+        fogOverlay.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
+    } else {
+        fogOverlay.texture.Upload(pixels.data(), overlayWidth * 4);
+    }
+    fogFade = std::max(0.f, fogFade - game.delta * 1.7f);
 }
 
 void View::Update(Universe& world, xx::Camera const& camera) {
@@ -289,20 +317,8 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         sky.depth = depth;
         sky.time = game.time;
     }
-    fogParams.worldStart = camera.ToScreenPos({});
-    fogParams.worldEnd = camera.ToScreenPos(width*T);
-    fogParams.cellsPerPixel = camera._1_scale / T;
-    fogParams.cellsPerBlock = float(Universe::fogBlock);
-    fogParams.maskSize = float(Universe::fogSide);
-    fogParams.worldWidth = width;
-    fogParams.time = game.time;
     if (!showRoom) {
-        if (!fogMask.texture) {
-            UploadFog(world);
-            fogUploadedRevision = world.exploredRevision;
-        } else if (fogUploadedRevision != world.exploredRevision) {
-            UploadFog(world);
-        }
+        UploadFog(world, camera);
     }
     int x0 = std::max(0, int(from.x/(T*S))), y0 = std::max(0, int(from.y/(T*S)));
     int x1 = std::min((world.size.x+S-1)/S, int(std::ceil(to.x/(T*S))));
@@ -518,16 +534,10 @@ void View::DrawBackdrop() {
 }
 
 void View::DrawFog() {
-    if (showRoom || !fogMask.texture) return;
+    if (showRoom || !fogOverlay.texture) return;
     auto& game = *xx::GameBase::instance;
-    game.ShaderEnd();
-    fog.Bind();
-    fog.SetConstants(0, &fogParams, sizeof(fogParams), false, true);
-    xx::DXBindTexture(0, fogMask);
-    xx::DXBindTexture(1, noise);
-    fog.Draw(3);
-    ++game.drawCall;
-    game.drawVerts += 3;
+    game.Quad().Draw(&fogOverlay, fogOverlay.Rect(), game.windowSize * .5f, .5f,
+                     game.windowSize / fogOverlay.size, 0, 1, {255,255,255,255});
 }
 
 void View::DrawExhaust(ExhaustParams const& params) {

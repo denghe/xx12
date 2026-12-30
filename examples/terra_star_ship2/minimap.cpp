@@ -175,33 +175,42 @@ void Minimap::Draw(xx::Shader_Quad& q, xx::XY window, float uiScale, Ship const&
     xx::XY marker{
         imagePos.x + mapPx * .5f + float((ship.position.x - center.x) * pxPerCell),
         imagePos.y + mapPx * .5f + float((ship.position.y - center.y) * pxPerCell)};
-    float markerInset = 6.f * s;
+    float markerInset = 9.f * s;
     marker.x = std::clamp(marker.x, imagePos.x + markerInset, imagePos.x + mapPx - markerInset);
     marker.y = std::clamp(marker.y, imagePos.y + markerInset, imagePos.y + mapPx - markerInset);
-    q.DrawGlow(marker, 15.f * s, {91, 222, 250, 220}, 2.2f, .08f, .8f);
-    q.DrawRing(marker, 8.f * s, .72f, {110, 229, 242, 180}, .08f);
+    q.DrawGlow(marker, 16.f * s, {91, 222, 250, 210}, 2.2f, .08f, .8f);
     float heading = float(ship.heading);
     xx::XY forward{std::cos(heading), std::sin(heading)};
     xx::XY side{-forward.y, forward.x};
-    xx::XY tail = marker - forward * (4.f * s);
-    auto hull = xx::RGBA8{8, 18, 31, 250};
-    auto gold = xx::RGBA8{255, 214, 120, 255};
+    auto outline = xx::RGBA8{8, 18, 31, 250};
+    auto gold = xx::RGBA8{255, 216, 126, 255};
 
-    // A compact ship silhouette: swept wings, a pointed directional hull,
-    // bright cockpit and a small engine flare. The wedge makes the heading
-    // readable even when the map is zoomed far out.
-    q.DrawRoundRect(tail + side * (2.4f * s), {7.f * s, 1.7f * s}, .8f * s,
-                    hull, .7f * s, {91, 178, 196, 220}, {.5f, .5f}, heading + .55f);
-    q.DrawRoundRect(tail - side * (2.4f * s), {7.f * s, 1.7f * s}, .8f * s,
-                    hull, .7f * s, {91, 178, 196, 220}, {.5f, .5f}, heading - .55f);
-    q.DrawRoundRect(tail - forward * (1.5f * s), {5.f * s, 1.8f * s}, .8f * s,
-                    {74, 205, 224, 220}, 0.f, {}, {.5f, .5f}, heading);
-    q.DrawSector(tail, 10.f * s, 0.f, heading, .52f, hull, .12f,
-                 {91, 178, 196, 230});
-    q.DrawSector(tail + forward * (1.1f * s), 8.3f * s, 0.f, heading, .43f, gold, .08f,
-                 {255, 247, 191, 255});
-    q.DrawRoundRect(marker + forward * (2.2f * s), {3.4f * s, 2.2f * s}, .9f * s,
-                    {255, 246, 194, 245}, .5f * s, {122, 78, 29, 220}, {.5f, .5f}, heading);
+    // A bold heading arrow: rounded shaft plus two swept chevron arms meeting
+    // at the nose. The dark silhouette pass grows every bar by the outline
+    // width and runs before the gold fill pass, so the overlapping pieces merge
+    // into one continuous arrow without inner outline seams.
+    float outlineW = .95f * s;
+    constexpr float spread = .62f;
+    float armLength = 7.2f * s, armWidth = 2.5f * s, armRadius = 1.25f * s;
+    xx::XY tip = marker + forward * (6.1f * s);
+    xx::XY armDir[2]{
+        forward * (-std::cos(spread)) + side * std::sin(spread),
+        forward * (-std::cos(spread)) - side * std::sin(spread)};
+    xx::XY armCenter[2]{
+        tip + armDir[0] * (armLength * .5f - .25f * s),
+        tip + armDir[1] * (armLength * .5f - .25f * s)};
+    float armAngle[2]{std::atan2(armDir[0].y, armDir[0].x), std::atan2(armDir[1].y, armDir[1].x)};
+    xx::XY shaftCenter = marker - forward * (2.6f * s);
+    float shaftLength = 9.4f * s, shaftWidth = 2.4f * s, shaftRadius = 1.2f * s;
+    auto bar = [&](xx::XY center, float length, float width, float radius, float angle,
+                   float grow, xx::RGBA8 color) {
+        q.DrawRoundRect(center, {length + grow * 2.f, width + grow * 2.f}, radius + grow,
+                        color, 0.f, {}, {.5f, .5f}, angle);
+    };
+    bar(shaftCenter, shaftLength, shaftWidth, shaftRadius, heading, outlineW, outline);
+    for (int i = 0; i < 2; ++i) bar(armCenter[i], armLength, armWidth, armRadius, armAngle[i], outlineW, outline);
+    bar(shaftCenter, shaftLength, shaftWidth, shaftRadius, heading, 0.f, gold);
+    for (int i = 0; i < 2; ++i) bar(armCenter[i], armLength, armWidth, armRadius, armAngle[i], 0.f, gold);
 }
 
 } // namespace terra_star

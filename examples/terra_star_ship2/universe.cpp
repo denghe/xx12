@@ -389,8 +389,7 @@ bool Universe::RevealBlock(int bx, int by) {
 
 int Universe::RevealCircle(double cx, double cy, double radius) {
     if (explored.empty() || radius <= 0) return 0;
-    // fog.hlsl can sample up to 9.25 cells away per axis plus a 4-cell
-    // feather. Allow for the full fog block and one tile of edge neighbors.
+    // Allow for the full fog block and one tile of edge neighbors.
     // Generate synchronously before publishing any new bits to the renderer.
     constexpr int margin = 5 * fogBlock;
     double reach = radius + margin;

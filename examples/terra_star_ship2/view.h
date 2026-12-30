@@ -37,23 +37,20 @@ struct View {
     std::vector<uint16_t> tiles;
     std::vector<uint16_t> terrainDist, terrainCaveDist;
     std::vector<uint8_t> terrainLight;
-    xx::Texture atlas, treasureAtlas, stars, noise, fogMask;
+    xx::Texture atlas, treasureAtlas, stars, noise, fogOverlay;
     uint64_t fogUploadedRevision = ~uint64_t{};
+    std::vector<uint8_t> fogCurrentBits, fogPreviousBits;
     std::array<xx::RGBA8, terra::materialCount> overviewColors{};
-    xx::DX12Pipeline boundary, exhaust, fog, shipDetail, terrain;
+    xx::DX12Pipeline boundary, exhaust, shipDetail, terrain;
     struct SkyParams {
         xx::XY start, end; // projected world bounds, in pixels
         xx::XY offset, invTextureSize;
         float cellsPerPixel, width, depth, time;
     } sky{};
-    struct FogParams {
-        xx::XY worldStart, worldEnd;
-        float cellsPerPixel, cellsPerBlock, maskSize, worldWidth, time, reserved[3];
-    } fogParams{};
-    static_assert(sizeof(FogParams) == 48);
     xx::XY skyScale{};
     float mipLevel{}, jewelMip{}, overviewScale{};
     float cellPixels{}, jaggedFade{};
+    float fogFade{};
     bool showOverview{}, showBoundary{}, showRoom{};
 
     void LoadAssets();
@@ -68,7 +65,7 @@ struct View {
 private:
     void DrawTerrain(int layer);
     void RefreshPage(Universe& world, int px, int py);
-    void UploadFog(Universe const& world);
+    void UploadFog(Universe const& world, xx::Camera const& camera);
     void UpdateLightMap(xx::Texture& light, Universe const& world, int originX, int originY, int w, int h);
 };
 
