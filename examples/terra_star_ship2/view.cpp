@@ -1,0 +1,321 @@
+#include "view.h"
+#include "ship.h"
+#include "xx_gamebase.h"
+#include "xx_rnd.h"
+#include "boundary.vs.h"
+#include "boundary.ps.h"
+#include "exhaust.vs.h"
+#include "exhaust.ps.h"
+#include "fog.vs.h"
+#include "fog.ps.h"
+#include <fstream>
+
+namespace terra_star {
+namespace {
+
+using namespace terra;
+using xx::RGBA8;
+constexpr int S = Universe::side, T = Universe::tile, N = Universe::cols;
+
+// Tileable dust clouds and pinprick stars at screen scale. The stars stay
+// visible through both mined cells and the gaps between overview pages.
+xx::Texture Starfield() {
+    constexpr int w = 2048, h = 1024;
+    xx::Rnd rnd;
+    rnd.SetSeed(5403);
+    std::vector<RGBA8> pixels(w*h);
+    std::vector<float> values(256*256);
+    for (auto& v : values) v = rnd.Next(-1.f,1.f);
+    auto noise = [&](float x, float y, int n) {
+        x *= n*2; y *= n;
+        int i = int(std::floor(x)), j = int(std::floor(y));
+        auto smooth = [](float t) { return t*t*(3-2*t); };
+        float u = smooth(x-i), v = smooth(y-j);
+        auto at = [&](int a, int b) { return values[(b & (n-1))*256 + (a & (2*n-1))]; };
+        float a = at(i,j), b = at(i,j+1);
+        a += u*(at(i+1,j)-a);
+        b += u*(at(i+1,j+1)-b);
+        return a + (b-a)*v;
+    };
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        float u = float(x)/w, v = float(y)/h;
+        float a = noise(u,v,4), b = noise(u,v,8);
+        float crease = 1 - std::abs(noise(u+.03f*b,v+.09f*a,2) + .25f*b + .08f*noise(u,v,32));
+        float gas = std::max(0.f, .36f + .36f*a + .21f*b + .12f*noise(u,v,16) + .06f*noise(u,v,64));
+        float light = std::max(0.f, crease) * gas * (.85f + rnd.Next(.23f));
+        float blue = .5f + .5f*noise(u+.3f,v+.5f,4);
+        pixels[y*w+x] = {uint8_t(3+light*(39-32*blue)), uint8_t(6+light*(8+36*blue)), uint8_t(17+light*65), 255};
+    }
+    for (int i = 0; i < 5600; ++i) {
+        int x = rnd.Next(w), y = rnd.Next(h);
+        float bright = rnd.Next<float>();
+        int size = i < 42 ? 10 : i < 410 ? 2 : 0;
+        float heat = rnd.Next<float>();
+        for (int j = -size; j <= size; ++j) for (int k = -size; k <= size; ++k) {
+            int d = j*j + k*k;
+            float glow = (size == 10 ? 300.f : 54.f) / (1 + d);
+            if (size == 10 && (!j || !k)) glow += 110.f / (1 + d*.2f);
+            if (!d) glow = size ? 160 + 130*bright : 20 + 115*bright*bright;
+            auto& p = pixels[((y+j)&(h-1))*w+((x+k)&(w-1))];
+            p.r = uint8_t(std::min(255.f,p.r+glow*(.55f+.6f*heat)));
+            p.g = uint8_t(std::min(255.f,p.g+glow*.83f));
+            p.b = uint8_t(std::min(255.f,p.b+glow*(1.3f-.6f*heat)));
+        }
+    }
+    auto sky = xx::LoadTexture(pixels.data(), w, h, xx::TextureFormat::RGBA8);
+    sky.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
+    return sky;
+}
+
+} // namespace
+
+void View::LoadAssets() {
+    std::wstring exe(32768, L'\0');
+    auto n = GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size()));
+    if (!n || n >= exe.size()) throw std::runtime_error("Cannot locate Terra Star executable");
+    exe.resize(n);
+    std::ifstream file(std::filesystem::path(exe).parent_path() / "terra_star_ship2.bc6h", std::ios::binary);
+    auto header = assetHeader;
+    if (!file.read(reinterpret_cast<char*>(header.data()), sizeof(header)) || header != assetHeader)
+        throw std::runtime_error("Missing or incompatible terra_star_ship2.bc6h");
+    std::vector<char> blocks;
+    atlas.texture.Init(atlasWidth, atlasHeight, DXGI_FORMAT_BC6H_UF16, false, 1, {}, levels);
+    atlas.size = {atlasWidth,atlasHeight};
+    atlas.SetParm(xx::TextureFilter::Linear);
+    for (int l = 0; l < levels; ++l) {
+        int w = atlasWidth >> l, h = atlasHeight >> l;
+        blocks.resize(w*h);
+        if (!file.read(blocks.data(), blocks.size())) throw std::runtime_error("Truncated terra_star_ship2.bc6h");
+        atlas.texture.Upload(blocks.data(), w*4, l);
+    }
+    if (!file.read(reinterpret_cast<char*>(overviewColors.data()), sizeof(overviewColors)))
+        throw std::runtime_error("Truncated terra_star_ship2.bc6h palette");
+    // Ignore the landscape trailer from the shared mineral baker.
+    stars = Starfield();
+    xx::Rnd rnd;
+    rnd.SetSeed(7462);
+    std::vector<RGBA8> samples(256*256);
+    rnd.NextBytes(samples.data(), samples.size()*sizeof(RGBA8));
+    noise = xx::LoadTexture(samples.data(), 256, 256, xx::TextureFormat::RGBA8);
+    noise.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
+    boundary.Init(boundary_vs, boundary_ps, {
+        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        xx::DX12Binding::Texture(0), xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(0)
+    });
+    exhaust.Init(exhaust_vs, exhaust_ps, {
+        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
+        xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0)
+    });
+    fog.Init(fog_vs, fog_ps, {
+        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
+        xx::DX12Binding::Texture(0), xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1)
+    });
+    tiles.resize(S*S);
+}
+
+void View::Reset() {
+    maps.clear();
+    visible.clear();
+    for (auto& page : overview) page = {};
+    fogUploadedRevision = ~uint64_t{};
+}
+
+void View::RefreshPage(Universe& world, int px, int py) {
+    auto& page = overview[py*pages + px];
+    for (int cy = 0; cy < pageChunks; ++cy) for (int cx = 0; cx < pageChunks; ++cx) {
+        auto& c = world.chunks[(py*pageChunks+cy)*N + px*pageChunks+cx];
+        if (!c.overviewDirty) continue;
+        c.overviewDirty = false;
+        if (!c.cells && !c.revision) continue;
+        if (page.pixels.empty()) page.pixels.resize(pageSize*pageSize, RGBA8{0,0,0,0});
+        for (int y = 0; y < S; y += step) for (int x = 0; x < S; x += step) {
+            unsigned r{}, g{}, b{}, a{};
+            if (c.cells) {
+                for (int j = 0; j < step; ++j) for (int i = 0; i < step; ++i) {
+                    auto id = (*c.cells)[(y+j)*S+x+i];
+                    if (id == vacuum) continue;
+                    auto color = overviewColors[id];
+                    r += color.r; g += color.g; b += color.b; a += 255;
+                }
+            }
+            // Divide by the whole footprint, including vacuum (premultiplied alpha).
+            constexpr int n = step*step;
+            page.pixels[(cy*S+y)/step * pageSize + (cx*S+x)/step] = {
+                uint8_t(r/n), uint8_t(g/n), uint8_t(b/n), uint8_t(a/n)};
+        }
+        page.upload = true;
+    }
+}
+
+void View::UploadFog(Universe const& world) {
+    // The packed fog bits are already in the R8 texture layout: width is
+    // fogPackedWidth bytes (8 blocks per byte), height is fogSide rows.
+    constexpr int width = Universe::fogPackedWidth, height = Universe::fogSide;
+    auto data = const_cast<uint8_t*>(world.explored.data());
+    if (!fogMask.texture) {
+        fogMask = xx::LoadTexture(data, width, height, xx::TextureFormat::R8);
+        fogMask.SetParm(xx::TextureFilter::Nearest, xx::TextureWrap::Clamp);
+    } else {
+        fogMask.texture.Upload(data, width);
+    }
+    fogUploadedRevision = world.exploredRevision;
+}
+
+void View::Update(Universe& world, xx::Camera const& camera) {
+    // The two scenes share the atlas, but chunk zero represents different
+    // terrain. Leave the saved world's background overview build alone.
+    if (showRoom != world.IsRoom()) {
+        showRoom = world.IsRoom();
+        maps.clear();
+    }
+    auto from = camera.original + camera.offset, to = camera.original - camera.offset;
+    auto& game = *xx::GameBase::instance;
+    constexpr float width = Universe::width, depth = 4096;
+    skyScale = game.windowSize / stars.size;
+    sky.offset = (camera.original / T - width*.5f) * .00012f + .15f;
+    showBoundary = !showRoom && (from.x < depth*T || from.y < depth*T || to.x > (width-depth)*T || to.y > (width-depth)*T);
+    if (showBoundary) {
+        sky.start = camera.ToScreenPos({});
+        sky.end = camera.ToScreenPos(width*T);
+        sky.invTextureSize = xx::XY{1,1} / stars.size;
+        sky.cellsPerPixel = camera._1_scale / T;
+        sky.width = width;
+        sky.depth = depth;
+        sky.time = game.time;
+    }
+    fogParams.worldStart = camera.ToScreenPos({});
+    fogParams.worldEnd = camera.ToScreenPos(width*T);
+    fogParams.cellsPerPixel = camera._1_scale / T;
+    fogParams.cellsPerBlock = float(Universe::fogBlock);
+    fogParams.maskSize = float(Universe::fogSide);
+    fogParams.worldWidth = width;
+    fogParams.time = game.time;
+    if (!showRoom) {
+        if (!fogMask.texture) {
+            UploadFog(world);
+            fogUploadedRevision = world.exploredRevision;
+        } else if (fogUploadedRevision != world.exploredRevision) {
+            UploadFog(world);
+        }
+    }
+    int x0 = std::max(0, int(from.x/(T*S))), y0 = std::max(0, int(from.y/(T*S)));
+    int x1 = std::min((world.size.x+S-1)/S, int(std::ceil(to.x/(T*S))));
+    int y1 = std::min((world.size.y+S-1)/S, int(std::ceil(to.y/(T*S))));
+    visible.clear();
+    showOverview = !showRoom && (camera.scale*T < .55f || (x1-x0)*(y1-y0) > 128);
+    if (showOverview) {
+        overviewScale = step * T * camera.scale;
+        for (int py = y0/pageChunks; py*pageChunks < y1; ++py) {
+            for (int px = x0/pageChunks; px*pageChunks < x1; ++px) {
+                RefreshPage(world, px, py);
+                int id = py*pages + px;
+                auto& p = overview[id];
+                if (p.pixels.empty()) continue;
+                if (p.upload) {
+                    if (!p.texture.texture) {
+                        p.texture = xx::LoadTexture(p.pixels.data(), pageSize, pageSize, xx::TextureFormat::RGBA8);
+                        p.texture.SetParm(xx::TextureFilter::Linear);
+                    } else p.texture.texture.Upload(p.pixels.data(), pageSize*4);
+                    p.upload = false;
+                }
+                xx::XY origin{float(px*pageChunks*S*T), float(py*pageChunks*S*T)};
+                visible.push_back({id, camera.ToScreenPos(origin)});
+            }
+        }
+        return;
+    }
+    constexpr float ratio = float(tilePixels)/T;
+    tileScale = camera.scale / ratio;
+    mipLevel = std::clamp(std::round(-std::log2(tileScale)), 0.f, float(levels-1));
+    std::erase_if(maps, [&](auto& entry) {
+        int x = entry.first % N, y = entry.first / N;
+        return x < x0-1 || x > x1 || y < y0-1 || y > y1 || !world.chunks[entry.first].cells;
+    });
+    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+        int id = y*N+x;
+        auto& c = world.chunks[id];
+        if (!c.cells) continue;
+        auto& map = maps[id];
+        int w = std::min(S,world.size.x-x*S), h = std::min(S,world.size.y-y*S);
+        bool resize = !map.texture || map.mapSize != xx::XYi{w,h};
+        if (resize || c.renderDirty) {
+            for (int j = 0; j < h; ++j) for (int i = 0; i < w; ++i)
+                tiles[j*w+i] = world.TileIndex(x*S+i, y*S+j);
+            if (resize) map = xx::LoadTiledTextureEx(tiles.data(), w, h);
+            else map.texture.Upload(tiles.data(), w*sizeof(uint16_t));
+            c.renderDirty = false;
+        }
+        xx::XY center{(x*S+w*.5f)*T, (y*S+h*.5f)*T};
+        visible.push_back({id, (center-from)*ratio});
+    }
+}
+
+void View::PrepareBackdrop(xx::XY window) {
+    showBoundary = false;
+    sky.offset = {};
+    if (stars.texture) skyScale = window / stars.size;
+}
+
+void View::DrawBackdrop() {
+    auto& game = *xx::GameBase::instance;
+    if (showBoundary) {
+        game.ShaderEnd();
+        boundary.Bind();
+        boundary.SetConstants(0, &sky, sizeof(sky), false, true);
+        xx::DXBindTexture(0, stars);
+        xx::DXBindTexture(1, noise);
+        boundary.Draw(3);
+        ++game.drawCall;
+        game.drawVerts += 3;
+    } else {
+        game.Quad().DrawTilingOffset(&stars, stars.Rect(), {}, 0, skyScale, skyScale, sky.offset);
+    }
+}
+
+void View::DrawFog() {
+    if (showRoom || !fogMask.texture) return;
+    auto& game = *xx::GameBase::instance;
+    game.ShaderEnd();
+    fog.Bind();
+    fog.SetConstants(0, &fogParams, sizeof(fogParams), false, true);
+    xx::DXBindTexture(0, fogMask);
+    xx::DXBindTexture(1, noise);
+    fog.Draw(3);
+    ++game.drawCall;
+    game.drawVerts += 3;
+}
+
+void View::DrawExhaust(ExhaustParams const& params) {
+    if (params.power <= 0) return;
+    auto& game = *xx::GameBase::instance;
+    game.ShaderEnd();
+    exhaust.Bind();
+    exhaust.SetConstants(0, &params, sizeof(params));
+    xx::DXBindTexture(0, noise);
+    exhaust.Draw(6);
+    ++game.drawCall;
+    game.drawVerts += 6;
+}
+
+void View::Draw(Ship const& ship) {
+    auto& game = *xx::GameBase::instance;
+    DrawBackdrop();
+    if (showOverview) {
+        auto& q = game.Quad();
+        for (auto& v : visible) {
+            auto& tex = overview[v.id].texture;
+            q.Draw(&tex, tex.Rect(), v.pos, 0, overviewScale);
+        }
+    } else if (!visible.empty()) {
+        auto& shader = game.TiledEx();
+        for (auto& v : visible) {
+            auto item = shader.Alloc(&atlas, &maps.at(v.id));
+            item->Fill(v.pos, tileScale, tilePixels);
+            item->mipLevel = mipLevel;
+        }
+    }
+    DrawFog();
+    DrawExhaust(ship.exhaust);
+}
+
+} // namespace terra_star
