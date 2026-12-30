@@ -133,6 +133,21 @@ double SliderToShipSpeed(double v) {
     return std::clamp(s, Ship::MinSpeedScale, Ship::MaxSpeedScale);
 }
 
+double ShipTurnSpeedToSlider(double s) {
+    double clamped = std::clamp(s, Ship::MinTurnSpeedScale, Ship::MaxTurnSpeedScale);
+    return std::log(clamped / Ship::MinTurnSpeedScale) /
+           std::log(Ship::MaxTurnSpeedScale / Ship::MinTurnSpeedScale);
+}
+
+double SliderToShipTurnSpeed(double v) {
+    double t = std::clamp(v, 0.0, 1.0);
+    double s = Ship::MinTurnSpeedScale *
+               std::pow(Ship::MaxTurnSpeedScale / Ship::MinTurnSpeedScale, t);
+    if (s < 2.0) s = std::round(s * 20.0) * 0.05;
+    else s = std::round(s * 10.0) * 0.1;
+    return std::clamp(s, Ship::MinTurnSpeedScale, Ship::MaxTurnSpeedScale);
+}
+
 constexpr double kMinShakeSpeed = CameraShake::MinSpeedPxPerSecond;
 constexpr double kMaxShakeSpeed = CameraShake::MaxSpeedPxPerSecond;
 constexpr double kMinShakeDuration = 0.10;
@@ -566,6 +581,8 @@ AppSettings Game::SnapshotSettings() const {
     s.screenShakeMaxRadius = cameraShake.RadiusPx();
     s.shipScale = ship.sizeScale;
     s.shipSpeed = ship.speedScale;
+    s.shipTurnSpeedMin = ship.turnSpeedMinScale;
+    s.shipTurnSpeedMax = ship.turnSpeedMaxScale;
     s.drillAttackRate = ship.drillAttackRate;
     s.drillStrength = ship.drillStrength;
     s.drillRecoil = ship.drillRecoil;
@@ -613,6 +630,7 @@ void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
         ship.sizeScale = clean.shipScale;
     }
     ship.SetSpeedScale(clean.shipSpeed);
+    ship.SetTurnSpeedScales(clean.shipTurnSpeedMin, clean.shipTurnSpeedMax);
     ship.drillAttackRate = clean.drillAttackRate;
     ship.drillStrength = clean.drillStrength;
     ship.drillRecoil = clean.drillRecoil;
@@ -803,6 +821,14 @@ void Game::SyncAllControlsFromState() {
         sl->SetValue(ShipSpeedToSlider(ship.speedScale));
         sl->FillTrans();
     }
+    if (auto sl = shipTurnMinSlider.Lock()) {
+        sl->SetValue(ShipTurnSpeedToSlider(ship.turnSpeedMinScale));
+        sl->FillTrans();
+    }
+    if (auto sl = shipTurnMaxSlider.Lock()) {
+        sl->SetValue(ShipTurnSpeedToSlider(ship.turnSpeedMaxScale));
+        sl->FillTrans();
+    }
     if (auto sl = drillRateSlider.Lock()) {
         sl->SetValue(DrillRateToSlider(ship.drillAttackRate));
         sl->FillTrans();
@@ -948,6 +974,12 @@ void Game::SyncLightLabels() {
         else
             l->SetText(std::format("飞船移速: {:.2f}x ({:.0f} 格/秒)", ship.speedScale, maxCellsPerSec));
     }
+    if (auto l = shipTurnMinLabel.Lock()) {
+        l->SetText(std::format("转弯角速度(最小船): {:.2f}x", ship.turnSpeedMinScale));
+    }
+    if (auto l = shipTurnMaxLabel.Lock()) {
+        l->SetText(std::format("转弯角速度(最大船): {:.2f}x", ship.turnSpeedMaxScale));
+    }
     if (auto l = drillRateLabel.Lock()) {
         l->SetText(std::format("钻头频率: {:.0f} 次/秒", ship.drillAttackRate));
     }
@@ -1005,7 +1037,7 @@ void Game::InitLightUI() {
         U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=%_<>!* ，"
         U"光照效果距离开关格岩石风化飞船尺寸物理碰撞环移速秒碎裂特效沙暴漫天浓雾熔爆火花余烬晶迸溅青蓝屑经典均衡极简轻量低销"
         U"展开参数收起存盘已调节密度持续时间范围透明前景强震屏冲击保重置当前新读档默认载入修改自动中失败未找到文件并从恢复有点"
-        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反崩解多边形倍遮挡圈最大半径远景近星空生存行阻尼破裂上限云旧";
+        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反崩解多边形倍遮挡圈最大半径远景近星空生存行阻尼破裂上限云旧转弯角小";
     xx::Shared<xx::BMFont> uiFont;
     uiFont.Emplace()->FillSystemFont(32, kUiChars, L"Microsoft YaHei");
 #else
@@ -1298,6 +1330,44 @@ void Game::InitLightUI() {
         }
     };
     shipSpeedSlider = spdSl;
+
+    auto turnMinLbl = panel->Make<xx::Label>();
+    turnMinLbl->Init(11, {14.f, 401.f}, {0.f, 0.5f}, 15.f, {158, 232, 204, 255});
+    shipTurnMinLabel = turnMinLbl;
+
+    auto turnMinSl = panel->Make<xx::Slider>();
+    turnMinSl->Init(12, {14.f, 411.f}, {0.f, 0.f}, {260.f, 20.f}, ShipTurnSpeedToSlider(ship.turnSpeedMinScale));
+    turnMinSl->insetLeft = turnMinSl->insetRight = 10.f;
+    turnMinSl->FillTrans();
+    turnMinSl->callbackWhenBlockMoving = true;
+    turnMinSl->onChanged = [this](double v) {
+        double nextTurn = SliderToShipTurnSpeed(v);
+        if (std::abs(nextTurn - ship.turnSpeedMinScale) > 1e-6) {
+            ship.SetTurnSpeedScales(nextTurn, ship.turnSpeedMaxScale);
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    shipTurnMinSlider = turnMinSl;
+
+    auto turnMaxLbl = panel->Make<xx::Label>();
+    turnMaxLbl->Init(11, {14.f, 445.f}, {0.f, 0.5f}, 15.f, {158, 232, 204, 255});
+    shipTurnMaxLabel = turnMaxLbl;
+
+    auto turnMaxSl = panel->Make<xx::Slider>();
+    turnMaxSl->Init(12, {14.f, 455.f}, {0.f, 0.f}, {260.f, 20.f}, ShipTurnSpeedToSlider(ship.turnSpeedMaxScale));
+    turnMaxSl->insetLeft = turnMaxSl->insetRight = 10.f;
+    turnMaxSl->FillTrans();
+    turnMaxSl->callbackWhenBlockMoving = true;
+    turnMaxSl->onChanged = [this](double v) {
+        double nextTurn = SliderToShipTurnSpeed(v);
+        if (std::abs(nextTurn - ship.turnSpeedMaxScale) > 1e-6) {
+            ship.SetTurnSpeedScales(ship.turnSpeedMinScale, nextTurn);
+            SyncLightLabels();
+            MarkSettingsDirty();
+        }
+    };
+    shipTurnMaxSlider = turnMaxSl;
 
     auto drillSliderCfg = uiDefaults.slider;
     drillSliderCfg.bar = sparkBar;

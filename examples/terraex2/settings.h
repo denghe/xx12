@@ -71,6 +71,8 @@ struct AppSettings {
     int screenShakeMaxRadius{CameraShake::DefaultRadiusPx}; // maximum distance from the unshaken camera in pixels
     double shipScale{Ship::DefaultSizeScale};
     double shipSpeed{Ship::DefaultSpeedScale};
+    double shipTurnSpeedMin{Ship::DefaultTurnSpeedScale};
+    double shipTurnSpeedMax{Ship::DefaultTurnSpeedScale};
     double drillAttackRate{Ship::DefaultDrillRate};
     int drillStrength{Ship::DefaultDrillStrength};
     double drillRecoil{Ship::DefaultDrillRecoil};

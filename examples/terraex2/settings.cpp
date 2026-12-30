@@ -69,6 +69,8 @@ void AppSettings::Clamp() {
     screenShakeMaxRadius = std::clamp(screenShakeMaxRadius, CameraShake::MinRadiusPx, CameraShake::MaxRadiusPx);
     shipScale = std::clamp(shipScale, Ship::MinSizeScale, Ship::MaxSizeScale);
     shipSpeed = std::clamp(shipSpeed, Ship::MinSpeedScale, Ship::MaxSpeedScale);
+    shipTurnSpeedMin = std::clamp(shipTurnSpeedMin, Ship::MinTurnSpeedScale, Ship::MaxTurnSpeedScale);
+    shipTurnSpeedMax = std::clamp(shipTurnSpeedMax, Ship::MinTurnSpeedScale, Ship::MaxTurnSpeedScale);
     drillAttackRate = std::clamp(drillAttackRate, Ship::MinDrillRate, Ship::MaxDrillRate);
     drillStrength = std::clamp(drillStrength, Ship::MinDrillStrength, Ship::MaxDrillStrength);
     drillRecoil = std::clamp(drillRecoil, Ship::MinDrillRecoil, Ship::MaxDrillRecoil);
@@ -91,6 +93,7 @@ void AppSettings::Clamp() {
 AppSettings AppSettings::Read(std::istream& in) {
     AppSettings result{};
     std::optional<double> savedShipScale;
+    std::optional<double> legacyShipTurnSpeed, savedShipTurnMin, savedShipTurnMax;
     bool legacyShipScale = true;
     std::string line;
     std::string section = "general";
@@ -135,6 +138,10 @@ AppSettings AppSettings::Read(std::istream& in) {
             else if (key == "ship_scale_version" && ParseDouble(val, dv)) legacyShipScale = dv < 2;
             else if (key == "ship_scale" && ParseDouble(val, dv)) savedShipScale = dv;
             else if (key == "ship_speed" && ParseDouble(val, dv)) result.shipSpeed = dv;
+            // Single-slider legacy key applies to both ends unless explicit min/max keys exist.
+            else if (key == "ship_turn_speed" && ParseDouble(val, dv)) legacyShipTurnSpeed = dv;
+            else if (key == "ship_turn_speed_min" && ParseDouble(val, dv)) savedShipTurnMin = dv;
+            else if (key == "ship_turn_speed_max" && ParseDouble(val, dv)) savedShipTurnMax = dv;
             else if (key == "drill_attack_rate" && ParseDouble(val, dv)) result.drillAttackRate = dv;
             else if (key == "drill_strength" && ParseDouble(val, dv)) result.drillStrength = int(std::lround(dv));
             else if (key == "drill_recoil" && ParseDouble(val, dv)) result.drillRecoil = dv;
@@ -167,6 +174,12 @@ AppSettings AppSettings::Read(std::istream& in) {
     }
     // Unversioned files used a 4-cell base length. Convert only explicit values, after reading both keys.
     if (savedShipScale) result.shipScale = *savedShipScale * (legacyShipScale ? 10.0 : 1.0);
+    if (legacyShipTurnSpeed) {
+        if (!savedShipTurnMin) result.shipTurnSpeedMin = *legacyShipTurnSpeed;
+        if (!savedShipTurnMax) result.shipTurnSpeedMax = *legacyShipTurnSpeed;
+    }
+    if (savedShipTurnMin) result.shipTurnSpeedMin = *savedShipTurnMin;
+    if (savedShipTurnMax) result.shipTurnSpeedMax = *savedShipTurnMax;
     result.Clamp();
     return result;
 }
@@ -194,6 +207,8 @@ void AppSettings::Write(std::ostream& out) const {
         << "ship_scale_version = 2\n"
         << "ship_scale = " << clean.shipScale << "\n"
         << "ship_speed = " << clean.shipSpeed << "\n"
+        << "ship_turn_speed_min = " << clean.shipTurnSpeedMin << "\n"
+        << "ship_turn_speed_max = " << clean.shipTurnSpeedMax << "\n"
         << "drill_attack_rate = " << clean.drillAttackRate << "\n"
         << "drill_strength = " << clean.drillStrength << "\n"
         << "drill_recoil = " << clean.drillRecoil << "\n"

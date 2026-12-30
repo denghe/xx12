@@ -67,6 +67,40 @@ void CheckScaleRebase() {
     Check(current.shipScale == 125.0, "versioned config was scaled twice");
 }
 
+void CheckTurnSpeedSettings() {
+    AppSettings defaults{};
+    Check(defaults.shipTurnSpeedMin == Ship::DefaultTurnSpeedScale &&
+          defaults.shipTurnSpeedMax == Ship::DefaultTurnSpeedScale,
+          "default turn speed scales changed");
+    std::istringstream config("[general]\nship_turn_speed_min = 0.50\nship_turn_speed_max = 2.50\n");
+    auto settings = AppSettings::Read(config);
+    Check(settings.shipTurnSpeedMin == 0.5 && settings.shipTurnSpeedMax == 2.5,
+          "ship turn speed scales were not loaded");
+    std::stringstream saved;
+    settings.Write(saved);
+    auto restored = AppSettings::Read(saved);
+    Check(restored.shipTurnSpeedMin == 0.5 && restored.shipTurnSpeedMax == 2.5,
+          "ship turn speed scales did not round-trip");
+    std::istringstream legacyIn("[general]\nship_turn_speed = 1.75\n");
+    auto legacy = AppSettings::Read(legacyIn);
+    Check(legacy.shipTurnSpeedMin == 1.75 && legacy.shipTurnSpeedMax == 1.75,
+          "legacy single turn speed did not apply to both ends");
+    std::istringstream lowIn("ship_turn_speed_min = 0.01\nship_turn_speed_max = 10\n");
+    auto clamped = AppSettings::Read(lowIn);
+    Check(clamped.shipTurnSpeedMin == Ship::MinTurnSpeedScale &&
+          clamped.shipTurnSpeedMax == Ship::MaxTurnSpeedScale,
+          "ship turn speed limits were not applied");
+
+    Ship probe;
+    probe.SetTurnSpeedScales(0.5, 2.5);
+    probe.sizeScale = Ship::MinSizeScale;
+    Check(std::abs(probe.TurnSpeedScaleForSize(probe.sizeScale) - 0.5) < 1e-12, "turn speed at min size");
+    probe.sizeScale = Ship::MaxSizeScale;
+    Check(std::abs(probe.TurnSpeedScaleForSize(probe.sizeScale) - 2.5) < 1e-12, "turn speed at max size");
+    double midSize = std::sqrt(Ship::MinSizeScale * Ship::MaxSizeScale);
+    Check(std::abs(probe.TurnSpeedScaleForSize(midSize) - 1.5) < 1e-9, "logarithmic mid-size turn interpolation");
+}
+
 void CheckCameraShake() {
     std::istringstream shakeConfig("[general]\nscreen_shake_speed = 3000\nscreen_shake_duration = 0.26\n");
     AppSettings shake = AppSettings::Read(shakeConfig);
@@ -370,6 +404,7 @@ void DrillAcrossChunkBoundary(Terrain& world) {
 
 int main() {
     CheckScaleRebase();
+    CheckTurnSpeedSettings();
     CheckCameraShake();
     CheckShakeRadius();
     CheckShakeDisplayScale();

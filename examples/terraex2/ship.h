@@ -64,6 +64,9 @@ struct Ship {
     static constexpr double MinSpeedScale = 0.25;
     static constexpr double MaxSpeedScale = 5.0;
     static constexpr double DefaultSpeedScale = MaxSpeedScale;
+    static constexpr double MinTurnSpeedScale = 0.10;
+    static constexpr double MaxTurnSpeedScale = 5.0;
+    static constexpr double DefaultTurnSpeedScale = 1.0;
     static constexpr double BaseWidth = 0.2;
     static constexpr double BaseLength = 0.4;
     static constexpr double BaseMinerPixel = BaseLength / 36.0;
@@ -241,6 +244,8 @@ struct Ship {
     Pose pose{}, previous{};
     double sizeScale{DefaultSizeScale};
     double speedScale{DefaultSpeedScale};
+    double turnSpeedMinScale{DefaultTurnSpeedScale}; // turn rate multiplier at MinSizeScale
+    double turnSpeedMaxScale{DefaultTurnSpeedScale}; // turn rate multiplier at MaxSizeScale
     double drillAttackRate{DefaultDrillRate};
     int drillStrength{DefaultDrillStrength};
     double drillRecoil{DefaultDrillRecoil};
@@ -312,6 +317,8 @@ struct Ship {
     void Spawn(Terrain& world);
     void SetSizeScale(Terrain& world, double newScale);
     void SetSpeedScale(double newSpeedScale);
+    void SetTurnSpeedScales(double minScale, double maxScale);
+    double TurnSpeedScaleForSize(double sz) const;
     void SetTileHp(int newTileHp);
     void SetVfxStyle(VfxStyle style);
     void SetShockRingsEnabled(bool enabled);

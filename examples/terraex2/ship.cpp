@@ -270,6 +270,22 @@ void Ship::SetSpeedScale(double newSpeedScale) {
     speedScale = std::clamp(newSpeedScale, MinSpeedScale, MaxSpeedScale);
 }
 
+void Ship::SetTurnSpeedScales(double minScale, double maxScale) {
+    turnSpeedMinScale = std::clamp(minScale, MinTurnSpeedScale, MaxTurnSpeedScale);
+    turnSpeedMaxScale = std::clamp(maxScale, MinTurnSpeedScale, MaxTurnSpeedScale);
+}
+
+double Ship::TurnSpeedScaleForSize(double sz) const {
+    // Interpolate logarithmically so the turnaround matches the logarithmic ship-size slider.
+    double t = 0.0;
+    if (sz > MinSizeScale && MaxSizeScale > MinSizeScale) {
+        t = std::clamp(std::log(sz / MinSizeScale) / std::log(MaxSizeScale / MinSizeScale), 0.0, 1.0);
+    }
+    double lo = std::clamp(turnSpeedMinScale, MinTurnSpeedScale, MaxTurnSpeedScale);
+    double hi = std::clamp(turnSpeedMaxScale, MinTurnSpeedScale, MaxTurnSpeedScale);
+    return std::lerp(lo, hi, t);
+}
+
 void Ship::SetTileHp(int newTileHp) {
     int clamped = std::clamp(newTileHp, MinTileHp, MaxTileHp);
     if (clamped == tileHp) return;
@@ -1073,7 +1089,7 @@ void Ship::Tick(Terrain& world, Input input) {
     double spdMul = std::clamp(speedScale, MinSpeedScale, MaxSpeedScale);
     double halfWidth = HalfWidthCells();
     double turnRate = (1.1 * std::numbers::pi_v<double> / std::pow(halfWidth, 0.10))
-        * (0.75 + 0.25 * std::min(2.5, spdMul));
+        * (0.75 + 0.25 * std::min(2.5, spdMul)) * TurnSpeedScaleForSize(sizeScale);
     pose.heading += double(input.turn) * turnRate * dt;
     Vec2d dir = pose.Forward();
 
@@ -1140,7 +1156,12 @@ void Ship::Tick(Terrain& world, Input input) {
 
     double travel = Dot(pose.position - previous.position, dir) / dt;
     double forward = std::clamp(travel, 0.0, std::max(0.0, speed));
-    exhaust = std::lerp(exhaust, float(std::min(1.0, forward / std::max(baseMaxFwd, 1e-6))), 0.1f);
+    // Exhaust intensity builds from forward-travel / forward-thrust duration, not current speed.
+    // Holding forward thrust against rock keeps full exhaust even when actual travel is blocked.
+    // Keep the existing 0.1-per-tick ramp to full power.
+    bool forwardDrive = (input.thrust > 0.f) || (forward > 1e-6);
+    float exhaustTarget = forwardDrive ? 1.f : 0.f;
+    exhaust = std::lerp(exhaust, exhaustTarget, 0.1f);
 
     Vec2d nozzle = pose.position - dir * NozzleOffset();
     int sparks = int(4.f * exhaust + 0.5f);

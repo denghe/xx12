@@ -89,6 +89,10 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Slider> shipSizeSlider;
     xx::Weak<xx::Label> shipSpeedLabel;
     xx::Weak<xx::Slider> shipSpeedSlider;
+    xx::Weak<xx::Label> shipTurnMinLabel;
+    xx::Weak<xx::Slider> shipTurnMinSlider;
+    xx::Weak<xx::Label> shipTurnMaxLabel;
+    xx::Weak<xx::Slider> shipTurnMaxSlider;
     xx::Weak<xx::Label> drillRateLabel;
     xx::Weak<xx::Slider> drillRateSlider;
     xx::Weak<xx::Label> drillStrengthLabel;
