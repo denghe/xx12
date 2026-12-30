@@ -133,40 +133,76 @@ Ship::VfxParams Ship::DefaultVfxParams(VfxStyle style) {
     VfxParams p{};
     switch (style) {
     case VfxStyle::Sandstorm:
-        p.fogAlpha = 0.84f;
-        p.fogFrontAlpha = 0.26f;
-        break;
-    case VfxStyle::Molten:
-        p.fogAlpha = 0.68f;
-        p.fogFrontAlpha = 0.24f;
-        break;
-    case VfxStyle::Crystal:
-        p.fogDensity = 0.80f;
-        p.fogAlpha = 0.45f;
-        p.fogFrontAlpha = 0.00f;
-        break;
-    case VfxStyle::Classic:
-        p.fogAlpha = 0.52f;
-        p.fogFrontAlpha = 0.00f;
-        break;
-    case VfxStyle::Minimal:
-        p.fogDensity = 0.00f;
-        p.fogScale = 0.80f;
-        p.fogAlpha = 0.35f;
-        p.fogFrontAlpha = 0.00f;
-        p.shakeScale = 0.00f;
-        break;
-    case VfxStyle::Fracture:
         p.density = 1.00f;
         p.debrisScale = 1.00f;
         p.burstSpeed = 1.00f;
         p.lifeScale = 1.00f;
-        p.fogDensity = 1.15f;
+        p.fogDensity = 0.50f;
+        p.fogScale = 1.35f;
+        p.fogAlpha = 0.22f;
+        p.fogFrontAlpha = 0.04f;
+        p.sparkIntensity = 1.00f;
+        p.shakeScale = 1.00f;
+        break;
+    case VfxStyle::Molten:
+        p.density = 1.00f;
+        p.debrisScale = 1.00f;
+        p.burstSpeed = 1.00f;
+        p.lifeScale = 1.00f;
+        p.fogDensity = 1.00f;
+        p.fogScale = 1.00f;
+        p.fogAlpha = 0.68f;
+        p.fogFrontAlpha = 0.24f;
+        p.sparkIntensity = 1.00f;
+        p.shakeScale = 1.00f;
+        break;
+    case VfxStyle::Crystal:
+        p.density = 1.00f;
+        p.debrisScale = 1.00f;
+        p.burstSpeed = 1.00f;
+        p.lifeScale = 1.00f;
+        p.fogDensity = 0.80f;
+        p.fogScale = 1.00f;
+        p.fogAlpha = 0.45f;
+        p.fogFrontAlpha = 0.00f;
+        p.sparkIntensity = 1.00f;
+        p.shakeScale = 1.00f;
+        break;
+    case VfxStyle::Classic:
+        p.density = 1.00f;
+        p.debrisScale = 1.00f;
+        p.burstSpeed = 1.00f;
+        p.lifeScale = 1.00f;
+        p.fogDensity = 1.00f;
+        p.fogScale = 1.00f;
+        p.fogAlpha = 0.52f;
+        p.fogFrontAlpha = 0.00f;
+        p.sparkIntensity = 1.00f;
+        p.shakeScale = 1.00f;
+        break;
+    case VfxStyle::Minimal:
+        p.density = 1.00f;
+        p.debrisScale = 1.00f;
+        p.burstSpeed = 1.00f;
+        p.lifeScale = 1.00f;
+        p.fogDensity = 0.00f;
+        p.fogScale = 0.80f;
+        p.fogAlpha = 0.35f;
+        p.fogFrontAlpha = 0.00f;
+        p.sparkIntensity = 1.00f;
+        p.shakeScale = 0.00f;
+        break;
+    case VfxStyle::Fracture:
+        p.density = 3.00f;
+        p.debrisScale = 1.90f;
+        p.burstSpeed = 0.35f;
+        p.lifeScale = 1.00f;
+        p.fogDensity = 0.25f;
         p.fogScale = 1.10f;
-        p.fogAlpha = 0.65f;
-        p.fogFrontAlpha = 0.16f;
-        p.sparkIntensity = 0.85f;
-        p.shakeScale = 0.90f;
+        p.fogAlpha = 0.76f;
+        p.fogFrontAlpha = 0.76f;
+        p.sparkIntensity = 3.00f;
+        p.shakeScale = 1.00f;
         break;
     default:
         break;
@@ -788,8 +824,8 @@ bool Ship::Drill(Terrain& world) {
 
     scratchCells.clear();
     scratchClear.clear();
-    world.CollectSolidCells(c0.x, c0.y, r0 * DrillReachScale, lod, scratchCells, 256, &scratchClear);
-    world.CollectSolidCells(c1.x, c1.y, r1 * DrillReachScale, lod, scratchCells, 256, &scratchClear);
+    world.CollectSolidCells(c0.x, c0.y, r0 + DrillReachMargin * sizeScale, lod, scratchCells, 256, &scratchClear);
+    world.CollectSolidCells(c1.x, c1.y, r1 + DrillReachMargin * sizeScale, lod, scratchCells, 256, &scratchClear);
     // Fine remnants in physical air have no tile HP, recoil or full-tile shatter effect.
     size_t remnantCount = scratchClear.size();
     if (scratchCells.empty()) {

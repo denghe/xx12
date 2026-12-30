@@ -59,9 +59,11 @@ struct TileKeyHash {
 
 struct Ship {
     static constexpr double MinSizeScale = 1.0;    // 1x is the smallest ship
-    static constexpr double MaxSizeScale = 2000.0; // 400 x 800 cells (Tier 1 max, cutter r <= 202 < 256)
+    static constexpr double MaxSizeScale = 140.0;  // 28 x 56 cells
+    static constexpr double DefaultSizeScale = MaxSizeScale;
     static constexpr double MinSpeedScale = 0.25;
     static constexpr double MaxSpeedScale = 5.0;
+    static constexpr double DefaultSpeedScale = MaxSpeedScale;
     static constexpr double BaseWidth = 0.2;
     static constexpr double BaseLength = 0.4;
     static constexpr double BaseMinerPixel = BaseLength / 36.0;
@@ -73,13 +75,13 @@ struct Ship {
     static constexpr int hitInterval = 5;
     static constexpr double MinDrillRate = 1.0;       // attacks per second
     static constexpr double MaxDrillRate = 120.0;     // up to once per simulation tick
-    static constexpr double DefaultDrillRate = 24.0;  // matches hitInterval=5 at 120 Hz
+    static constexpr double DefaultDrillRate = 120.0; // once per simulation tick
     static constexpr int MinDrillStrength = 1;
     static constexpr int MaxDrillStrength = 50;
-    static constexpr int DefaultDrillStrength = 1;
+    static constexpr int DefaultDrillStrength = 10;
     static constexpr double MinDrillRecoil = 0.0;
     static constexpr double MaxDrillRecoil = 50.0;
-    static constexpr double DefaultDrillRecoil = 6.0;
+    static constexpr double DefaultDrillRecoil = 0.50;
     static constexpr int MinTileHp = 1;
     static constexpr int MaxTileHp = 100;
     static constexpr int DefaultTileHp = 5;
@@ -88,26 +90,26 @@ struct Ship {
     static constexpr double DefaultCrackFadeSeconds = 8.0; // ~4.0s hold + ~4.0s smooth fade-out
     static constexpr double MinFracturePlaySpeed = 0.01;
     static constexpr double MaxFracturePlaySpeed = 2.0;
-    static constexpr double DefaultFracturePlaySpeed = 1.0;
+    static constexpr double DefaultFracturePlaySpeed = 0.50;
     static constexpr int MinFractureShards = 10;
     static constexpr int MaxFractureShards = 500;
-    static constexpr int DefaultFractureShards = 36;
+    static constexpr int DefaultFractureShards = 15;
     static constexpr double MinFractureFrontRatio = 0.0;
     static constexpr double MaxFractureFrontRatio = 1.0;
-    static constexpr double DefaultFractureFrontRatio = 0.35;
+    static constexpr double DefaultFractureFrontRatio = 0.50;
     static constexpr double MinFractureShardLifeSeconds = 0.5;
     static constexpr double MaxFractureShardLifeSeconds = 60.0;
-    static constexpr double DefaultFractureShardLifeSeconds = 1.0;
+    static constexpr double DefaultFractureShardLifeSeconds = 5.0;
     static constexpr double MinFractureShardOpacity = 0.0;
     static constexpr double MaxFractureShardOpacity = 1.0;
-    static constexpr double DefaultFractureShardOpacity = 1.0;
+    static constexpr double DefaultFractureShardOpacity = 0.66;
     static constexpr double MinFractureShardDrag = 0.0;          // linear flight damping (1/s), 0 = no damping
     static constexpr double MaxFractureShardDrag = 20.0;
-    static constexpr double DefaultFractureShardDrag = 3.16;
-    static constexpr double DefaultFractureShardSpinDrag = 1.69; // rotational damping at default linear drag
+    static constexpr double DefaultFractureShardDrag = 0.16;
+    static constexpr double DefaultFractureShardSpinDrag = 1.69; // rotational damping at reference linear drag 3.16
     static constexpr int MinFractureTiles = 100;
     static constexpr int MaxFractureTiles = 20000;
-    static constexpr int DefaultFractureTiles = 100;
+    static constexpr int DefaultFractureTiles = 20000;
     static constexpr int FracturePlanCount = 16;
     static constexpr int angles = 1440;
     static constexpr size_t MaxParticles = 6000;
@@ -237,8 +239,8 @@ struct Ship {
     };
 
     Pose pose{}, previous{};
-    double sizeScale{MinSizeScale};
-    double speedScale{1.0};
+    double sizeScale{DefaultSizeScale};
+    double speedScale{DefaultSpeedScale};
     double drillAttackRate{DefaultDrillRate};
     int drillStrength{DefaultDrillStrength};
     double drillRecoil{DefaultDrillRecoil};
@@ -251,8 +253,8 @@ struct Ship {
     double fractureShardLifeSeconds{DefaultFractureShardLifeSeconds};
     double fractureShardOpacity{DefaultFractureShardOpacity};
     double fractureShardDrag{DefaultFractureShardDrag};
-    bool shockRingsEnabled{true};
-    VfxStyle vfxStyle{VfxStyle::Sandstorm};
+    bool shockRingsEnabled{false};
+    VfxStyle vfxStyle{VfxStyle::Fracture};
     std::array<VfxParams, size_t(VfxStyle::Count)> vfxParams{
         DefaultVfxParams(VfxStyle::Sandstorm),
         DefaultVfxParams(VfxStyle::Molten),
@@ -295,7 +297,10 @@ struct Ship {
     }
     int CrackHoldTicks() const { return CrackTotalTicks() / 2; }
     int CrackFadeTicks() const { return std::max(1, CrackTotalTicks() - CrackHoldTicks()); }
-    static constexpr double DrillReachScale = 1.15; // concentric drill attack ring = 1.15x cutter radius
+    static constexpr double DrillReachScale = 1.15; // large cutter (0.68 hull unit) attack ring = 1.15x its radius
+    // Shared outward expansion for every cutter: the small head cutter ring extends by the same
+    // absolute radius as the large cutter ring instead of a smaller proportional amount.
+    static constexpr double DrillReachMargin = (DrillReachScale - 1.0) * 0.68 * BaseLength / 2.70;
     int PhysLod() const;
 
     VfxParams& ActiveVfxParams() { return vfxParams[size_t(vfxStyle) % size_t(VfxStyle::Count)]; }

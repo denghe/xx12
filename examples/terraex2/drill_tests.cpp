@@ -37,7 +37,7 @@ void DrillFromRoundCavity(Terrain& world, double scale) {
         if (ship.mined == before) continue;
         for (auto const& cutter : ship.pose.BaseRig().Cutters()) {
             Vec2d c = ship.pose.position + cutter.center * scale;
-            double r = cutter.radius * scale * Ship::DrillReachScale;
+            double r = (cutter.radius + Ship::DrillReachMargin) * scale;
             worst = std::max(worst, world.CountSolidInCircle(c.x, c.y, r, 0));
         }
     }
@@ -47,7 +47,7 @@ void DrillFromRoundCavity(Terrain& world, double scale) {
 }
 
 void CheckScaleRebase() {
-    for (double scale : {1., 10., 100., 250., 500., 1000., 2000.}) {
+    for (double scale : {1., 10., 100., 140.}) {
         Ship ship;
         ship.sizeScale = scale;
         double legacyScale = scale * 0.1;
@@ -55,6 +55,8 @@ void CheckScaleRebase() {
         Check(std::abs(ship.LengthCells() - 4.0 * legacyScale) < 1e-12, "length changed during scale rebase");
         Check(std::abs(ship.HalfWidthCells() - 0.1 * scale) < 1e-12, "particle reference changed during scale rebase");
     }
+    std::istringstream highScaleConfig("[general]\nship_scale_version = 2\nship_scale = 2000\n");
+    Check(AppSettings::Read(highScaleConfig).shipScale == Ship::MaxSizeScale, "ship scale max clamp failed");
 
     std::istringstream oldConfig("[general]\nship_scale = 0.1\n");
     AppSettings old = AppSettings::Read(oldConfig);
@@ -70,7 +72,8 @@ void CheckCameraShake() {
     AppSettings shake = AppSettings::Read(shakeConfig);
     Check(std::abs(shake.screenShakeSpeed - 3000.0) < 1e-12, "shake speed was not loaded");
     Check(std::abs(shake.screenShakeDuration - 0.26) < 1e-12, "shake duration should not be quantized");
-    Check(shake.screenShakeMaxRadius == 100 && CameraShake{}.RadiusPx() == 100, "default shake radius changed");
+    Check(shake.screenShakeMaxRadius == CameraShake::DefaultRadiusPx && CameraShake{}.RadiusPx() == CameraShake::DefaultRadiusPx,
+          "default shake radius changed");
 
     std::istringstream lowShakeConfig("[general]\nscreen_shake_speed = 119\n");
     AppSettings lowShake = AppSettings::Read(lowShakeConfig);
@@ -323,13 +326,16 @@ void DrillAcrossChunkBoundary(Terrain& world) {
     Ship ship;
     ship.sizeScale = 250;
     ship.drillAttackRate = SimulationClock::hz;
+    ship.drillStrength = 1;
     ship.drillRecoil = 0;
     ship.SetVfxStyle(Ship::VfxStyle::Fracture);
     ship.Spawn(world);
+    // Test-only fixture beyond the 140x player max: keep LOD1 cross-chunk drill coverage.
+    ship.sizeScale = 250;
     Check(ship.PhysLod() == 1, "expected 2x2 drill tiles");
 
     // Center the tip on a chunk corner. Both cutters overlap two isolated pixels.
-    // The tip reaches the wall at +14, but not the next tile at +16.
+    // The shared drill reach margin reaches wall tiles at +14/+16, but not the next tile at +18.
     int64_t x = int64_t(world.homeX) & ~(Terrain::ChunkSize - 1);
     int64_t y = int64_t(world.homeY) + 2 * Terrain::ChunkSize;
     ship.pose.heading = 0;
@@ -357,7 +363,7 @@ void DrillAcrossChunkBoundary(Terrain& world) {
     Check(!world.IsSolidAt(0, x + 14, y) && !ship.tileFractures.empty(), "normal wall must break and emit shards");
     Check(ship.tileFractures.back().maxLife == 300, "fracture shard lifetime did not follow the configured seconds");
     Check(ship.pendingShake >= 1.0f, "a tile shatter must emit full camera shake");
-    Check(world.IsSolidAt(0, x + 16, y), "cut must not spill beyond the tip");
+    Check(world.IsSolidAt(0, x + 18, y), "cut must not spill beyond the drill reach");
 }
 
 } // namespace
@@ -371,7 +377,7 @@ int main() {
     CheckFracturePlanAreas();
     CheckSkyLayerSettings();
     Terrain world;
-    for (double factor : {1., 10., 100., 250., 500., 1000., 2000.}) {
+    for (double factor : {1., 10., 100., 140.}) {
         world.Reset();
         Ship ship;
         ship.sizeScale = Ship::MinSizeScale * factor;
@@ -385,6 +391,6 @@ int main() {
                 ship.recoilVel.x, ship.mined, p.size, p.sizeScale);
         }
     }
-    for (double scale : {2000., 1000., 500., 250., 100.}) DrillFromRoundCavity(world, scale);
+    for (double scale : {140., 100., 50.}) DrillFromRoundCavity(world, scale);
     DrillAcrossChunkBoundary(world);
 }

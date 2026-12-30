@@ -27,6 +27,7 @@ public:
         uint32_t winW{}, winH{};
         uint32_t simSteps{};
         float timeScale{1.f};
+        float displayScale{1.f}; // GameBase::scale: design pixels -> physical pixels
         float fogGrowMul{1.f};
         float fogAlpha{0.34f};
         float fogFrontAlpha{0.18f};
@@ -85,7 +86,8 @@ private:
         uint32_t reverseOrder;
         uint32_t allowEmit;
         float timeScale;
-        float pad0, pad1, pad2;
+        float displayScale;
+        float pad1, pad2;
     };
     static_assert(sizeof(SimCB) == 80);
 

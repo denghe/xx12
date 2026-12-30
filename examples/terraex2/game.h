@@ -43,10 +43,10 @@ struct Game final : xx::GameBase {
     bool rockPreview{};
     bool openVfxMenuOnStart{};
     bool showOverlay{};
-    bool cameraStabilize{};
+    bool cameraStabilize{true};
     bool screenShake{true};
-    double screenShakeSpeed{CameraShake::MinSpeedPxPerSecond};
-    double screenShakeDuration{0.10};
+    double screenShakeSpeed{CameraShake::DefaultSpeedPxPerSecond};
+    double screenShakeDuration{0.25};
     bool vfxPanelOpen{};
     bool fitMap{}, failed{};
     bool showHud{true};

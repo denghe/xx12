@@ -1616,16 +1616,19 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
     visibleFallback = 0;
     bakedThisFrame = 0;
 
+    // The sky follows window/UI display scaling like the rest of the scene and UI.
+    double displayScale = std::max(0.1, double(xx::GameBase::instance ? xx::GameBase::instance->scale : 1.f));
     // Update scale-invariant starry sky parallax (smooth across all 24 LOD levels from 10.7B to 1px).
     if (hasPrevCam) {
         double avgScale = std::sqrt(std::max(1e-12, prevScale * scale));
         double dxPx = (camX - prevCamX) * avgScale;
         double dyPx = (camY - prevCamY) * avgScale;
         if (std::abs(dxPx) < 4000.0 && std::abs(dyPx) < 4000.0) {
-            starPanFarX = Wrap01(starPanFarX + dxPx * (0.045 / 1024.0));
-            starPanFarY = Wrap01(starPanFarY + dyPx * (0.045 / 1024.0));
-            starPanNearX = Wrap01(starPanNearX + dxPx * (0.14 / 1024.0));
-            starPanNearY = Wrap01(starPanNearY + dyPx * (0.14 / 1024.0));
+            double panUnit = 1024.0 * displayScale;
+            starPanFarX = Wrap01(starPanFarX + dxPx * (0.045 / panUnit));
+            starPanFarY = Wrap01(starPanFarY + dyPx * (0.045 / panUnit));
+            starPanNearX = Wrap01(starPanNearX + dxPx * (0.14 / panUnit));
+            starPanNearY = Wrap01(starPanNearY + dyPx * (0.14 / panUnit));
         }
     }
     prevCamX = camX;
@@ -1635,8 +1638,8 @@ void View::Prepare(Terrain& world, double camX, double camY, double scale, xx::X
 
     double logDrift = std::log2(std::max(scale, 1e-9)) * 0.004;
     skyScale = window / skyFar.size;
-    skyTiling = window / skyFar.size;
-    skyNearTiling = window / (skyNear.size * 0.85f);
+    skyTiling = window / (skyFar.size * float(displayScale));
+    skyNearTiling = window / (skyNear.size * 0.85f * float(displayScale));
     skyOffFar = {float(Wrap01(starPanFarX + logDrift * 0.35)), float(Wrap01(starPanFarY - logDrift * 0.25))};
     skyOffNear = {float(Wrap01(starPanNearX - logDrift * 0.85)), float(Wrap01(starPanNearY + logDrift * 0.65))};
 
@@ -1873,6 +1876,8 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
             float((p.y - camY) * scale + double(window.y) * 0.5)
         };
     };
+    // Fixed-pixel screen-space details (overlays, min thickness, caps, beacon) follow UI/display scaling.
+    float uiScale = std::max(0.1f, float(xx::GameBase::instance ? xx::GameBase::instance->scale : 1.f));
 
     Vec2d dirD = pose.Forward();
     xx::XY dir{float(dirD.x), float(dirD.y)};
@@ -1893,10 +1898,11 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         gpuFrame.winH = uint32_t(std::max(1.f, std::round(window.y)));
         gpuFrame.simSteps = simSteps;
         gpuFrame.timeScale = float(std::clamp(ship.fracturePlaySpeed, Ship::MinFracturePlaySpeed, Ship::MaxFracturePlaySpeed));
+        gpuFrame.displayScale = uiScale;
         gpuFrame.fogGrowMul = std::clamp(vpTop.fogScale, 0.35f, 3.0f);
         gpuFrame.fogAlpha = vpTop.fogAlpha;
         gpuFrame.fogFrontAlpha = vpTop.fogFrontAlpha;
-        gpuFrame.allowEmit = (shipPxLen >= 3.0f);
+        gpuFrame.allowEmit = (shipPxLen >= 3.0f * uiScale);
         if (ship.gpuParticlesClearPending) {
             gpuFrame.clearPending = true;
             ship.gpuParticlesClearPending = false;
@@ -1921,10 +1927,12 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     }
 
     // When zoomed way out across the 1.07B map, show a clean beacon glow at the ship's position.
-    if (shipPxLen < 3.0f) {
-        if (center.x >= -32.f && center.x <= window.x + 32.f && center.y >= -32.f && center.y <= window.y + 32.f) {
-            shipLights.push_back({center, 14.f, {78, 196, 255, 190}, 1.5f});
-            PushSolidMote(shipMotes, center, {4.f, 4.f}, 0xe6fbff_rgb, 0.f);
+    if (shipPxLen < 3.0f * uiScale) {
+        float margin = 32.f * uiScale;
+        if (center.x >= -margin && center.x <= window.x + margin && center.y >= -margin && center.y <= window.y + margin) {
+            shipLights.push_back({center, 14.f * uiScale, {78, 196, 255, 190}, 1.5f});
+            float beacon = 4.f * uiScale;
+            PushSolidMote(shipMotes, center, {beacon, beacon}, 0xe6fbff_rgb, 0.f);
         }
         return;
     }
@@ -1962,12 +1970,13 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         }
         double cellStep = double(Terrain::CellSize(d.lod));
         xx::XY pos = toScreen({(double(d.tx) + 0.5) * cellStep, (double(d.ty) + 0.5) * cellStep});
-        if (pos.x < -48.f || pos.x > window.x + 48.f || pos.y < -48.f || pos.y > window.y + 48.f) continue;
+        float cull = 48.f * uiScale;
+        if (pos.x < -cull || pos.x > window.x + cull || pos.y < -cull || pos.y > window.y + cull) continue;
 
         float tilePx = float(cellStep * scale);
         // Keep fractures strictly bound to the tile size.
         float drawPx = tilePx;
-        if (drawPx < 2.0f) continue;
+        if (drawPx < 2.0f * uiScale) continue;
 
         int age = ship.ticks - d.lastHitTick;
         float fade = 1.f;
@@ -1979,7 +1988,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         if (fade <= 0.002f) continue;
 
         if (age >= 0 && age < Ship::hitInterval) {
-            float amp = std::clamp(drawPx * 0.025f, 0.5f, 2.5f);
+            float amp = std::clamp(drawPx * 0.025f, 0.5f * uiScale, 2.5f * uiScale);
             pos += kShakeOffsets[age] * amp;
         }
 
@@ -2048,7 +2057,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
             }
 
             float tilePx = float(tf.cellStep * scale);
-            if (tilePx < 1.5f) continue;
+            if (tilePx < 1.5f * uiScale) continue;
 
             xx::XY tilePos = toScreen({double(tf.tx) * tf.cellStep, double(tf.ty) * tf.cellStep});
             float cullPad = tilePx * 4.5f;
@@ -2074,7 +2083,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     // Active drill-face friction glow when grinding rock (scaled by tile size, not ship size).
     if (ship.drillHeat > 0.05f && ship.vfxStyle != Ship::VfxStyle::Minimal && sparkMul > 0.01f) {
         float drillTilePx = float(double(Terrain::CellSize(ship.PhysLod())) * scale);
-        if (drillTilePx >= 1.5f) {
+        if (drillTilePx >= 1.5f * uiScale) {
             xx::XY cPos = toScreen(ship.drillContactPos);
             bool isCrystal = (ship.vfxStyle == Ship::VfxStyle::Crystal);
             bool isSand = (ship.vfxStyle == Ship::VfxStyle::Sandstorm);
@@ -2096,10 +2105,11 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         for (auto const& fl : ship.impactFlashes) {
             if (shipLights.size() >= 84) break;
             xx::XY pos = toScreen(fl.position);
-            if (pos.x < -128.f || pos.x > window.x + 128.f || pos.y < -128.f || pos.y > window.y + 128.f) continue;
+            float cull = 128.f * uiScale;
+            if (pos.x < -cull || pos.x > window.x + cull || pos.y < -cull || pos.y > window.y + cull) continue;
             float t = float(fl.life) / float(std::max(1, fl.maxLife));
             float rad = float(fl.radius * scale) * (0.65f + 0.55f * (1.f - t));
-            if (rad < 2.f) continue;
+            if (rad < 2.f * uiScale) continue;
             uint8_t a = uint8_t(std::clamp(int(t * t * 220.f * sparkMul * flashMul), 0, 255));
             RGBA8 col = fl.hot ? RGBA8{255, 178, 86, a} : RGBA8{110, 228, 255, a};
             shipLights.push_back({pos, rad, col, 1.55f});
@@ -2118,9 +2128,9 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         for (auto const& sr : ship.shockRings) {
             xx::XY pos = toScreen(sr.position);
             float r = float(sr.radius * scale);
-            if (r < 2.f || pos.x < -r || pos.x > window.x + r || pos.y < -r || pos.y > window.y + r) continue;
+            if (r < 2.f * uiScale || pos.x < -r || pos.x > window.x + r || pos.y < -r || pos.y > window.y + r) continue;
             float t = float(sr.life) / float(std::max(1, sr.maxLife));
-            float thick = std::max(1.4f, r * 0.16f * t);
+            float thick = std::max(1.4f * uiScale, r * 0.16f * t);
             float inner = std::clamp(1.f - thick / r, 0.f, 0.99f);
             RGBA8 base = (sr.kind == 0) ? RGBA8{255, 206, 118, 255} : RGBA8{120, 236, 255, 255};
             base.a = ClampU8(t * 210.f * ringAlphaMul);
@@ -2131,10 +2141,11 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     if (showOverlay) {
         auto addRing = [&](Vec2d worldCenter, double worldRadius, RGBA8 color, float thickPx = 2.2f) {
             float r = float(worldRadius * scale);
-            if (r < 1.f) return;
+            if (r < uiScale) return;
             xx::XY pos = toScreen(worldCenter);
-            if (pos.x < -r - 8.f || pos.x > window.x + r + 8.f || pos.y < -r - 8.f || pos.y > window.y + r + 8.f) return;
-            shipRings.push_back({pos, r, std::clamp(1.f - thickPx / r, 0.f, 0.99f), color});
+            float margin = 8.f * uiScale;
+            if (pos.x < -r - margin || pos.x > window.x + r + margin || pos.y < -r - margin || pos.y > window.y + r + margin) return;
+            shipRings.push_back({pos, r, std::clamp(1.f - thickPx * uiScale / r, 0.f, 0.99f), color});
         };
         auto addBoxOutline = [&](double wx0, double wy0, double wx1, double wy1, RGBA8 color, float t = 1.6f) {
             xx::XY p0 = toScreen({wx0, wy0});
@@ -2143,10 +2154,11 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
             float h = p1.y - p0.y;
             float cx = (p0.x + p1.x) * 0.5f;
             float cy = (p0.y + p1.y) * 0.5f;
-            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {cx, p0.y}, {w, t}, 0.f, color);
-            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {cx, p1.y}, {w, t}, 0.f, color);
-            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {p0.x, cy}, {t, h}, 0.f, color);
-            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {p1.x, cy}, {t, h}, 0.f, color);
+            float th = t * uiScale;
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {cx, p0.y}, {w, th}, 0.f, color);
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {cx, p1.y}, {w, th}, 0.f, color);
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {p0.x, cy}, {th, h}, 0.f, color);
+            overlayQuads.emplace_back().Fill({0, 0, 1, 1}, {p1.x, cy}, {th, h}, 0.f, color);
         };
 
         auto const& rig = pose.BaseRig();
@@ -2157,14 +2169,15 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         double r0 = cutters[0].radius * ship.sizeScale;
         Vec2d c1 = pose.position + cutters[1].center * ship.sizeScale;
         double r1 = cutters[1].radius * ship.sizeScale;
-        double reach0 = r0 * Ship::DrillReachScale;
-        double reach1 = r1 * Ship::DrillReachScale;
+        double reachMargin = Ship::DrillReachMargin * ship.sizeScale;
+        double reach0 = r0 + reachMargin;
+        double reach1 = r1 + reachMargin;
 
         // Visible/nearby solid tile collision shapes at physLod:
         // - Green box: exact AABB used by Resolve() and Drill() (circle-vs-AABB)
         // - Magenta circle: inscribed r=0.5*step circle used by SweepCutterDistance()
         // - Yellow center dot: tile center reference
-        // - Bright red: tile AABB currently overlapping a drill attack ring (r * DrillReachScale)
+        // - Bright red: tile AABB currently overlapping a drill attack ring (r + DrillReachMargin)
         float cellPx = float(cellStep * scale);
         if (cellPx >= 10.f) {
             double halfW = double(window.x) * 0.5 / scale;
@@ -2174,12 +2187,14 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
             int64_t tx1 = std::clamp(int64_t(std::floor((camX + halfW) / cellStep)) + 1, int64_t(0), maxAxis - 1);
             int64_t ty0 = std::clamp(int64_t(std::floor((camY - halfH) / cellStep)) - 1, int64_t(0), maxAxis - 1);
             int64_t ty1 = std::clamp(int64_t(std::floor((camY + halfH) / cellStep)) + 1, int64_t(0), maxAxis - 1);
-            // If zoomed out enough to show > ~22x22 tiles, focus the overlay window around the ship so nearby tiles stay visible.
-            constexpr int64_t kMaxSpan = 22;
-            if ((tx1 - tx0) > kMaxSpan || (ty1 - ty0) > kMaxSpan) {
+            // Focus the overlay around the ship when the visible tile span is large, but always
+            // cover the whole ship footprint (about 50 LOD tiles long at max size) plus margin.
+            int64_t shipSpan = int64_t(std::ceil(ship.LengthCells() / cellStep)) + 24;
+            int64_t maxSpan = std::max<int64_t>(22, shipSpan);
+            if ((tx1 - tx0) > maxSpan || (ty1 - ty0) > maxSpan) {
                 int64_t stx = int64_t(std::floor(pose.position.x / cellStep));
                 int64_t sty = int64_t(std::floor(pose.position.y / cellStep));
-                int64_t halfSpan = kMaxSpan / 2;
+                int64_t halfSpan = maxSpan / 2;
                 tx0 = std::max(tx0, stx - halfSpan);
                 tx1 = std::min(tx1, stx + halfSpan);
                 ty0 = std::max(ty0, sty - halfSpan);
@@ -2191,7 +2206,8 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
                 return dx * dx + dy * dy <= r * r;
             };
             int drawnTiles = 0;
-            constexpr int kMaxOverlayTiles = 400;
+            // Large enough for the full focused tile window (75*75 = 5625) without truncation.
+            constexpr int kMaxOverlayTiles = 8192;
             for (int64_t ty = ty0; ty <= ty1 && drawnTiles < kMaxOverlayTiles; ++ty) {
                 for (int64_t tx = tx0; tx <= tx1 && drawnTiles < kMaxOverlayTiles; ++tx) {
                     if (!world.IsSolidAt(physLod, tx, ty)) continue;
@@ -2208,7 +2224,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
                     RGBA8 dotCol = inDrillReach ? RGBA8{255, 96, 96, 255} : RGBA8{255, 255, 176, 235};
                     addBoxOutline(bx0, by0, bx1, by1, boxCol, inDrillReach ? 2.4f : 1.5f);
                     addRing(tc, cellStep * 0.5, ringCol, inDrillReach ? 2.4f : 1.6f);
-                    float dotSz = std::clamp(cellPx * 0.045f, 3.5f, 7.0f);
+                    float dotSz = std::clamp(cellPx * 0.045f, 3.5f * uiScale, 7.0f * uiScale);
                     overlayQuads.emplace_back().Fill({0, 0, 1, 1}, toScreen(tc), {dotSz, dotSz}, 0.f, dotCol);
                     ++drawnTiles;
                 }
@@ -2222,7 +2238,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         for (auto const& c : cutters) {
             double r = c.radius * ship.sizeScale;
             addRing(pose.position + c.center * ship.sizeScale, r, 0xffbd44_rgb);
-            addRing(pose.position + c.center * ship.sizeScale, r * Ship::DrillReachScale, {255, 92, 92, 220}, 1.8f);
+            addRing(pose.position + c.center * ship.sizeScale, r + reachMargin, {255, 92, 92, 220}, 1.8f);
         }
     }
 
@@ -2264,7 +2280,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     auto emitParticles = [&](std::vector<P> const& pool) {
         for (auto const& p : pool) {
         xx::XY pos = toScreen(p.position);
-        float margin = (p.kind == P::SandFog) ? std::max(360.f, float(p.size * scale) * 0.65f) : 120.f;
+        float margin = (p.kind == P::SandFog) ? std::max(360.f * uiScale, float(p.size * scale) * 0.65f) : 120.f * uiScale;
         if (pos.x < -margin || pos.x > window.x + margin || pos.y < -margin || pos.y > window.y + margin) continue;
         float t = float(p.life) / float(std::max(1, p.maxLife));
         float fade = std::min(1.f, t * 2.4f);
@@ -2272,7 +2288,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         switch (p.kind) {
         case P::Dust: {
             float pSize = float(p.size * scale) * (1.20f - 0.25f * t);
-            if (pSize < 1.2f || vp.fogAlpha <= 0.004f) continue;
+            if (pSize < 1.2f * uiScale || vp.fogAlpha <= 0.004f) continue;
             RGBA8 tint = (p.variant & 4) ? RGBA8{86, 84, 92, 255}
                        : (p.variant & 2) ? RGBA8{216, 174, 128, 255}
                                          : RGBA8{148, 174, 206, 255};
@@ -2283,7 +2299,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         }
         case P::SandFog: {
             float pSize = float(p.size * scale);
-            if (pSize < 2.0f) continue;
+            if (pSize < 2.0f * uiScale) continue;
             bool isFront = (p.variant & 8u) != 0u;
             float baseA = isFront ? vp.fogFrontAlpha : vp.fogAlpha;
             if (baseA <= 0.004f) continue;
@@ -2301,7 +2317,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         }
         case P::Grit: {
             float pSize = float(p.size * scale) * (0.55f + 0.45f * fade);
-            if (pSize < 2.0f) continue;
+            if (pSize < 2.0f * uiScale) continue;
             RGBA8 tint = (p.variant & 2u) ? RGBA8{224, 192, 152, 255}
                        : (p.variant & 4u) ? RGBA8{172, 232, 255, 255}
                                           : RGBA8{166, 186, 212, 255};
@@ -2310,7 +2326,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         }
         case P::Debris: {
             float pSize = float(p.size * scale) * (0.45f + 0.55f * fade);
-            if (pSize < 1.2f) continue;
+            if (pSize < 1.2f * uiScale) continue;
             bool moltenRock = (p.variant & 4u) != 0u;
             float hot = moltenRock ? std::max(0.f, (t - 0.35f) * 1.6f) : std::max(0.f, (t - 0.72f) * 3.5f);
             RGBA8 tint{
@@ -2324,7 +2340,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         }
         case P::Shard: {
             float pSize = float(p.size * scale) * (0.4f + 0.6f * fade);
-            if (pSize < 1.0f) continue;
+            if (pSize < 1.0f * uiScale) continue;
             RGBA8 base = (p.variant == 0) ? RGBA8{128, 240, 255, 255} : RGBA8{255, 192, 92, 255};
             RGBA8 col{
                 uint8_t(float(base.r) * fade),
@@ -2338,9 +2354,9 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         case P::Spark: {
             double spd = std::hypot(p.velocity.x, p.velocity.y);
             float rawLenPx = float((p.size * 0.75 + spd * 0.032) * scale);
-            float lenPx = std::min(rawLenPx, 44.f) * (0.35f + 0.65f * t);
-            if (lenPx < 1.0f) continue;
-            float widPx = std::max(0.8f, float(p.size * 0.24 * scale) * (0.45f + 0.55f * t));
+            float lenPx = std::min(rawLenPx, 44.f * uiScale) * (0.35f + 0.65f * t);
+            if (lenPx < 1.0f * uiScale) continue;
+            float widPx = std::max(0.8f * uiScale, float(p.size * 0.24 * scale) * (0.45f + 0.55f * t));
             RGBA8 base;
             if (p.variant == 1) {
                 base = (t > 0.55f) ? RGBA8{235, 252, 255, 255} : RGBA8{92, 220, 255, 255};
@@ -2363,7 +2379,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         }
         case P::Ember: {
             float pSize = float(p.size * scale) * 2.1f * fade;
-            if (pSize < 1.0f) continue;
+            if (pSize < 1.0f * uiScale) continue;
             bool cyanEmber = (p.variant & 2u) != 0u;
             RGBA8 base = cyanEmber
                 ? ((t > 0.5f) ? RGBA8{216, 250, 255, 255} : RGBA8{86, 214, 255, 255})
@@ -2384,7 +2400,7 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
         case P::Exhaust: {
             float exFade = std::min(1.f, float(p.life) * 0.06f);
             float pSize = float(p.size * scale) * exFade;
-            if (pSize < 0.4f) continue;
+            if (pSize < 0.4f * uiScale) continue;
             float normSize = float(p.size / ship.HalfWidthCells());
             int bucket = int(p.rotation * 1.9f) % 5;
             RGBA8 color = normSize > 0.125f ? (bucket == 0 ? 0xbef6ff_rgb : 0xf2ffff_rgb) :
@@ -2412,7 +2428,8 @@ void View::DrawSkyStars(bool nearLayer, xx::GameBase& game) {
     // slightly enlarged (1.15x) and pans faster to create the parallax depth.
     constexpr double kFarScale = 1.0;
     constexpr double kNearScale = 1.15;
-    double layerScale = nearLayer ? kNearScale : kFarScale;
+    double displayScale = std::max(0.1, double(game.scale));
+    double layerScale = (nearLayer ? kNearScale : kFarScale) * displayScale;
     double tilePx = 1024.0 * layerScale;
     double texelPx = layerScale;
     xx::XY off = nearLayer ? skyOffNear : skyOffFar;

@@ -210,6 +210,7 @@ void GpuParticleSystem::PrepareFrame(FrameInput& input) {
     simCb.simSteps = std::min(input.simSteps, 8u);
     simCb.allowEmit = input.allowEmit ? 1u : 0u;
     simCb.timeScale = std::clamp(input.timeScale, float(Ship::MinFracturePlaySpeed), float(Ship::MaxFracturePlaySpeed));
+    simCb.displayScale = std::max(0.1f, input.displayScale);
 
     constexpr uint32_t poolGroups = kPoolSize / 64u;
 

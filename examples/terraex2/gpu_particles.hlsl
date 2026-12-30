@@ -144,7 +144,8 @@ cbuffer SimCB : register(b0) {
     uint   reverseOrder; // 0 = oldest->newest (Combo A), 1 = newest->oldest (Combo B)
     uint   allowEmit;    // 0 when zoomed out beyond ship beacon threshold
     float  timeScale;    // global particle & fracture playback speed (0.01 .. 2.00)
-    float3 _simPad;
+    float  displayScale; // design pixels -> physical pixels
+    float2 _simPad;
 };
 
 RWStructuredBuffer<GpuParticle> FogPool     : register(u0);
@@ -210,7 +211,7 @@ void StepFogCS(uint3 dtid : SV_DispatchThreadID) {
 
     if (kind == kKindDust) {
         pSizePx = p.size * scale * (1.20f - 0.25f * t);
-        if (pSizePx < 1.2f || fogAlpha <= 0.004f) return;
+        if (pSizePx < 1.2f * displayScale || fogAlpha <= 0.004f) return;
         tint255 = (variant & 4u) ? float3(86.0f, 84.0f, 92.0f)
                 : (variant & 2u) ? float3(216.0f, 174.0f, 128.0f)
                                  : float3(148.0f, 174.0f, 206.0f);
@@ -220,7 +221,7 @@ void StepFogCS(uint3 dtid : SV_DispatchThreadID) {
         isFront = false;
     } else {
         pSizePx = p.size * scale;
-        if (pSizePx < 2.0f) return;
+        if (pSizePx < 2.0f * displayScale) return;
         isFront = (variant & 8u) != 0u;
         float baseA = isFront ? fogFrontAlpha : fogAlpha;
         if (baseA <= 0.004f) return;
@@ -291,7 +292,8 @@ cbuffer SimCB : register(b0) {
     uint   reverseOrder;
     uint   allowEmit;
     float  timeScale;
-    float3 _simPad;
+    float  displayScale;
+    float2 _simPad;
 };
 
 RWStructuredBuffer<GpuParticle>      SolidPool  : register(u0);
@@ -362,8 +364,9 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
     if (!allowEmit) return;
 
     float2 screenPos = (p.pos - camRel) * scale + screenSize * 0.5f;
-    if (screenPos.x < -128.0f || screenPos.x > screenSize.x + 128.0f ||
-        screenPos.y < -128.0f || screenPos.y > screenSize.y + 128.0f) {
+    float cullMargin = 128.0f * displayScale;
+    if (screenPos.x < -cullMargin || screenPos.x > screenSize.x + cullMargin ||
+        screenPos.y < -cullMargin || screenPos.y > screenSize.y + cullMargin) {
         return;
     }
 
@@ -382,7 +385,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
 
     if (kind == kKindGrit) {
         float pSize = p.size * scale * (0.55f + 0.45f * fade);
-        if (pSize < 2.0f) return;
+        if (pSize < 2.0f * displayScale) return;
         float3 tint = (variant & 2u) ? float3(224.0f, 192.0f, 152.0f)
                     : (variant & 4u) ? float3(172.0f, 232.0f, 255.0f)
                                      : float3(166.0f, 186.0f, 212.0f);
@@ -392,7 +395,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.color = PremultiplyPack(tint, fade * 0.92f);
     } else if (kind == kKindDebris) {
         float pSize = p.size * scale * (0.45f + 0.55f * fade);
-        if (pSize < 1.2f) return;
+        if (pSize < 1.2f * displayScale) return;
         bool moltenRock = (variant & 4u) != 0u;
         float hot = moltenRock ? max(0.0f, (t - 0.35f) * 1.6f) : max(0.0f, (t - 0.72f) * 3.5f);
         float3 tint = clamp(float3(
@@ -407,7 +410,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         if (moltenRock) inst.flags = 1u;
     } else if (kind == kKindShard) {
         float pSize = p.size * scale * (0.40f + 0.60f * fade);
-        if (pSize < 1.0f) return;
+        if (pSize < 1.0f * displayScale) return;
         float3 base = (variant == 0u) ? float3(128.0f, 240.0f, 255.0f) : float3(255.0f, 192.0f, 92.0f);
         inst.halfSize = float2(pSize, pSize) * 0.5f;
         inst.uvMin = float2(float(variant & 1u) * 32.0f, 64.0f) * kInvAtlas;
@@ -418,9 +421,9 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         float spd = length(p.vel);
         float rawLenPx = (p.size * 0.75f + spd * 0.032f) * scale;
         float lifeScale = 0.35f + 0.65f * t;
-        float lenPx = min(rawLenPx, 44.0f) * lifeScale;
-        if (lenPx < 1.0f) return;
-        float widPx = max(0.8f, p.size * 0.24f * scale * (0.45f + 0.55f * t));
+        float lenPx = min(rawLenPx, 44.0f * displayScale) * lifeScale;
+        if (lenPx < 1.0f * displayScale) return;
+        float widPx = max(0.8f * displayScale, p.size * 0.24f * scale * (0.45f + 0.55f * t));
         float3 base;
         if (variant == 1u) {
             base = (t > 0.55f) ? float3(235.0f, 252.0f, 255.0f) : float3(92.0f, 220.0f, 255.0f);
@@ -438,7 +441,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
         inst.flags = 1u;
     } else if (kind == kKindEmber) {
         float pSize = p.size * scale * 2.1f * fade;
-        if (pSize < 1.0f) return;
+        if (pSize < 1.0f * displayScale) return;
         bool cyanEmber = (variant & 2u) != 0u;
         float3 base = cyanEmber
             ? ((t > 0.5f) ? float3(216.0f, 250.0f, 255.0f) : float3(86.0f, 214.0f, 255.0f))
@@ -451,7 +454,7 @@ void StepSolidCS(uint3 dtid : SV_DispatchThreadID) {
     } else { // Exhaust
         float exFade = min(1.0f, p.life * 0.06f);
         float pSize = p.size * scale * exFade;
-        if (pSize < 0.4f) return;
+        if (pSize < 0.4f * displayScale) return;
         float normSize = p.size / max(1e-4f, p.sizeScale);
         int bucket = int(p.rotation * 1.9f) % 5;
         if (bucket < 0) bucket += 5;

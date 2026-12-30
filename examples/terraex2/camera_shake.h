@@ -7,9 +7,10 @@ namespace terraex2 {
 struct CameraShake {
     static constexpr double MinSpeedPxPerSecond = 120.0;
     static constexpr double MaxSpeedPxPerSecond = 5000.0;
+    static constexpr double DefaultSpeedPxPerSecond = 2119.0;
     static constexpr int MinRadiusPx = 1;
     static constexpr int MaxRadiusPx = 300;
-    static constexpr int DefaultRadiusPx = 100;
+    static constexpr int DefaultRadiusPx = 79;
 
     Vec2d OffsetPx() const { return offsetPx; }
     int RadiusPx() const { return radiusPx; }

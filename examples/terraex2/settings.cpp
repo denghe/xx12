@@ -82,7 +82,7 @@ void AppSettings::Clamp() {
     fractureShardDrag = std::clamp(fractureShardDrag, Ship::MinFractureShardDrag, Ship::MaxFractureShardDrag);
     fractureFrontRatio = std::clamp(fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio);
     if (uint8_t(vfxStyle) >= uint8_t(Ship::VfxStyle::Count))
-        vfxStyle = Ship::VfxStyle::Sandstorm;
+        vfxStyle = Ship::VfxStyle::Fracture;
     if (uint8_t(particleMode) >= uint8_t(Ship::ParticleMode::Count))
         particleMode = Ship::ParticleMode::GpuQuarterRt;
     for (auto& vp : vfxParams) vp.Clamp();

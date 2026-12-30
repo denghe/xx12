@@ -64,13 +64,13 @@ struct AppSettings {
     bool skyNear{true};
     bool skyLegacy{false};
     bool showOverlay{false};
-    bool cameraStabilize{false};
+    bool cameraStabilize{true};
     bool screenShake{true};
-    double screenShakeSpeed{CameraShake::MinSpeedPxPerSecond};
-    double screenShakeDuration{0.10}; // shake duration in seconds (0.10 .. 1.50, unrestricted step)
+    double screenShakeSpeed{CameraShake::DefaultSpeedPxPerSecond};
+    double screenShakeDuration{0.25}; // shake duration in seconds (0.10 .. 1.50, unrestricted step)
     int screenShakeMaxRadius{CameraShake::DefaultRadiusPx}; // maximum distance from the unshaken camera in pixels
-    double shipScale{Ship::MinSizeScale};
-    double shipSpeed{1.0};
+    double shipScale{Ship::DefaultSizeScale};
+    double shipSpeed{Ship::DefaultSpeedScale};
     double drillAttackRate{Ship::DefaultDrillRate};
     int drillStrength{Ship::DefaultDrillStrength};
     double drillRecoil{Ship::DefaultDrillRecoil};
@@ -83,8 +83,8 @@ struct AppSettings {
     double fractureShardOpacity{Ship::DefaultFractureShardOpacity}; // polygon shard opacity (0.0 .. 1.0)
     double fractureShardDrag{Ship::DefaultFractureShardDrag}; // polygon shard linear flight damping (1/s, 0 .. 20)
     double fractureFrontRatio{Ship::DefaultFractureFrontRatio}; // fraction of fracture shards drawn in front of ship (0.0 .. 1.0)
-    bool shockRings{true}; // expanding shatter shockwave rings (光圈爆开)
-    Ship::VfxStyle vfxStyle{Ship::VfxStyle::Sandstorm};
+    bool shockRings{false}; // expanding shatter shockwave rings (光圈爆开)
+    Ship::VfxStyle vfxStyle{Ship::VfxStyle::Fracture};
     Ship::ParticleMode particleMode{Ship::ParticleMode::GpuQuarterRt};
     bool vfxPanelOpen{false};
     std::array<Ship::VfxParams, size_t(Ship::VfxStyle::Count)> vfxParams{

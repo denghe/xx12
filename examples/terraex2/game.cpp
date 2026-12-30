@@ -532,7 +532,8 @@ std::pair<double, double> Game::ScreenToWorld(xx::XY p) const {
 
 double Game::BrushWorldRadius() const {
     if (brushLevel == 0) return std::max(0.5, 0.5 / std::min(scale, 1.0));
-    double px = 12.0 * std::pow(1.45, double(brushLevel - 1));
+    double displayScale = std::max(0.1, double(xx::GameBase::scale));
+    double px = 12.0 * std::pow(1.45, double(brushLevel - 1)) * displayScale;
     return std::max(0.5, px / scale);
 }
 
@@ -2190,9 +2191,10 @@ void Game::PrepareFrame() {
         camStableInit = false;
     }
     if (showBrush) {
+        float uiS = std::max(0.1f, xx::GameBase::scale);
         brushCenter = mousePos;
-        brushScreenRadius = std::max(4.f, float(BrushWorldRadius() * scale));
-        brushInner = std::max(0.f, 1.f - 2.f / brushScreenRadius);
+        brushScreenRadius = std::max(4.f * uiS, float(BrushWorldRadius() * scale));
+        brushInner = std::max(0.f, 1.f - 2.f * uiS / brushScreenRadius);
     }
     double renderCamX = camX;
     double renderCamY = camY;
