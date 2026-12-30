@@ -24,44 +24,82 @@ struct Ship {
     static constexpr double acceleration = speed / rampSeconds;
     static constexpr double damping = 6.; // per second
     static constexpr double turnDegreesPerSecond = 300;
-    static constexpr double tipReach = 1.5; // pivot to drill tip, in cells
+    // World size scale: the ship, its collision footprint and drill reach are
+    // all 1/3 of the original design (linear dimensions).
+    static constexpr double shipScale = 1. / 3.;
+    static constexpr double designLength = 668.; // stern-to-tip pixels in the source frame
+    static constexpr double sternReach = 1. * shipScale; // pivot to stern, in cells
+    static constexpr double tipReach = 1.5 * shipScale; // pivot to drill tip, in cells
+    static constexpr double lengthInCells = sternReach + tipReach;
+    static constexpr double designToCells = lengthInCells / designLength;
     static constexpr double drillRadius = 205; // Miner 07 at the collar, in design units
+    // Separate drill physics from mining: the red drill cone is shrunk 2%
+    // about its centroid for collision and expanded 2% as the damage zone.
+    static constexpr double drillPhysicsScale = .98, drillDamageScale = 1.02;
+    static constexpr double drillBaseReach = (309-14)*designToCells - sternReach;
+    static constexpr double drillBaseRadius = drillRadius * designToCells;
+    static constexpr double drillCentroidReach = (tipReach + 2*drillBaseReach) / 3.;
+    static constexpr double physicalTipReach = drillCentroidReach
+        + drillPhysicsScale * (tipReach - drillCentroidReach);
+    static constexpr double damageTipReach = drillCentroidReach
+        + drillDamageScale * (tipReach - drillCentroidReach);
+    static constexpr double physicalDrillBaseReach = drillCentroidReach
+        + drillPhysicsScale * (drillBaseReach - drillCentroidReach);
+    static constexpr double damageDrillBaseReach = drillCentroidReach
+        + drillDamageScale * (drillBaseReach - drillCentroidReach);
+    static constexpr double physicalDrillBaseRadius = drillBaseRadius * drillPhysicsScale;
+    static constexpr double damageDrillBaseRadius = drillBaseRadius * drillDamageScale;
+    // Ctrl + wheel runtime scaling: the base ship is the minimum, up to 200x.
+    static constexpr double minScale = 1., maxScale = 200.;
     static constexpr double reverseSpeed = speed * .5;
     static constexpr double scrapeSpeed = .8; // cells/s at full tangential input
-    static constexpr double reboundHeight = .035; // cells
+    static constexpr double reboundHeight = .035 * shipScale; // cells
     static constexpr double wingRestitution = .04; // fraction of the wing's closing speed returned as bounce
     static constexpr double wingDrag = 18.; // per second after losing contact
     static constexpr double ghostSpeedMultiplier = 100.; // Space: ignore terrain collisions and move 100x faster
     static constexpr double ghostVisionMultiplier = 100.;
     // The drill rim is wider than the wings. Use the same design units as the hull.
-    static constexpr float visualHeight = float(2 * drillRadius * (1 + tipReach) / 668) * Universe::tile;
+    static constexpr float visualHeight = float(2 * drillRadius * lengthInCells / designLength) * Universe::tile;
     static constexpr double initialVisionRadius = 10.; // tiles around the ship that reveal fog / generate chunks
     // Logic-scale camera bounds that keep the visible hull between 1/50 and
-    // 1/4 of the logical viewport height.
+    // 1/4 of the logical viewport height. Larger ships may zoom farther out.
     static constexpr float minScreenFraction = 1.f / 50.f, maxScreenFraction = 1.f / 4.f;
-    static constexpr std::pair<float, float> ZoomLimits(float viewHeight) {
-        return {viewHeight / (50.f * visualHeight), viewHeight / (4.f * visualHeight)};
+    static std::pair<float, float> ZoomLimits(float viewHeight, double scaleMultiplier = 1.) {
+        double s = scaleMultiplier > 1. ? scaleMultiplier : 1.;
+        return {viewHeight / (50.f * visualHeight * float(s)), viewHeight / (4.f * visualHeight)};
     }
 
     xx::XYd position{};
     double heading{}; // clockwise radians from +X
+    double scale = 1.; // runtime linear scale: minScale (base) .. maxScale
     double forwardSpeed{}; // signed cells per second along the hull
+    double SternReach() const { return sternReach * scale; }
+    double TipReach() const { return tipReach * scale; }
+    double PhysicalTipReach() const { return physicalTipReach * scale; }
+    double DamageTipReach() const { return damageTipReach * scale; }
+    double LengthInCells() const { return lengthInCells * scale; }
+    double CellsPerPixel() const { return designToCells * scale; }
+    double DrillRadiusCells() const { return drillRadius * designToCells * scale; }
+    double ReboundHeight() const { return reboundHeight * scale; }
     double visionRadius = initialVisionRadius; // base radius, unaffected by temporary boosts
     double VisionRadius() const { return visionRadius * (ghosting ? ghostVisionMultiplier : 1.); }
     bool drilling{};
     bool movedThisTick{};
+    bool showCollisionBoxes{}; // debug overlay checkbox
     ShipSettings tuning;
 
     xx::Shared<xx::Texture> atlas;
     ExhaustParams exhaust{};
 
-    struct Pose { xx::XYd position; double heading; };
+    struct Pose { xx::XYd position; double heading; double scale = 1.; };
 
     static xx::Shared<xx::Texture> LoadAtlas();
     void Reset();
     // With no pose, spawns at the launch bay and cuts the 4x4 launch area.
-    // With a saved pose, restores position/heading without cutting terrain.
+    // With a saved pose, restores position/heading/scale without cutting terrain.
     void Spawn(Universe& world, std::optional<Pose> pose = {});
+    void SetScale(double value, Universe const& world);
+    void ScaleByWheel(double steps, Universe const& world);
     void TickRotation();
     void PrepareRotation(double fraction);
     double RotationSpeed() const { return tuning.drill.rotationFramesPerSecond * double(spinTicks) / rampTicks; }
@@ -108,6 +146,9 @@ private:
         xx::XY point, bar, trackSize, fillSize;
         float glowRadius;
     };
+    struct DebugLine { xx::XY a, b; float thickness; xx::RGBA8 color; };
+    struct DebugBox { xx::XY center, size; xx::RGBA8 fill, border; };
+    struct DebugMarker { xx::XY pos; float size; xx::RGBA8 color; };
     static constexpr int rampTicks = int(rampSeconds * SimulationClock::hz);
     struct Rebound {
         xx::XYd normal{}, offset{};
@@ -125,6 +166,9 @@ private:
     std::vector<Spark> sparks;
     std::vector<SparkDraw> sparkDraws;
     std::vector<ContactDraw> contactDraws;
+    std::vector<DebugLine> debugLines;
+    std::vector<DebugBox> debugBoxes;
+    std::vector<DebugMarker> debugMarkers;
     xx::UVRect drawFrame{};
     xx::XY drawCenter{};
     float drawAngle{}, drawScale{};

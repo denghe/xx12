@@ -1,5 +1,6 @@
 #include "scene_ship_lab.h"
 #include "scene_menu.h"
+#include "scene_mining.h"
 
 namespace terra_star {
 namespace {
@@ -9,6 +10,7 @@ constexpr terra::Cell samples[]{terra::Dirt, terra::Cell(terra::firstRock), terr
 }
 
 void SceneShipLab::Init() {
+    fromMining = game.shipLabReturnToMining;
     // The preview ship owns the draft. Only Save publishes it to the other scenes.
     ship.tuning = game.saved;
     ship.atlas = game.shipAtlas;
@@ -98,7 +100,22 @@ void SceneShipLab::Save() {
     }
 }
 
-void SceneShipLab::OnEscape() { SwitchTo<SceneMenu>(); }
+void SceneShipLab::OnEscape() {
+    if (fromMining) {
+        game.shipLabReturnToMining = false;
+        SwitchTo<SceneMining>();
+    } else {
+        SwitchTo<SceneMenu>();
+    }
+}
+
+bool SceneShipLab::BeginFrame() {
+    if (game.keyboard[GLFW_KEY_GRAVE_ACCENT].Once()) {
+        OnEscape();
+        return false;
+    }
+    return true;
+}
 
 void SceneShipLab::Layout() {
     auto scale = Theme::Scale(game.windowSize);

@@ -9,7 +9,7 @@ namespace terra_star {
 // Receive presses through the scene's UI root so a short click between
 // simulation ticks still counts, and menu/dialog clicks stay with their UI.
 struct MiningPointer final : xx::MouseEventHandlerNode {
-    xx::Weak<xx::Node> controls;
+    xx::Weak<xx::Node> controls, overlayControls;
     bool following{}, brushDown{};
     std::vector<xx::XY> brushPresses;
     std::optional<DigCircle> lastDig;
@@ -27,7 +27,9 @@ struct MiningPointer final : xx::MouseEventHandlerNode {
 
     int32_t OnMouseDown(int32_t button) override {
         if (button != GLFW_MOUSE_BUTTON_LEFT || !Available()) return 0;
-        if (controls && controls->PosInArea(xx::GameBase::instance->mousePos)) return 1;
+        auto mouse = xx::GameBase::instance->mousePos;
+        if ((controls && controls->PosInArea(mouse))
+            || (overlayControls && overlayControls->PosInArea(mouse))) return 1;
         lastDig.reset();
         brushDown = Shift();
         if (brushDown) brushPresses.push_back(xx::GameBase::instance->mousePos);

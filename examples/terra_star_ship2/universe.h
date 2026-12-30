@@ -79,10 +79,12 @@ struct Universe {
     // the test room). Plan() / storage load allocate the full map, all hidden.
     FogBits explored;
     uint64_t exploredRevision{}, savedExploredRevision{};
-    // Last saved ship position and heading (map-cell coordinates). Valid after
-    // the ship spawns or a world with a stored ship pose is loaded.
+    // Last saved ship position, heading and runtime scale (map-cell
+    // coordinates). Valid after the ship spawns or a world with a stored ship
+    // pose is loaded.
     struct ShipPose {
         double x{}, y{}, heading{};
+        double scale{1.};
         bool valid{};
         uint64_t revision{}, savedRevision{};
     };

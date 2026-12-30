@@ -15,6 +15,7 @@ struct Game final : xx::GameBaseEx {
     float runSeconds{};
     bool failed{};
     bool trackingMouseLeave{};
+    bool shipLabReturnToMining{};
 
     void Init() override;
     void GfxInit() override;

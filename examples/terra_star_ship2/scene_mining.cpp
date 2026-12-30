@@ -1,9 +1,51 @@
 #include "scene_mining.h"
 #include "scene_menu.h"
+#include "scene_ship_lab.h"
+#include "xx_ui_button.h"
+#include "xx_ui_label.h"
 
 namespace terra_star {
 using namespace xx::literals;
 constexpr int T = Universe::tile;
+
+namespace {
+// A compact styled checkbox: dark HUD panel, square box and hand-drawn tick.
+struct CollisionToggle final : xx::ButtonBase {
+    bool checked{};
+    std::function<void(bool)> onToggle;
+
+    void Click() override {
+        if (!enabled) return;
+        checked = !checked;
+        if (onToggle) onToggle(checked);
+    }
+
+    void Draw() override {
+        auto& q = xx::GameBase::instance->Quad();
+        float s = worldScale.x;
+        xx::XY full = worldSize;
+        bool hot = focused || pressedInScissor;
+        xx::RGBA8 border = checked ? xx::RGBA8{91,222,250,240}
+            : hot ? xx::RGBA8{126,198,228,230} : xx::RGBA8{53,95,119,195};
+        q.DrawRoundRect(worldMinXY, full, 6.f*s, {5,14,29,228}, 1.5f*s, border, {0,0});
+        float box = 20.f*s;
+        xx::XY boxPos = worldMinXY + xx::XY{13.f*s, (full.y-box)*.5f};
+        q.DrawRoundRect(boxPos, {box, box}, 4.f*s,
+            checked ? xx::RGBA8{18,86,112,255} : xx::RGBA8{8,22,37,255},
+            1.8f*s, checked ? xx::RGBA8{91,222,250,255} : xx::RGBA8{104,148,176,235}, {0,0});
+        if (checked) {
+            auto drawLine = [&](xx::XY a, xx::XY b) {
+                auto d = b - a;
+                float length = std::hypot(d.x, d.y);
+                q.DrawRoundRect((a+b)*.5f, {length, 2.8f*s}, 1.4f*s,
+                    {226,251,255,255}, 0, {}, {.5f,.5f}, std::atan2(d.y, d.x));
+            };
+            drawLine(boxPos + xx::XY{4.5f*s, 10.5f*s}, boxPos + xx::XY{8.6f*s, 14.5f*s});
+            drawLine(boxPos + xx::XY{8.6f*s, 14.5f*s}, boxPos + xx::XY{15.5f*s, 5.2f*s});
+        }
+    }
+};
+}
 
 void LoadingBar::Layout(Game& game) {
     auto window = game.windowSize;
@@ -74,9 +116,20 @@ void SceneMining::Init() {
     ui.Emplace()->InitRoot();
     pointer = ui->Make<MiningPointer>();
     pointer->InitDerived<MiningPointer>(0, {}, {0,1});
+    auto& toggle = *ui->Make<CollisionToggle>();
+    toggle.checked = showCollisionBoxes;
+    toggle.onToggle = [this](bool value) {
+        showCollisionBoxes = value;
+        ship.showCollisionBoxes = value;
+    };
+    toggle.Init(5, {0,0}, {0,0}, {186, 40});
+    auto& toggleLabel = *toggle.Make<xx::Label>();
+    toggleLabel.Init(6, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("显示碰撞盒");
+    collisionToggle = &toggle;
+    pointer->overlayControls = xx::WeakFromThis(collisionToggle);
     label = Theme::Label(*ui, {26,-30}, "", 17, 0xbdf4ff_rgb);
     shortcuts = Theme::Label(*ui, {}, room ? "左键切换跟随    Shift + 左键挖掘    Home 对准飞船    M 全览    空格 加速100倍无视碰撞"
-                             : "W/S 或 LT/RT 进退    A/D 转向    左键跟随    Shift + 左键挖掘    手柄 A 钻进    空格 加速100倍无视碰撞",
+                             : "W/S 或 LT/RT 进退    A/D 转向    左键跟随    Shift + 左键挖掘    手柄 A 钻进    空格 加速100倍无视碰撞    ~ 调节",
                              16, 0xb6cce4_rgb, {1,.5f});
     if (room) {
         room->BuildControls(game, *ui, [this] { StartFlight(); });
@@ -116,7 +169,7 @@ void SceneMining::StartFlight() {
         // Resume at the pose saved when the scene last exited / autosaved.
         // The launch area was already cut on the first spawn, so only ensure
         // the restored location has its fog and chunk generated.
-        Ship::Pose saved{{world.shipPose.x, world.shipPose.y}, world.shipPose.heading};
+        Ship::Pose saved{{world.shipPose.x, world.shipPose.y}, world.shipPose.heading, world.shipPose.scale};
         ship.Spawn(world, saved);
     } else {
         ship.Spawn(world);
@@ -188,6 +241,7 @@ void SceneMining::Layout() {
     float scale = Theme::Scale(game.windowSize);
     pointer->enabled = Ready() && ship.atlas;
     pointer->size = game.windowSize/scale;
+    if (collisionToggle) collisionToggle->position = {24, 24-pointer->size.y};
     if (room) room->panel->position = {pointer->size.x*.5f, 36-pointer->size.y};
     shortcuts->position = {game.windowSize.x/scale-24, -30};
     ui->Resize({0,game.windowSize.y}, scale);
@@ -213,6 +267,7 @@ void SceneMining::UpdateLabel() {
             text = brushSize.radius ? std::format("挖掘   半径 {} 格", brushSize.radius) : "挖掘   单格";
             if (brushSize.radius == DigCircle::maxRadius) text += " (最大)";
         } else text = tracking ? "钻尖跟随" : "手动驾驶";
+        if (ship.scale != 1.) text += std::format("    /    飞船 x{:.3g}", ship.scale);
         text += std::format("    /    {}", material);
         if (!terra::Empty(hovered)) text += std::format("   HP {}/{}", hoveredHealth, Universe::MaxHealth(hovered));
         if (hoveredGiant >= 0) {
@@ -227,7 +282,7 @@ void SceneMining::UpdateLabel() {
 }
 
 float SceneMining::LimitZoom(float zoom) const {
-    auto [minZoom, maxZoom] = Ship::ZoomLimits(game.size.y);
+    auto [minZoom, maxZoom] = Ship::ZoomLimits(game.size.y, ship.scale);
     if (room) {
         // The test room keeps its fit-to-room lower bound, bounded above by
         // the same zoom-in limit as the world.
@@ -337,18 +392,28 @@ void SceneMining::RevealScreenFog() {
 void SceneMining::SyncShipPose() {
     if (room) return;
     auto& pose = world.shipPose;
-    if (pose.valid && pose.x == ship.position.x && pose.y == ship.position.y && pose.heading == ship.heading)
+    if (pose.valid && pose.x == ship.position.x && pose.y == ship.position.y
+        && pose.heading == ship.heading && pose.scale == ship.scale)
         return;
     pose.valid = true;
     pose.x = ship.position.x;
     pose.y = ship.position.y;
     pose.heading = ship.heading;
+    pose.scale = ship.scale;
     ++pose.revision;
 }
 
 void SceneMining::OnMouseWheel(double, double steps) {
     if (!Ready() || dialog || (game.console && game.console->visible)) return;
     if (room && room->UsingControls(game.mousePos)) return room->ScrollList(steps);
+    bool ctrl = game.keyboard[GLFW_KEY_LEFT_CONTROL] || game.keyboard[GLFW_KEY_RIGHT_CONTROL];
+    if (ctrl) {
+        if (!room) viewLocked = false;
+        ship.ScaleByWheel(steps, world);
+        if (!room) SyncShipPose();
+        UpdateLabel();
+        return;
+    }
     if (!room && minimap.OnMouseWheel(game.mousePos, game.windowSize, Theme::Scale(game.windowSize), steps)) {
         SyncViewState();
         return;
@@ -392,7 +457,8 @@ bool SceneMining::BeginFrame() {
         dialog.Show(game.theme, "重建星域？", "将替换当前星域的全部进度。此操作不可撤销。", "重建", [this] { Load(true); });
         return false;
     }
-    bool controls = room && room->UsingControls(game.mousePos);
+    bool controls = (room && room->UsingControls(game.mousePos))
+        || (collisionToggle && collisionToggle->PosInArea(game.mousePos));
     bool pan = enabled && !controls && game.mouse[GLFW_MOUSE_BUTTON_RIGHT];
     float uiScale = Theme::Scale(game.windowSize);
     bool overMinimap = !room && Ready() && Minimap::Contains(game.mousePos, game.windowSize, uiScale);
@@ -424,6 +490,11 @@ bool SceneMining::BeginFrame() {
             resume = input.throttle != 0 || input.steering != 0;
         }
         if (resume) viewLocked = false;
+    }
+    if (!room && enabled && keys[GLFW_KEY_GRAVE_ACCENT].Once()) {
+        game.shipLabReturnToMining = true;
+        SwitchTo<SceneShipLab>();
+        return false;
     }
     if (enabled && keys[GLFW_KEY_HOME].Once()) Home();
     else if (enabled && !room && keys[GLFW_KEY_G].Once()) Giant();

@@ -17,7 +17,10 @@ void SceneMenu::Init() {
     } else {
         game.theme.Button(*ui, {0,77}, {352,58}, "开始采矿", true, 22).onClicked = [this] { SwitchTo<SceneMining>(); };
         game.theme.Button(*ui, {0,150}, {352,58}, "测试房", false, 20).onClicked = [this] { SwitchTo<SceneTestRoom>(); };
-        game.theme.Button(*ui, {0,223}, {352,58}, "钻头与尾焰调节", false, 20).onClicked = [this] { SwitchTo<SceneShipLab>(); };
+        game.theme.Button(*ui, {0,223}, {352,58}, "钻头与尾焰调节", false, 20).onClicked = [this] {
+            game.shipLabReturnToMining = false;
+            SwitchTo<SceneShipLab>();
+        };
     }
     Theme::Label(*ui, {0,299}, "Esc   退出", 17, Theme::muted, .5f);
     ResetClock();

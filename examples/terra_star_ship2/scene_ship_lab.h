@@ -7,12 +7,14 @@ namespace terra_star {
 struct SceneShipLab final : GameScene {
     void Init();
     void OnEscape() override;
+    bool BeginFrame() override;
     void Layout() override;
     void Tick() override { ship.TickRotation(); }
     void PrepareFrame(double fraction) override;
     void DrawContent() override;
 
 private:
+    bool fromMining{};
     Ship ship;
     int displayedDamage{}, displayedRate{};
     float previewSpeed = 100;

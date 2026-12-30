@@ -32,6 +32,10 @@ struct Transaction {
     MDB_val viewKey{sizeof(viewName)-1, viewName};
 
     struct ShipData {
+        double x, y, heading, scale;
+        uint64_t valid;
+    };
+    struct LegacyShipData {
         double x, y, heading;
         uint64_t valid;
     };
@@ -84,7 +88,7 @@ struct Transaction {
 
     void WritePose(Universe::ShipPose const& pose) {
         if (pose.valid) {
-            ShipData data{pose.x, pose.y, pose.heading, 1};
+            ShipData data{pose.x, pose.y, pose.heading, pose.scale, 1};
             MDB_val value{sizeof(data), &data};
             Check(mdb_put(txn.get(), db, &shipKey, &value, 0));
         } else {
@@ -99,17 +103,26 @@ struct Transaction {
         int rc = mdb_get(txn.get(), db, &shipKey, &data);
         if (rc == MDB_NOTFOUND) return;
         Check(rc);
-        if (data.mv_size != sizeof(ShipData)) throw std::runtime_error("Invalid ship pose");
         ShipData saved{};
-        std::memcpy(&saved, data.mv_data, sizeof(saved));
+        if (data.mv_size == sizeof(ShipData)) {
+            std::memcpy(&saved, data.mv_data, sizeof(saved));
+        } else if (data.mv_size == sizeof(LegacyShipData)) {
+            LegacyShipData legacy{};
+            std::memcpy(&legacy, data.mv_data, sizeof(legacy));
+            saved = {legacy.x, legacy.y, legacy.heading, 1.0, legacy.valid};
+        } else {
+            throw std::runtime_error("Invalid ship pose");
+        }
         if (!saved.valid) return;
         if (!std::isfinite(saved.x) || !std::isfinite(saved.y) || !std::isfinite(saved.heading)
+            || !std::isfinite(saved.scale) || saved.scale < 1.0 || saved.scale > 200.0
             || saved.x < 0 || saved.y < 0 || saved.x > Universe::width || saved.y > Universe::width)
             throw std::runtime_error("Invalid ship pose");
         world.shipPose.valid = true;
         world.shipPose.x = saved.x;
         world.shipPose.y = saved.y;
         world.shipPose.heading = saved.heading;
+        world.shipPose.scale = saved.scale;
         world.shipPose.revision = world.shipPose.savedRevision = 1;
     }
 

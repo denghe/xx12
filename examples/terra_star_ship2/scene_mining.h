@@ -75,12 +75,13 @@ private:
     BrushSize brushSize;
     xx::Shared<MiningPointer> pointer;
     xx::Shared<xx::Label> label, shortcuts;
+    xx::Node* collisionToggle{};
     xx::XY labelPos{}, labelSize{}, shortcutPos{}, shortcutSize{};
     uint64_t miningTicks{};
     float ringRadius{}, ringInner{}, outlineInner{}, started{}, nextSave{};
     bool followShip{}, fitChart{}, dragging{}, showBrush{}, outside{}, fogged{};
     bool fly{}, usePointer{}, drill{}, ghost{}, tracking{}, minimapDrag{};
-    bool viewLocked{}, viewportRevealed{};
+    bool viewLocked{}, viewportRevealed{}, showCollisionBoxes{};
     float revealedRect[4]{};
     int resizeBrush{}, displayedRadius{}, nextGiant{}, hoveredGiant = -1;
     Cell hovered = vacuum;
