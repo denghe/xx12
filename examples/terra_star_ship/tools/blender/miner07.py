@@ -153,6 +153,9 @@ def drill():
     drum('Mount',kit.JOINT,314,kit.RADIUS,dark,.65)
     # Each ring sweeps one quarter-turn of the bit profile. Angular pitch
     # tightens as the radius falls, keeping the edge angle near constant.
+    # The cutter is deliberately broad at the collar: its side silhouette is
+    # close to an equilateral triangle while the four helical lips remain
+    # visible in the three-quarter render.
     profile=[(0,.745,0),(.08,.79,1),(.32,.896,1),(.56,.96,1),(.73,.987,1),
              (.83,.999,2),(.855,1,3),(.87,.993,2),(.89,.963,0),(.955,.78,0)]
     rings=320
@@ -166,7 +169,7 @@ def drill():
         for j in range(4):
             for u,r,_ in profile:
                 angle=twist+(u+j)*pi/2
-                radius=142*(1-t)*r+.38
+                radius=205*(1-t)*r+.38
                 verts.append((3.5+378.5*t,-sin(angle)*radius,cos(angle)*radius))
         if i:
             for k in range(width):

@@ -140,7 +140,7 @@ def preview(frames):
         '14': Image.open(ROOT / 'renders' / 'miner14-blender.png').convert('RGBA'),
     }
     mounts = {
-        '07': [(22, 184, .78, 0)],
+        '07': [(88, 184, .624, 0)],
         '14': [(24, 147, .62, 0), (24, 221, .62, 5)],
     }
     preview_w = 1200
@@ -181,7 +181,7 @@ def main():
         'sourceCell': {'row': 2, 'column': 3},
         'frameSize': [W, H], 'pivot': list(PIVOT), 'columns': 4, 'rows': 6,
         'frameMs': FRAME_MS, 'file': f'{NAME}.png',
-        'mounts': {'07': [[22, 184, .78, 0]],
+        'mounts': {'07': [[88, 184, .624, 0]],
                    '14': [[24, 147, .62, 0], [24, 221, .62, 5]]},
     }
     (OUT / f'{NAME}.json').write_text(json.dumps(metadata, indent=2) + '\n',

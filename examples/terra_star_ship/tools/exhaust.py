@@ -16,7 +16,7 @@ COUNT = 24
 MS = 40
 STYLES = ['K-exhaust', 'I-afterfire', 'H-burble', 'J-wideopen']
 # Positions are in the untrimmed 704x368 ship frame, measured from its top left.
-MOUNTS = {'07': [(22,184,1.,0)], '14': [(24,147,.75,0),(24,221,.75,5)]}
+MOUNTS = {'07': [(88,184,.8,0)], '14': [(24,147,.75,0),(24,221,.75,5)]}
 Y, X = np.mgrid[:H,:W].astype('f') + .5
 X = PIVOT[0] - X
 Y -= PIVOT[1]

@@ -147,7 +147,7 @@ def preview(fire_frames, particle_frames):
         '14': Image.open(ROOT / 'renders' / 'miner14-blender.png').convert('RGBA'),
     }
     mounts = {
-        '07': [(22, 184, .78, 0)],
+        '07': [(88, 184, .624, 0)],
         '14': [(24, 147, .62, 0), (24, 221, .62, 5)],
     }
     preview_w, ship_left = 1200, 470
@@ -192,7 +192,7 @@ def main():
         'frameSize': [W, H], 'pivot': list(PIVOT), 'columns': 4, 'rows': 6,
         'frameMs': FRAME_MS, 'file': 'rocket-thrust23-particles.png',
         'reference': 'bandicam 2026-12-26 02-24-32-983.mp4',
-        'mounts': {'07': [[22, 184, .78, 0]],
+        'mounts': {'07': [[88, 184, .624, 0]],
                    '14': [[24, 147, .62, 0], [24, 221, .62, 5]]},
     }
     (OUT / 'rocket-thrust23-particles.json').write_text(

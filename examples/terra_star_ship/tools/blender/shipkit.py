@@ -107,6 +107,10 @@ def assemble(body, drill):
     append_part('Body', body)
     append_part('Drill', drill)
     studio()
+    if drill == '07':
+        # Fit the full spin in 704x368, with a transparent border even at 1/16 mip.
+        # Ship::Draw compensates for this uniform scale about the frame center.
+        scene.camera.data.ortho_scale /= .8
     viewport(camera=True)
     scene.render.filepath = f'//frames/{name}_'
     bpy.ops.wm.save_as_mainfile(filepath=str(HERE / (name + '.blend')), compress=True)

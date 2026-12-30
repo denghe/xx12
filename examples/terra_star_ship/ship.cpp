@@ -10,14 +10,19 @@ using namespace xx;
 constexpr double pi = std::numbers::pi;
 constexpr double maxTurn = Ship::turnDegreesPerSecond * pi / 180. * SimulationClock::step;
 constexpr int frameWidth = 704, frameHeight = 368, columns = 4, rows = 6;
-// DrawOutline expands the inset rectangle back to the full frame before anchoring.
-constexpr int outline = 6, inset = outline + 1;
+// Collision and exhaust use the original design coordinates. In shipkit.py the
+// 07 camera scales about the frame center to fit the wider spinning blade.
+constexpr float atlasScale = .8f;
+// DrawOutline expands the inset rectangle by ceil(thickness + 1) before anchoring.
+constexpr float outline = 6 * atlasScale;
+constexpr int inset = int(outline) + (outline > int(outline)) + 1;
+static_assert(inset <= 8); // transparent padding checked by blender/pack.py
 constexpr int spriteWidth = frameWidth - 2 * inset, spriteHeight = frameHeight - 2 * inset;
-// The stern and tip are at x=14 and x=682. Place them 1 cell behind and
-// 1.5 cells ahead of the ship's logical center, respectively.
 constexpr int stern = 14, shipLength = 682 - stern;
 constexpr float lengthInCells = 1.f + Ship::tipReach;
-constexpr float pivotX = (stern + shipLength / lengthInCells) / frameWidth;
+constexpr float pivot = stern + shipLength / lengthInCells;
+constexpr float pivotX = .5f + (pivot / frameWidth - .5f) * atlasScale;
+constexpr float nozzleOffset = pivot - 22;
 
 } // namespace
 
@@ -50,14 +55,14 @@ Ship::Input Ship::DriveInput(xx::GameBase const& game, std::optional<xx::XYd> ta
 
 namespace {
 
-// Cross sections of the 24-frame silhouette in source pixels. Keep the
+// Cross sections of the 24-frame silhouette in design coordinates. Keep the
 // nozzle, fins and collar separate from the narrowing cutting cone.
 struct Station { double x, radius; };
 constexpr Station profile[]{
     // Round the nozzle lip inside its one-cell turning radius. A square lip
     // would lock the ship against a flat wall after backing up to it.
     {14, 0}, {17, 36}, {46, 49}, {74, 71}, {76, 143}, {141, 143},
-    {201, 88}, {238, 86}, {293, 120}, {309, 144}, {682, 0}
+    {201, 88}, {238, 86}, {293, 120}, {309, Ship::drillRadius}, {682, 0}
 };
 constexpr size_t wingAft = 4, wingFore = 5; // x=76 and 141 in the silhouette
 constexpr double cellsPerPixel = double(lengthInCells) / shipLength;
@@ -174,7 +179,7 @@ XYd WingReaction(Universe const& world, Footprint const& shape, XYd center, XYd 
     return reaction;
 }
 
-// Clip a cutting edge (tip first) against a nearby cell.
+// Clip a cutting edge against a nearby cell, starting at its leading end.
 bool Touches(XYd tip, XYd base, int x, int y, XYd& point) {
     double enter = 0, exit = 1;
     auto clip = [&](double origin, double d, double lo) {
@@ -191,22 +196,36 @@ bool Touches(XYd tip, XYd base, int x, int y, XYd& point) {
     return true;
 }
 
+enum class CuttingEdges { Cone, Rear, Both };
+
 template<typename F>
-void DrillContacts(Universe const& world, Footprint const& shape, F&& contact) {
+void DrillContacts(Universe const& world, Footprint const& shape, F&& contact, CuttingEdges edges = CuttingEdges::Cone) {
     auto tip = shape.back().left;
     auto [a,b] = shape[shape.size()-2];
-    int x0 = std::max(0, int(std::floor(std::min({a.x,b.x,tip.x}) - contactSlop)));
-    int y0 = std::max(0, int(std::floor(std::min({a.y,b.y,tip.y}) - contactSlop)));
-    int x1 = std::min(world.size.x-1, int(std::floor(std::max({a.x,b.x,tip.x}) + contactSlop)));
-    int y1 = std::min(world.size.y-1, int(std::floor(std::max({a.y,b.y,tip.y}) + contactSlop)));
+    // Only the two exposed shoulders between the rim and the fixed collar
+    // can cut in reverse. A line across the whole base would include the hull.
+    auto [c,d] = shape[shape.size()-3];
+    auto lo = a, hi = a;
+    auto include = [&](XYd p) {
+        lo = {std::min(lo.x,p.x),std::min(lo.y,p.y)};
+        hi = {std::max(hi.x,p.x),std::max(hi.y,p.y)};
+    };
+    include(b);
+    if (edges != CuttingEdges::Rear) include(tip);
+    if (edges != CuttingEdges::Cone) { include(c); include(d); }
+    int x0 = std::max(0, int(std::floor(lo.x - contactSlop)));
+    int y0 = std::max(0, int(std::floor(lo.y - contactSlop)));
+    int x1 = std::min(world.size.x-1, int(std::floor(hi.x + contactSlop)));
+    int y1 = std::min(world.size.y-1, int(std::floor(hi.y + contactSlop)));
     for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
         if (terra::Empty(world.Get(x,y))) continue;
         XYd point;
-        if (!Touches(tip,a,x,y,point) && !Touches(tip,b,x,y,point)) continue;
+        bool front = edges != CuttingEdges::Rear && (Touches(tip,a,x,y,point) || Touches(tip,b,x,y,point));
+        if (!front && (edges == CuttingEdges::Cone || (!Touches(a,c,x,y,point) && !Touches(b,d,x,y,point)))) continue;
         // At a corner prefer the face facing the drill, including seams
         // where the tip is cutting two adjacent tiles simultaneously.
         auto offset = point - XYd{x+.5, y+.5};
-        auto back = (a+b)*.5 - tip;
+        auto back = front ? (a+b)*.5 - tip : tip - (a+b)*.5;
         bool verticalFace = std::abs(offset.x) >= .5-contactSlop*2 &&
             (std::abs(offset.y) < .5-contactSlop*2 || offset.x*back.x >= offset.y*back.y);
         XYd normal = verticalFace ? XYd{std::copysign(1., offset.x),0} : XYd{0,std::copysign(1.,offset.y)};
@@ -438,7 +457,10 @@ Ship::Impact Ship::Tick(Universe& world, Input const& input, bool drill, bool en
     exhaust.power = 0;
     auto [throttle,turn,limit,drive,advanceIfBlocked] = enabled ? ResolveInput(world,input) : Motion{};
     bool backing = throttle < 0 || (!throttle && forwardSpeed < 0);
-    drilling = drill || (!backing && (throttle || turn || forwardSpeed));
+    // Mouse-follow reverses to get out of tight spots without excavating them.
+    bool reverseCut = throttle < 0 && !input.target;
+    drilling = drill || reverseCut || (!backing && (throttle || turn || forwardSpeed));
+    auto cuttingEdges = backing ? CuttingEdges::Rear : CuttingEdges::Cone;
     if (!drilling) {
         hitPhase = sparkPhase = slideTicks = 0;
         contacts.clear();
@@ -460,7 +482,7 @@ Ship::Impact Ship::Tick(Universe& world, Input const& input, bool drill, bool en
     };
     // Only an advancing cutting edge gets an immediate first strike. A
     // harder tile already being drilled still owes its final timed hit.
-    auto advancing = [&] { return rate && drilling && !backing && (throttle > 0 || forwardSpeed > 0); };
+    auto advancing = [&] { return rate && (backing ? reverseCut : throttle > 0 || forwardSpeed > 0); };
     auto shatter = [&](int x, int y, xx::XYd point, xx::XYd normal) {
         if (world.GetHealth(x,y) > damage) return false;
         if (Universe::MaxHealth(world.Get(x,y)) > damage &&
@@ -492,7 +514,7 @@ Ship::Impact Ship::Tick(Universe& world, Input const& input, bool drill, bool en
                     bool opened = false;
                     DrillContacts(world,shape,[&](int x, int y, xx::XYd point, xx::XYd normal) {
                         opened |= shatter(x,y,point,normal);
-                    });
+                    },cuttingEdges);
                     if (!opened) break;
                     hi = 1.;
                     continue;
@@ -600,12 +622,18 @@ Ship::Impact Ship::Tick(Universe& world, Input const& input, bool drill, bool en
             // Keep tangential travel along a wall. A head-on hit consumes
             // momentum, so drilling through never launches the ship.
             auto remaining = move * (1.-fraction);
+            // Don't let the axis slide pull the shoulder off the ledge before
+            // its first timed hit. Hull-only contacts can still slide away.
+            bool rearBlocked = false;
+            if (reverseCut) DrillContacts(world,shape,[&](int,int,xx::XYd,xx::XYd normal) {
+                rearBlocked |= remaining.x*normal.x + remaining.y*normal.y < 0;
+            },CuttingEdges::Rear);
             auto slide = backing ? xx::XYd{} : BladeSlide(world, shape, remaining);
             bool onBlade = !slide.IsZeroSimple();
             if (onBlade) {
                 double travel = sweep(slide, 0);
                 slide *= travel;
-            } else if (CanSlide(move)) {
+            } else if (!rearBlocked && CanSlide(move)) {
                 slide.x = remaining.x * sweep({remaining.x,0}, 0);
                 slide.y = remaining.y * sweep({0,remaining.y}, 0);
             }
@@ -631,8 +659,9 @@ Ship::Impact Ship::Tick(Universe& world, Input const& input, bool drill, bool en
         if (hit ? strike(x,y,point,normal) : advancing() && shatter(x,y,point,normal)) return;
         contacts.push_back({x,y,point});
         if (emit) SpawnSpark(point,normal,false);
-    });
+    },drill ? CuttingEdges::Both : cuttingEdges);
     contacts.erase(contacts.begin(),contacts.begin()+previousCount);
+    if (backing && !drill) drilling = !contacts.empty();
     if (contacts.empty()) hitPhase = sparkPhase = 0;
     else {
         if (hit) hitPhase -= hz;
@@ -679,9 +708,9 @@ void Ship::PrepareDraw(Universe const& world, xx::Camera const& camera, Pose pos
 void Ship::PreparePreview(xx::XY center, xx::XY area, float power, double fraction) {
     PrepareRotation(fraction);
     // Frame the full plume so the ship stays still when changing preview speed.
-    float left = pivotX * frameWidth - 22 + 440 * tuning.exhaust.length;
-    float right = (1 - pivotX) * frameWidth;
-    drawScale = std::min(area.x / (left + right), area.y / std::max(float(frameHeight), 312 * tuning.exhaust.width));
+    float left = nozzleOffset + 440 * tuning.exhaust.length;
+    float right = frameWidth - pivot;
+    drawScale = std::min(area.x / (left + right), area.y / std::max(frameHeight / atlasScale, 312 * tuning.exhaust.width));
     drawCenter = center.AddX((left - right) * drawScale * .5f);
     drawAngle = 0;
     exhaust.power = power;
@@ -690,11 +719,10 @@ void Ship::PreparePreview(xx::XY center, xx::XY area, float power, double fracti
 
 void Ship::PrepareExhaust() {
     if (exhaust.power > 0) {
-        // Miner 07's nozzle is at (22,184) in the original 704x368 frame.
         auto& game = *xx::GameBase::instance;
         auto clip = xx::XY{2, -2} / game.windowSize;
         xx::XY aft{-std::cos(drawAngle), -std::sin(drawAngle)};
-        auto nozzle = drawCenter + aft * ((pivotX * frameWidth - 22) * drawScale);
+        auto nozzle = drawCenter + aft * (nozzleOffset * drawScale);
         exhaust.nozzle = nozzle * clip + xx::XY{-1, 1};
         exhaust.tuning = tuning.exhaust;
         exhaust.along = aft * clip * (drawScale * (90 + 350 * exhaust.power) * tuning.exhaust.length);
@@ -707,7 +735,7 @@ void Ship::Draw() const {
     if (!atlas) return;
     auto& q = xx::GameBase::instance->Quad();
     q.DrawOutline(atlas.pointer, drawFrame, drawCenter,
-        {pivotX, .5f}, drawScale, drawAngle, 1.f, xx::RGBA8_White, {5, 12, 26, 220}, outline);
+        {pivotX, .5f}, drawScale / atlasScale, drawAngle, 1.f, xx::RGBA8_White, {5, 12, 26, 220}, outline);
     for (auto const& c : contactDraws) {
         q.DrawGlow(c.point, c.glowRadius, {255,125,24,220}, 2.5f, 0.f, 2.5f);
         q.DrawRoundRect(c.bar.AddX(-1), c.trackSize, 2, {11,18,28,228}, 0, {}, {0,.5f});

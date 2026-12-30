@@ -17,6 +17,7 @@ frames = args.frames
 out = here.parent / 'renders'
 out.mkdir(exist_ok=True)
 w, h = 704, 368
+padding = 8
 sheet = Image.new('RGBA', (4 * w, 6 * h))
 preview = []
 for i in range(24):
@@ -24,6 +25,10 @@ for i in range(24):
     with Image.open(path) as image:
         if image.mode != 'RGBA' or image.size != (w, h):
             raise ValueError(f'{path}: expected {w}x{h} RGBA')
+        # Reserve fully transparent texels for DrawOutline, including antialiased edges.
+        bbox = image.getchannel('A').getbbox()
+        if not bbox or min(bbox[0], bbox[1], w - bbox[2], h - bbox[3]) < padding:
+            raise ValueError(f'{path}: alpha must stay inside {padding}px padding, got {bbox}')
         sheet.paste(image, (i % 4 * w, i // 4 * h))
         frame = Image.new('RGB', (w, h), '#050a18')
         frame.paste(image, mask=image)

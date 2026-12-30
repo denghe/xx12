@@ -24,6 +24,7 @@ struct Ship {
     static constexpr double damping = 6.; // per second
     static constexpr double turnDegreesPerSecond = 300;
     static constexpr double tipReach = 1.5; // pivot to drill tip, in cells
+    static constexpr double drillRadius = 205; // Miner 07 at the collar, in design units
     static constexpr double reverseSpeed = speed * .5;
     static constexpr double scrapeSpeed = .8; // cells/s at full tangential input
     static constexpr double reboundHeight = .035; // cells

@@ -366,7 +366,8 @@ void MouseAlongEdge() {
             if (s.position.x < 21 && !firstLeft) firstLeft = tick;
         }
         auto tip = s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*Ship::tipReach;
-        Check(firstLeft>0 && firstLeft<=(damage==10 ? 2 : 6)*SimulationClock::hz &&
+        // Allow one more dirt block's worth of timed hits at the narrow opening.
+        Check(firstLeft>0 && firstLeft<=(damage==10 ? 2 : 7)*SimulationClock::hz &&
               std::abs(tip.x-(137.-16)/48)<.021 && tip.y>=0 && tip.y<1 && !s.forwardSpeed && !s.drilling,
               "the drill travels left along the ceiling and stops under the cursor");
         for (int x=4; x<=16; ++x) Check(room.Get(x,0)==vacuum,"the route follows the top row");
@@ -399,7 +400,7 @@ void MouseBackOut() {
     // The tip rests on the right wall and the lower blade rests on the floor.
     constexpr double angle = 19*pi/180;
     const xx::XYd axis{std::cos(angle),std::sin(angle)};
-    double tipGap = (144*axis.x - 373*axis.y)*2.5/668;
+    double tipGap = (Ship::drillRadius*axis.x - 373*axis.y)*2.5/668;
     for (int side : {1,-1}) for (int fps : {10,60,120,144,240}) {
         Universe world;
         auto row = [side](int y) { return side==1 ? y : 2*130-1-y; };
@@ -529,8 +530,8 @@ void MouseInNotch() {
                 first = tick;
                 if (sample) {
                     double moved = std::hypot(s.position.x-start.x,s.position.y-start.y);
-                    Check(moved>0 && moved<.15 && world.GetHealth(128,128)==49,
-                          "small forward correction frees the stern and hits the right crystal at normal damage");
+                    Check(moved>0 && moved<.2 && world.GetHealth(126,127)==49 && world.GetHealth(128,128)==50,
+                          "small forward correction frees the stern; the wider blade hits the upper ledge first");
                 }
             }
             if (s.movedThisTick || s.drilling) last = tick;
@@ -936,6 +937,63 @@ void Breakthrough() {
     std::puts("PASS breakthrough: 36 cells in 3s from rest, seams, residual motion, hard stops and timed finishes");
 }
 
+void ReverseCut() {
+    // Reference view: 144 px/cell, ledge at (289,268), stern and tip near
+    // (368,164) and (20,239). The rim meets the vertical face first.
+    Universe ledge;
+    Put(ledge,128,128,Cell(terra::firstCrystal));
+    Put(ledge,129,128,Cell(terra::firstCrystal));
+    Ship ship;
+    ship.position = {128+(228.8-289)/144,128+(194.-268)/144};
+    ship.heading = std::atan2(75.,-348.);
+    auto start = ship.position;
+    for (int i=0; i<SimulationClock::hz; ++i) ship.Tick(ledge,{-1,0},false);
+    Check(ship.position.x>start.x+.3 && !ship.forwardSpeed && ship.drilling &&
+          ledge.GetHealth(128,128)<50 && ledge.GetHealth(129,128)==50,
+          "backing from above a ledge cuts the first crystal with the rim");
+
+    // At 8 degrees the corner meets the middle of the exposed rear edge
+    // (x=293..309), clear of the cone and collar. Mirror across the X axis.
+    constexpr double angle = 8*pi/180, scale = 2.5/668;
+    for (int side : {1,-1}) {
+        auto forward = xx::XYd{-std::cos(angle),side*std::sin(angle)};
+        auto out = xx::XYd{std::sin(angle),side*std::cos(angle)};
+        auto flush = xx::XYd{128,128} - forward*((301-14)*scale-1)
+                   - out*((120+Ship::drillRadius)*.5*scale);
+        int row = side>0 ? 128 : 127;
+        for (int fps : {10,60,120,144,240}) {
+            Universe world;
+            Put(world,128,row,Cell(terra::firstCrystal));
+            TestShip s;
+            s.heading = side*(pi-angle);
+            s.position = flush;
+            s.tuning.drill = {50,10,10};
+            while (s.ticks<48) s.Advance(world,{-1,0},false,1./fps);
+            Check(s.drilling && !s.forwardSpeed && !s.exhaust.power && world.GetHealth(128,row)==10,
+                  "reverse cuts the exposed rear blade at normal cadence without lighting exhaust");
+            while (s.ticks<60) s.Advance(world,{},false,1./fps);
+            Check(!s.drilling && world.GetHealth(128,row)==10, "release stops rear-edge mining");
+            while (s.ticks<84) s.Advance(world,{-1,0},false,1./fps);
+            Check(world.Get(128,row)==vacuum && s.forwardSpeed<0 && s.position.x>flush.x,
+                  "reverse resumes through a broken ledge");
+        }
+        Universe world;
+        Put(world,128,row);
+        Ship s;
+        s.heading = side*(pi-angle);
+        s.position = flush + forward*.03;
+        s.forwardSpeed = -Ship::reverseSpeed;
+        s.tuning.drill = {50,10,10};
+        BrokenTiles broken;
+        auto hit = s.Tick(world,{-1,0},false,true,&broken);
+        auto expected = flush + forward*(.03-Ship::reverseSpeed*SimulationClock::step);
+        Check(hit.destroyed && broken.count==1 && !hit.speedLost && s.forwardSpeed==-Ship::reverseSpeed &&
+              std::hypot(s.position.x-expected.x,s.position.y-expected.y)<1e-7,
+              "rear blade shatters a soft corner during the sweep and spends the remaining travel");
+    }
+    std::puts("PASS reverse cutting: mirrored ledges, timed hits, release and breakthrough at 10-240 fps");
+}
+
 void Debris() {
     Universe room({26,12});
     room.FillRoom(Cell(48));
@@ -1052,7 +1110,8 @@ void WingSteering() {
         Put(world,side == 1 ? 128 : 127,125,terra::Cell(48));
         TestShip s;
         s.heading = -pi/2 + side*angle;
-        s.position = {128+side*reach(angle),127.74};
+        // Leave the wider blade enough room to swing before it meets the crystal.
+        s.position = {128+side*reach(angle),127.99};
         auto start = s.position;
         for (int i=1; i<=fps/5; ++i) {
             s.Advance(world,{0,double(side)},false,1./fps);
@@ -1062,7 +1121,7 @@ void WingSteering() {
             double gap = side*(s.position.x-128)-reach(turned);
             Check(gap >= -1e-7 && gap < .005, "wing follows the wall without penetrating or jumping away");
             // The blade can hit the lower corner of the crystal before the tip reaches its face.
-            double c = std::cos(turned), d = std::sin(turned), slope = 144./373;
+            double c = std::cos(turned), d = std::sin(turned), slope = Ship::drillRadius/373;
             double blade = side*(s.position.x-128)+1.5*d+(slope*c-d)*(1.5*c-(s.position.y-127))/(c+slope*d);
             Check(blade <= 1.+1e-7, "blade stays outside the opposite crystal");
             if (s.ticks <= 4) Check(std::abs(turned-angle-s.ticks*pi/72) < 1e-8, "full steering rate while braced");
@@ -1131,7 +1190,7 @@ void WingSteering() {
 
 void BladeSlide() {
     // A corner one cell behind the tip touches the sloping edge of Miner 07.
-    constexpr double slope = 144./373, radius = 144.*2.5/668;
+    constexpr double slope = Ship::drillRadius/373, radius = Ship::drillRadius*2.5/668;
     for (int side : {1,-1}) for (int fps : {10,60,120,144,240}) {
         Universe world;
         int x = side == 1 ? 128 : 127;
@@ -1140,7 +1199,8 @@ void BladeSlide() {
         s.heading = -pi/2;
         s.position = {128-side*slope,128.5};
         auto start = s.position;
-        for (int i = 1; i <= fps; ++i) {
+        // The steeper blade sheds more forward speed as it slides.
+        for (int i = 1; i <= fps*3/2; ++i) {
             s.Advance(world,{1,0},false,1./fps);
             double forward = start.y-s.position.y, clearance = side*(128-s.position.x);
             Check(clearance >= std::min(radius, (1+forward)*slope)-1e-6, "blade never crosses the corner");
@@ -1173,7 +1233,8 @@ void BladeSlide() {
     Put(narrow,126,129);
     Ship wedged;
     wedged.heading = -pi/2;
-    wedged.position = {128-slope,128.5};
+    // Contact 0.7 cells behind the tip so the opposite fin starts clear.
+    wedged.position = {128-.7*slope,128.8};
     for (int i=0; i<60; ++i) wedged.Tick(narrow,{1,0},false);
     Check(std::abs(wedged.position.x-(127+143.*2.5/668)) < 1e-5 && !wedged.forwardSpeed &&
           narrow.GetHealth(128,127) == 5 && narrow.GetHealth(126,129) == 10,
@@ -1193,7 +1254,7 @@ void BladeSlide() {
 }
 
 void CornerSteering() {
-    // A corner touches the blade 0.78 cells behind the tip. The second
+    // A corner touches the blade 0.4 cells behind the tip. The second
     // tile leaves space to turn up. Repeat with the whole scene mirrored.
     for (int side : {1,-1}) {
         Universe world;
@@ -1202,7 +1263,7 @@ void CornerSteering() {
         Put(world,side == 1 ? 129 : 126,126,terra::Cell(48));
         double angle = -pi/2 - side*36*pi/180;
         xx::XYd forward{std::cos(angle), std::sin(angle)};
-        auto start = xx::XYd{128,128} - forward*.72 - xx::XYd{forward.y,-forward.x}*(side*.78*144/373);
+        auto start = xx::XYd{128,128} - forward*1.1 - xx::XYd{forward.y,-forward.x}*(side*.4*Ship::drillRadius/373);
         TestShip s;
         auto place = [&] {
             s.Reset();
@@ -1518,6 +1579,7 @@ int main() {
     Shake();
     Mining(world);
     Breakthrough();
+    ReverseCut();
     Debris();
     Collision(world);
     WingSteering();
