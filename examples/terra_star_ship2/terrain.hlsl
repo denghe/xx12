@@ -1,5 +1,5 @@
-// Enhanced terrain pass for Terra Star Ship 2. Samples the shared material
-// atlas, then layers TerraEx-style exposed-edge detail on top: chipped sawtooth
+// Enhanced terrain pass for Terra Star Ship 2. Only the substrate receives
+// TerraEx-style exposed-edge detail: chipped sawtooth
 // silhouettes, stepped bright bevel lips, world-space rock grain/flecks, and
 // an exposure light mask that brightens rock near openings and fades inward.
 cbuffer TerrainParams : register(b0) {
@@ -8,13 +8,16 @@ cbuffer TerrainParams : register(b0) {
     float tileSize;
     float ambientFloor;
     float exposurePeak;
-    float reserved;
+    float layer; // 0: composite, 1: ground, 2: treasure above cracks
+    float stride, extrude, variants, columns;
 };
 Texture2D atlas : register(t0);
 SamplerState atlasSampler : register(s0);
 Texture2D<uint> mapData : register(t1);
 Texture2D<float> lightMap : register(t2);
 SamplerState lightSampler : register(s2);
+Texture2D treasures : register(t3);
+SamplerState treasureSampler : register(s3);
 
 struct TerrainInstance {
     float2 topLeft : POSITION;
@@ -84,22 +87,32 @@ float4 ps(TerrainPixel i) : SV_Target {
     float2 mapSize = max(i.mapSize, 1.0);
     int2 cell = clamp(int2(floor(i.cellCoord)), int2(0, 0), int2(mapSize) - 1);
     uint id = mapData.Load(int3(cell, 0));
-    uint w, h;
-    atlas.GetDimensions(w, h);
-    uint2 grid = uint2(w, h) / max(uint2(tile), 1u);
-    if (id >= grid.x * grid.y) return 0;
+    if (id == 65535u) return 0;
 
-    uint2 origin = uint2(id % grid.x, id / grid.x);
+    uint2 origin = uint2(id % uint(variants), id / uint(columns));
     float2 localUV = i.cellCoord - float2(cell);
-    float2 localTexel = localUV * tile;
+    float2 uv = (origin * stride + extrude + saturate(localUV) * tile) / atlasSize;
     float mip = i.misc.x;
-    float inset = 0.5 * exp2(mip);
-    float2 sampleTexel = clamp(localTexel, inset, tile - inset);
-    float4 base = atlas.SampleLevel(atlasSampler, (origin * tile + sampleTexel) / atlasSize, mip);
-    float3 baseRgb = base.rgb;
 
-    uint rem = id % 128u;
-    int edges = int(rem / 8u);
+    // One overlapping texel per side keeps the filtered depth continuous
+    // across chunk boundaries. Both layers use the same smooth falloff.
+    float2 lightUV = (i.cellCoord + 1.0) / (mapSize + 2.0);
+    float distance01 = lightMap.SampleLevel(lightSampler, lightUV, 0).r;
+    float fade = 1.0 - distance01;
+    float exposure = fade * fade * fade * fade * (1.0 + 4.0 * distance01);
+    float ambient = lerp(ambientFloor, exposurePeak, exposure);
+    float4 jewel = 0;
+    if (layer != 1) {
+        jewel = treasures.SampleLevel(treasureSampler, uv, mip);
+        jewel.rgb *= ambient * (1.22 + 0.48 * pow(max(jewel.r,max(jewel.g,jewel.b)), 5));
+        // Contact shadow stays on the ground when the jewel lifts off.
+        float shadow = treasures.SampleLevel(treasureSampler, uv - float2(1.5, 3) / atlasSize, mip).a;
+        jewel.a += (1.0 - jewel.a) * shadow * 0.56;
+        if (layer == 2) return jewel;
+    }
+    float3 baseRgb = atlas.SampleLevel(atlasSampler, uv, mip).rgb;
+
+    int edges = int((id % uint(columns)) / uint(variants));
     uint2 worldCell = uint2(int2(i.originCell) + cell);
 
     // 24 px per cell world grid matches TerraEx's grain/fleck scale.
@@ -132,22 +145,11 @@ float4 ps(TerrainPixel i) : SV_Target {
     // World-space material grain and sparse offset square flecks. Pixels are
     // shared across cells, so the pattern stays continuous across tile seams.
     float grain = 0.82 + 0.18 * HashU(npix >> 3) + 0.18 * VNoise(float2(npix) * 0.08);
-    uint2 cell4 = npix >> 2;
-    uint2 spot = 1u + (cell4.yx & 1u) * uint2(2u, 1u);
-    if (all((npix & 3u) == spot)) {
-        float fleck = HashU(cell4 + 41u);
-        grain += fleck < 0.08 ? -0.24 : 0.54 + 0.42 * fleck;
-    }
+    float fleck = HashU(npix + 41u);
+    if (fleck < 0.046) grain -= 0.27;
+    if (fleck > 0.961) grain += 0.31 + 0.38 * HashU(npix >> 2);
     float3 grainColor = baseRgb * grain;
 
-    // One overlapping texel per side keeps the filtered depth continuous
-    // across chunk boundaries. Ease into the lit rim and taper to black with
-    // a long, flat tail so the last few steps don't form a dark contour.
-    float2 lightUV = (i.cellCoord + 1.0) / (mapSize + 2.0);
-    float distance01 = lightMap.SampleLevel(lightSampler, lightUV, 0).r;
-    float fade = 1.0 - distance01;
-    float exposure = fade * fade * fade * fade * (1.0 + 4.0 * distance01);
-    float ambient = lerp(ambientFloor, exposurePeak, exposure);
     float3 color = grainColor * ambient * float3(1.03, 1.00, 0.95);
 
     if (edges) {
@@ -188,5 +190,5 @@ float4 ps(TerrainPixel i) : SV_Target {
         color = lerp(color, bevel, 1.0 - smoothstep(0.64, 0.97, depth));
     }
 
-    return float4(color * alpha, alpha);
+    return jewel + (1.0 - jewel.a) * float4(color * alpha, alpha);
 }

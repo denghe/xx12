@@ -972,6 +972,8 @@ void Breakthrough() {
     Check(impact.hit && impact.destroyed && !impact.speedLost && std::abs(s.position.x-(tip129+.1))<1e-7 &&
           s.forwardSpeed==Ship::speed && broken.count==2 && broken.tiles[0].sprite/terra::atlasCols==terra::Gold &&
           broken.tiles[1].sprite/terra::atlasCols==terra::Dirt, "a seam bursts into both materials and spends the rest of the step");
+    Check(broken.treasureCount==1 && world.cargo.total==1 && world.cargo.counts[terra::Gold]==1,
+          "a one-hit breakthrough releases gold but no dirt");
     for (int i=0; i<6; ++i) s.Tick(world,{1,0},false);
     impact = s.Tick(world,{1,0},false);
     Check(!s.forwardSpeed && std::abs(s.position.x-(131. - Ship::physicalTipReach))<1e-5 && world.GetHealth(131,128)==20,
@@ -1065,6 +1067,7 @@ void ReverseCut() {
             while (s.ticks<84) s.Advance(world,{-1,0},false,1./fps);
             Check(world.Get(128,row)==vacuum && s.forwardSpeed<0 && s.position.x>flush.x,
                   "reverse resumes through a broken ledge");
+            Check(world.cargo.counts[terra::firstCrystal]==1, "rear blade collects the released crystal once");
         }
         Universe world;
         Put(world,128,row);
@@ -1083,6 +1086,55 @@ void ReverseCut() {
     std::puts("PASS reverse cutting: mirrored ledges, timed hits, release and breakthrough at 10-240 fps");
 }
 
+void Treasures() {
+    Universe room({26,12});
+    for (int i=terra::Surface; i<terra::materialCount; ++i) {
+        auto cell = Cell(i);
+        bool precious = (i>=terra::Copper && i<=terra::Gold) || i>=terra::firstMetal;
+        Check(HasTreasure(cell)==precious, "mineral classification covers every solid save ID");
+        room.FillRoom(cell);
+        room.ClearLaunchArea();
+        BrokenTiles broken;
+        auto sprite = room.TileIndex(3,4);
+        Check(!room.Damage(3,4,1,&broken) && !broken.treasureCount && !room.cargo.total,
+              "spawn and cracks leave cargo empty");
+        room.Dig({3,5,0});
+        auto exposed = room.TileIndex(3,4);
+        Check(sprite!=exposed && minerals::X(sprite)==minerals::X(exposed) && minerals::Y(sprite)==minerals::Y(exposed),
+              "newly exposed edges do not reroll the jewel or ground");
+        Check(room.Damage(3,4,50,&broken) && !room.Damage(3,4,50,&broken) && broken.treasureCount==int(precious)
+              && room.cargo.total==2*int(precious) && room.cargo.counts[i]==room.cargo.total,
+              "only actual ore removal credits cargo, including without an effects buffer");
+        if (precious) Check(broken.treasures[0].sprite==exposed,"release retains original variant");
+    }
+    room.FillRoom(terra::Gold);
+    BrokenTiles broken;
+    room.Dig({13,6,DigCircle::maxRadius},nullptr,&broken);
+    Check(broken.count==32 && broken.treasureCount==128 && room.cargo.counts[terra::Gold]==26*12,
+          "brush credits every tile beyond both visual budgets");
+    TreasureFlight flight;
+    flight.Tick(broken);
+    xx::Camera camera;
+    camera.Init(1,3.125f);
+    flight.Prepare(camera,0,{10,5});
+    auto first = flight.sprites.front();
+    auto id = broken.treasures[0].sprite;
+    Check(first.center==camera.ToScreenPos({8,8}) && first.uv.x==minerals::X(id) && first.uv.y==minerals::Y(id)
+          && first.scale*first.uv.w==50, "lift starts at full tile size at fractional zoom");
+    int duration = flight.pickups.front().duration;
+    for (int i=1; i<duration; ++i) flight.Tick({});
+    flight.Prepare(camera,.99,{18,9});
+    auto last = flight.sprites.front();
+    auto distance = last.center - camera.ToScreenPos({18*16,9*16});
+    Check(std::hypot(distance.x,distance.y)<1 && last.scale<.01f && first.uv.x==last.uv.x && first.uv.y==last.uv.y,
+          "whole jewel shrinks into the moving ship without switching frames");
+    for (int i=0; i<8; ++i) flight.Tick(broken);
+    Check(flight.pickups.size()==TreasureFlight::maxPickups,"rapid brush pickups stay bounded");
+    for (int i=0; i<SimulationClock::hz; ++i) flight.Tick({});
+    Check(flight.pickups.empty(),"absorption finishes without drawing");
+    std::puts("PASS treasures: all materials, release, cargo, moving target, brush overflow and expiry");
+}
+
 void Debris() {
     Universe room({26,12});
     room.FillRoom(Cell(48));
@@ -1095,11 +1147,13 @@ void Debris() {
     Check(!broken.count && room.GetHealth(15,5)==10,"a nonlethal hit produces no debris");
     s.Tick(room,{},true,true,&broken);
     Check(broken.count==2 && broken.tiles[0].sprite==sprite, "destruction retains the tile texture before removal");
+    Check(broken.treasureCount==2 && room.cargo.counts[48]==2,"simultaneous drill hits release both crystals");
     TileDebris debris;
     xx::Camera camera;
     camera.Init(1,3);
     debris.Tick(broken);
     debris.Prepare(camera,0);
+    Check(debris.bursts.front().uv==xx::XY{minerals::X(sprite),minerals::Y(sprite)},"shards use padded substrate UVs");
     size_t expectedPieces = 0, expectedTris = 0, firstTris = 0;
     for (int i=0; i<broken.count; ++i) {
         auto fracture = MakeTileFracture(broken.tiles[i].x, broken.tiles[i].y);
@@ -1752,9 +1806,12 @@ void FogOfWar() {
             if (!world.IsExplored(x, y) && world.Get(x, y) != vacuum) { hx = x; hy = y; break; }
     Check(hx && Universe::Id(hx, hy) == Universe::Id(c, c), "fogged terrain exists in the generated chunk");
     Cell hidden = world.Get(hx, hy);
+    auto cargoBefore = world.cargo.total;
     Check(!world.Damage(hx, hy, 10), "hidden terrain cannot be damaged");
-    world.Dig({hx, hy, 1});
-    Check(world.Get(hx, hy) == hidden, "brush cannot dig hidden terrain");
+    BrokenTiles hiddenCuts;
+    world.Dig({hx, hy, 1},nullptr,&hiddenCuts);
+    Check(world.Get(hx, hy) == hidden && !hiddenCuts.treasureCount && world.cargo.total==cargoBefore,
+          "brush cannot dig or collect hidden terrain");
     world.RevealCircle(hx, hy, 4);
     Check(world.IsExplored(hx, hy), "ship vision clears nearby fog");
     world.Dig({hx, hy, 0});
@@ -1941,6 +1998,7 @@ void Persistence() {
     Universe::FogBits fogBefore;
     std::unique_ptr<Universe::Cells> cellsBefore;
     size_t bodiesBefore{};
+    Universe::Cargo mined;
     {
         Universe world;
         LoadProgress progress;
@@ -1953,6 +2011,7 @@ void Persistence() {
         Check(generated == 0, "fresh save stores no pre-generated chunks");
         world.RevealCircle(c + .5, c, Ship::initialVisionRadius);
         world.Dig({c, c, 0});
+        storage.Save(world, false);
         world.RevealCircle(c + 300, c, 4);
         Check(world.IsExplored(c + 300, c), "second reveal clears distant fog");
         // Exhaust a whole chunk. Empty chunks have no terrain record in v2.
@@ -1970,6 +2029,8 @@ void Persistence() {
         world.viewState.minimapReduction = 4000.0;
         ++world.viewState.revision;
         storage.Save(world, true);
+        mined = world.cargo;
+        Check(mined.total>128 && mined.savedTotal==mined.total,"mining during async save commits all cargo");
         Check(world.savedExploredRevision == world.exploredRevision, "save records fog revision");
         Check(world.shipPose.savedRevision == world.shipPose.revision, "save records ship pose revision");
         Check(world.viewState.savedRevision == world.viewState.revision, "save records view zoom revision");
@@ -1989,6 +2050,8 @@ void Persistence() {
         storage.Open(dir, loaded, 999, progress);
         Check(loaded.seed == 2026 && loaded.bodies.size() == bodiesBefore, "reload restores the catalogue");
         Check(loaded.explored == fogBefore, "reload restores fog of war bits");
+        Check(loaded.cargo.counts==mined.counts && loaded.cargo.total==mined.total && loaded.cargo.savedTotal==mined.total,
+              "cargo and terrain survive the same save snapshot");
         Check(loaded.exploredRevision == 0 && loaded.savedExploredRevision == 0, "reload starts clean for saving");
         Check(loaded.chunks[Universe::Id(c-1,c-1)].generated && !loaded.EnsureChunkAt(c-1,c-1)
               && loaded.Get(c-1,c-1)==vacuum, "prefetch after reload cannot regrow an exhausted planet chunk");
@@ -2026,6 +2089,7 @@ void Persistence() {
         Storage storage;
         storage.Open(dir, reloaded, 1, progress);
         Check(reloaded.seed == 777, "rebuilt world persists");
+        Check(!reloaded.cargo.total, "v2 catalogue without a cargo record opens with an empty hold");
         int generated = 0;
         for (auto& chunk : reloaded.chunks) generated += chunk.generated;
         Check(generated == 0 && reloaded.chunks[Universe::Id(c, c)].cells == nullptr
@@ -2244,6 +2308,7 @@ int main() {
     Mining(world);
     Breakthrough();
     ReverseCut();
+    Treasures();
     Debris();
     Cracks();
     Collision(world);

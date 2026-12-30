@@ -25,6 +25,8 @@ class Storage {
     Universe::ViewState viewSnapshot{};
     uint64_t viewRevision{};
     bool hasView{};
+    Universe::Cargo cargoSnapshot{};
+    bool hasCargo{};
     std::future<void> writer;
     void Finish(Universe& world);
 

@@ -9,6 +9,8 @@
 #include "exhaust.ps.h"
 #include "fog.vs.h"
 #include "fog.ps.h"
+#include "ship_detail.vs.h"
+#include "ship_detail.ps.h"
 #include "terrain.vs.h"
 #include "terrain.ps.h"
 #include <fstream>
@@ -26,7 +28,8 @@ struct TerrainParams {
     float tileSize;
     float ambientFloor;
     float exposurePeak;
-    float reserved;
+    float layer;
+    float stride, extrude, variants, columns;
 };
 constexpr float terrainAmbientFloor = 0.f;    // deep rock fades to full black
 constexpr float terrainExposurePeak = 1.06f;
@@ -100,22 +103,28 @@ void View::LoadAssets() {
     if (!n || n >= exe.size()) throw std::runtime_error("Cannot locate Terra Star executable");
     exe.resize(n);
     std::ifstream file(std::filesystem::path(exe).parent_path() / "terra_star_ship2.bc6h", std::ios::binary);
-    auto header = assetHeader;
-    if (!file.read(reinterpret_cast<char*>(header.data()), sizeof(header)) || header != assetHeader)
+    auto header = minerals::header;
+    if (!file.read(reinterpret_cast<char*>(header.data()), sizeof(header)) || header != minerals::header)
         throw std::runtime_error("Missing or incompatible terra_star_ship2.bc6h");
     std::vector<char> blocks;
-    atlas.texture.Init(atlasWidth, atlasHeight, DXGI_FORMAT_BC6H_UF16, false, 1, {}, levels);
-    atlas.size = {atlasWidth,atlasHeight};
-    atlas.SetParm(xx::TextureFilter::Linear);
-    for (int l = 0; l < levels; ++l) {
-        int w = atlasWidth >> l, h = atlasHeight >> l;
-        blocks.resize(w*h);
-        if (!file.read(blocks.data(), blocks.size())) throw std::runtime_error("Truncated terra_star_ship2.bc6h");
-        atlas.texture.Upload(blocks.data(), w*4, l);
-    }
+    auto readLayer = [&](xx::Texture& texture, DXGI_FORMAT format, int bytesPerPixel) {
+        texture.texture.Init(minerals::width, minerals::height, format, false, 1, {}, minerals::levels);
+        texture.size = {minerals::width,minerals::height};
+        // Keep enlarged texels crisp; still filter mip levels when zoomed out.
+        texture.SetParm(xx::TextureFilter::Linear, xx::TextureFilter::Nearest,
+                        xx::TextureWrap::Clamp, xx::TextureWrap::Clamp);
+        for (int l = 0; l < minerals::levels; ++l) {
+            int w = minerals::width >> l, h = minerals::height >> l;
+            blocks.resize(w*h*bytesPerPixel);
+            if (!file.read(blocks.data(), blocks.size())) throw std::runtime_error("Truncated terra_star_ship2.bc6h");
+            // One BC6H block row covers four pixel rows; RGBA8 has four bytes per pixel.
+            texture.texture.Upload(blocks.data(), w*4, l);
+        }
+    };
+    readLayer(atlas, DXGI_FORMAT_BC6H_UF16, 1);
+    readLayer(treasureAtlas, DXGI_FORMAT_R8G8B8A8_UNORM, 4);
     if (!file.read(reinterpret_cast<char*>(overviewColors.data()), sizeof(overviewColors)))
         throw std::runtime_error("Truncated terra_star_ship2.bc6h palette");
-    // Ignore the landscape trailer from the shared mineral baker.
     stars = Starfield();
     xx::Rnd rnd;
     rnd.SetSeed(7462);
@@ -131,6 +140,11 @@ void View::LoadAssets() {
         xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
         xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0)
     });
+    shipDetail.Init(ship_detail_vs, ship_detail_ps, {
+        xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
+        xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0),
+        xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1)
+    });
     fog.Init(fog_vs, fog_ps, {
         xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_PIXEL),
         xx::DX12Binding::Texture(0), xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1)
@@ -139,7 +153,8 @@ void View::LoadAssets() {
         xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_ALL),
         xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0),
         xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1),
-        xx::DX12Binding::Texture(2), xx::DX12Binding::Sampler(2)
+        xx::DX12Binding::Texture(2), xx::DX12Binding::Sampler(2),
+        xx::DX12Binding::Texture(3), xx::DX12Binding::Sampler(3)
     }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, topLeft), true},
         {"SIZE", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, size), true},
@@ -268,7 +283,7 @@ void View::Update(Universe& world, xx::Camera const& camera) {
     }
     constexpr float ratio = float(tilePixels)/T;
     tileScale = camera.scale / ratio;
-    mipLevel = std::clamp(std::round(-std::log2(tileScale)), 0.f, float(levels-1));
+    mipLevel = std::clamp(-std::log2(tileScale), 0.f, float(minerals::levels-1));
     cellPixels = float(T) * camera.scale;
     jaggedFade = std::clamp((cellPixels - 8.f) / 12.f, 0.f, 1.f);
     std::erase_if(maps, [&](auto& entry) {
@@ -484,6 +499,37 @@ void View::DrawExhaust(ExhaustParams const& params) {
     game.drawVerts += 6;
 }
 
+void View::DrawTerrain(int layer) {
+    auto& game = *xx::GameBase::instance;
+    game.ShaderEnd();
+    terrain.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    TerrainParams params{};
+    params.uCxy = {2.f / game.windowSize.x, -2.f / game.windowSize.y};
+    params.atlasSize = atlas.size;
+    params.tileSize = float(minerals::size);
+    params.ambientFloor = terrainAmbientFloor;
+    params.exposurePeak = terrainExposurePeak;
+    params.layer = float(layer);
+    params.stride = minerals::stride;
+    params.extrude = minerals::extrude;
+    params.variants = terra::variants;
+    params.columns = terra::atlasCols;
+    terrain.SetConstants(0, &params, sizeof(params), true, true);
+    for (auto const& v : visible) {
+        auto& cm = maps.at(v.id);
+        if (!cm.map.texture || !cm.light.texture) continue;
+        TerrainInstance inst{v.topLeft,v.size,v.mapSize,v.originCell,mipLevel,cellPixels,jaggedFade,0.f};
+        terrain.UpdateInstances(&inst, 1);
+        xx::DXBindTexture(0, atlas);
+        xx::DXBindTexture(1, cm.map);
+        xx::DXBindTexture(2, cm.light);
+        xx::DXBindTexture(3, treasureAtlas);
+        terrain.Draw(4, 1);
+        ++game.drawCall;
+        game.drawVerts += 6;
+    }
+}
+
 void View::Draw(Ship const& ship) {
     auto& game = *xx::GameBase::instance;
     DrawBackdrop();
@@ -494,42 +540,15 @@ void View::Draw(Ship const& ship) {
             q.Draw(&tex, tex.Rect(), v.pos, 0, overviewScale);
         }
     } else if (!visible.empty()) {
-        game.ShaderEnd();
-        terrain.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-        TerrainParams params{};
-        params.uCxy = {2.f / game.windowSize.x, -2.f / game.windowSize.y};
-        params.atlasSize = {float(atlas.size.x), float(atlas.size.y)};
-        params.tileSize = float(terra::tilePixels);
-        params.ambientFloor = terrainAmbientFloor;
-        params.exposurePeak = terrainExposurePeak;
-        params.reserved = 0.f;
-        terrain.SetConstants(0, &params, sizeof(params), true, true);
-        for (auto const& v : visible) {
-            auto& cm = maps.at(v.id);
-            if (!cm.map.texture || !cm.light.texture) continue;
-            TerrainInstance inst{};
-            inst.topLeft = v.topLeft;
-            inst.size = v.size;
-            inst.mapSize = v.mapSize;
-            inst.originCell = v.originCell;
-            inst.mip = mipLevel;
-            inst.cellPixels = cellPixels;
-            inst.jagged = jaggedFade;
-            inst.reserved = 0.f;
-            terrain.UpdateInstances(&inst, 1);
-            xx::DXBindTexture(0, atlas);
-            xx::DXBindTexture(1, cm.map);
-            xx::DXBindTexture(2, cm.light);
-            terrain.Draw(4, 1);
-            ++game.drawCall;
-            game.drawVerts += 6;
-        }
+        // Combine both layers unless fracture lines need to go between them.
+        DrawTerrain(cracks.empty() ? 0 : 1);
     }
     if (!cracks.empty()) {
         auto& q = game.Quad();
         for (auto const& crack : cracks)
             q.DrawRoundRect(crack.center, {crack.length, crack.thickness}, crack.thickness*.5f,
                             crack.color, 0, {}, {.5f,.5f}, crack.angle);
+        DrawTerrain(2);
     }
     DrawFog();
     DrawExhaust(ship.exhaust);

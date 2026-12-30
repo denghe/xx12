@@ -37,10 +37,10 @@ struct View {
     std::vector<uint16_t> tiles;
     std::vector<uint16_t> terrainDist, terrainCaveDist;
     std::vector<uint8_t> terrainLight;
-    xx::Texture atlas, stars, noise, fogMask;
+    xx::Texture atlas, treasureAtlas, stars, noise, fogMask;
     uint64_t fogUploadedRevision = ~uint64_t{};
     std::array<xx::RGBA8, terra::materialCount> overviewColors{};
-    xx::DX12Pipeline boundary, exhaust, fog, terrain;
+    xx::DX12Pipeline boundary, exhaust, fog, shipDetail, terrain;
     struct SkyParams {
         xx::XY start, end; // projected world bounds, in pixels
         xx::XY offset, invTextureSize;
@@ -66,6 +66,7 @@ struct View {
     void DrawExhaust(ExhaustParams const& params);
     void Draw(Ship const& ship);
 private:
+    void DrawTerrain(int layer);
     void RefreshPage(Universe& world, int px, int py);
     void UploadFog(Universe const& world);
     void UpdateLightMap(xx::Texture& light, Universe const& world, int originX, int originY, int w, int h);

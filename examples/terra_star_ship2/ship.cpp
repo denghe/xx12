@@ -454,9 +454,7 @@ void Ship::Spawn(Universe& world, std::optional<Pose> pose) {
         return;
     }
     // Leave pivot room and place the tip flush against the right wall.
-    for (int y = cy-2; y < cy+2; ++y)
-        for (int x = cx-2; x < cx+2; ++x)
-            world.Dig({x,y,0});
+    world.ClearLaunchArea();
 }
 
 void Ship::SetScale(double value, Universe const& world) {
@@ -1053,7 +1051,7 @@ void Ship::PrepareDraw(Universe const& world, xx::Camera const& camera, Pose pos
             addMarker(c.point, 6.f, {255,245,170,255});
         }
     }
-    PrepareExhaust();
+    PrepareVisuals();
 }
 
 void Ship::PreparePreview(xx::XY center, xx::XY area, float power, double fraction) {
@@ -1065,13 +1063,23 @@ void Ship::PreparePreview(xx::XY center, xx::XY area, float power, double fracti
     drawCenter = center.AddX((left - right) * drawScale * .5f);
     drawAngle = 0;
     exhaust.power = power;
-    PrepareExhaust();
+    PrepareVisuals();
 }
 
-void Ship::PrepareExhaust() {
+void Ship::PrepareVisuals() {
+    if (drawScale <= atlasScale && exhaust.power <= 0) return;
+    auto& game = *xx::GameBase::instance;
+    auto clip = xx::XY{2, -2} / game.windowSize;
+    float scalePx = drawScale / atlasScale;
+    if (drawScale > atlasScale) {
+        // Crossfade fixed ship-local grain frequencies so zooming never slides the texture.
+        float octave = std::log2(scalePx);
+        float band = std::floor(octave);
+        detailParams = {clip, drawCenter, {float(drawFrame.x-inset), float(drawFrame.y-inset)},
+                        {frameWidth,frameHeight}, {1.f/(columns*frameWidth), 1.f/(rows*frameHeight)},
+                        scalePx, drawAngle, pivotX, outline, std::exp2(band), octave-band};
+    }
     if (exhaust.power > 0) {
-        auto& game = *xx::GameBase::instance;
-        auto clip = xx::XY{2, -2} / game.windowSize;
         xx::XY aft{-std::cos(drawAngle), -std::sin(drawAngle)};
         auto nozzle = drawCenter + aft * (nozzleOffset * drawScale);
         exhaust.nozzle = nozzle * clip + xx::XY{-1, 1};
@@ -1082,11 +1090,23 @@ void Ship::PrepareExhaust() {
     }
 }
 
-void Ship::Draw() const {
+void Ship::Draw(xx::DX12Pipeline& detail, xx::Texture const& noise) const {
     if (!atlas) return;
-    auto& q = xx::GameBase::instance->Quad();
-    q.DrawOutline(atlas.pointer, drawFrame, drawCenter,
-        {pivotX, .5f}, drawScale / atlasScale, drawAngle, 1.f, xx::RGBA8_White, {5, 12, 26, 220}, outline);
+    auto& game = *xx::GameBase::instance;
+    if (drawScale > atlasScale) {
+        game.ShaderEnd();
+        detail.Bind();
+        detail.SetConstants(0, &detailParams, sizeof(detailParams));
+        xx::DXBindTexture(0, *atlas);
+        xx::DXBindTexture(1, noise);
+        detail.Draw(6);
+        ++game.drawCall;
+        game.drawVerts += 6;
+    } else {
+        game.Quad().DrawOutline(atlas.pointer, drawFrame, drawCenter,
+            {pivotX, .5f}, drawScale / atlasScale, drawAngle, 1.f, xx::RGBA8_White, {5, 12, 26, 220}, outline);
+    }
+    auto& q = game.Quad();
     for (auto const& c : contactDraws)
         q.DrawGlow(c.point, c.glowRadius, {255,125,24,220}, 2.5f, 0.f, 2.5f);
     for (auto const& spark : sparkDraws) {

@@ -30,6 +30,31 @@ struct Transaction {
     MDB_val shipKey{sizeof(shipName)-1, shipName};
     char viewName[16] = "terra_star_view";
     MDB_val viewKey{sizeof(viewName)-1, viewName};
+    char cargoName[17] = "terra_star_cargo";
+    MDB_val cargoKey{sizeof(cargoName)-1, cargoName};
+
+    void ReadCargo(Universe& world) {
+        world.cargo = {};
+        MDB_val data{};
+        int rc = mdb_get(txn.get(), db, &cargoKey, &data);
+        if (rc == MDB_NOTFOUND) return; // older v2 world
+        Check(rc);
+        auto& counts = world.cargo.counts;
+        if (data.mv_size != sizeof(counts)) throw std::runtime_error("Invalid cargo size");
+        std::memcpy(counts.data(), data.mv_data, sizeof(counts));
+        constexpr uint64_t limit = uint64_t(Universe::width)*Universe::width;
+        for (int i=0; i<terra::materialCount; ++i) {
+            if (counts[i] > limit-world.cargo.total || (counts[i] && !HasTreasure(Cell(i))))
+                throw std::runtime_error("Invalid mineral cargo");
+            world.cargo.total += counts[i];
+        }
+        world.cargo.savedTotal = world.cargo.total;
+    }
+
+    void WriteCargo(Universe::Cargo& cargo) {
+        MDB_val data{sizeof(cargo.counts), cargo.counts.data()};
+        Check(mdb_put(txn.get(), db, &cargoKey, &data, 0));
+    }
 
     struct ShipData {
         double x, y, heading, scale;
@@ -186,6 +211,7 @@ struct Transaction {
         }
         ReadPose(world);
         ReadView(world);
+        ReadCargo(world);
         // Only the transaction owner calls LMDB. The mapped bytes stay valid
         // until all workers return, before this transaction is released.
         struct CompressedChunk { uint32_t id; MDB_val data; };
@@ -331,6 +357,7 @@ void Storage::Finish(Universe& world) {
     if (hasFog) world.savedExploredRevision = fogRevision;
     if (hasPose) world.shipPose.savedRevision = poseRevision;
     if (hasView) world.viewState.savedRevision = viewRevision;
+    if (hasCargo) world.cargo.savedTotal = cargoSnapshot.total;
     pending.clear();
     hasFog = false;
     hasPose = false;
@@ -366,12 +393,15 @@ void Storage::Save(Universe& world, bool wait) {
         viewRevision = world.viewState.revision;
         viewSnapshot = world.viewState;
     }
-    if (pending.empty() && !hasFog && !hasPose && !hasView) return;
+    hasCargo = world.cargo.total != world.cargo.savedTotal;
+    if (hasCargo) cargoSnapshot = world.cargo;
+    if (pending.empty() && !hasFog && !hasPose && !hasView && !hasCargo) return;
     writer = std::async(std::launch::async, [this] {
         Transaction tx(env.get());
         if (hasFog) tx.PutFog(fogSnapshot.data());
         if (hasPose) tx.WritePose(poseSnapshot);
         if (hasView) tx.WriteView(viewSnapshot);
+        if (hasCargo) tx.WriteCargo(cargoSnapshot);
         if (!pending.empty()) {
             std::vector<Transaction::Input> input;
             input.reserve(pending.size());

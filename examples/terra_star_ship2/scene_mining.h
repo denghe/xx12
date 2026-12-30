@@ -71,6 +71,7 @@ private:
     MiningCamera camera;
     MiningShake shake;
     TileDebris debris;
+    TreasureFlight treasureFlight;
     Minimap minimap;
     xx::XY previousMouse{}, brushCenter{};
     BrushSize brushSize;
@@ -81,6 +82,7 @@ private:
     std::array<SliderRow, std::size(fractureSettings)> fractureRows;
     xx::XY labelPos{}, labelSize{}, shortcutPos{}, shortcutSize{};
     uint64_t miningTicks{};
+    uint64_t displayedCargo{};
     float ringRadius{}, ringInner{}, outlineInner{}, started{}, nextSave{};
     bool followShip{}, fitChart{}, dragging{}, showBrush{}, outside{}, fogged{};
     bool fly{}, usePointer{}, drill{}, ghost{}, tracking{}, minimapDrag{};

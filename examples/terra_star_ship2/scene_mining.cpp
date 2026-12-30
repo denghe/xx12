@@ -183,6 +183,7 @@ void SceneMining::StartFlight() {
                                        Minimap::minReduction, Minimap::maxReduction);
     shake = {};
     debris = {};
+    treasureFlight = {};
     ResetClock();
     miningTicks = 0;
     pointer->following = tracking = showBrush = dragging = ghost = minimapDrag = viewLocked = viewportRevealed = false;
@@ -348,6 +349,12 @@ void SceneMining::UpdateLabel() {
             text += std::format("    /    {}", Body::names[hoveredGiant]);
             if (hovered != terra::Cave) text += "  可挖至地表";
         }
+    }
+    if (Ready() && !game.failed) {
+        displayedCargo = world.cargo.total;
+        if (HasTreasure(hovered) && !fogged && !outside)
+            text += std::format("    /    已收集 {}", world.cargo.counts[hovered]);
+        else if (displayedCargo) text += std::format("    /    货舱 {}", displayedCargo);
     }
     label->SetText(text);
     labelPos = label->worldMinXY - xx::XY{13,7}*ui->scale;
@@ -635,6 +642,7 @@ void SceneMining::Tick() {
     if (usePointer) pointer->TickBrush(world,camera,brushSize.radius,&broken);
     debris.settings = game.fracture;
     debris.Tick(broken);
+    treasureFlight.Tick(broken);
 }
 
 void SceneMining::PrepareBrush(xx::Camera const& renderCamera) {
@@ -689,10 +697,11 @@ void SceneMining::PrepareFrame(double fraction) {
         room->borderSize = xx::XY(world.size) * (renderCamera.scale * T) + 2.f;
     }
     PrepareBrush(renderCamera);
-    if (displayedRadius != brushSize.radius) UpdateLabel();
+    if (displayedRadius != brushSize.radius || displayedCargo != world.cargo.total) UpdateLabel();
     ship.PrepareDraw(world,renderCamera,pose,fraction);
     debris.settings = game.fracture;
     debris.Prepare(renderCamera,fraction);
+    treasureFlight.Prepare(renderCamera,fraction,pose.position);
     view.fractureSettings = game.fracture;
     view.Update(world, renderCamera);
     if (!room) {
@@ -710,7 +719,8 @@ void SceneMining::DrawContent() {
     if (Ready()) {
         view.Draw(ship);
         debris.Draw(view.atlas);
-        ship.Draw();
+        ship.Draw(view.shipDetail, view.noise);
+        treasureFlight.Draw(view.treasureAtlas);
     }
     auto& q = game.Quad();
     if (room) q.DrawRoundRect(room->borderOrigin, room->borderSize, 1, {0,0,0,0}, 1, {62,127,162,190}, 0);

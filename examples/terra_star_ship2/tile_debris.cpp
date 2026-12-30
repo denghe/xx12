@@ -8,6 +8,51 @@
 namespace terra_star {
 using xx::XY;
 
+void TreasureFlight::Tick(BrokenTiles const& broken) {
+    for (auto& p : pickups) ++p.age;
+    std::erase_if(pickups, [](auto const& p) { return p.age >= p.duration; });
+    if (pickups.size() + broken.treasureCount > maxPickups)
+        pickups.erase(pickups.begin(), pickups.end() - (maxPickups - broken.treasureCount));
+    for (int i=0; i<broken.treasureCount; ++i) {
+        auto tile = broken.treasures[i];
+        // Stagger neighboring pickups, independently of fracture playback speed.
+        unsigned seed = tile.x*131u + tile.y*67u + tile.sprite%terra::variants*19u;
+        pickups.push_back({tile, 0, SimulationClock::hz/2 + int(seed%23),
+                           (seed&1 ? 1.f : -1.f)*(.28f+.035f*(seed%7))});
+    }
+}
+
+void TreasureFlight::Prepare(xx::Camera const& camera, double fraction, xx::XYd shipPosition) {
+    sprites.clear();
+    float pixels = Universe::tile * camera.scale;
+    if (pixels < 4) return;
+    auto target = camera.ToScreenPos(shipPosition * Universe::tile);
+    for (auto const& p : pickups) {
+        auto [x,y,id] = p.tile;
+        auto start = camera.ToScreenPos(XY{x+.5f,y+.5f} * Universe::tile);
+        float t = std::clamp(float((p.age+fraction)/p.duration), 0.f, 1.f);
+        float lift = 4*t*(1-t);
+        auto delta = target-start;
+        auto side = XY{-delta.y,delta.x} / std::max(pixels, std::hypot(delta.x,delta.y));
+        // Lift off, then home in on the current interpolated pivot, including
+        // when the camera follows a moving or resized ship.
+        auto center = start + delta*(t*t) + (side*p.bend - XY{0,.22f})*(pixels*lift);
+        float absorb = std::clamp((t-.62f)/.38f,0.f,1.f);
+        float scale = pixels/minerals::size * (1+.18f*lift) * (1-absorb*absorb);
+        auto color = terra::materials[id/terra::atlasCols].accent;
+        auto glow = xx::Premultiply({uint8_t(color>>16),uint8_t(color>>8),uint8_t(color),255}, .58f*lift);
+        sprites.push_back({{minerals::X(id),minerals::Y(id),minerals::size,minerals::size},
+                           center,scale,p.bend*t*2.f,pixels*(.56f-.23f*absorb),glow});
+    }
+}
+
+void TreasureFlight::Draw(xx::Texture& atlas) const {
+    if (sprites.empty()) return;
+    auto& q = xx::GameBase::instance->Quad();
+    for (auto const& s : sprites) q.DrawGlow(s.center,s.glowRadius,s.glow,2.f,0.f,2.f);
+    for (auto const& s : sprites) q.Draw(&atlas,s.uv,s.center,.5f,s.scale,s.angle,1.65f);
+}
+
 void TileDebris::Tick(BrokenTiles const& broken) {
     float maxLife = std::max(.05f, settings.debrisLife);
     float playback = std::clamp(settings.debrisPlayback, .01f, 3.f);
@@ -26,8 +71,9 @@ void TileDebris::Tick(BrokenTiles const& broken) {
         auto& b = bursts.emplace_back();
         b.origin = XY{x,y} * Universe::tile;
         b.lifeLimit = maxLife;
-        b.uv = XY{id % terra::atlasCols, id / terra::atlasCols} * terra::tilePixels;
-        auto color = terra::materials[id / terra::atlasCols].accent;
+        b.uv = XY{minerals::X(id), minerals::Y(id)};
+        auto cell = Cell(id / terra::atlasCols);
+        auto color = HasTreasure(cell) ? terra::materials[14].accent : terra::materials[cell].accent;
         auto highlight = [](uint8_t channel) { return uint8_t(channel + (255-channel)/3); };
         b.accent = {highlight(color>>16),highlight(color>>8),highlight(color),255};
 
@@ -93,7 +139,7 @@ void TileDebris::Prepare(xx::Camera const& camera, double fraction) {
                 for (int j=0; j<3; ++j) {
                     auto r = tri[j]-s.pivot;
                     p[j] = center + axis*r.x + side*r.y;
-                    auto uv = b.uv + 1.f + tri[j]*(terra::tilePixels-2);
+                    auto uv = b.uv + tri[j]*minerals::size;
                     shadows.push_back({p[j]+(p[j]-center)*.12f+offset,uv,shadow});
                     faces.push_back({p[j],uv,tint});
                 }

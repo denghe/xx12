@@ -6,6 +6,22 @@
 
 namespace terra_star {
 
+struct TreasureFlight {
+    struct Pickup { BrokenTiles::Tile tile; int age, duration; float bend; };
+    struct Sprite {
+        xx::UVRect uv;
+        xx::XY center;
+        float scale, angle, glowRadius;
+        xx::RGBA8 glow;
+    };
+    static constexpr size_t maxPickups = 512;
+    std::vector<Pickup> pickups;
+    std::vector<Sprite> sprites;
+    void Tick(BrokenTiles const& broken);
+    void Prepare(xx::Camera const& camera, double fraction, xx::XYd shipPosition);
+    void Draw(xx::Texture& atlas) const;
+};
+
 struct TileDebris {
     FractureSettings settings;
     void Tick(BrokenTiles const& broken);

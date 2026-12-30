@@ -42,7 +42,7 @@ void SceneMenu::DrawContent() {
     if (view.stars.texture) view.DrawBackdrop();
     if (ship.atlas) {
         view.DrawExhaust(ship.exhaust);
-        ship.Draw();
+        ship.Draw(view.shipDetail, view.noise);
     }
 }
 

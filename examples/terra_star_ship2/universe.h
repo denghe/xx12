@@ -1,5 +1,5 @@
 #pragma once
-#include "../terra/materials.h"
+#include "minerals.h"
 #include "progress.h"
 #include <memory>
 #include <vector>
@@ -20,6 +20,8 @@ struct BrokenTiles {
     struct Tile { int x, y; uint16_t sprite; };
     std::array<Tile, 32> tiles;
     int count{};
+    std::array<Tile, 128> treasures;
+    int treasureCount{};
 };
 
 // The catalogue describes the original positions. Cells store the actual
@@ -78,6 +80,10 @@ struct Universe {
     std::vector<Body> bodies;
     std::vector<int> giants;
     std::vector<Chunk> chunks;
+    struct Cargo {
+        std::array<uint64_t, terra::materialCount> counts{};
+        uint64_t total{}, savedTotal{};
+    } cargo;
     // Packed fog bits, empty means fully explored (hand-built test worlds and
     // the test room). Plan() / storage load allocate the full map, all hidden.
     FogBits explored;
@@ -138,11 +144,12 @@ struct Universe {
     void IndexGiants();
     Body const* GiantAt(int x, int y) const;
     void Dig(DigCircle brush, DigCircle const* previous = nullptr, BrokenTiles* broken = nullptr);
+    void ClearLaunchArea();
     uint16_t TileIndex(int x, int y) const;
 private:
     std::vector<int> giantsByX;
     bool RevealBlock(int bx, int by);
-    void DigRow(int y, int x0, int x1, BrokenTiles* broken);
+    void DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect = true);
 };
 
 } // namespace terra_star

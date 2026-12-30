@@ -121,7 +121,7 @@ struct Ship {
     Pose Interpolate(double fraction) const;
     void PrepareDraw(Universe const& world, xx::Camera const& camera, Pose pose, double fraction);
     void PreparePreview(xx::XY center, xx::XY area, float power, double fraction);
-    void Draw() const;
+    void Draw(xx::DX12Pipeline& detail, xx::Texture const& noise) const;
 
 private:
     Impact Move(Universe& world, Input const& input, bool drill, bool enabled, BrokenTiles* broken, bool ghost);
@@ -172,10 +172,15 @@ private:
     xx::UVRect drawFrame{};
     xx::XY drawCenter{};
     float drawAngle{}, drawScale{};
+    struct DetailParams {
+        xx::XY clipScale, center, frameOrigin, frameSize, invAtlas;
+        float scale, angle, anchorX, outline, grainScale, grainBlend;
+    } detailParams{};
+    static_assert(sizeof(DetailParams) == 64);
 
     void SpawnSpark(xx::XYd point, xx::XYd normal, bool destroyed);
     void TickSparks();
-    void PrepareExhaust();
+    void PrepareVisuals();
 };
 
 } // namespace terra_star

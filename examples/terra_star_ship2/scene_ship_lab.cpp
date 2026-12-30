@@ -136,7 +136,7 @@ void SceneShipLab::DrawContent() {
     auto& view = game.session.view;
     view.DrawBackdrop();
     view.DrawExhaust(ship.exhaust);
-    ship.Draw();
+    ship.Draw(view.shipDetail, view.noise);
 }
 
 } // namespace terra_star

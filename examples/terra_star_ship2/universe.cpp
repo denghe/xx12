@@ -239,6 +239,7 @@ Universe::Universe(Size room) : size(room), chunks(1) {
 }
 
 void Universe::FillRoom(Cell material) {
+    cargo = {};
     assert(IsRoom() && !terra::Empty(material) && material < terra::materialCount);
     auto& chunk = chunks.front();
     chunk = {};
@@ -282,6 +283,7 @@ void Universe::Plan(uint64_t worldSeed) {
     exploredRevision = savedExploredRevision = 0;
     shipPose = {};
     viewState = {};
+    cargo = {};
 }
 
 void Universe::RestoreExploredChunks() {
@@ -427,7 +429,12 @@ int Universe::RevealRect(double x0, double y0, double x1, double y1) {
     return revealed;
 }
 
-void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken) {
+void Universe::ClearLaunchArea() {
+    for (int y = size.y/2-2; y < size.y/2+2; ++y)
+        DigRow(y, size.x/2-2, size.x/2+2, nullptr, false);
+}
+
+void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect) {
     int x = std::max(0, x0), end = std::min(size.x, x1);
     if (x >= end) return;
     auto cut = [&](int until, Cell floor) {
@@ -447,8 +454,21 @@ void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken) {
                 if (!IsExplored(gx, y)) { i = blockEnd; continue; }
                 for (; i < blockEnd; ++i) {
                     if (terra::Empty(p[i])) continue;
-                    if (broken && broken->count < broken->tiles.size()) {
-                        broken->tiles[broken->count++] = {first+i, y, TileIndex(first+i,y)};
+                    // Credit once at removal, in the same save snapshot as the
+                    // mined cell. Animation limits and skipping Draw never cost loot.
+                    bool treasure = collect && HasTreasure(p[i]);
+                    if (treasure) {
+                        ++cargo.counts[p[i]];
+                        ++cargo.total;
+                    }
+                    if (broken) {
+                        bool burst = broken->count < broken->tiles.size();
+                        bool pickup = treasure && broken->treasureCount < broken->treasures.size();
+                        if (burst || pickup) {
+                            BrokenTiles::Tile tile{first+i, y, TileIndex(first+i,y)};
+                            if (burst) broken->tiles[broken->count++] = tile;
+                            if (pickup) broken->treasures[broken->treasureCount++] = tile;
+                        }
                     }
                     p[i] = floor;
                     if (c.health) (*c.health)[Index(first+i,y)] = 0;

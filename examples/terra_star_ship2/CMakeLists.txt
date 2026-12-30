@@ -8,13 +8,10 @@ if(NOT TARGET xx12::xx12)
     get_directory_property(XX12_DXC_EXECUTABLE DIRECTORY ../.. DEFINITION XX12_DXC_EXECUTABLE)
 endif()
 
-# The games use the same mineral IDs and BC6H tiles. A standalone build
-# needs only the baker's sources, never an installed copy of Terra.
-if(NOT TARGET terra_atlas)
-    add_executable(terra_atlas ../terra/atlas.cpp ../terra/bc6h.h ../terra/materials.h)
-    target_compile_features(terra_atlas PRIVATE cxx_std_23)
-    target_compile_options(terra_atlas PRIVATE /utf-8)
-endif()
+# Keep the shared save IDs, but bake overhead terrain and removable ore separately.
+add_executable(terra_star_ship2_atlas mineral_atlas.cpp minerals.h ../terra/bc6h.h ../terra/materials.h)
+target_compile_features(terra_star_ship2_atlas PRIVATE cxx_std_23)
+target_compile_options(terra_star_ship2_atlas PRIVATE /utf-8)
 
 set(star_output "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
@@ -22,9 +19,9 @@ if(CMAKE_CONFIGURATION_TYPES)
 endif()
 set(star_assets "${star_output}/terra_star_ship2.bc6h")
 add_custom_command(OUTPUT "${star_assets}"
-    COMMAND terra_atlas "${star_assets}"
-    DEPENDS terra_atlas
-    COMMENT "Baking Terra Star Ship 2 mineral tiles" VERBATIM)
+    COMMAND terra_star_ship2_atlas "${star_assets}"
+    DEPENDS terra_star_ship2_atlas
+    COMMENT "Baking top-down terrain, treasure and overview colors" VERBATIM)
 set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/miner07-blender.png")
 add_executable(terra_star_ship2 WIN32
     main.cpp game.h game.cpp simulation_clock.h
@@ -48,7 +45,7 @@ target_compile_options(terra_star_ship2_tests PRIVATE /utf-8)
 set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${shader_dir}")
 target_include_directories(terra_star_ship2 PRIVATE "${shader_dir}" "${CMAKE_CURRENT_SOURCE_DIR}")
-foreach(shader IN ITEMS boundary exhaust fog terrain)
+foreach(shader IN ITEMS boundary exhaust fog ship_detail terrain)
     set(input "${CMAKE_CURRENT_SOURCE_DIR}/${shader}.hlsl")
     foreach(stage IN ITEMS vs ps)
         set(header "${shader_dir}/${shader}.${stage}.h")
