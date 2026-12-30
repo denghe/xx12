@@ -117,8 +117,10 @@ AppSettings AppSettings::Read(std::istream& in) {
             if (key == "lighting" && ParseBool(val, bv)) result.lighting = bv;
             else if (key == "light_range" && ParseDouble(val, dv)) result.lightRange = int(std::lround(dv));
             else if (key == "weathering" && ParseBool(val, bv)) result.weathering = bv;
+            else if (key == "sky_nebula" && ParseBool(val, bv)) result.skyNebula = bv;
             else if (key == "sky_far" && ParseBool(val, bv)) result.skyFar = bv;
             else if (key == "sky_near" && ParseBool(val, bv)) result.skyNear = bv;
+            else if (key == "sky_legacy" && ParseBool(val, bv)) result.skyLegacy = bv;
             else if (key == "show_overlay" && ParseBool(val, bv)) result.showOverlay = bv;
             else if (key == "camera_stabilize" && ParseBool(val, bv)) result.cameraStabilize = bv;
             else if (key == "screen_shake" && ParseBool(val, bv)) result.screenShake = bv;
@@ -178,8 +180,10 @@ void AppSettings::Write(std::ostream& out) const {
         << "lighting = " << (clean.lighting ? 1 : 0) << "\n"
         << "light_range = " << clean.lightRange << "\n"
         << "weathering = " << (clean.weathering ? 1 : 0) << "\n"
+        << "sky_nebula = " << (clean.skyNebula ? 1 : 0) << "\n"
         << "sky_far = " << (clean.skyFar ? 1 : 0) << "\n"
         << "sky_near = " << (clean.skyNear ? 1 : 0) << "\n"
+        << "sky_legacy = " << (clean.skyLegacy ? 1 : 0) << "\n"
         << "show_overlay = " << (clean.showOverlay ? 1 : 0) << "\n"
         << "camera_stabilize = " << (clean.cameraStabilize ? 1 : 0) << "\n"
         << "screen_shake = " << (clean.screenShake ? 1 : 0) << "\n"

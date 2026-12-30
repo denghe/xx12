@@ -63,10 +63,14 @@ struct Game final : xx::GameBase {
     xx::Weak<xx::Label> lightStateLabel;
     xx::Weak<xx::CheckBox> weatherCheck;
     xx::Weak<xx::Label> weatherStateLabel;
+    xx::Weak<xx::CheckBox> skyNebulaCheck;
+    xx::Weak<xx::Label> skyNebulaStateLabel;
     xx::Weak<xx::CheckBox> skyFarCheck;
     xx::Weak<xx::Label> skyFarStateLabel;
     xx::Weak<xx::CheckBox> skyNearCheck;
     xx::Weak<xx::Label> skyNearStateLabel;
+    xx::Weak<xx::CheckBox> skyLegacyCheck;
+    xx::Weak<xx::Label> skyLegacyStateLabel;
     xx::Weak<xx::CheckBox> overlayCheck;
     xx::Weak<xx::Label> overlayStateLabel;
     xx::Weak<xx::CheckBox> camStableCheck;

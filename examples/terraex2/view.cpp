@@ -3,6 +3,8 @@
 #include "rock_detail_ps.h"
 #include "tile_shard_vs.h"
 #include "tile_shard_ps.h"
+#include "starfield_vs.h"
+#include "starfield_ps.h"
 #include <algorithm>
 #include <cmath>
 
@@ -42,8 +44,24 @@ inline void AddPixelPma(RGBA8& dst, float r, float g, float b, float a) {
     dst = {ClampU8(nr), ClampU8(ng), ClampU8(nb), ClampU8(na)};
 }
 
-// Seamless 1024x1024 deep-space cosmic nebula + distant micro-star dust.
-xx::Texture CreateStarfieldFar() {
+struct SkyStarInstance {
+    float x, y;     // texel center coordinate in the 1024x1024 tile
+    float kind;     // 0 = far micro-star, 1 = near medium, 2 = near hero
+    float param;    // near medium: intensity; near hero: arm length; far: unused
+    float r, g, b;  // normalized star color
+    float a;
+};
+static_assert(sizeof(SkyStarInstance) == 32);
+
+xx::Texture LoadSkyTexture(std::vector<RGBA8>& px) {
+    constexpr int W = 1024;
+    auto tex = xx::LoadTexture(px.data(), W, W, xx::TextureFormat::RGBA8);
+    tex.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
+    return tex;
+}
+
+// Seamless 1024x1024 deep-space cosmic nebula (stars are generated as a separate mesh layer).
+std::vector<RGBA8> MakeNebulaPixels() {
     constexpr int W = 1024;
     constexpr float k = 6.283185307f / float(W);
     std::vector<RGBA8> px(size_t(W) * W);
@@ -92,12 +110,17 @@ xx::Texture CreateStarfieldFar() {
             px[size_t(y) * W + x] = {ClampU8(r), ClampU8(g), ClampU8(b), 255};
         }
     }
+    return px;
+}
 
-    // Distant micro-stars + dense Milky Way star dust.
+// Legacy far texture: nebula pixels + 4800 baked micro-stars, also collecting the star mesh list.
+void AddFarStars(std::vector<RGBA8>& px, std::vector<SkyStarInstance>& out) {
+    constexpr int W = 1024;
     uint32_t seed = 0x57A8F1E1u;
     constexpr RGBA8 kMicroColors[5]{
         0x84b0e6_rgb, 0xb2cef2_rgb, 0xdce6f7_rgb, 0xe8d0a0_rgb, 0xb8a4dc_rgb
     };
+    out.reserve(out.size() + 4800);
     for (int i = 0; i < 4800; ++i) {
         int x = int((NextRand(seed) >> 16) & (W - 1));
         int y = int((NextRand(seed) >> 16) & (W - 1));
@@ -108,15 +131,16 @@ xx::Texture CreateStarfieldFar() {
         dst.r = ClampU8(float(dst.r) + float(sc.r) * br);
         dst.g = ClampU8(float(dst.g) + float(sc.g) * br);
         dst.b = ClampU8(float(dst.b) + float(sc.b) * br);
+        float cr = float(sc.r) * (1.f / 255.f);
+        float cg = float(sc.g) * (1.f / 255.f);
+        float cb = float(sc.b) * (1.f / 255.f);
+        out.push_back({float(x) + 0.5f, float(y) + 0.5f, 0.0f, 0.0f, cr * br, cg * br, cb * br, 0.0f});
     }
-
-    auto tex = xx::LoadTexture(px.data(), W, W, xx::TextureFormat::RGBA8);
-    tex.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
-    return tex;
 }
 
-// Seamless 1024x1024 foreground bright stars + diffraction flares (premultiplied RGBA8 over transparent).
-xx::Texture CreateStarfieldNear() {
+// Seamless 1024x1024 foreground bright stars + diffraction flares (premultiplied RGBA8 over transparent),
+// also collecting the near star mesh list.
+xx::Texture CreateStarfieldNear(std::vector<SkyStarInstance>& out) {
     constexpr int W = 1024;
     std::vector<RGBA8> px(size_t(W) * W, kTransparent);
     auto at = [&](int x, int y) -> RGBA8& {
@@ -133,12 +157,16 @@ xx::Texture CreateStarfieldNear() {
         0xc2b2ff_rgb  // lavender giant
     };
 
+    out.reserve(out.size() + 520 + 42);
+
     // Medium crisp stars.
     for (int i = 0; i < 520; ++i) {
         int x = int((NextRand(seed) >> 16) & (W - 1));
         int y = int((NextRand(seed) >> 16) & (W - 1));
         RGBA8 sc = kStarPalette[i % 6];
         float intensity = 0.45f + 0.50f * float((NextRand(seed) >> 16) & 255u) / 255.f;
+        out.push_back({float(x) + 0.5f, float(y) + 0.5f, 1.0f, intensity,
+                       float(sc.r) * (1.f / 255.f), float(sc.g) * (1.f / 255.f), float(sc.b) * (1.f / 255.f), 0.0f});
         AddPixelPma(at(x, y), float(sc.r), float(sc.g), float(sc.b), intensity);
         float h = intensity * 0.26f;
         AddPixelPma(at(x - 1, y), float(sc.r), float(sc.g), float(sc.b), h);
@@ -153,6 +181,8 @@ xx::Texture CreateStarfieldNear() {
         int y = int((NextRand(seed) >> 16) & (W - 1));
         RGBA8 sc = kStarPalette[i % 6];
         int arm = 3 + int((NextRand(seed) >> 20) & 3u); // 3..6 px spike
+        out.push_back({float(x) + 0.5f, float(y) + 0.5f, 2.0f, float(arm),
+                       float(sc.r) * (1.f / 255.f), float(sc.g) * (1.f / 255.f), float(sc.b) * (1.f / 255.f), 0.0f});
 
         AddPixelPma(at(x, y), 255.f, 255.f, 255.f, 1.0f);
         for (int dy = -2; dy <= 2; ++dy) {
@@ -173,9 +203,7 @@ xx::Texture CreateStarfieldNear() {
         }
     }
 
-    auto tex = xx::LoadTexture(px.data(), W, W, xx::TextureFormat::RGBA8);
-    tex.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Repeat);
-    return tex;
+    return LoadSkyTexture(px);
 }
 
 inline uint64_t ChunkRowWord(Terrain::Chunk const* c, int row, int half) {
@@ -1123,9 +1151,11 @@ void View::SetWeathering(bool enabled) {
     weatheringEnabled = enabled;
 }
 
-void View::SetSkyLayers(bool farEnabled, bool nearEnabled) {
+void View::SetSkyLayers(bool nebulaEnabled, bool farEnabled, bool nearEnabled, bool legacy) {
+    skyNebulaEnabled = nebulaEnabled;
     skyFarEnabled = farEnabled;
     skyNearEnabled = nearEnabled;
+    skyLegacy = legacy;
 }
 
 void View::EnsureFracturePlans(int shardCount) {
@@ -1156,8 +1186,27 @@ void View::EnsureFracturePlans(int shardCount) {
 
 void View::Init(RGBA8 bgColor) {
     clearColor = bgColor;
-    skyFar = CreateStarfieldFar();
-    skyNear = CreateStarfieldNear();
+    auto nebulaPixels = MakeNebulaPixels();
+    std::vector<SkyStarInstance> legacyFarStars;
+    std::vector<SkyStarInstance> stars;
+    {
+        auto legacyPx = nebulaPixels;
+        AddFarStars(legacyPx, legacyFarStars);
+        skyFar = LoadSkyTexture(legacyPx);
+    }
+    skyNear = CreateStarfieldNear(stars);
+    skyStarCount = uint32_t(stars.size());
+    if (!stars.empty()) {
+        UINT bytes = UINT(stars.size() * sizeof(SkyStarInstance));
+        skyStarBuf.Init(bytes);
+        skyStarBuf.Upload(stars.data(), bytes);
+    }
+    skyStarPipe.Init(
+        starfield_vs, starfield_ps,
+        {
+            xx::DX12Binding::CBV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+            xx::DX12Binding::SRV(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        });
     craftTex = CreateMinerTexture();
     vfxAtlas = CreateVfxAtlas();
     rockDetailAtlas = CreateRockDetailAtlas();
@@ -2354,14 +2403,84 @@ void View::PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX,
     }
 }
 
+void View::DrawSkyStars(bool nearLayer, xx::GameBase& game) {
+    uint32_t starCount = skyStarCount;
+    if (starCount == 0) return;
+    double winW = std::max(1.0, double(game.windowSize.x));
+    double winH = std::max(1.0, double(game.windowSize.y));
+    // Both layers reuse the same generated star catalog; the near layer is
+    // slightly enlarged (1.15x) and pans faster to create the parallax depth.
+    constexpr double kFarScale = 1.0;
+    constexpr double kNearScale = 1.15;
+    double layerScale = nearLayer ? kNearScale : kFarScale;
+    double tilePx = 1024.0 * layerScale;
+    double texelPx = layerScale;
+    xx::XY off = nearLayer ? skyOffNear : skyOffFar;
+    double offX = std::clamp(double(off.x), 0.0, 1.0);
+    double offY = std::clamp(double(off.y), 0.0, 1.0);
+    double spill = 7.5 * texelPx; // quad overhang across tile borders (px)
+    int minTx = int(std::floor(offX - spill / tilePx));
+    int maxTx = int(std::ceil(offX + winW / tilePx + spill / tilePx)) - 1;
+    int minTy = int(std::floor(offY - spill / tilePx));
+    int maxTy = int(std::ceil(offY + winH / tilePx + spill / tilePx)) - 1;
+    uint32_t cols = uint32_t(std::max(1, maxTx - minTx + 1));
+    uint32_t rows = uint32_t(std::max(1, maxTy - minTy + 1));
+    uint64_t totalInstances = uint64_t(starCount) * cols * rows;
+    if (totalInstances == 0 || totalInstances > 0x7FFFFFFFull) return;
+
+    struct StarCB {
+        float invWin[2];
+        float offset[2];
+        float tilePx;
+        float texelPx;
+        float invStarCount;
+        float invCols;
+        int32_t tileMin[2];
+        uint32_t cols;
+        uint32_t starCount;
+    };
+    static_assert(sizeof(StarCB) == 48);
+    StarCB cb{
+        {2.f / float(winW), 2.f / float(winH)},
+        {float(offX), float(offY)},
+        float(tilePx),
+        float(texelPx),
+        1.f / float(starCount),
+        1.f / float(cols),
+        {minTx, minTy},
+        cols,
+        starCount
+    };
+    xx::DX12SetDepth(false, false);
+    xx::DX12SetRasterizer(D3D12_CULL_MODE_NONE);
+    // Premultiplied-alpha blend handles both PMA near stars and additive far points (alpha=0).
+    xx::DX12SetBlend(game.blendDefault);
+    skyStarPipe.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    skyStarPipe.SetBuffer(0, skyStarBuf);
+    skyStarPipe.SetConstants(0, &cb, sizeof(cb), true, false);
+    skyStarPipe.Draw(4u, UINT(totalInstances), 0u);
+    game.drawVerts += int32_t(totalInstances * 4u);
+    ++game.drawCall;
+}
+
 void View::Draw() {
     auto& game = *xx::GameBase::instance;
-    // 1. Deep-space parallax starry nebula sky (2 fullscreen tiled quads).
+    // 1. Deep-space parallax sky.
     auto& qSky = game.Quad();
-    if (skyFarEnabled)
+    if (skyLegacy) {
+        // Original fullscreen layers (nebula + far micro-stars baked together, near stars baked).
+        // Legacy mode is a complete comparison path and ignores the three new-layer toggles.
         qSky.DrawTilingOffset(&skyFar, skyFar.Rect(), {0.f, 0.f}, {0.f, 0.f}, skyScale, skyTiling, skyOffFar);
-    if (skyNearEnabled)
         qSky.DrawTilingOffset(&skyNear, skyNear.Rect(), {0.f, 0.f}, {0.f, 0.f}, skyScale, skyNearTiling, skyOffNear);
+    } else {
+        // Split nebula layer is temporarily hidden; both star layers reuse one generated catalog.
+        if (skyFarEnabled || skyNearEnabled) {
+            game.ShaderEnd();
+            if (skyFarEnabled) DrawSkyStars(false, game);
+            if (skyNearEnabled) DrawSkyStars(true, game);
+            xx::DX12SetBlend(game.blendDefault);
+        }
+    }
 
     // 2. Asteroid terrain chunks (premultiplied alpha over starry sky using engine default blend state).
     if (!drawList.empty()) {

@@ -82,3 +82,16 @@ endfunction()
 
 terraex2_shard_shader(vs TileShardVS vs)
 terraex2_shard_shader(ps TileShardPS ps)
+
+function(terraex2_star_shader out_name entry profile)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/starfield.hlsl")
+    set(header "${shader_dir}/starfield_${out_name}.h")
+    add_custom_command(OUTPUT "${header}"
+        COMMAND "${XX12_DXC_EXECUTABLE}" -T ${profile}_6_0 -E ${entry} -O3 -Qstrip_reflect
+                -Fh "${header}" -Vn "starfield_${out_name}" "${input}"
+        DEPENDS "${input}" VERBATIM)
+    target_sources(terraex2 PRIVATE "${header}")
+endfunction()
+
+terraex2_star_shader(vs StarfieldVS vs)
+terraex2_star_shader(ps StarfieldPS ps)

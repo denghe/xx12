@@ -305,14 +305,17 @@ void CheckFracturePlanAreas() {
 
 void CheckSkyLayerSettings() {
     AppSettings defaults{};
-    Check(defaults.skyFar && defaults.skyNear, "both starfield layers must default to on");
-    std::istringstream config("[general]\nsky_far = 0\nsky_near = 1\n");
+    Check(defaults.skyNebula && defaults.skyFar && defaults.skyNear && !defaults.skyLegacy,
+          "starfield layer defaults changed");
+    std::istringstream config("[general]\nsky_nebula = 0\nsky_far = 0\nsky_near = 1\nsky_legacy = 1\n");
     auto settings = AppSettings::Read(config);
-    Check(!settings.skyFar && settings.skyNear, "starfield layer toggles were not loaded");
+    Check(!settings.skyNebula && !settings.skyFar && settings.skyNear && settings.skyLegacy,
+          "starfield layer toggles were not loaded");
     std::stringstream saved;
     settings.Write(saved);
     auto restored = AppSettings::Read(saved);
-    Check(!restored.skyFar && restored.skyNear, "starfield layer toggles did not round-trip");
+    Check(!restored.skyNebula && !restored.skyFar && restored.skyNear && restored.skyLegacy,
+          "starfield layer toggles did not round-trip");
 }
 
 void DrillAcrossChunkBoundary(Terrain& world) {

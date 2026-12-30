@@ -59,8 +59,10 @@ struct AppSettings {
     bool lighting{true};
     int lightRange{20};
     bool weathering{true};
+    bool skyNebula{true};
     bool skyFar{true};
     bool skyNear{true};
+    bool skyLegacy{false};
     bool showOverlay{false};
     bool cameraStabilize{false};
     bool screenShake{true};

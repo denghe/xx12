@@ -553,8 +553,10 @@ AppSettings Game::SnapshotSettings() const {
     s.lighting = view.lightingEnabled;
     s.lightRange = view.lightRange;
     s.weathering = view.weatheringEnabled;
+    s.skyNebula = view.skyNebulaEnabled;
     s.skyFar = view.skyFarEnabled;
     s.skyNear = view.skyNearEnabled;
+    s.skyLegacy = view.skyLegacy;
     s.showOverlay = showOverlay;
     s.cameraStabilize = cameraStabilize;
     s.screenShake = screenShake;
@@ -589,7 +591,7 @@ void Game::ApplySettings(AppSettings const& s, bool adjustCamera) {
     clean.Clamp();
     view.SetLighting(clean.lighting, clean.lightRange);
     view.SetWeathering(clean.weathering);
-    view.SetSkyLayers(clean.skyFar, clean.skyNear);
+    view.SetSkyLayers(clean.skyNebula, clean.skyFar, clean.skyNear, clean.skyLegacy);
     showOverlay = clean.showOverlay;
     cameraStabilize = clean.cameraStabilize;
     screenShake = clean.screenShake;
@@ -675,7 +677,7 @@ void Game::SetVfxPanelOpen(bool open, bool markDirty) {
     vfxPanelOpen = open;
     SyncVfxPanelLayout();
     if (auto btn = vfxPanelToggleBtn.Lock()) {
-        btn->SetTextFTR(vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
+        btn->SetTextFTR(vfxPanelOpen ? "收起参数 <<" : "参数调节 >>");
     }
     if (markDirty) MarkSettingsDirty();
 }
@@ -701,14 +703,6 @@ void Game::SyncVfxPanelLayout() {
     if (auto l = fractureShardDragLabel.Lock()) l->SetVisibleRecursive(showFracture);
     if (auto s = fractureShardDragSlider.Lock()) s->SetVisibleRecursive(showFracture);
 
-    float btnY = isFracture ? 844.f : 574.f;
-    float statusY = isFracture ? 894.f : 624.f;
-    float panelH = isFracture ? 912.f : 642.f;
-
-    if (auto b = vfxResetBtn.Lock()) b->position.y = btnY;
-    if (auto b = vfxReloadBtn.Lock()) b->position.y = btnY;
-    if (auto l = vfxStatusLabel.Lock()) l->position.y = statusY;
-    vp->size.y = panelH;
     vp->FillTransRecursive();
 }
 
@@ -756,12 +750,20 @@ void Game::SyncAllControlsFromState() {
         cb->SetValue(view.weatheringEnabled);
         cb->FillTransRecursive();
     }
+    if (auto cb = skyNebulaCheck.Lock()) {
+        cb->SetValue(view.skyNebulaEnabled);
+        cb->FillTransRecursive();
+    }
     if (auto cb = skyFarCheck.Lock()) {
         cb->SetValue(view.skyFarEnabled);
         cb->FillTransRecursive();
     }
     if (auto cb = skyNearCheck.Lock()) {
         cb->SetValue(view.skyNearEnabled);
+        cb->FillTransRecursive();
+    }
+    if (auto cb = skyLegacyCheck.Lock()) {
+        cb->SetValue(view.skyLegacy);
         cb->FillTransRecursive();
     }
     if (auto cb = overlayCheck.Lock()) {
@@ -873,13 +875,23 @@ void Game::SyncLightLabels() {
         l->SetText(view.weatheringEnabled ? "岩石风化: 开" : "岩石风化: 关");
         l->SetColor(view.weatheringEnabled ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
     }
-    if (auto l = skyFarStateLabel.Lock()) {
-        l->SetText(view.skyFarEnabled ? "远景星空: 开" : "远景星空: 关");
-        l->SetColor(view.skyFarEnabled ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
-    }
-    if (auto l = skyNearStateLabel.Lock()) {
-        l->SetText(view.skyNearEnabled ? "近景星空: 开" : "近景星空: 关");
-        l->SetColor(view.skyNearEnabled ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
+    bool newSkyActive = !view.skyLegacy;
+    auto syncSkyLayerUi = [&](xx::Weak<xx::CheckBox> const& cbWeak, xx::Weak<xx::Label> const& lblWeak,
+                              bool enabled, char const* name) {
+        if (auto l = lblWeak.Lock()) {
+            l->SetText(enabled ? std::format("{}: 开", name) : std::format("{}: 关", name));
+            l->SetColor((newSkyActive && enabled) ? xx::RGBA8{230, 240, 255, 255} : xx::RGBA8{145, 160, 184, 255});
+        }
+        if (auto cb = cbWeak.Lock()) {
+            cb->enabled = newSkyActive;
+            cb->FillTransRecursive();
+        }
+    };
+    syncSkyLayerUi(skyFarCheck, skyFarStateLabel, view.skyFarEnabled, "远景星空");
+    syncSkyLayerUi(skyNearCheck, skyNearStateLabel, view.skyNearEnabled, "近景星空");
+    if (auto l = skyLegacyStateLabel.Lock()) {
+        l->SetText(view.skyLegacy ? "旧版星空: 开" : "旧版星空: 关");
+        l->SetColor(view.skyLegacy ? xx::RGBA8{255, 198, 134, 255} : xx::RGBA8{145, 160, 184, 255});
     }
     if (auto l = overlayStateLabel.Lock()) {
         l->SetText(showOverlay ? "物理碰撞环: 开" : "物理碰撞环: 关");
@@ -992,7 +1004,7 @@ void Game::InitLightUI() {
         U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,()/-+=%_<>!* ，"
         U"光照效果距离开关格岩石风化飞船尺寸物理碰撞环移速秒碎裂特效沙暴漫天浓雾熔爆火花余烬晶迸溅青蓝屑经典均衡极简轻量低销"
         U"展开参数收起存盘已调节密度持续时间范围透明前景强震屏冲击保重置当前新读档默认载入修改自动中失败未找到文件并从恢复有点"
-        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反崩解多边形倍遮挡圈最大半径远景近星空生存行阻尼破裂上限";
+        U"粒子渲染模拟瓦片早退直画原版基准切换幕防抖镜头长纹消融分钻头频率次血量反崩解多边形倍遮挡圈最大半径远景近星空生存行阻尼破裂上限云旧";
     xx::Shared<xx::BMFont> uiFont;
     uiFont.Emplace()->FillSystemFont(32, kUiChars, L"Microsoft YaHei");
 #else
@@ -1059,12 +1071,13 @@ void Game::InitLightUI() {
     accentBtnCfg.textColor = {244, 250, 255, 255};
 
     ui.Emplace()->InitRoot();
-    constexpr float panelHeight = 877.f;
-    float panelScale = std::min(1.f, (designSize.y - 32.f) / panelHeight);
+    constexpr float panelWidth = 576.f;
+    constexpr float panelHeight = 532.f;
+    float panelScale = std::min({1.f, (designSize.x - 32.f) / panelWidth, (designSize.y - 32.f) / panelHeight});
     auto panel = ui->Make<LightPanel>();
-    panel->screenAnchor = xx::ScreenAnchor::TopRight;
+    panel->screenAnchor = xx::ScreenAnchor::TopLeft;
     panel->scale = panelScale;
-    panel->Init(10, {-16.f, 16.f}, {1.f, 0.f}, {284.f, panelHeight}, panelBg);
+    panel->Init(10, {16.f, 16.f}, {0.f, 0.f}, {panelWidth, panelHeight}, panelBg);
     uiPanel = panel;
 
     auto cb = panel->Make<xx::CheckBox>();
@@ -1093,8 +1106,47 @@ void Game::InitLightUI() {
     weatherLbl->Init(11, {48.f, 55.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
     weatherStateLabel = weatherLbl;
 
+    auto farCb = panel->Make<xx::CheckBox>();
+    farCb->Init(12, {14.f, 74.f}, {0.f, 0.f}, {24.f, 24.f}, view.skyFarEnabled);
+    farCb->onValueChanged = [this](bool on) {
+        view.SetSkyLayers(view.skyNebulaEnabled, on, view.skyNearEnabled, view.skyLegacy);
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    skyFarCheck = farCb;
+
+    auto farLbl = panel->Make<xx::Label>();
+    farLbl->Init(11, {48.f, 86.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    skyFarStateLabel = farLbl;
+
+    auto nearCb = panel->Make<xx::CheckBox>();
+    nearCb->Init(12, {14.f, 105.f}, {0.f, 0.f}, {24.f, 24.f}, view.skyNearEnabled);
+    nearCb->onValueChanged = [this](bool on) {
+        view.SetSkyLayers(view.skyNebulaEnabled, view.skyFarEnabled, on, view.skyLegacy);
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    skyNearCheck = nearCb;
+
+    auto nearLbl = panel->Make<xx::Label>();
+    nearLbl->Init(11, {48.f, 117.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    skyNearStateLabel = nearLbl;
+
+    auto legacyCb = panel->Make<xx::CheckBox>();
+    legacyCb->Init(12, {14.f, 136.f}, {0.f, 0.f}, {24.f, 24.f}, view.skyLegacy);
+    legacyCb->onValueChanged = [this](bool on) {
+        view.SetSkyLayers(view.skyNebulaEnabled, view.skyFarEnabled, view.skyNearEnabled, on);
+        SyncLightLabels();
+        MarkSettingsDirty();
+    };
+    skyLegacyCheck = legacyCb;
+
+    auto legacyLbl = panel->Make<xx::Label>();
+    legacyLbl->Init(11, {48.f, 148.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    skyLegacyStateLabel = legacyLbl;
+
     auto ocb = panel->Make<xx::CheckBox>();
-    ocb->Init(12, {14.f, 74.f}, {0.f, 0.f}, {24.f, 24.f}, showOverlay);
+    ocb->Init(12, {14.f, 167.f}, {0.f, 0.f}, {24.f, 24.f}, showOverlay);
     ocb->onValueChanged = [this](bool on) {
         showOverlay = on;
         SyncLightLabels();
@@ -1103,11 +1155,11 @@ void Game::InitLightUI() {
     overlayCheck = ocb;
 
     auto overlayLbl = panel->Make<xx::Label>();
-    overlayLbl->Init(11, {48.f, 86.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    overlayLbl->Init(11, {48.f, 179.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
     overlayStateLabel = overlayLbl;
 
     auto scb = panel->Make<xx::CheckBox>();
-    scb->Init(12, {14.f, 105.f}, {0.f, 0.f}, {24.f, 24.f}, cameraStabilize);
+    scb->Init(12, {14.f, 198.f}, {0.f, 0.f}, {24.f, 24.f}, cameraStabilize);
     scb->onValueChanged = [this](bool on) {
         cameraStabilize = on;
         ResetCameraStabilizer();
@@ -1117,11 +1169,11 @@ void Game::InitLightUI() {
     camStableCheck = scb;
 
     auto stableLbl = panel->Make<xx::Label>();
-    stableLbl->Init(11, {48.f, 117.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    stableLbl->Init(11, {48.f, 210.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
     camStableStateLabel = stableLbl;
 
     auto shcb = panel->Make<xx::CheckBox>();
-    shcb->Init(12, {14.f, 136.f}, {0.f, 0.f}, {24.f, 24.f}, screenShake);
+    shcb->Init(12, {14.f, 229.f}, {0.f, 0.f}, {24.f, 24.f}, screenShake);
     shcb->onValueChanged = [this](bool on) {
         screenShake = on;
         if (!on) cameraShake.Reset();
@@ -1131,25 +1183,25 @@ void Game::InitLightUI() {
     camShakeCheck = shcb;
 
     auto shakeLbl = panel->Make<xx::Label>();
-    shakeLbl->Init(11, {48.f, 148.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
+    shakeLbl->Init(11, {48.f, 241.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
     camShakeStateLabel = shakeLbl;
 
     auto shakeSliderCfg = uiDefaults.slider;
     shakeSliderCfg.bar = sparkBar;
 
-    auto makeShakeSlider = [&](float y, double value, xx::Weak<xx::Label>& label) {
+    auto makeShakeSlider = [&](float x, float y, double value, xx::Weak<xx::Label>& label) {
         auto lbl = panel->Make<xx::Label>();
-        lbl->Init(11, {14.f, y}, {0.f, 0.5f}, 15.f, {248, 178, 128, 255});
+        lbl->Init(11, {x, y}, {0.f, 0.5f}, 15.f, {248, 178, 128, 255});
         label = lbl;
         auto sl = panel->Make<xx::Slider>();
-        sl->Init(12, {14.f, y + 10.f}, {0.f, 0.f}, {256.f, 20.f}, value, shakeSliderCfg);
+        sl->Init(12, {x, y + 10.f}, {0.f, 0.f}, {260.f, 20.f}, value, shakeSliderCfg);
         sl->insetLeft = sl->insetRight = 10.f;
         sl->FillTrans();
         sl->callbackWhenBlockMoving = true;
         return sl;
     };
 
-    auto speedSl = makeShakeSlider(178.f, ShakeSpeedToSlider(screenShakeSpeed), camShakeSpeedLabel);
+    auto speedSl = makeShakeSlider(302.f, 20.f, ShakeSpeedToSlider(screenShakeSpeed), camShakeSpeedLabel);
     speedSl->onChanged = [this](double v) {
         double next = SliderToShakeSpeed(v);
         if (std::abs(next - screenShakeSpeed) > 1e-6) {
@@ -1160,7 +1212,7 @@ void Game::InitLightUI() {
     };
     camShakeSpeedSlider = speedSl;
 
-    auto shDurSl = makeShakeSlider(221.f, ShakeDurationToSlider(screenShakeDuration), camShakeDurationLabel);
+    auto shDurSl = makeShakeSlider(302.f, 64.f, ShakeDurationToSlider(screenShakeDuration), camShakeDurationLabel);
     shDurSl->onChanged = [this](double v) {
         double next = SliderToShakeDuration(v);
         if (std::abs(next - screenShakeDuration) > 1e-6) {
@@ -1171,7 +1223,7 @@ void Game::InitLightUI() {
     };
     camShakeDurationSlider = shDurSl;
 
-    auto radiusSl = makeShakeSlider(264.f, ShakeRadiusToSlider(cameraShake.RadiusPx()), camShakeRadiusLabel);
+    auto radiusSl = makeShakeSlider(302.f, 108.f, ShakeRadiusToSlider(cameraShake.RadiusPx()), camShakeRadiusLabel);
     radiusSl->onChanged = [this](double v) {
         int radius = SliderToShakeRadius(v);
         if (radius != cameraShake.RadiusPx()) {
@@ -1183,11 +1235,11 @@ void Game::InitLightUI() {
     camShakeRadiusSlider = radiusSl;
 
     auto rangeLbl = panel->Make<xx::Label>();
-    rangeLbl->Init(11, {14.f, 307.f}, {0.f, 0.5f}, 15.f, {182, 206, 236, 255});
+    rangeLbl->Init(11, {14.f, 269.f}, {0.f, 0.5f}, 15.f, {182, 206, 236, 255});
     lightRangeLabel = rangeLbl;
 
     auto slider = panel->Make<xx::Slider>();
-    slider->Init(12, {14.f, 317.f}, {0.f, 0.f}, {256.f, 20.f}, LightRangeToSlider(view.lightRange));
+    slider->Init(12, {14.f, 279.f}, {0.f, 0.f}, {260.f, 20.f}, LightRangeToSlider(view.lightRange));
     slider->insetLeft = slider->insetRight = 10.f;
     slider->FillTrans();
     slider->callbackWhenBlockMoving = true;
@@ -1202,11 +1254,11 @@ void Game::InitLightUI() {
     lightRangeSlider = slider;
 
     auto shipLbl = panel->Make<xx::Label>();
-    shipLbl->Init(11, {14.f, 350.f}, {0.f, 0.5f}, 15.f, {250, 214, 152, 255});
+    shipLbl->Init(11, {14.f, 313.f}, {0.f, 0.5f}, 15.f, {250, 214, 152, 255});
     shipSizeLabel = shipLbl;
 
     auto shipSl = panel->Make<xx::Slider>();
-    shipSl->Init(12, {14.f, 360.f}, {0.f, 0.f}, {256.f, 20.f}, ShipScaleToSlider(ship.sizeScale));
+    shipSl->Init(12, {14.f, 323.f}, {0.f, 0.f}, {260.f, 20.f}, ShipScaleToSlider(ship.sizeScale));
     shipSl->insetLeft = shipSl->insetRight = 10.f;
     shipSl->FillTrans();
     shipSl->callbackWhenBlockMoving = true;
@@ -1228,11 +1280,11 @@ void Game::InitLightUI() {
     shipSizeSlider = shipSl;
 
     auto spdLbl = panel->Make<xx::Label>();
-    spdLbl->Init(11, {14.f, 393.f}, {0.f, 0.5f}, 15.f, {158, 232, 204, 255});
+    spdLbl->Init(11, {14.f, 357.f}, {0.f, 0.5f}, 15.f, {158, 232, 204, 255});
     shipSpeedLabel = spdLbl;
 
     auto spdSl = panel->Make<xx::Slider>();
-    spdSl->Init(12, {14.f, 403.f}, {0.f, 0.f}, {256.f, 20.f}, ShipSpeedToSlider(ship.speedScale));
+    spdSl->Init(12, {14.f, 367.f}, {0.f, 0.f}, {260.f, 20.f}, ShipSpeedToSlider(ship.speedScale));
     spdSl->insetLeft = spdSl->insetRight = 10.f;
     spdSl->FillTrans();
     spdSl->callbackWhenBlockMoving = true;
@@ -1250,11 +1302,11 @@ void Game::InitLightUI() {
     drillSliderCfg.bar = sparkBar;
 
     auto drRateLbl = panel->Make<xx::Label>();
-    drRateLbl->Init(11, {14.f, 436.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
+    drRateLbl->Init(11, {302.f, 152.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
     drillRateLabel = drRateLbl;
 
     auto drRateSl = panel->Make<xx::Slider>();
-    drRateSl->Init(12, {14.f, 446.f}, {0.f, 0.f}, {256.f, 20.f}, DrillRateToSlider(ship.drillAttackRate), drillSliderCfg);
+    drRateSl->Init(12, {302.f, 162.f}, {0.f, 0.f}, {260.f, 20.f}, DrillRateToSlider(ship.drillAttackRate), drillSliderCfg);
     drRateSl->insetLeft = drRateSl->insetRight = 10.f;
     drRateSl->FillTrans();
     drRateSl->callbackWhenBlockMoving = true;
@@ -1269,11 +1321,11 @@ void Game::InitLightUI() {
     drillRateSlider = drRateSl;
 
     auto drStrLbl = panel->Make<xx::Label>();
-    drStrLbl->Init(11, {14.f, 479.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
+    drStrLbl->Init(11, {302.f, 196.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
     drillStrengthLabel = drStrLbl;
 
     auto drStrSl = panel->Make<xx::Slider>();
-    drStrSl->Init(12, {14.f, 489.f}, {0.f, 0.f}, {256.f, 20.f}, DrillStrengthToSlider(ship.drillStrength), drillSliderCfg);
+    drStrSl->Init(12, {302.f, 206.f}, {0.f, 0.f}, {260.f, 20.f}, DrillStrengthToSlider(ship.drillStrength), drillSliderCfg);
     drStrSl->insetLeft = drStrSl->insetRight = 10.f;
     drStrSl->FillTrans();
     drStrSl->callbackWhenBlockMoving = true;
@@ -1291,11 +1343,11 @@ void Game::InitLightUI() {
     hpSliderCfg.bar = fogBar;
 
     auto drRecLbl = panel->Make<xx::Label>();
-    drRecLbl->Init(11, {14.f, 522.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
+    drRecLbl->Init(11, {302.f, 240.f}, {0.f, 0.5f}, 15.f, {255, 176, 128, 255});
     drillRecoilLabel = drRecLbl;
 
     auto drRecSl = panel->Make<xx::Slider>();
-    drRecSl->Init(12, {14.f, 532.f}, {0.f, 0.f}, {256.f, 20.f}, DrillRecoilToSlider(ship.drillRecoil), drillSliderCfg);
+    drRecSl->Init(12, {302.f, 250.f}, {0.f, 0.f}, {260.f, 20.f}, DrillRecoilToSlider(ship.drillRecoil), drillSliderCfg);
     drRecSl->insetLeft = drRecSl->insetRight = 10.f;
     drRecSl->FillTrans();
     drRecSl->callbackWhenBlockMoving = true;
@@ -1310,11 +1362,11 @@ void Game::InitLightUI() {
     drillRecoilSlider = drRecSl;
 
     auto hpLbl = panel->Make<xx::Label>();
-    hpLbl->Init(11, {14.f, 565.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
+    hpLbl->Init(11, {302.f, 284.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
     tileHpLabel = hpLbl;
 
     auto hpSl = panel->Make<xx::Slider>();
-    hpSl->Init(12, {14.f, 575.f}, {0.f, 0.f}, {256.f, 20.f}, TileHpToSlider(ship.tileHp), hpSliderCfg);
+    hpSl->Init(12, {302.f, 294.f}, {0.f, 0.f}, {260.f, 20.f}, TileHpToSlider(ship.tileHp), hpSliderCfg);
     hpSl->insetLeft = hpSl->insetRight = 10.f;
     hpSl->FillTrans();
     hpSl->callbackWhenBlockMoving = true;
@@ -1329,13 +1381,13 @@ void Game::InitLightUI() {
     tileHpSlider = hpSl;
 
     auto crackLbl = panel->Make<xx::Label>();
-    crackLbl->Init(11, {14.f, 608.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
+    crackLbl->Init(11, {302.f, 328.f}, {0.f, 0.5f}, 15.f, {236, 206, 158, 255});
     crackFadeLabel = crackLbl;
 
     auto crackSliderCfg = uiDefaults.slider;
     crackSliderCfg.bar = fogBar;
     auto crackSl = panel->Make<xx::Slider>();
-    crackSl->Init(12, {14.f, 618.f}, {0.f, 0.f}, {256.f, 20.f}, CrackFadeToSlider(ship.crackFadeMaxSeconds), crackSliderCfg);
+    crackSl->Init(12, {302.f, 338.f}, {0.f, 0.f}, {260.f, 20.f}, CrackFadeToSlider(ship.crackFadeMaxSeconds), crackSliderCfg);
     crackSl->insetLeft = crackSl->insetRight = 10.f;
     crackSl->FillTrans();
     crackSl->callbackWhenBlockMoving = true;
@@ -1350,11 +1402,11 @@ void Game::InitLightUI() {
     crackFadeSlider = crackSl;
 
     auto vfxLbl = panel->Make<xx::Label>();
-    vfxLbl->Init(11, {14.f, 656.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
+    vfxLbl->Init(11, {302.f, 372.f}, {0.f, 0.5f}, 15.f, {255, 198, 134, 255});
     vfxStyleLabel = vfxLbl;
 
     auto vfxDd = panel->Make<xx::DropDownList>();
-    vfxDd->InitBegin(14, {14.f, 667.f}, {0.f, 0.f}, {256.f, 32.f}, uiDefaults);
+    vfxDd->InitBegin(14, {302.f, 383.f}, {0.f, 0.f}, {260.f, 32.f}, uiDefaults);
     vfxDd->items.Emplace(U"沙暴漫天 (浓雾碎石)");
     vfxDd->items.Emplace(U"熔岩爆裂 (火花余烬)");
     vfxDd->items.Emplace(U"晶石迸溅 (青蓝晶屑)");
@@ -1372,11 +1424,11 @@ void Game::InitLightUI() {
     vfxStyleList = vfxDd;
 
     auto pmLbl = panel->Make<xx::Label>();
-    pmLbl->Init(11, {14.f, 715.f}, {0.f, 0.5f}, 15.f, {134, 224, 255, 255});
+    pmLbl->Init(11, {302.f, 428.f}, {0.f, 0.5f}, 15.f, {134, 224, 255, 255});
     particleModeLabel = pmLbl;
 
     auto pmDd = panel->Make<xx::DropDownList>();
-    pmDd->InitBegin(13, {14.f, 726.f}, {0.f, 0.f}, {256.f, 32.f}, uiDefaults);
+    pmDd->InitBegin(13, {302.f, 439.f}, {0.f, 0.f}, {260.f, 32.f}, uiDefaults);
     pmDd->items.Emplace(U"GPU-A: CS模拟+1/4RT");
     pmDd->items.Emplace(U"CPU 直画 (原版基准)");
     pmDd->InitEnd(int32_t(particleMode));
@@ -1387,51 +1439,25 @@ void Game::InitLightUI() {
     };
     particleModeList = pmDd;
 
-    auto farCb = panel->Make<xx::CheckBox>();
-    farCb->Init(12, {14.f, 768.f}, {0.f, 0.f}, {24.f, 24.f}, view.skyFarEnabled);
-    farCb->onValueChanged = [this](bool on) {
-        view.SetSkyLayers(on, view.skyNearEnabled);
-        SyncLightLabels();
-        MarkSettingsDirty();
-    };
-    skyFarCheck = farCb;
-
-    auto farLbl = panel->Make<xx::Label>();
-    farLbl->Init(11, {48.f, 780.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
-    skyFarStateLabel = farLbl;
-
-    auto nearCb = panel->Make<xx::CheckBox>();
-    nearCb->Init(12, {14.f, 799.f}, {0.f, 0.f}, {24.f, 24.f}, view.skyNearEnabled);
-    nearCb->onValueChanged = [this](bool on) {
-        view.SetSkyLayers(view.skyFarEnabled, on);
-        SyncLightLabels();
-        MarkSettingsDirty();
-    };
-    skyNearCheck = nearCb;
-
-    auto nearLbl = panel->Make<xx::Label>();
-    nearLbl->Init(11, {48.f, 811.f}, {0.f, 0.5f}, 17.f, {230, 240, 255, 255});
-    skyNearStateLabel = nearLbl;
-
     auto toggleBtn = panel->Make<xx::LabelButton>();
-    toggleBtn->Init(12, {14.f, 831.f}, {0.f, 0.f}, 15.f, {168.f, 32.f}, vfxPanelOpen ? "收起参数 >>" : "参数调节 <<");
+    toggleBtn->Init(12, {302.f, 486.f}, {0.f, 0.f}, 15.f, {168.f, 32.f}, vfxPanelOpen ? "收起参数 <<" : "参数调节 >>");
     toggleBtn->onClicked = [this] {
         SetVfxPanelOpen(!vfxPanelOpen, true);
     };
     vfxPanelToggleBtn = toggleBtn;
 
     auto saveBtn = panel->Make<xx::LabelButton>();
-    saveBtn->Init(12, {190.f, 831.f}, {0.f, 0.f}, 15.f, {80.f, 32.f}, "存盘", accentBtnCfg);
+    saveBtn->Init(12, {482.f, 486.f}, {0.f, 0.f}, 15.f, {80.f, 32.f}, "存盘", accentBtnCfg);
     saveBtn->onClicked = [this] {
         SaveSettingsNow(true);
     };
     quickSaveBtn = saveBtn;
 
-    // Secondary per-VFX parameter tuning panel docked to the left of the primary panel.
+    // Secondary per-VFX parameter tuning panel docked to the right of the primary panel.
     auto sub = ui->Make<LightPanel>();
-    sub->screenAnchor = xx::ScreenAnchor::TopRight;
+    sub->screenAnchor = xx::ScreenAnchor::TopLeft;
     sub->scale = panelScale;
-    sub->Init(10, {-16.f - (panel->size.x + 10.f) * panelScale, 16.f}, {1.f, 0.f}, {296.f, 642.f}, subPanelBg);
+    sub->Init(10, {16.f + (panelWidth + 10.f) * panelScale, 16.f}, {0.f, 0.f}, {panelWidth, 528.f}, subPanelBg);
     vfxPanel = sub;
 
     auto subTitle = sub->Make<xx::Label>();
@@ -1439,7 +1465,7 @@ void Game::InitLightUI() {
     vfxPanelTitle = subTitle;
 
     auto closeBtn = sub->Make<xx::LabelButton>();
-    closeBtn->Init(12, {282.f, 12.f}, {1.f, 0.f}, 13.5f, {52.f, 24.f}, "收起");
+    closeBtn->Init(12, {panelWidth - 14.f, 12.f}, {1.f, 0.f}, 13.5f, {52.f, 24.f}, "收起");
     closeBtn->onClicked = [this] {
         SetVfxPanelOpen(false, true);
     };
@@ -1453,7 +1479,8 @@ void Game::InitLightUI() {
     auto const& activeVp = ship.ActiveVfxParams();
     for (size_t i = 0; i < kVfxParamDescs.size(); ++i) {
         auto const& d = kVfxParamDescs[i];
-        float rowY = 44.f + float(i) * 44.f;
+        float colX = (i < 5) ? 14.f : 302.f;
+        float rowY = 44.f + float(i % 5) * 44.f;
         bool isFog = (i >= 4 && i <= 7);
         bool isSpark = (i >= 8);
         xx::RGBA8 lblColor = isFog   ? xx::RGBA8{248, 218, 158, 255}
@@ -1462,11 +1489,11 @@ void Game::InitLightUI() {
         auto const& slCfg = isFog ? fogSliderCfg : isSpark ? sparkSliderCfg : uiDefaults.slider;
 
         auto lbl = sub->Make<xx::Label>();
-        lbl->Init(11, {14.f, rowY + 8.f}, {0.f, 0.5f}, 14.5f, lblColor);
+        lbl->Init(11, {colX, rowY + 8.f}, {0.f, 0.5f}, 14.5f, lblColor);
         vfxParamLabels[i] = lbl;
 
         auto sl = sub->Make<xx::Slider>();
-        sl->Init(12, {14.f, rowY + 18.f}, {0.f, 0.f}, {268.f, 22.f}, d.ToSlider(d.constAccessor(activeVp)), slCfg);
+        sl->Init(12, {colX, rowY + 18.f}, {0.f, 0.f}, {260.f, 22.f}, d.ToSlider(d.constAccessor(activeVp)), slCfg);
         sl->insetLeft = sl->insetRight = 10.f;
         sl->FillTrans();
         sl->callbackWhenBlockMoving = true;
@@ -1487,11 +1514,11 @@ void Game::InitLightUI() {
 
     // Shared VFX playback & shockwave ring controls (always visible in sub-panel).
     auto fracSpdLbl = sub->Make<xx::Label>();
-    fracSpdLbl->Init(11, {14.f, 494.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracSpdLbl->Init(11, {14.f, 288.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureSpeedLabel = fracSpdLbl;
 
     auto fracSpdSl = sub->Make<xx::Slider>();
-    fracSpdSl->Init(12, {14.f, 504.f}, {0.f, 0.f}, {268.f, 22.f}, FractureSpeedToSlider(ship.fracturePlaySpeed), crackSliderCfg);
+    fracSpdSl->Init(12, {14.f, 298.f}, {0.f, 0.f}, {260.f, 22.f}, FractureSpeedToSlider(ship.fracturePlaySpeed), crackSliderCfg);
     fracSpdSl->insetLeft = fracSpdSl->insetRight = 10.f;
     fracSpdSl->FillTrans();
     fracSpdSl->callbackWhenBlockMoving = true;
@@ -1506,7 +1533,7 @@ void Game::InitLightUI() {
     fractureSpeedSlider = fracSpdSl;
 
     auto ringCb = sub->Make<xx::CheckBox>();
-    ringCb->Init(12, {14.f, 536.f}, {0.f, 0.f}, {24.f, 24.f}, ship.shockRingsEnabled);
+    ringCb->Init(12, {14.f, 332.f}, {0.f, 0.f}, {24.f, 24.f}, ship.shockRingsEnabled);
     ringCb->onValueChanged = [this](bool on) {
         ship.SetShockRingsEnabled(on);
         SyncLightLabels();
@@ -1515,16 +1542,16 @@ void Game::InitLightUI() {
     shockRingCheck = ringCb;
 
     auto ringLbl = sub->Make<xx::Label>();
-    ringLbl->Init(11, {48.f, 548.f}, {0.f, 0.5f}, 15.5f, {255, 212, 140, 255});
+    ringLbl->Init(11, {48.f, 344.f}, {0.f, 0.5f}, 15.5f, {255, 212, 140, 255});
     shockRingStateLabel = ringLbl;
 
     // Fracture-only polygon shard controls (shown only when vfxStyle == Fracture).
     auto fracCntLbl = sub->Make<xx::Label>();
-    fracCntLbl->Init(11, {14.f, 578.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracCntLbl->Init(11, {14.f, 370.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureShardLabel = fracCntLbl;
 
     auto fracCntSl = sub->Make<xx::Slider>();
-    fracCntSl->Init(12, {14.f, 588.f}, {0.f, 0.f}, {268.f, 22.f}, FractureShardsToSlider(ship.fractureShardCount), crackSliderCfg);
+    fracCntSl->Init(12, {14.f, 380.f}, {0.f, 0.f}, {260.f, 22.f}, FractureShardsToSlider(ship.fractureShardCount), crackSliderCfg);
     fracCntSl->insetLeft = fracCntSl->insetRight = 10.f;
     fracCntSl->FillTrans();
     fracCntSl->callbackWhenBlockMoving = true;
@@ -1539,11 +1566,11 @@ void Game::InitLightUI() {
     fractureShardSlider = fracCntSl;
 
     auto fracMaxLbl = sub->Make<xx::Label>();
-    fracMaxLbl->Init(11, {14.f, 622.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracMaxLbl->Init(11, {14.f, 414.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureMaxTilesLabel = fracMaxLbl;
 
     auto fracMaxSl = sub->Make<xx::Slider>();
-    fracMaxSl->Init(12, {14.f, 632.f}, {0.f, 0.f}, {268.f, 22.f}, FractureTilesToSlider(ship.fractureMaxTiles), crackSliderCfg);
+    fracMaxSl->Init(12, {14.f, 424.f}, {0.f, 0.f}, {260.f, 22.f}, FractureTilesToSlider(ship.fractureMaxTiles), crackSliderCfg);
     fracMaxSl->insetLeft = fracMaxSl->insetRight = 10.f;
     fracMaxSl->FillTrans();
     fracMaxSl->callbackWhenBlockMoving = true;
@@ -1558,11 +1585,11 @@ void Game::InitLightUI() {
     fractureMaxTilesSlider = fracMaxSl;
 
     auto fracFrontLbl = sub->Make<xx::Label>();
-    fracFrontLbl->Init(11, {14.f, 666.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracFrontLbl->Init(11, {14.f, 458.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureFrontLabel = fracFrontLbl;
 
     auto fracFrontSl = sub->Make<xx::Slider>();
-    fracFrontSl->Init(12, {14.f, 676.f}, {0.f, 0.f}, {268.f, 22.f},
+    fracFrontSl->Init(12, {14.f, 468.f}, {0.f, 0.f}, {260.f, 22.f},
         std::clamp(ship.fractureFrontRatio, Ship::MinFractureFrontRatio, Ship::MaxFractureFrontRatio), crackSliderCfg);
     fracFrontSl->insetLeft = fracFrontSl->insetRight = 10.f;
     fracFrontSl->FillTrans();
@@ -1578,11 +1605,11 @@ void Game::InitLightUI() {
     fractureFrontSlider = fracFrontSl;
 
     auto fracLifeLbl = sub->Make<xx::Label>();
-    fracLifeLbl->Init(11, {14.f, 710.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracLifeLbl->Init(11, {302.f, 288.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureShardLifeLabel = fracLifeLbl;
 
     auto fracLifeSl = sub->Make<xx::Slider>();
-    fracLifeSl->Init(12, {14.f, 720.f}, {0.f, 0.f}, {268.f, 22.f},
+    fracLifeSl->Init(12, {302.f, 298.f}, {0.f, 0.f}, {260.f, 22.f},
         FractureShardLifeToSlider(ship.fractureShardLifeSeconds), crackSliderCfg);
     fracLifeSl->insetLeft = fracLifeSl->insetRight = 10.f;
     fracLifeSl->FillTrans();
@@ -1598,11 +1625,11 @@ void Game::InitLightUI() {
     fractureShardLifeSlider = fracLifeSl;
 
     auto fracOpaLbl = sub->Make<xx::Label>();
-    fracOpaLbl->Init(11, {14.f, 754.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracOpaLbl->Init(11, {302.f, 332.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureShardOpacityLabel = fracOpaLbl;
 
     auto fracOpaSl = sub->Make<xx::Slider>();
-    fracOpaSl->Init(12, {14.f, 764.f}, {0.f, 0.f}, {268.f, 22.f},
+    fracOpaSl->Init(12, {302.f, 342.f}, {0.f, 0.f}, {260.f, 22.f},
         std::clamp(ship.fractureShardOpacity, Ship::MinFractureShardOpacity, Ship::MaxFractureShardOpacity), crackSliderCfg);
     fracOpaSl->insetLeft = fracOpaSl->insetRight = 10.f;
     fracOpaSl->FillTrans();
@@ -1618,11 +1645,11 @@ void Game::InitLightUI() {
     fractureShardOpacitySlider = fracOpaSl;
 
     auto fracDragLbl = sub->Make<xx::Label>();
-    fracDragLbl->Init(11, {14.f, 798.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
+    fracDragLbl->Init(11, {302.f, 376.f}, {0.f, 0.5f}, 14.5f, {255, 212, 140, 255});
     fractureShardDragLabel = fracDragLbl;
 
     auto fracDragSl = sub->Make<xx::Slider>();
-    fracDragSl->Init(12, {14.f, 808.f}, {0.f, 0.f}, {268.f, 22.f},
+    fracDragSl->Init(12, {302.f, 386.f}, {0.f, 0.f}, {260.f, 22.f},
         FractureShardDragToSlider(ship.fractureShardDrag), crackSliderCfg);
     fracDragSl->insetLeft = fracDragSl->insetRight = 10.f;
     fracDragSl->FillTrans();
@@ -1638,7 +1665,7 @@ void Game::InitLightUI() {
     fractureShardDragSlider = fracDragSl;
 
     auto subReset = sub->Make<xx::LabelButton>();
-    subReset->Init(12, {14.f, 574.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重置当前");
+    subReset->Init(12, {302.f, 430.f}, {0.f, 0.f}, 14.5f, {126.f, 32.f}, "重置当前");
     subReset->onClicked = [this] {
         ship.ResetActiveVfxParams();
         SyncVfxParamControls();
@@ -1648,7 +1675,7 @@ void Game::InitLightUI() {
     vfxResetBtn = subReset;
 
     auto subReload = sub->Make<xx::LabelButton>();
-    subReload->Init(12, {152.f, 574.f}, {0.f, 0.f}, 14.5f, {130.f, 32.f}, "重新读档");
+    subReload->Init(12, {436.f, 430.f}, {0.f, 0.f}, 14.5f, {126.f, 32.f}, "重新读档");
     subReload->onClicked = [this] {
         AppSettings loaded{};
         if (AppSettings::Load(configPath, loaded)) {
@@ -1664,7 +1691,7 @@ void Game::InitLightUI() {
     vfxReloadBtn = subReload;
 
     auto statusLbl = sub->Make<xx::Label>();
-    statusLbl->Init(11, {14.f, 624.f}, {0.f, 0.5f}, 13.5f, {158, 186, 218, 255});
+    statusLbl->Init(11, {14.f, 506.f}, {0.f, 0.5f}, 13.5f, {158, 186, 218, 255});
     vfxStatusLabel = statusLbl;
 
     SyncLightLabels();

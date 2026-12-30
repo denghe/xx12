@@ -21,7 +21,7 @@ struct View {
     void Reset();
     void SetLighting(bool enabled, int range);
     void SetWeathering(bool enabled);
-    void SetSkyLayers(bool farEnabled, bool nearEnabled);
+    void SetSkyLayers(bool nebulaEnabled, bool farEnabled, bool nearEnabled, bool legacy);
     void Prepare(Terrain& world, double camX, double camY, double scale, xx::XY window);
     void PrepareShip(Terrain& world, Ship& ship, Ship::Pose pose, double camX, double camY, double scale, xx::XY window,
                      bool showOverlay, Ship::ParticleMode particleMode, uint32_t simSteps);
@@ -34,8 +34,10 @@ struct View {
 
     bool lightingEnabled{true};
     bool weatheringEnabled{true};
+    bool skyNebulaEnabled{true};
     bool skyFarEnabled{true};
     bool skyNearEnabled{true};
+    bool skyLegacy{false};
     int lightRange{20};
 
     int activeLod{};
@@ -108,8 +110,12 @@ private:
     static_assert(sizeof(TileShardInstance) == 64);
 
     xx::RGBA8 clearColor{};
-    xx::Texture skyFar;
-    xx::Texture skyNear;
+    xx::Texture skyNebula; // reserved: split nebula layer currently hidden
+    xx::Texture skyFar;  // legacy baked nebula + far micro-stars
+    xx::Texture skyNear; // legacy baked near stars
+    xx::DX12Buffer skyStarBuf;
+    uint32_t skyStarCount{};
+    xx::DX12Pipeline skyStarPipe;
     xx::Texture craftTex;
     xx::Texture vfxAtlas;
     xx::Texture rockDetailAtlas;
@@ -169,6 +175,7 @@ private:
     void EmitFallback(int lod, int cx, int cy, float sx0, float sy0, float sw, float sh);
     void BakePixels(xx::Texture& tex, Terrain::Chunk const* grid[3][3], int lod, int cx, int cy);
     void BakeFlatPixels(xx::Texture& tex, Terrain::Chunk const* center);
+    void DrawSkyStars(bool nearLayer, xx::GameBase& game);
 };
 
 } // namespace terraex2
