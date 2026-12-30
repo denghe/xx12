@@ -1086,7 +1086,30 @@ void ReverseCut() {
     std::puts("PASS reverse cutting: mirrored ledges, timed hits, release and breakthrough at 10-240 fps");
 }
 
+void GroundAtlas() {
+    namespace m = minerals;
+    for (int id=terra::Cave; id<terra::materialCount; ++id) {
+        int slot = id==terra::Cave ? 15 : id==terra::Surface ? 0 : id==terra::Dirt ? 1 :
+                   id>=8 && id<20 ? id-6 : id<32 ? 14 : 15;
+        Check(m::groundSlots[id]==slot, "every save ID uses its intended ground artwork");
+        for (int k=0; k<m::span*2; ++k) {
+            int x = Universe::side - m::span + k, y = Universe::width - 1 - k;
+            auto first = uint16_t(id*terra::atlasCols), last = uint16_t(first+terra::atlasCols-1);
+            int u = m::X(first,x,y), v = m::Y(first,y);
+            Check(u==m::X(last,x,y) && v==m::Y(last,y), "edge mask and pose leave rock UVs fixed");
+            Check(m::X(first,x,y-m::span)==m::X(first,x-1,y), "vertical wraps advance by one ground cell");
+            Check(u==slot%m::columns*m::stride+m::extrude+(k+y/m::span)%m::span*m::size &&
+                  v==slot/m::columns*m::stride+m::extrude+(m::span-1-k%m::span)*m::size,
+                  "world-aligned ground continues across chunk and frame boundaries");
+            Check(u+m::size<=m::width-m::extrude && v+m::size<=m::height-m::extrude,
+                  "ground UVs stay inside atlas");
+        }
+    }
+    std::puts("PASS ground: material slots, world alignment, chunk boundaries and stable UVs");
+}
+
 void Treasures() {
+    namespace jewel = minerals::jewel;
     Universe room({26,12});
     for (int i=terra::Surface; i<terra::materialCount; ++i) {
         auto cell = Cell(i);
@@ -1100,12 +1123,19 @@ void Treasures() {
               "spawn and cracks leave cargo empty");
         room.Dig({3,5,0});
         auto exposed = room.TileIndex(3,4);
-        Check(sprite!=exposed && minerals::X(sprite)==minerals::X(exposed) && minerals::Y(sprite)==minerals::Y(exposed),
+        Check(sprite!=exposed && sprite%terra::variants==exposed%terra::variants
+              && minerals::X(sprite,3,4)==minerals::X(exposed,3,4) && minerals::Y(sprite,4)==minerals::Y(exposed,4),
               "newly exposed edges do not reroll the jewel or ground");
         Check(room.Damage(3,4,50,&broken) && !room.Damage(3,4,50,&broken) && broken.treasureCount==int(precious)
               && room.cargo.total==2*int(precious) && room.cargo.counts[i]==room.cargo.total,
               "only actual ore removal credits cargo, including without an effects buffer");
-        if (precious) Check(broken.treasures[0].sprite==exposed,"release retains original variant");
+        if (precious) {
+            Check(broken.treasures[0].sprite==exposed,"release retains original variant");
+            Check(jewel::X(sprite)==jewel::X(exposed) && jewel::Y(sprite)==jewel::Y(exposed)
+                  && jewel::X(sprite)==i%jewel::columns*jewel::stride+jewel::extrude
+                  && jewel::Y(sprite)==i/jewel::columns*jewel::stride+jewel::extrude,
+                  "ground and pickup share the high resolution frame for the save ID");
+        }
     }
     room.FillRoom(terra::Gold);
     BrokenTiles broken;
@@ -1119,8 +1149,14 @@ void Treasures() {
     flight.Prepare(camera,0,{10,5});
     auto first = flight.sprites.front();
     auto id = broken.treasures[0].sprite;
-    Check(first.center==camera.ToScreenPos({8,8}) && first.uv.x==minerals::X(id) && first.uv.y==minerals::Y(id)
-          && first.scale*first.uv.w==50, "lift starts at full tile size at fractional zoom");
+    Check(first.center==camera.ToScreenPos({8,8}), "lift starts at tile center at fractional zoom");
+    for (int i=0; i<broken.treasureCount; ++i) {
+        auto& sprite = flight.sprites[i];
+        auto pose = jewel::poses[broken.treasures[i].sprite%terra::variants];
+        Check(sprite.uv.x==jewel::X(id) && sprite.uv.y==jewel::Y(id) && sprite.uv.w==jewel::size
+              && sprite.uv.h==jewel::size && sprite.angle==pose.angle && sprite.scale*sprite.uv.w==50*pose.scale,
+              "lift preserves treasure artwork, scale and orientation across all gold variants");
+    }
     int duration = flight.pickups.front().duration;
     for (int i=1; i<duration; ++i) flight.Tick({});
     flight.Prepare(camera,.99,{18,9});
@@ -1153,7 +1189,7 @@ void Debris() {
     camera.Init(1,3);
     debris.Tick(broken);
     debris.Prepare(camera,0);
-    Check(debris.bursts.front().uv==xx::XY{minerals::X(sprite),minerals::Y(sprite)},"shards use padded substrate UVs");
+    Check(debris.bursts.front().uv==xx::XY{minerals::X(sprite,15,5),minerals::Y(sprite,5)},"shards use padded substrate UVs");
     size_t expectedPieces = 0, expectedTris = 0, firstTris = 0;
     for (int i=0; i<broken.count; ++i) {
         auto fracture = MakeTileFracture(broken.tiles[i].x, broken.tiles[i].y);
@@ -1598,6 +1634,32 @@ void Spawn() {
 }
 
 void RoomTerrain() {
+    for (Universe::Size size : {Universe::Size{20,12}, {22,16}, {26,12}, {40,12}, {256,256}}) {
+        Universe gallery(size);
+        Ship ship;
+        gallery.FillTreasureRoom();
+        ship.Spawn(gallery);
+        Check(gallery.chunks[0].occupied == 48 && gallery.cargo.total == 0, "all samples survive spawn");
+        int count = 0;
+        for (int y=0; y<size.y; ++y) for (int x=0; x<size.x; ++x) {
+            Cell cell = gallery.Get(x,y);
+            if (cell == vacuum) continue;
+            Check(HasTreasure(cell) && gallery.GetHealth(x,y) == Universe::MaxHealth(cell), "full health treasure sample");
+            Check(y+1 < size.y && gallery.Get(x,y+1) == vacuum && (x < size.x/2-2 || x >= size.x/2+2),
+                  "clear caption row and launch corridor");
+            Check(gallery.TileIndex(x,y)/terra::atlasCols == cell, "gallery uses matching atlas row");
+            ++count;
+        }
+        BrokenTiles broken;
+        gallery.Dig({0,0,DigCircle::maxRadius}, nullptr, &broken);
+        Check(count == 48 && broken.treasureCount == 48 && gallery.cargo.total == 48 && !gallery.chunks[0].cells,
+              "gallery samples are independently collectable");
+        for (int id=0; id<terra::materialCount; ++id)
+            Check(gallery.cargo.counts[id] == (HasTreasure(Cell(id)) ? 1u : 0u), "exactly one sample per two-layer material");
+        gallery.FillTreasureRoom();
+        Check(!gallery.cargo.total && gallery.chunks[0].occupied == 48, "gallery refill resets cargo");
+    }
+    std::puts("PASS gallery: 48 distinct two-layer materials, spawn, captions, pickup and refill");
     Universe room({26,12});
     Ship s;
     Check(room.chunks.size()==1 && room.IsRoom(), "room has an independent single chunk");
@@ -2308,6 +2370,7 @@ int main() {
     Mining(world);
     Breakthrough();
     ReverseCut();
+    GroundAtlas();
     Treasures();
     Debris();
     Cracks();

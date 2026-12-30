@@ -1,19 +1,32 @@
 #include "minerals.h"
-#include "../terra/bc6h.h"
+#include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <process.h>
 #include <vector>
+#include <zstd.h>
+#define STBI_ONLY_PNG
+#define STB_IMAGE_IMPLEMENTATION
+#include "../../stb/stb_image.h"
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include "../../stb/deprecated/stb_image_resize2.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../../stb/stb_image_write.h"
 
 namespace {
 using namespace terra_star;
 using namespace terra_star::minerals;
-using terra::Pattern;
-constexpr float tau = 6.283185307f;
 struct Color { float r, g, b; };
 struct Pixel { uint8_t r, g, b, a; };
+static_assert(sizeof(Pixel) == 4);
 using Image = std::vector<Pixel>;
+constexpr int sheetCount = 6, perSheet = 8, groundSheets = 4;
+static_assert(groundSheets*4 == columns*columns);
 
 Color RGB(uint32_t c) { return {float(c>>16), float((c>>8)&255), float(c&255)}; }
 Color operator*(Color a, float t) { return {a.r*t,a.g*t,a.b*t}; }
@@ -22,144 +35,190 @@ Color Mix(Color a, Color b, float t) { return a*(1-t)+b*t; }
 uint8_t Byte(float f) { return uint8_t(std::clamp(f+.5f,0.f,255.f)); }
 Pixel Pack(Color c, float a=1) { return {Byte(c.r*a),Byte(c.g*a),Byte(c.b*a),Byte(255*a)}; }
 
-float Random(unsigned seed) {
-    seed ^= seed >> 16; seed *= 0x7feb352du;
-    seed ^= seed >> 15; seed *= 0x846ca68bu;
-    return float(seed ^ (seed >> 16)) / 4294967296.f;
-}
+Color RGB(Pixel p) { return {float(p.r),float(p.g),float(p.b)}; }
 
-// The substrate has no up direction or perimeter. Fine specks, fault lines
-// and mottled deposits vary per tile; the shader adds continuous world grain.
-Pixel Ground(terra::Cell id, unsigned variant, int x, int y) {
-    if (id == terra::Sky) return {};
-    auto m = terra::materials[id];
-    Color base = RGB(m.base), vein = RGB(m.accent);
-    if (HasTreasure(id)) {
-        base = Mix(RGB(0x333447), base, .12f);
-        vein = RGB(0x73738a);
-    }
-    if (m.pattern == Pattern::Grass) base = RGB(0x3e6139);
-    unsigned seed = id*7919 + variant*313;
-    auto noise = [&](int step) {
-        return Random(seed + (x/step)*107u + (y/step)*1831u + step*31u) - .5f;
+// Quilt a row of overlapping patches into a loop, including the last/first
+// join. Use the same operation on the finished rows in the other direction.
+constexpr int patches = 3, overlap = 96;
+constexpr int patchSize = (frameSize+patches-1)/patches + overlap;
+Image Stitch(std::array<Image,patches> const& strips, int length, bool vertical) {
+    Image result(frameSize*length);
+    auto index = [=](int across, int along, int pitch) {
+        return vertical ? across*length+along : along*pitch+across;
     };
-    float n = .45f*noise(8) + .35f*noise(4) + .24f*noise(2) + .13f*noise(1);
-    float t = .08f + .28f*n;
-    if (m.pattern == Pattern::Bands) {
-        // Periodic phase at the four borders, with per-variant bends inside.
-        float u = tau*(x+.5f)/size, v = tau*(y+.5f)/size;
-        float seam = std::sin(u+2*v+std::sin(u)*.8f + std::sin(v+variant)*std::sin(v)*(1-std::cos(u))*.6f + n*.7f);
-        if (seam > .77f) t += seam > .94f ? .23f : .09f;
+    // Find the connected minimum squared-color-error cut through the overlap.
+    // A narrow feather hides the cut without blurring the rest of the art.
+    std::vector<std::array<int,overlap>> cost(length);
+    constexpr int margin = 6;
+    for (int k=0; k<patches; ++k) {
+        int prev = (k+patches-1)%patches;
+        auto stepSize = [](int i) { return (i+1)*frameSize/patches - i*frameSize/patches; };
+        int start = k*frameSize/patches, step = stepSize(k), prevStep = stepSize(prev);
+        // At the top wrap, continue the bottom row one cell to the left.
+        // The shader and debris advance the lookup by that cell each period.
+        auto previous = [&](int x, int y) {
+            if (vertical && k==0) y = (y+length-size)%length;
+            return strips[prev][index(prevStep+x,y,patchSize)];
+        };
+        auto& right = strips[k];
+        for (int y=0; y<length; ++y) {
+            cost[y].fill(INT_MAX);
+            for (int x=margin; x<overlap-margin; ++x) {
+                auto a = previous(x,y), b = right[index(x,y,patchSize)];
+                int r=a.r-b.r, g=a.g-b.g, blue=a.b-b.b;
+                int error = r*r+g*g+blue*blue;
+                // The vertical pass crosses an already cyclic row. Pin both
+                // endpoints to the same cut so the seam closes at the wrap.
+                if (vertical && !y && x!=overlap/2) error = 1<<29;
+                if (y) {
+                    auto& p = cost[y-1];
+                    error += std::min({p[x-1],p[x],p[x+1]});
+                }
+                cost[y][x] = error;
+            }
+        }
+        auto const& last = cost.back();
+        int cut = vertical ? overlap/2 : int(std::min_element(last.begin(),last.end())-last.begin());
+        for (int y=length-1; y>=0; --y) {
+            for (int x=0; x<step; ++x) {
+                auto p = right[index(x,y,patchSize)];
+                if (x<cut+margin) {
+                    auto q = previous(x,y);
+                    float t = std::max(0.f, float(x-cut+margin)/(2*margin));
+                    p = Pack(Mix(RGB(q),RGB(p),t));
+                }
+                result[index(start+x,y,frameSize)] = p;
+            }
+            if (y) {
+                auto& p = cost[y-1];
+                cut = int(std::min_element(p.begin()+cut-1,p.begin()+cut+2)-p.begin());
+            }
+        }
     }
-    if (noise(2) > .46f) t += .21f;
-    if (m.pattern == Pattern::Grass) t += n > .04f ? .42f : .08f;
-    return Pack(Mix(base,vein,t) * (.88f + .27f*n));
+    return result;
 }
 
-// Orthographic sections of minerals, looking straight at their crowns.
-// All silhouettes are built in the tile plane. Dark girdles and the small
-// contact shadows are separate: only the jewel moves when the rock breaks.
-struct Jewel {
-    Pattern pattern;
-    Color body, ink, gleam;
-    unsigned seed;
-    float rotation, offsetX, offsetY, radius;
-    int sides, satellites;
-
-    Jewel(terra::Cell id, unsigned v) {
-        auto m = terra::materials[id];
-        pattern = m.pattern;
-        auto pigment = RGB(m.accent);
-        body = {pigment.r*pigment.r/255, pigment.g*pigment.g/255, pigment.b*pigment.b/255};
-        ink = Mix(RGB(0x030614),RGB(m.base),.20f);
-        gleam = Mix(body,RGB(0xfffff5),.74f);
-        seed = id*1471+v*101;
-        rotation = Random(seed)*tau;
-        offsetX = (Random(seed+1)-.5f)*12;
-        offsetY = (Random(seed+2)-.5f)*12;
-        radius = 14.f+Random(seed+3)*5.f;
-        sides = 5 + id%4;
-        satellites = v%4;
-    }
-
-    // Polar coordinates relative to the perimeter of a regular polygon.
-    Pixel Cut(float x, float y, float r, int count, float angle, unsigned salt) const {
-        float sector = tau/count;
-        float a = std::atan2(y,x)-angle;
-        int k = int(std::floor(a/sector+.5f));
-        float f = a/sector-k;
-        float normal = angle+k*sector;
-        float light = -.63f*std::cos(normal) - .77f*std::sin(normal);
-        unsigned face = (k+2*count)%count;
-        float jitter = Random(seed+salt+face*37);
-        float d = std::sqrt(x*x+y*y)*std::cos(f*sector) / (r*std::cos(sector*.5f));
-        if (pattern == Pattern::Metal || pattern == Pattern::Geode)
-            d += .055f*std::sin(5*a)+.036f*std::cos(9*a+salt);
-        if (d > 1+1.65f/r) return {};
-        if (d > 1) return Pack(ink);
-        Color dark = Mix(ink,body,.19f);
-        Color c;
-        if (pattern == Pattern::Geode) {
-            // Agate rings and angular druse around a dark, broken central pocket.
-            float rim = .39f + .21f*jitter - .16f*std::abs(f);
-            if (d > .90f) c = Mix(dark,gleam,.22f+.12f*light);
-            else if (d > .77f) c = Mix(ink,body,.52f);
-            else if (d > .70f) c = Mix(body,gleam,.40f);
-            else if (d > rim) c = f > 0 ? Mix(body,gleam,jitter*.91f) : Mix(dark,body,jitter);
-            else c = d > rim-.14f ? dark : ink;
-        } else if (pattern == Pattern::Metal) {
-            float bevel = .61f + f*.27f;
-            float streak = (x*.47f+y)/r;
-            if (d > bevel) c = light > .24f ? Mix(body,gleam,light*.85f) : Mix(dark,body,.38f+.36f*light);
-            else if (streak < -.24f) c = gleam;
-            else if (streak > .18f) c = Mix(dark,body,.47f+.35f*jitter);
-            else c = Mix(body,gleam,.06f+.12f*jitter);
-        } else if (pattern == Pattern::Crystal) {
-            // A hexagonal prism viewed down its axis, with a small offset apex.
-            float slope = .61f + .38f*light + .21f*(jitter-.5f);
-            c = light>.56f ? Mix(body,gleam,.62f*light) : Mix(dark,body,slope);
-            if (d < .18f) c = gleam;
-            else if (d > .84f-.34f*std::abs(f)) c = light > 0 ? dark : Mix(body,gleam,-light*.64f);
-            else if (f < -.35f) c = Mix(c,gleam,.56f);
-        } else {
-            // Brilliant cut: flat table, triangular crown facets and girdle.
-            float triangle = .45f+.94f*std::abs(f);
-            if (d < .43f) c = Mix(body,gleam,.09f-.15f*(x+y)/r);
-            else if (d < triangle) c = f < 0 ? Mix(body,gleam,.18f+.6f*jitter) : Mix(dark,body,.12f+.45f*jitter);
-            else c = light > .22f ? Mix(body,gleam,.24f+.65f*light) : Mix(dark,body,.47f+.38f*light);
+// The RGB gem sheet has a white matte. Visit only the exterior so the
+// specular whites inside each stone's dark outline remain opaque.
+void RemoveMatte(Image& pixels, int w, int h) {
+    std::vector<int> stack;
+    auto visit = [&](int i) {
+        auto& p = pixels[i];
+        if (std::min({p.r,p.g,p.b}) > 170) {
+            p = {};
+            stack.push_back(i);
         }
-        if (d > .89f && light > .53f) c = gleam;
-        return Pack(c);
+    };
+    visit(0);
+    while (!stack.empty()) {
+        int i = stack.back();
+        stack.pop_back();
+        if (i%w) visit(i-1);
+        if (i%w < w-1) visit(i+1);
+        if (i >= w) visit(i-w);
+        if (i < (h-1)*w) visit(i+w);
+    }
+}
+
+struct Sheet {
+    Image pixels;
+    int w{}, h{};
+
+    enum class Kind { Ground, Treasures };
+    void Load(std::filesystem::path const& path, Kind kind) {
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        auto length = file.tellg();
+        if (length <= 0 || length > INT_MAX) throw std::runtime_error("invalid sheet file: " + path.filename().string());
+        std::vector<uint8_t> data(static_cast<size_t>(length));
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(data.data()), data.size())) throw std::runtime_error("cannot read mineral sheet");
+        int channels;
+        std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> decoded(
+            stbi_load_from_memory(data.data(), int(data.size()), &w, &h, &channels, 4), stbi_image_free);
+        if (!decoded || (channels != 3 && channels != 4)) throw std::runtime_error("expected an RGB or RGBA mineral sheet");
+        pixels.resize(size_t(w)*h);
+        std::memcpy(pixels.data(), decoded.get(), pixels.size()*sizeof(Pixel));
+        if (kind == Kind::Ground) {
+            if (w != h || w < 1024 || w%2 || std::any_of(pixels.begin(),pixels.end(),[](Pixel p){return p.a!=255;}))
+                throw std::runtime_error("expected a 2 by 2 opaque ground sheet");
+            return;
+        }
+        if (w != 2*h || h < 512) throw std::runtime_error("expected a 4 by 2 treasure sheet");
+        if (channels == 3) RemoveMatte(pixels,w,h);
+        for (auto& p : pixels) p = Pack({float(p.r),float(p.g),float(p.b)}, p.a < 32 ? 0.f : p.a/255.f);
     }
 
-    Pixel Paint(int px, int py) const {
-        float x = px+.5f-size*.5f-offsetX, y = py+.5f-size*.5f-offsetY;
-        if (pattern == Pattern::Metal || pattern == Pattern::Crystal) {
-            // A compact nugget or crystal group. Satellite tips sit on all
-            // sides of the central stone, never on a horizontal baseline.
-            bool metal = pattern == Pattern::Metal;
-            int n = metal ? 8 : 6;
-            float r = radius*(satellites ? .69f : 1.f);
-            float v = y*std::cos(rotation) - x*std::sin(rotation);
-            float squash = metal ? 1.53f : 1.08f;
-            auto main = Cut(x-v*(squash-1)*std::sin(rotation),y+v*(squash-1)*std::cos(rotation),r,n,rotation,0);
-            if (main.a) return main;
-            for (int j = 0; j < satellites; ++j) {
-                float a = rotation+j*2.36f+Random(seed+j+8)*.78f;
-                float distance = r*(1.04f+Random(seed+j+4)*.21f);
-                auto part = Cut(x-distance*std::cos(a), y-distance*std::sin(a),
-                                r*(.32f+.30f*Random(seed+j+12)), n, a+.39f, j+1);
-                if (part.a) return part;
+    Image Ground(int slot) const {
+        // Skip the painted quadrant boundaries. Normalize the source scale so
+        // replacing a sheet with a larger original keeps the same grain size.
+        constexpr int n = 576;
+        int inset = w/64, side = w/2-2*inset;
+        int left = slot%2*(w/2)+inset, top = slot/2*(h/2)+inset;
+        Image source(n*n);
+        if (!stbir_resize_uint8_linear(reinterpret_cast<uint8_t const*>(pixels.data()+top*w+left),side,side,w*4,
+                                       reinterpret_cast<uint8_t*>(source.data()),n,n,n*4,STBIR_RGBA_PM))
+            throw std::runtime_error("ground resize failed");
+        std::array<Image,patches> rows, pieces;
+        for (int row=0; row<patches; ++row) {
+            for (int col=0; col<patches; ++col) {
+                // Stratified offsets cover all parts of the image, keeping
+                // the lighting and the direction of sediment layers intact.
+                int x0 = (col+row*2)%patches*(n-patchSize)/(patches-1);
+                int y0 = (row+col)%patches*(n-patchSize)/(patches-1);
+                pieces[col].resize(patchSize*patchSize);
+                for (int y=0; y<patchSize; ++y)
+                    std::copy_n(source.data()+(y0+y)*n+x0,patchSize,pieces[col].data()+y*patchSize);
             }
-            return {};
+            rows[row] = Stitch(pieces,patchSize,false);
         }
-        return Cut(x,y,radius,pattern == Pattern::Geode ? 13 : sides,rotation,0);
+        return Stitch(rows,frameSize,true);
+    }
+
+    Image Cut(int slot) const {
+        int row = slot/4, col = slot%4;
+        int top = row*h/2, bottom = (row+1)*h/2;
+        // The fire agate crosses the nominal midline of the fourth sheet.
+        // Find a clear column near each divider instead of slicing a stone.
+        auto divider = [&](int k) {
+            if (!k || k == 4) return k*w/4;
+            for (int d=0; d<w/32; ++d) for (int sign : {-1,1}) {
+                int x = k*w/4 + d*sign;
+                int y = top;
+                while (y < bottom && !pixels[y*w+x].a) ++y;
+                if (y == bottom) return x;
+            }
+            throw std::runtime_error("touching treasure columns");
+        };
+        int left = divider(col), right = divider(col+1);
+        int x0 = right, x1 = left, y0 = bottom, y1 = top, area = 0;
+        for (int y=top; y<bottom; ++y) for (int x=left; x<right; ++x) {
+            if (!pixels[y*w+x].a) continue;
+            x0 = std::min(x0,x); x1 = std::max(x1,x+1);
+            y0 = std::min(y0,y); y1 = std::max(y1,y+1);
+            ++area;
+        }
+        if (area < (right-left)*(bottom-top)/5 || x0==left || x1==right || y0==top || y1==bottom)
+            throw std::runtime_error("empty or clipped treasure frame");
+
+        constexpr int n = jewel::size;
+        // Retain a transparent border for the filter, rotation and contact shadow.
+        int sw = x1-x0+2, sh = y1-y0+2;
+        float scale = .69f*n/std::max(sw,sh);
+        int dw = int(std::round(sw*scale)), dh = int(std::round(sh*scale));
+        Image frame(n*n);
+        auto src = pixels.data()+(y0-1)*w+x0-1;
+        auto dst = frame.data()+(n-dh)/2*n+(n-dw)/2;
+        if (!stbir_resize_uint8_linear(reinterpret_cast<uint8_t const*>(src),sw,sh,w*4,
+                                      reinterpret_cast<uint8_t*>(dst),dw,dh,n*4,STBIR_RGBA_PM))
+            throw std::runtime_error("treasure resize failed");
+        for (auto& p : frame) {
+            p.r = std::min(p.r,p.a); p.g = std::min(p.g,p.a); p.b = std::min(p.b,p.a);
+        }
+        return frame;
     }
 };
 
-void Store(Image& dest, Image const& frame, int id, int variant, int level) {
-    int n = size>>level, e = extrude>>level, pitch = width>>level;
-    int left = (variant*stride+extrude)>>level, top = (id*stride+extrude)>>level;
+void Store(Image& dest, Image const& frame, int n, int e, int pitch, int left, int top) {
     for (int y=-e; y<n+e; ++y) for (int x=-e; x<n+e; ++x)
         dest[(top+y)*pitch+left+x] = frame[std::clamp(y,0,n-1)*n+std::clamp(x,0,n-1)];
 }
@@ -174,74 +233,155 @@ void Shrink(Image& frame, int n) {
     }
 }
 
-void Bake(std::ofstream& out) {
-    std::array<Image,levels> ground, jewels;
-    std::array<Pixel,terra::materialCount> palette{};
-    for (int l=0; l<levels; ++l) {
-        ground[l].resize((width>>l)*(height>>l));
-        jewels[l].resize(ground[l].size());
+std::vector<uint8_t> EncodeBC7(Image const& image, int w, int h,
+                               std::filesystem::path const& texconv,
+                               std::filesystem::path const& temp, std::string const& name) {
+    auto png = temp / (name + ".png");
+    auto dds = temp / (name + ".dds");
+    if (!stbi_write_png(png.string().c_str(), w, h, 4, image.data(), w*4))
+        throw std::runtime_error("cannot write temporary BC7 PNG");
+    auto texconvString = texconv.wstring();
+    auto tempString = temp.wstring();
+    auto pngString = png.wstring();
+    int result = _wspawnl(_P_WAIT, texconvString.c_str(), texconvString.c_str(),
+                          L"-f", L"BC7_UNORM", L"-m", L"1", L"-y", L"-o",
+                          tempString.c_str(), pngString.c_str(), nullptr);
+    if (result != 0)
+        throw std::runtime_error("texconv failed while encoding BC7");
+    std::ifstream file(dds, std::ios::binary | std::ios::ate);
+    auto length = file.tellg();
+    if (length < 148) throw std::runtime_error("texconv produced an invalid DDS");
+    std::vector<uint8_t> data(static_cast<size_t>(length));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(data.data()), data.size()))
+        throw std::runtime_error("cannot read texconv DDS output");
+    file.close();
+    auto u32 = [&](size_t offset) {
+        return uint32_t(data[offset]) | (uint32_t(data[offset+1])<<8) |
+               (uint32_t(data[offset+2])<<16) | (uint32_t(data[offset+3])<<24);
+    };
+    // DDS magic + header + DX10 header. BC7 output uses DXGI_FORMAT_BC7_UNORM.
+    if (u32(0) != 0x20534444u || u32(4) != 124 || u32(128) != 98 ||
+        u32(12) != uint32_t(h) || u32(16) != uint32_t(w)) {
+        // The checks below provide a useful failure for a changed texconv format.
+        throw std::runtime_error("texconv DDS is not BC7_UNORM");
     }
-    for (int id=1; id<terra::materialCount; ++id) {
-        auto cell = terra::Cell(id);
-        Color total{};
-        for (int v=0; v<terra::variants; ++v) {
-            Image base(size*size), top(size*size);
-            Jewel jewel(cell,v);
-            int area = 0;
-            for (int y=0; y<size; ++y) for (int x=0; x<size; ++x) {
-                int i = y*size+x;
-                base[i] = Ground(cell,v,x,y);
-                if (HasTreasure(cell)) top[i] = jewel.Paint(x,y);
-                if (top[i].a) {
-                    if (!x || !y || x==size-1 || y==size-1) throw std::runtime_error("clipped jewel");
-                    ++area;
-                }
-                auto p = top[i].a ? top[i] : base[i];
-                total = total + Color{float(p.r),float(p.g),float(p.b)};
-            }
-            if ((area > 150) != HasTreasure(cell)) throw std::runtime_error("invalid treasure mask");
-            for (int l=0; l<levels; ++l) {
-                Store(ground[l],base,id,v,l);
-                Store(jewels[l],top,id,v,l);
-                if (l+1<levels) { Shrink(base,size>>l); Shrink(top,size>>l); }
+    auto bytes = size_t((w+3)/4) * size_t((h+3)/4) * 16;
+    if (data.size() != 148 + bytes) throw std::runtime_error("unexpected BC7 DDS size");
+    std::filesystem::remove(png);
+    std::filesystem::remove(dds);
+    return {data.begin()+148, data.end()};
+}
+
+void Bake(std::ofstream& out, wchar_t** sheets, std::filesystem::path const& texconv,
+          std::filesystem::path const& output) {
+    std::array<Image,levels> ground;
+    std::array<Image,jewel::levels> jewels;
+    std::array<Pixel,terra::materialCount> palette{};
+    for (int l=0; l<levels; ++l) ground[l].resize((width>>l)*(height>>l));
+    for (int l=0; l<jewel::levels; ++l) jewels[l].resize((jewel::width>>l)*(jewel::height>>l));
+    Sheet sheet;
+    std::array<Color,groundSheets*4> groundColors{};
+    for (int slot=0; slot<groundColors.size(); ++slot) {
+        if (slot%4 == 0) sheet.Load(sheets[sheetCount+slot/4],Sheet::Kind::Ground);
+        auto frame = sheet.Ground(slot%4);
+        for (int l=0; l<levels; ++l) {
+            int n = frameSize>>l;
+            Store(ground[l],frame,n,extrude>>l,width>>l,((slot%columns)*stride+extrude)>>l,((slot/columns)*stride+extrude)>>l);
+            if (l+1<levels) Shrink(frame,n);
+            else {
+                Color total{};
+                for (int i=0; i<n*n; ++i) total = total + RGB(frame[i]);
+                groundColors[slot] = total*(1.f/(n*n));
             }
         }
-        auto average = total*(1.f/(size*size*terra::variants));
-        if (HasTreasure(cell)) average = Mix(average,RGB(terra::materials[id].accent),.35f);
+    }
+    int sample = 0;
+    for (int id=1; id<terra::materialCount; ++id) {
+        auto cell = terra::Cell(id);
+        auto average = groundColors[groundSlots[id]];
+        if (cell == terra::Cave) average = average*.5f;
+        if (HasTreasure(cell)) {
+            if (sample >= sheetCount*perSheet) throw std::runtime_error("missing treasure artwork");
+            if (sample%perSheet == 0) sheet.Load(sheets[sample/perSheet],Sheet::Kind::Treasures);
+            auto frame = sheet.Cut(sample%perSheet);
+            ++sample;
+            auto sprite = uint16_t(id*terra::atlasCols);
+            for (int l=0; l<jewel::levels; ++l) {
+                int n = jewel::size>>l;
+                Store(jewels[l], frame, n, jewel::extrude>>l, jewel::width>>l, jewel::X(sprite)>>l, jewel::Y(sprite)>>l);
+                if (l+1<jewel::levels) Shrink(frame,n);
+                else {
+                    Color total{};
+                    for (int i=0; i<n*n; ++i) total = total + RGB(frame[i]) + average*(1-frame[i].a/255.f);
+                    average = Mix(total*(1.f/(n*n)),RGB(terra::materials[id].accent),.35f);
+                }
+            }
+        }
         palette[id] = Pack(average);
     }
+    if (sample != sheetCount*perSheet) throw std::runtime_error("unused treasure artwork");
+    auto temp = output;
+    temp += L".texconv";
+    std::filesystem::remove_all(temp);
+    std::filesystem::create_directories(temp);
     out.write(reinterpret_cast<char const*>(header.data()), sizeof(header));
     for (int l=0; l<levels; ++l) {
         int w=width>>l, h=height>>l;
-        std::vector<terra::Block> blocks;
-        blocks.reserve(w*h/16);
-        for (int y=0; y<h; y+=4) for (int x=0; x<w; x+=4) {
-            terra::Pixel pixels[16];
-            for (int i=0; i<16; ++i) {
-                auto p = ground[l][(y+i/4)*w+x+i%4];
-                pixels[i] = {p.r,p.g,p.b};
-            }
-            blocks.push_back(terra::EncodeBlock(pixels,4));
-        }
-        out.write(reinterpret_cast<char const*>(blocks.data()), blocks.size()*sizeof(terra::Block));
+        auto blocks = EncodeBC7(ground[l],w,h,texconv,temp,"ground"+std::to_string(l));
+        out.write(reinterpret_cast<char const*>(blocks.data()), blocks.size());
     }
-    for (auto& image : jewels) out.write(reinterpret_cast<char const*>(image.data()), image.size()*sizeof(Pixel));
+    for (int l=0; l<jewel::levels; ++l) {
+        int w=jewel::width>>l, h=jewel::height>>l;
+        auto blocks = EncodeBC7(jewels[l],w,h,texconv,temp,"jewel"+std::to_string(l));
+        out.write(reinterpret_cast<char const*>(blocks.data()), blocks.size());
+    }
     out.write(reinterpret_cast<char const*>(palette.data()), sizeof(palette));
+    std::filesystem::remove_all(temp);
+}
+
+void CompressZstd(std::filesystem::path const& input) {
+    std::ifstream in(input, std::ios::binary | std::ios::ate);
+    in.exceptions(std::ios::failbit | std::ios::badbit);
+    auto length = static_cast<size_t>(in.tellg());
+    std::vector<uint8_t> source(length);
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(source.data()), source.size());
+    in.close();
+
+    std::vector<uint8_t> compressed(ZSTD_compressBound(source.size()));
+    auto result = ZSTD_compress(compressed.data(), compressed.size(),
+                                source.data(), source.size(), 19);
+    if (ZSTD_isError(result))
+        throw std::runtime_error(std::string("zstd compression failed: ") + ZSTD_getErrorName(result));
+    compressed.resize(result);
+
+    auto output = input;
+    output += L".zst";
+    auto temp = output;
+    temp += L".tmp";
+    std::ofstream out(temp, std::ios::binary);
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out.write(reinterpret_cast<char const*>(compressed.data()), compressed.size());
+    out.close();
+    std::filesystem::remove(output);
+    std::filesystem::rename(temp, output);
 }
 } // namespace
 
 int wmain(int argc, wchar_t** argv) try {
-    if (argc != 2) return 1;
+    if (argc != 3 + sheetCount + groundSheets) return 1;
     std::filesystem::path path(argv[1]), temp = path;
     temp += L".tmp";
     std::ofstream out;
     out.exceptions(std::ios::failbit | std::ios::badbit);
     out.open(temp, std::ios::binary);
-    Bake(out);
+    Bake(out,argv+2,std::filesystem::path(argv[2+sheetCount+groundSheets]),path);
     out.close();
     std::filesystem::rename(temp,path);
-    std::printf("Terra Star Ship 2: %d materials x %d variants, ground + treasure, %d levels\n",
-                terra::materialCount,terra::variants,minerals::levels);
+    CompressZstd(path);
+    std::printf("Terra Star Ship 2: %d grounds at %dx%d, 48 treasures at %dx%d\n",
+                groundSheets*4,frameSize,frameSize,jewel::size,jewel::size);
     return 0;
 } catch (std::exception const& e) {
     std::fprintf(stderr,"Mineral atlas: %s\n",e.what());

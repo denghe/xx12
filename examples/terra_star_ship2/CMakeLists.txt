@@ -9,19 +9,32 @@ if(NOT TARGET xx12::xx12)
 endif()
 
 # Keep the shared save IDs, but bake overhead terrain and removable ore separately.
-add_executable(terra_star_ship2_atlas mineral_atlas.cpp minerals.h ../terra/bc6h.h ../terra/materials.h)
+add_executable(terra_star_ship2_atlas mineral_atlas.cpp minerals.h ../terra/materials.h)
 target_compile_features(terra_star_ship2_atlas PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship2_atlas PRIVATE /utf-8)
+target_include_directories(terra_star_ship2_atlas PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../zstd/lib")
+target_link_libraries(terra_star_ship2_atlas PRIVATE libzstd_static)
 
 set(star_output "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
     set(star_output "${star_output}/$<CONFIG>")
 endif()
-set(star_assets "${star_output}/terra_star_ship2.bc6h")
-add_custom_command(OUTPUT "${star_assets}"
-    COMMAND terra_star_ship2_atlas "${star_assets}"
-    DEPENDS terra_star_ship2_atlas
-    COMMENT "Baking top-down terrain, treasure and overview colors" VERBATIM)
+set(star_assets "${star_output}/terra_star_ship2.bc7")
+set(star_compressed "${star_output}/terra_star_ship2.bc7.zst")
+set(XX12_TEXCONV_EXECUTABLE "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/texconv.exe")
+if(NOT EXISTS "${XX12_TEXCONV_EXECUTABLE}")
+    message(FATAL_ERROR "DirectXTex texconv.exe is required at ${XX12_TEXCONV_EXECUTABLE}")
+endif()
+set(mineral_sheets
+    tools/treasures/01-ores.png tools/treasures/02-metals.png tools/treasures/03-gems.png
+    tools/treasures/04-stones.png tools/treasures/05-crystals.png tools/treasures/06-geodes.png
+    tools/ground/01-soil.png tools/ground/02-stone.png tools/ground/03-volcanic.png tools/ground/04-bedrock.png)
+list(TRANSFORM mineral_sheets PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+add_custom_command(OUTPUT "${star_assets}" "${star_compressed}"
+    COMMAND terra_star_ship2_atlas "${star_assets}" ${mineral_sheets} "${XX12_TEXCONV_EXECUTABLE}"
+    DEPENDS terra_star_ship2_atlas ${mineral_sheets} "${XX12_TEXCONV_EXECUTABLE}"
+    COMMENT "Baking BC7 top-down terrain, treasure and overview colors" VERBATIM)
+add_custom_target(terra_star_ship2_package DEPENDS "${star_assets}" "${star_compressed}")
 set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/miner07-blender.png")
 add_executable(terra_star_ship2 WIN32
     main.cpp game.h game.cpp simulation_clock.h
@@ -33,6 +46,7 @@ add_executable(terra_star_ship2 WIN32
     view.h view.cpp minimap.h minimap.cpp ship.h ship.cpp resources.rc "${star_assets}")
 set_target_properties(terra_star_ship2 PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${star_output}")
 target_link_libraries(terra_star_ship2 PRIVATE xx12::xx12)
+add_dependencies(terra_star_ship2 terra_star_ship2_package)
 target_compile_features(terra_star_ship2 PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship2 PRIVATE /utf-8)
 

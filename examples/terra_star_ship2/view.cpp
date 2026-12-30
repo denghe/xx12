@@ -14,6 +14,8 @@
 #include "terrain.vs.h"
 #include "terrain.ps.h"
 #include <fstream>
+#include <cstring>
+#include "xx_zstd.h"
 
 namespace terra_star {
 namespace {
@@ -30,7 +32,23 @@ struct TerrainParams {
     float exposurePeak;
     float layer;
     float stride, extrude, variants, columns;
+    xx::XY jewelAtlasSize;
+    float jewelSize, jewelStride;
+    float jewelExtrude, jewelColumns;
+    uint32_t groundColumns, groundSpan;
+    struct Transform { float c, s, mipBias, unused; };
+    std::array<Transform,terra::variants> jewelTransforms;
+    decltype(minerals::groundSlots) groundSlots{minerals::groundSlots};
 };
+static_assert(sizeof(TerrainParams) == 80 + 16*terra::variants + 16*16);
+const auto jewelTransforms = [] {
+    std::array<TerrainParams::Transform,terra::variants> transforms{};
+    for (int v=0; v<terra::variants; ++v) {
+        auto [a,s] = minerals::jewel::poses[v];
+        transforms[v] = {std::cos(a)/s, std::sin(a)/s, -std::log2(s), 0};
+    }
+    return transforms;
+}();
 constexpr float terrainAmbientFloor = 0.f;    // deep rock fades to full black
 constexpr float terrainExposurePeak = 1.06f;
 
@@ -42,7 +60,7 @@ struct TerrainInstance {
     float mip;
     float cellPixels;
     float jagged;
-    float reserved;
+    float jewelMip;
 };
 
 // Tileable dust clouds and pinprick stars at screen scale. The stars stay
@@ -102,29 +120,60 @@ void View::LoadAssets() {
     auto n = GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size()));
     if (!n || n >= exe.size()) throw std::runtime_error("Cannot locate Terra Star executable");
     exe.resize(n);
-    std::ifstream file(std::filesystem::path(exe).parent_path() / "terra_star_ship2.bc6h", std::ios::binary);
+    auto base = std::filesystem::path(exe).parent_path() / "terra_star_ship2.bc7";
+    auto compressedPath = base;
+    compressedPath += ".zst";
+    std::vector<uint8_t> compressed;
+    xx::Data decompressed;
+    std::vector<uint8_t> raw;
+    if (std::filesystem::exists(compressedPath)) {
+        std::ifstream file(compressedPath, std::ios::binary | std::ios::ate);
+        if (!file) throw std::runtime_error("Cannot open terra_star_ship2.bc7.zst");
+        auto length = static_cast<size_t>(file.tellg());
+        compressed.resize(length);
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(compressed.data()), compressed.size()))
+            throw std::runtime_error("Cannot read terra_star_ship2.bc7.zst");
+        xx::ZstdDecompress(xx::Span(compressed.data(), compressed.size()), decompressed);
+    } else {
+        std::ifstream file(base, std::ios::binary | std::ios::ate);
+        if (!file) throw std::runtime_error("Cannot open terra_star_ship2.bc7");
+        auto length = static_cast<size_t>(file.tellg());
+        raw.resize(length);
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(raw.data()), raw.size()))
+            throw std::runtime_error("Cannot read terra_star_ship2.bc7");
+    }
+    xx::Span data = decompressed.len ? xx::Span(decompressed) : xx::Span(raw.data(), raw.size());
+    size_t offset = 0;
+    auto read = [&](void* dst, size_t length) {
+        if (length > data.len - offset) throw std::runtime_error("Truncated terra_star_ship2 BC7 resource");
+        std::memcpy(dst, data.buf + offset, length);
+        offset += length;
+    };
     auto header = minerals::header;
-    if (!file.read(reinterpret_cast<char*>(header.data()), sizeof(header)) || header != minerals::header)
-        throw std::runtime_error("Missing or incompatible terra_star_ship2.bc6h");
+    read(header.data(), sizeof(header));
+    if (header != minerals::header)
+        throw std::runtime_error("Missing or incompatible terra_star_ship2 BC7 resource");
     std::vector<char> blocks;
-    auto readLayer = [&](xx::Texture& texture, DXGI_FORMAT format, int bytesPerPixel) {
-        texture.texture.Init(minerals::width, minerals::height, format, false, 1, {}, minerals::levels);
-        texture.size = {minerals::width,minerals::height};
+    auto readLayer = [&](xx::Texture& texture, DXGI_FORMAT format, int bytesPerPixel, int width, int height, int levels) {
+        texture.texture.Init(width, height, format, false, 1, {}, levels);
+        texture.size = {float(width),float(height)};
         // Keep enlarged texels crisp; still filter mip levels when zoomed out.
         texture.SetParm(xx::TextureFilter::Linear, xx::TextureFilter::Nearest,
                         xx::TextureWrap::Clamp, xx::TextureWrap::Clamp);
-        for (int l = 0; l < minerals::levels; ++l) {
-            int w = minerals::width >> l, h = minerals::height >> l;
-            blocks.resize(w*h*bytesPerPixel);
-            if (!file.read(blocks.data(), blocks.size())) throw std::runtime_error("Truncated terra_star_ship2.bc6h");
-            // One BC6H block row covers four pixel rows; RGBA8 has four bytes per pixel.
+        for (int l = 0; l < levels; ++l) {
+            int w = width >> l, h = height >> l;
+            blocks.resize(size_t(w)*h);
+            read(blocks.data(), blocks.size());
             texture.texture.Upload(blocks.data(), w*4, l);
         }
     };
-    readLayer(atlas, DXGI_FORMAT_BC6H_UF16, 1);
-    readLayer(treasureAtlas, DXGI_FORMAT_R8G8B8A8_UNORM, 4);
-    if (!file.read(reinterpret_cast<char*>(overviewColors.data()), sizeof(overviewColors)))
-        throw std::runtime_error("Truncated terra_star_ship2.bc6h palette");
+    readLayer(atlas, DXGI_FORMAT_BC7_UNORM, 1, minerals::width, minerals::height, minerals::levels);
+    readLayer(treasureAtlas, DXGI_FORMAT_BC7_UNORM, 1,
+              minerals::jewel::width, minerals::jewel::height, minerals::jewel::levels);
+    read(overviewColors.data(), sizeof(overviewColors));
+    if (offset != data.len) throw std::runtime_error("Unexpected data after terra_star_ship2 BC7 resource");
     stars = Starfield();
     xx::Rnd rnd;
     rnd.SetSeed(7462);
@@ -281,10 +330,9 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         }
         return;
     }
-    constexpr float ratio = float(tilePixels)/T;
-    tileScale = camera.scale / ratio;
-    mipLevel = std::clamp(-std::log2(tileScale), 0.f, float(minerals::levels-1));
     cellPixels = float(T) * camera.scale;
+    mipLevel = std::clamp(std::log2(minerals::size / cellPixels), 0.f, float(minerals::levels-1));
+    jewelMip = std::log2(minerals::jewel::size / cellPixels);
     jaggedFade = std::clamp((cellPixels - 8.f) / 12.f, 0.f, 1.f);
     std::erase_if(maps, [&](auto& entry) {
         int x = entry.first % N, y = entry.first / N;
@@ -306,14 +354,9 @@ void View::Update(Universe& world, xx::Camera const& camera) {
             UpdateLightMap(cm.light, world, x*S, y*S, w, h);
             c.renderDirty = false;
         }
-        xx::XY center{(x*S+w*.5f)*T, (y*S+h*.5f)*T};
-        xx::XY pos = (center-from)*ratio;
+        xx::XY origin{float(x*S), float(y*S)};
         xx::XY mapSize{float(w), float(h)};
-        xx::XY uvSize = mapSize * float(tilePixels);
-        xx::XY screenSize = uvSize * tileScale;
-        xx::XY screenTopLeft = (pos - uvSize * .5f) * tileScale;
-        visible.push_back({id, pos, screenTopLeft, screenSize, mapSize,
-                           xx::XY{float(x*S), float(y*S)}});
+        visible.push_back({id, {}, (origin*T-from)*camera.scale, mapSize*cellPixels, mapSize, origin});
     }
     // Cracks replace tile health bars: damaged tiles reveal deterministic
     // fracture spokes that grow as health drops, matching the shard lines
@@ -514,11 +557,19 @@ void View::DrawTerrain(int layer) {
     params.extrude = minerals::extrude;
     params.variants = terra::variants;
     params.columns = terra::atlasCols;
+    params.jewelAtlasSize = treasureAtlas.size;
+    params.jewelSize = minerals::jewel::size;
+    params.jewelStride = minerals::jewel::stride;
+    params.jewelExtrude = minerals::jewel::extrude;
+    params.jewelColumns = minerals::jewel::columns;
+    params.groundColumns = minerals::columns;
+    params.groundSpan = minerals::span;
+    params.jewelTransforms = jewelTransforms;
     terrain.SetConstants(0, &params, sizeof(params), true, true);
     for (auto const& v : visible) {
         auto& cm = maps.at(v.id);
         if (!cm.map.texture || !cm.light.texture) continue;
-        TerrainInstance inst{v.topLeft,v.size,v.mapSize,v.originCell,mipLevel,cellPixels,jaggedFade,0.f};
+        TerrainInstance inst{v.topLeft,v.size,v.mapSize,v.originCell,mipLevel,cellPixels,jaggedFade,jewelMip};
         terrain.UpdateInstances(&inst, 1);
         xx::DXBindTexture(0, atlas);
         xx::DXBindTexture(1, cm.map);

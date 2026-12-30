@@ -1,6 +1,6 @@
 // Enhanced terrain pass for Terra Star Ship 2. Only the substrate receives
 // TerraEx-style exposed-edge detail: chipped sawtooth
-// silhouettes, stepped bright bevel lips, world-space rock grain/flecks, and
+// silhouettes, stepped bright bevel lips, world-space painted ground, and
 // an exposure light mask that brightens rock near openings and fades inward.
 cbuffer TerrainParams : register(b0) {
     float2 uCxy;
@@ -10,6 +10,12 @@ cbuffer TerrainParams : register(b0) {
     float exposurePeak;
     float layer; // 0: composite, 1: ground, 2: treasure above cracks
     float stride, extrude, variants, columns;
+    float2 jewelAtlasSize;
+    float jewelSize, jewelStride;
+    float jewelExtrude, jewelColumns;
+    uint groundColumns, groundSpan;
+    float4 jewelTransforms[8]; // inverse rotation / scale, mip bias, unused
+    uint4 groundSlots[16]; // four material IDs per register
 };
 Texture2D atlas : register(t0);
 SamplerState atlasSampler : register(s0);
@@ -24,7 +30,7 @@ struct TerrainInstance {
     float2 size : SIZE;
     float2 mapSize : MAPSIZE;
     float2 originCell : ORIGIN;
-    float4 misc : PARAMS; // x: mip, y: cell pixels, z: jagged fade, w: reserved
+    float4 misc : PARAMS; // ground mip, cell pixels, jagged fade, treasure mip
 };
 
 struct TerrainPixel {
@@ -82,8 +88,13 @@ float EdgeCut(int edgeId, float along, uint2 cellWorld, float jagged) {
     return depthSteps / 24.0 * jagged;
 }
 
+float2 JewelUV(float2 local, float2 start, float2 rot) {
+    float2 p = local - .5;
+    float2 q = float2(dot(p, rot), dot(p, float2(-rot.y, rot.x)));
+    return (start + saturate(q + .5) * jewelSize) / jewelAtlasSize;
+}
+
 float4 ps(TerrainPixel i) : SV_Target {
-    float2 tile = float2(tileSize, tileSize);
     float2 mapSize = max(i.mapSize, 1.0);
     int2 cell = clamp(int2(floor(i.cellCoord)), int2(0, 0), int2(mapSize) - 1);
     uint id = mapData.Load(int3(cell, 0));
@@ -91,8 +102,6 @@ float4 ps(TerrainPixel i) : SV_Target {
 
     uint2 origin = uint2(id % uint(variants), id / uint(columns));
     float2 localUV = i.cellCoord - float2(cell);
-    float2 uv = (origin * stride + extrude + saturate(localUV) * tile) / atlasSize;
-    float mip = i.misc.x;
 
     // One overlapping texel per side keeps the filtered depth continuous
     // across chunk boundaries. Both layers use the same smooth falloff.
@@ -103,19 +112,29 @@ float4 ps(TerrainPixel i) : SV_Target {
     float ambient = lerp(ambientFloor, exposurePeak, exposure);
     float4 jewel = 0;
     if (layer != 1) {
-        jewel = treasures.SampleLevel(treasureSampler, uv, mip);
-        jewel.rgb *= ambient * (1.22 + 0.48 * pow(max(jewel.r,max(jewel.g,jewel.b)), 5));
+        uint2 slot = uint2(origin.y % uint(jewelColumns), origin.y / uint(jewelColumns));
+        float2 start = slot * jewelStride + jewelExtrude;
+        float3 pose = jewelTransforms[origin.x].xyz;
+        float lod = i.misc.w + pose.z;
+        jewel = treasures.SampleLevel(treasureSampler, JewelUV(localUV, start, pose.xy), lod);
+        jewel.rgb *= ambient;
         // Contact shadow stays on the ground when the jewel lifts off.
-        float shadow = treasures.SampleLevel(treasureSampler, uv - float2(1.5, 3) / atlasSize, mip).a;
+        float2 shadowUV = JewelUV(localUV - float2(1.5, 3) / 64.0, start, pose.xy);
+        float shadow = treasures.SampleLevel(treasureSampler, shadowUV, lod).a;
         jewel.a += (1.0 - jewel.a) * shadow * 0.56;
         if (layer == 2) return jewel;
     }
-    float3 baseRgb = atlas.SampleLevel(atlasSampler, uv, mip).rgb;
+    uint2 worldCell = uint2(int2(i.originCell) + cell);
+    uint ground = groundSlots[origin.y / 4][origin.y % 4];
+    uint2 frame = uint2(ground % groundColumns, ground / groundColumns);
+    uint2 phase = uint2(worldCell.x + worldCell.y / groundSpan, worldCell.y) % groundSpan;
+    float2 offset = (phase + saturate(localUV)) * tileSize;
+    float2 uv = (frame * stride + extrude + offset) / atlasSize;
+    float3 baseRgb = atlas.SampleLevel(atlasSampler, uv, i.misc.x).rgb;
+    if (origin.y == 1) baseRgb *= 0.5; // recessed cave floor
 
     int edges = int((id % uint(columns)) / uint(variants));
-    uint2 worldCell = uint2(int2(i.originCell) + cell);
-
-    // 24 px per cell world grid matches TerraEx's grain/fleck scale.
+    // Keep the original 24-step scale for chipped edges only.
     int2 localPix = clamp(int2(floor(localUV * 24.0)), int2(0, 0), int2(23, 23));
     uint2 npix = worldCell * 24u + uint2(localPix);
 
@@ -142,13 +161,8 @@ float4 ps(TerrainPixel i) : SV_Target {
     float alpha = 1.0;
     if (edges) alpha = saturate(minEdge * 64.0 / 1.4);
 
-    // World-space material grain and sparse offset square flecks. Pixels are
-    // shared across cells, so the pattern stays continuous across tile seams.
-    float grain = 0.82 + 0.18 * HashU(npix >> 3) + 0.18 * VNoise(float2(npix) * 0.08);
-    float fleck = HashU(npix + 41u);
-    if (fleck < 0.046) grain -= 0.27;
-    if (fleck > 0.961) grain += 0.31 + 0.38 * HashU(npix >> 2);
-    float3 grainColor = baseRgb * grain;
+    // Broad, continuous variations leave fine detail to the painted texture.
+    float3 grainColor = baseRgb * (0.88 + 0.24 * VNoise((worldCell + localUV) * 0.63));
 
     float3 color = grainColor * ambient * float3(1.03, 1.00, 0.95);
 

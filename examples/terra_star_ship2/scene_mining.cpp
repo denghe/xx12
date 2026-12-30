@@ -317,7 +317,10 @@ void SceneMining::Layout() {
     pointer->size = game.windowSize/scale;
     if (collisionToggle) collisionToggle->position = {24, 24-pointer->size.y};
     if (fracturePanel) fracturePanel->position = {pointer->size.x*.5f, -pointer->size.y*.5f};
-    if (room) room->panel->position = {pointer->size.x*.5f, 36-pointer->size.y};
+    if (room) {
+        float left = collisionToggle->position.x + collisionToggle->size.x + 8;
+        room->panel->position = {std::max(pointer->size.x*.5f, left + room->panel->size.x*.5f), 36-pointer->size.y};
+    }
     shortcuts->position = {game.windowSize.x/scale-24, -30};
     ui->Resize({0,game.windowSize.y}, scale);
     shortcutPos = shortcuts->worldMinXY - xx::XY{13,7}*scale;
@@ -328,7 +331,7 @@ void SceneMining::Layout() {
 void SceneMining::UpdateLabel() {
     displayedRadius = brushSize.radius;
     std::string text;
-    if (!view.stars.texture) text = "terra_star_ship2.bc6h 素材缺失或损坏";
+    if (!view.stars.texture) text = "terra_star_ship2.bc7 素材缺失或损坏";
     else if (!ship.atlas) text = "miner07-blender.png 素材缺失或损坏";
     else if (!room && session.rebuilding) text = "重建星域失败";
     else if (!room && game.failed) text = session.ready ? "保存失败 / 请检查磁盘和目录" : "无法打开星域 / 请检查存档和版本";
@@ -695,6 +698,7 @@ void SceneMining::PrepareFrame(double fraction) {
         // The physical limits remain visible even after digging out every tile.
         room->borderOrigin = renderCamera.ToScreenPos({}) - 1.f;
         room->borderSize = xx::XY(world.size) * (renderCamera.scale * T) + 2.f;
+        room->PrepareCaptions(renderCamera, Theme::Scale(game.windowSize));
     }
     PrepareBrush(renderCamera);
     if (displayedRadius != brushSize.radius || displayedCargo != world.cargo.total) UpdateLabel();
@@ -718,6 +722,7 @@ void SceneMining::DrawContent() {
     }
     if (Ready()) {
         view.Draw(ship);
+        if (room) room->DrawCaptions();
         debris.Draw(view.atlas);
         ship.Draw(view.shipDetail, view.noise);
         treasureFlight.Draw(view.treasureAtlas);

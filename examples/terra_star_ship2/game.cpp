@@ -14,7 +14,7 @@ void Game::Init() {
     sysFontChars += U"开始采矿调节退出返回菜单与实时预览速度每秒伤害预计钻穿耗时参数已保存未修改还原默认取消确定上次设置";
     sysFontChars += U"将替换当前的全部进度此操作不可撤销继续请检查文件权限，。？退转尖跟随手柄切驾驶";
     sysFontChars += U"测试房填充地块提交镜头对准全览×▼战争迷雾未探索加速倍无视碰撞显示盒碎裂特效恢复默认关闭载入";
-    sysFontChars += U"收集货舱";
+    sysFontChars += U"收集货舱双层珍宝种";
     for (auto step : LoadingBar::steps) sysFontChars += xx::StringU8ToU32(step);
     for (auto& def : settings) {
         sysFontChars += xx::StringU8ToU32(def.group);

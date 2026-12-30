@@ -38,11 +38,12 @@ void TreasureFlight::Prepare(xx::Camera const& camera, double fraction, xx::XYd 
         // when the camera follows a moving or resized ship.
         auto center = start + delta*(t*t) + (side*p.bend - XY{0,.22f})*(pixels*lift);
         float absorb = std::clamp((t-.62f)/.38f,0.f,1.f);
-        float scale = pixels/minerals::size * (1+.18f*lift) * (1-absorb*absorb);
+        auto pose = minerals::jewel::poses[id % terra::variants];
+        float scale = pixels/minerals::jewel::size * pose.scale * (1+.18f*lift) * (1-absorb*absorb);
         auto color = terra::materials[id/terra::atlasCols].accent;
         auto glow = xx::Premultiply({uint8_t(color>>16),uint8_t(color>>8),uint8_t(color),255}, .58f*lift);
-        sprites.push_back({{minerals::X(id),minerals::Y(id),minerals::size,minerals::size},
-                           center,scale,p.bend*t*2.f,pixels*(.56f-.23f*absorb),glow});
+        sprites.push_back({{minerals::jewel::X(id),minerals::jewel::Y(id),minerals::jewel::size,minerals::jewel::size},
+                           center,scale,pose.angle+p.bend*t*2.f,pixels*(.56f-.23f*absorb),glow});
     }
 }
 
@@ -50,7 +51,7 @@ void TreasureFlight::Draw(xx::Texture& atlas) const {
     if (sprites.empty()) return;
     auto& q = xx::GameBase::instance->Quad();
     for (auto const& s : sprites) q.DrawGlow(s.center,s.glowRadius,s.glow,2.f,0.f,2.f);
-    for (auto const& s : sprites) q.Draw(&atlas,s.uv,s.center,.5f,s.scale,s.angle,1.65f);
+    for (auto const& s : sprites) q.Draw(&atlas,s.uv,s.center,.5f,s.scale,s.angle,1.08f);
 }
 
 void TileDebris::Tick(BrokenTiles const& broken) {
@@ -71,7 +72,7 @@ void TileDebris::Tick(BrokenTiles const& broken) {
         auto& b = bursts.emplace_back();
         b.origin = XY{x,y} * Universe::tile;
         b.lifeLimit = maxLife;
-        b.uv = XY{minerals::X(id), minerals::Y(id)};
+        b.uv = XY{minerals::X(id,x,y), minerals::Y(id,y)};
         auto cell = Cell(id / terra::atlasCols);
         auto color = HasTreasure(cell) ? terra::materials[14].accent : terra::materials[cell].accent;
         auto highlight = [](uint8_t channel) { return uint8_t(channel + (255-channel)/3); };

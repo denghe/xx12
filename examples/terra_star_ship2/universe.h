@@ -75,6 +75,7 @@ struct Universe {
     explicit Universe(Size room);
     bool IsRoom() const { return size.x != width; }
     void FillRoom(Cell material);
+    void FillTreasureRoom();
 
     uint64_t seed{};
     std::vector<Body> bodies;

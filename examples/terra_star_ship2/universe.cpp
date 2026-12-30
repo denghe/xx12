@@ -250,6 +250,33 @@ void Universe::FillRoom(Cell material) {
     chunk.occupied = size.x * size.y;
 }
 
+void Universe::FillTreasureRoom() {
+    // Eight columns, split around the 4-cell launch corridor. Leave the row
+    // below each sample open for its caption and access from either side.
+    constexpr int columns = 8, rows = 6;
+    static_assert([] {
+        int count = 0;
+        for (int id = 0; id < terra::materialCount; ++id) count += HasTreasure(Cell(id));
+        return count;
+    }() == columns * rows);
+    assert(IsRoom() && size.x >= 20 && size.y >= 2*rows);
+    cargo = {};
+    auto& chunk = chunks.front();
+    chunk = {};
+    chunk.generated = true;
+    chunk.cells = std::make_unique<Cells>();
+    for (int id = 0; id < terra::materialCount; ++id) {
+        if (!HasTreasure(Cell(id))) continue;
+        int i = chunk.occupied++;
+        int col = i % columns;
+        int slot = std::min(col, columns-1-col);
+        int left = (2*slot+1) * (size.x/2-1) / columns;
+        int x = col < columns/2 ? left : size.x-1-left;
+        int y = (i / columns) * size.y / rows;
+        (*chunk.cells)[Index(x,y)] = Cell(id);
+    }
+}
+
 void Universe::IndexGiants() {
     giants.clear();
     for (int i = 0; i < int(bodies.size()); ++i)

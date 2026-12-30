@@ -52,7 +52,7 @@ struct View {
     } fogParams{};
     static_assert(sizeof(FogParams) == 48);
     xx::XY skyScale{};
-    float tileScale{}, mipLevel{}, overviewScale{};
+    float mipLevel{}, jewelMip{}, overviewScale{};
     float cellPixels{}, jaggedFade{};
     bool showOverview{}, showBoundary{}, showRoom{};
 

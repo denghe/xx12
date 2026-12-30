@@ -39,9 +39,13 @@ struct TestRoom {
     xx::Shared<xx::Label> current;
     xx::Node* panel{};
     xx::XY borderOrigin{}, borderSize{};
+    struct Caption { int x, y; xx::BMText name; };
+    std::vector<Caption> captions;
 
     void BuildControls(Game& game, xx::Node& root, std::function<void()> submit);
     void Fill();
+    void PrepareCaptions(xx::Camera const& camera, float uiScale);
+    void DrawCaptions() const;
     bool UsingControls(xx::XY mouse) const;
     void ScrollList(double steps);
     float FitZoom(Game const& game) const;
