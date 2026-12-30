@@ -61,9 +61,11 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     float2 cp = cell / cloudScale;
     float4 c1 = noise4(cp + flow * .35);
     float4 c2 = noise4(cp * 2.61 + c1.zw * .9 - flow * .65);
-    float density = saturate(.44 + .42*c1.x + .30*c2.y);
+    float4 c3 = noise4(cp * 5.4 + c2.xy * .7 + flow * 1.4);
+    float density = saturate(.42 + .40*c1.x + .27*c2.y + .12*c3.z);
     float wisp = exp2(-abs(c1.y + .45*c2.z + .12) * 4.5);
     float fold = exp2(-abs(c2.x - .35*c1.z) * 9.0);
+    float ribbon = exp2(-abs(c3.x + .35*c1.w - .12) * 12.0);
     const float3 abyss = float3(4, 6, 15) / 255;
     const float3 cold = float3(15, 27, 58) / 255;
     const float3 glowC = float3(55, 98, 156) / 255;
@@ -71,10 +73,11 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     float3 col = lerp(abyss, cold, density * density);
     col += glowC * (wisp * .62 + fold * .22) * (.30 + .70 * density);
     col = lerp(col, violet, saturate(.20 + .45*c1.w) * density * .40);
+    col += float3(28, 65, 116) / 255 * ribbon * (.12 + .30 * density);
     // Faint luminous rim where the fog gives way to known space.
     float rim = smoothstep(.02, .52, m) * (1 - smoothstep(.38, .94, m));
     col += glowC * rim * .35;
 
-    float alpha = saturate(fog * 1.18);
+    float alpha = saturate(fog * (1.12 + .16 * density));
     return float4(col * alpha, alpha);
 }

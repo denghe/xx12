@@ -21,8 +21,14 @@ void SceneMenu::Init() {
             game.shipLabReturnToMining = false;
             SwitchTo<SceneShipLab>();
         };
+        game.theme.Button(*ui, {0,296}, {352,58}, "删除存档并重建", false, 20).onClicked = [this] {
+            dialog.Show(game.theme, "删除存档并重建", "将删除当前存档并生成新的星域，此操作不可撤销", "继续", [this] {
+                game.rebuildWorld = true;
+                SwitchTo<SceneMining>();
+            });
+        };
     }
-    Theme::Label(*ui, {0,299}, "Esc   退出", 17, Theme::muted, .5f);
+    Theme::Label(*ui, {0,370}, "Esc   退出", 17, Theme::muted, .5f);
     ResetClock();
 }
 

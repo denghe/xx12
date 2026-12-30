@@ -30,7 +30,8 @@ void Minimap::Update(Universe const& world, Ship const& ship,
     auto shipDelta = ship.position - center;
     bool moved = !hasCenter || std::abs(viewDelta.x) > .5 || std::abs(viewDelta.y) > .5;
     bool fogChanged = exploredRevision != world.exploredRevision;
-    if (!force && !moved && !fogChanged) return;
+    bool animateFog = hasCenter && time - lastBuild >= .05;
+    if (!force && !moved && !fogChanged && !animateFog) return;
     // Navigating the mini-map ignores the ship entirely and only throttles to
     // 20 Hz. In normal play refresh early if ghost speed would outrun the
     // cached area/marker, otherwise also cap rebuilds to 20 Hz.
@@ -44,7 +45,7 @@ void Minimap::Update(Universe const& world, Ship const& ship,
     constexpr int N = resolution;
     float cpt = CellsPerTexel();
     pixels.resize(size_t(N) * N);
-    const xx::RGBA8 fogColor{15, 22, 48, 255};
+    const xx::RGBA8 fogColor{9, 15, 33, 255};
     const xx::RGBA8 vacuumColor{6, 9, 20, 255};
     auto const& c = viewCenter;
     for (int py = 0; py < N; ++py) {
@@ -62,6 +63,19 @@ void Minimap::Update(Universe const& world, Ship const& ship,
                     Cell cell = world.Get(cx, cy);
                     if (cell == vacuum) color = vacuumColor;
                     else if (unsigned(cell) < terra::materialCount) color = palette[cell];
+                } else {
+                    // Give unexplored space a living nebula surface. The
+                    // function is world-anchored, so the clouds stay in place
+                    // while the camera moves, with a restrained time drift.
+                    float n = std::sin(wx * .021f + wy * .013f + float(time) * .11f);
+                    n += .55f * std::sin(wx * .047f - wy * .031f - float(time) * .07f);
+                    n = std::clamp(.5f + .28f * n, 0.f, 1.f);
+                    float violet = std::max(0.f, std::sin(wx * .009f + wy * .017f - float(time) * .035f));
+                    color = {
+                        uint8_t(7.f + 16.f * n + 8.f * violet),
+                        uint8_t(13.f + 27.f * n + 7.f * violet),
+                        uint8_t(31.f + 52.f * n + 36.f * violet),
+                        255};
                 }
                 r += color.r; g += color.g; b += color.b;
             }
@@ -85,43 +99,109 @@ void Minimap::Draw(xx::Shader_Quad& q, xx::XY window, float uiScale, Ship const&
                    bool navigationMode, float viewWidthCells, float viewHeightCells) {
     if (!texture.texture) return;
     constexpr float N = float(resolution);
-    float mapPx = N * uiScale;
-    float panel = PanelSize(uiScale);
-    xx::XY panelPos = PanelOrigin(window, uiScale);
-    q.DrawRoundRect(panelPos, {panel, panel}, 8.f * uiScale,
-                    {5, 14, 29, 235}, 1.5f * uiScale, {53, 95, 119, 210}, {0, 0});
-    xx::XY imagePos = panelPos + xx::XY{panelPad * uiScale, panelPad * uiScale};
-    q.Draw(&texture, texture.Rect(), imagePos, {0, 0}, uiScale, 0.f, 1.f, xx::RGBA8_White);
-    q.DrawRoundRect(imagePos, {mapPx, mapPx}, 0.f, {5, 12, 24, 0},
-                    1.f * uiScale, {53, 95, 119, 170}, {0, 0});
+    float s = uiScale;
+    float mapPx = N * s;
+    float panel = PanelSize(s);
+    xx::XY panelPos = PanelOrigin(window, s);
+    xx::XY imagePos = panelPos + xx::XY{panelPad * s, panelPad * s};
+
+    // The minimap is a quiet instrument panel: the outer shadow separates it
+    // from the HUD while the inset frame keeps the terrain readable at every
+    // zoom level.
+    q.DrawRoundRect(panelPos + xx::XY{0, 2.f * s}, {panel, panel}, 9.f * s,
+                    {0, 3, 12, 105}, 0.f, {}, {0, 0});
+    q.DrawRoundRect(panelPos, {panel, panel}, 9.f * s,
+                    {6, 16, 32, 245}, 1.5f * s, {58, 110, 139, 225}, {0, 0});
+    q.DrawRoundRect(imagePos - xx::XY{s, s}, {mapPx + 2.f * s, mapPx + 2.f * s}, 5.f * s,
+                    {2, 7, 18, 245}, 1.f * s, {28, 65, 86, 230}, {0, 0});
+    q.Draw(&texture, texture.Rect(), imagePos, {0, 0}, s, 0.f, 1.f, xx::RGBA8_White);
+
+    // A restrained coordinate grid gives the map a navigational structure
+    // without covering the terrain colors or fog boundary.
+    auto grid = [&](float x, float y, float width, float height, xx::RGBA8 color) {
+        q.DrawRoundRect({x, y}, {width, height}, 0.f, color, 0.f, {}, {0, 0});
+    };
+    float quarter = mapPx * .25f;
+    for (int i = 1; i < 4; ++i) {
+        float d = quarter * i;
+        grid(imagePos.x + d, imagePos.y, std::max(1.f, .6f * s), mapPx, {125, 215, 235, 18});
+        grid(imagePos.x, imagePos.y + d, mapPx, std::max(1.f, .6f * s), {125, 215, 235, 18});
+    }
+    grid(imagePos.x + mapPx * .5f, imagePos.y, std::max(1.f, .9f * s), mapPx, {149, 231, 245, 28});
+    grid(imagePos.x, imagePos.y + mapPx * .5f, mapPx, std::max(1.f, .9f * s), {149, 231, 245, 28});
+
+    q.DrawRoundRect(imagePos, {mapPx, mapPx}, 4.f * s, {0, 0, 0, 0},
+                    1.f * s, {88, 169, 190, 185}, {0, 0});
+
+    // Four small brackets and midpoint ticks make the map boundary read as a
+    // deliberate instrument surface instead of a square image in a panel.
+    auto bracket = [&](float x, float y, float horizontal, float vertical) {
+        xx::RGBA8 color{142, 231, 244, 210};
+        q.DrawRoundRect({x + horizontal * 6.f * s, y}, {12.f * s, 1.5f * s}, .75f * s,
+                        color, 0.f, {}, {.5f, .5f});
+        q.DrawRoundRect({x, y + vertical * 6.f * s}, {1.5f * s, 12.f * s}, .75f * s,
+                        color, 0.f, {}, {.5f, .5f});
+    };
+    float inset = 3.f * s;
+    bracket(imagePos.x + inset, imagePos.y + inset, 1.f, 1.f);
+    bracket(imagePos.x + mapPx - inset, imagePos.y + inset, -1.f, 1.f);
+    bracket(imagePos.x + inset, imagePos.y + mapPx - inset, 1.f, -1.f);
+    bracket(imagePos.x + mapPx - inset, imagePos.y + mapPx - inset, -1.f, -1.f);
+    grid(imagePos.x + mapPx * .5f, imagePos.y + 1.5f * s, 1.5f * s, 5.f * s, {191, 242, 250, 175});
+    grid(imagePos.x + mapPx * .5f, imagePos.y + mapPx - 6.5f * s, 1.5f * s, 5.f * s, {191, 242, 250, 175});
+    grid(imagePos.x + 1.5f * s, imagePos.y + mapPx * .5f, 5.f * s, 1.5f * s, {191, 242, 250, 175});
+    grid(imagePos.x + mapPx - 6.5f * s, imagePos.y + mapPx * .5f, 5.f * s, 1.5f * s, {191, 242, 250, 175});
 
     if (navigationMode) {
         // Right-drag navigation: the ship no longer matters. A box at the
         // exact mini-map centre shows the viewport currently on the main screen.
         xx::XY mapCenter{imagePos.x + mapPx * .5f, imagePos.y + mapPx * .5f};
+        q.DrawRoundRect(imagePos, {mapPx, mapPx}, 4.f * s, {4, 19, 38, 42}, 0.f, {}, {0, 0});
+        q.DrawGlow(mapCenter, 18.f * s, {91, 222, 250, 115}, 2.5f, .15f, .55f);
         auto frame = ViewportFrameSize(viewWidthCells, viewHeightCells, uiScale, reduction);
-        frame.x = std::min(frame.x, mapPx - 10.f * uiScale);
-        frame.y = std::min(frame.y, mapPx - 10.f * uiScale);
-        q.DrawRoundRect(mapCenter, frame, 1.f * uiScale, {91, 222, 250, 34},
-                        3.f * uiScale, {5, 11, 22, 220}, {0.5f, 0.5f});
-        q.DrawRoundRect(mapCenter, frame, 1.f * uiScale, {0, 0, 0, 0},
-                        1.5f * uiScale, {232, 250, 255, 245}, {0.5f, 0.5f});
+        frame.x = std::min(frame.x, mapPx - 10.f * s);
+        frame.y = std::min(frame.y, mapPx - 10.f * s);
+        q.DrawRoundRect(mapCenter, frame, 2.f * s, {91, 222, 250, 38},
+                        3.f * s, {4, 13, 25, 225}, {.5f, .5f});
+        q.DrawRoundRect(mapCenter, frame, 2.f * s, {0, 0, 0, 0},
+                        1.5f * s, {224, 249, 255, 245}, {.5f, .5f});
+        q.DrawRing(mapCenter, 7.f * s, .78f, {157, 239, 249, 180}, .1f);
         return;
     }
 
     // Position the live marker relative to the cached map centre. When the
     // camera pans away it clamps to the edge until the next refresh.
-    float pxPerCell = uiScale / CellsPerTexel();
+    float pxPerCell = s / CellsPerTexel();
     xx::XY marker{
         imagePos.x + mapPx * .5f + float((ship.position.x - center.x) * pxPerCell),
         imagePos.y + mapPx * .5f + float((ship.position.y - center.y) * pxPerCell)};
-    float inset = 4.f * uiScale;
-    marker.x = std::clamp(marker.x, imagePos.x + inset, imagePos.x + mapPx - inset);
-    marker.y = std::clamp(marker.y, imagePos.y + inset, imagePos.y + mapPx - inset);
-    q.DrawGlow(marker, 12.f * uiScale, {91, 222, 250, 255}, 2.2f, 0.f, .85f);
-    q.DrawRoundRect(marker, {12.f * uiScale, 4.f * uiScale}, 2.f * uiScale,
-                    {255, 214, 120, 255}, 1.f * uiScale, {9, 17, 30, 235},
-                    {0.5f, 0.5f}, float(ship.heading));
+    float markerInset = 6.f * s;
+    marker.x = std::clamp(marker.x, imagePos.x + markerInset, imagePos.x + mapPx - markerInset);
+    marker.y = std::clamp(marker.y, imagePos.y + markerInset, imagePos.y + mapPx - markerInset);
+    q.DrawGlow(marker, 15.f * s, {91, 222, 250, 220}, 2.2f, .08f, .8f);
+    q.DrawRing(marker, 8.f * s, .72f, {110, 229, 242, 180}, .08f);
+    float heading = float(ship.heading);
+    xx::XY forward{std::cos(heading), std::sin(heading)};
+    xx::XY side{-forward.y, forward.x};
+    xx::XY tail = marker - forward * (4.f * s);
+    auto hull = xx::RGBA8{8, 18, 31, 250};
+    auto gold = xx::RGBA8{255, 214, 120, 255};
+
+    // A compact ship silhouette: swept wings, a pointed directional hull,
+    // bright cockpit and a small engine flare. The wedge makes the heading
+    // readable even when the map is zoomed far out.
+    q.DrawRoundRect(tail + side * (2.4f * s), {7.f * s, 1.7f * s}, .8f * s,
+                    hull, .7f * s, {91, 178, 196, 220}, {.5f, .5f}, heading + .55f);
+    q.DrawRoundRect(tail - side * (2.4f * s), {7.f * s, 1.7f * s}, .8f * s,
+                    hull, .7f * s, {91, 178, 196, 220}, {.5f, .5f}, heading - .55f);
+    q.DrawRoundRect(tail - forward * (1.5f * s), {5.f * s, 1.8f * s}, .8f * s,
+                    {74, 205, 224, 220}, 0.f, {}, {.5f, .5f}, heading);
+    q.DrawSector(tail, 10.f * s, 0.f, heading, .52f, hull, .12f,
+                 {91, 178, 196, 230});
+    q.DrawSector(tail + forward * (1.1f * s), 8.3f * s, 0.f, heading, .43f, gold, .08f,
+                 {255, 247, 191, 255});
+    q.DrawRoundRect(marker + forward * (2.2f * s), {3.4f * s, 2.2f * s}, .9f * s,
+                    {255, 246, 194, 245}, .5f * s, {122, 78, 29, 220}, {.5f, .5f}, heading);
 }
 
 } // namespace terra_star

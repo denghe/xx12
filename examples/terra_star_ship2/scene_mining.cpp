@@ -140,6 +140,9 @@ void SceneMining::Init() {
     } else if (!ship.atlas) {
         started = game.time;
         Layout();
+    } else if (game.rebuildWorld) {
+        game.rebuildWorld = false;
+        Load(true);
     } else if (session.ready) StartFlight();
     else Load(false);
 }

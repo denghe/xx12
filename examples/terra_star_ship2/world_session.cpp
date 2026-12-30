@@ -11,7 +11,14 @@ void WorldSession::Start(bool rebuild) {
     progress.Begin(rebuild ? LoadProgress::Waiting : LoadProgress::Opening);
     started = std::chrono::steady_clock::now();
     loader = std::async(std::launch::async, [this, rebuild] {
-        if (rebuild) storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress);
+        if (rebuild) {
+            // The menu can request a rebuild before this session has ever
+            // opened its LMDB environment. Rebuild assumes an open storage,
+            // so initialize it first in that path; an already ready session
+            // keeps using its existing environment.
+            if (!ready) storage.Open(directory, world, 2026, progress);
+            storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress);
+        }
         else storage.Open(directory, world, 2026, progress);
         // Star-chart pages are refreshed lazily when the chart is opened; the
         // map starts empty, so there is nothing to prebuild during loading.

@@ -15,6 +15,7 @@ struct Game final : xx::GameBaseEx {
     std::filesystem::path settingsPath, fractureSettingsPath;
     float runSeconds{};
     bool failed{};
+    bool rebuildWorld{};
     bool trackingMouseLeave{};
     bool shipLabReturnToMining{};
 
