@@ -30,6 +30,7 @@ add_executable(terra_star_ship2 WIN32
     main.cpp game.h game.cpp simulation_clock.h
     scene_menu.h scene_menu.cpp scene_ship_lab.h scene_ship_lab.cpp scene_mining.h scene_mining.cpp scene_test_room.cpp
     mining_shake.h mining_pointer.h mining_camera.h tile_debris.h tile_debris.cpp
+    tile_fracture.h tile_fracture.cpp
     ui_theme.h ui_theme.cpp ui_slider_row.h ui_dialog.h ui_dialog.cpp settings.h settings.cpp
     world_session.h world_session.cpp progress.h universe.h universe.cpp storage.h storage.cpp
     view.h view.cpp minimap.h minimap.cpp ship.h ship.cpp resources.rc "${star_assets}")
@@ -38,7 +39,7 @@ target_link_libraries(terra_star_ship2 PRIVATE xx12::xx12)
 target_compile_features(terra_star_ship2 PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship2 PRIVATE /utf-8)
 
-add_executable(terra_star_ship2_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp minimap.cpp universe.cpp settings.cpp tile_debris.cpp storage.cpp)
+add_executable(terra_star_ship2_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp minimap.cpp universe.cpp settings.cpp tile_debris.cpp tile_fracture.cpp storage.cpp)
 target_link_libraries(terra_star_ship2_tests PRIVATE xx12::xx12)
 target_compile_features(terra_star_ship2_tests PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship2_tests PRIVATE /utf-8)

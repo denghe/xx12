@@ -127,9 +127,11 @@ void SceneMining::Init() {
     toggleLabel.Init(6, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("显示碰撞盒");
     collisionToggle = &toggle;
     pointer->overlayControls = xx::WeakFromThis(collisionToggle);
+    BuildFracturePanel();
+    pointer->panelControls = xx::WeakFromThis(fracturePanel);
     label = Theme::Label(*ui, {26,-30}, "", 17, 0xbdf4ff_rgb);
-    shortcuts = Theme::Label(*ui, {}, room ? "左键切换跟随    Shift + 左键挖掘    Home 对准飞船    M 全览    空格 加速100倍无视碰撞"
-                             : "W/S 或 LT/RT 进退    A/D 转向    左键跟随    Shift + 左键挖掘    手柄 A 钻进    空格 加速100倍无视碰撞    ~ 调节",
+    shortcuts = Theme::Label(*ui, {}, room ? "左键切换跟随    Shift + 左键挖掘    Home 对准飞船    M 全览    空格 加速100倍无视碰撞    TAB 碎裂"
+                             : "W/S 或 LT/RT 进退    A/D 转向    左键跟随    Shift + 左键挖掘    手柄 A 钻进    空格 加速100倍无视碰撞    ~ 调节    TAB 碎裂",
                              16, 0xb6cce4_rgb, {1,.5f});
     if (room) {
         room->BuildControls(game, *ui, [this] { StartFlight(); });
@@ -210,7 +212,78 @@ bool SceneMining::Save(bool wait) {
     return !failed;
 }
 
+void SceneMining::BuildFracturePanel() {
+    constexpr float panelWidth = 452, panelHeight = 640;
+    auto& panel = game.theme.Panel(*ui, {0,0}, {panelWidth, panelHeight});
+    fracturePanel = &panel;
+    auto& form = panel.Make<xx::Node>()->Init(2, {28,0});
+    Theme::Label(form, {0,38}, "碎裂特效", 26);
+    fractureStatus = Theme::Label(form, {396,38}, "已载入", 16, Theme::muted, {1,.5f});
+    float y = 48;
+    std::string_view group;
+    for (size_t i = 0; i < fractureRows.size(); ++i) {
+        auto& def = fractureSettings[i];
+        bool crack = def.group == "裂痕";
+        if (group != def.group) {
+            group = def.group;
+            y += 41;
+            Theme::Label(form, {0,y}, group, 19, crack ? Theme::gold : Theme::cyan);
+        }
+        y += 31;
+        auto& slot = def.get(game.fracture);
+        fractureRows[i].Init(form, y, def.caption, slot, def.range,
+            crack ? game.theme.drill : game.uiDefaults.slider,
+            [this] {
+                view.ResetFractures();
+                SyncFracturePanel("已修改");
+            });
+    }
+    auto& theme = game.theme;
+    theme.Button(form, {54,590}, {96,42}, "保存", true).onClicked = [this] {
+        try {
+            game.fracture.Save(game.fractureSettingsPath);
+            SyncFracturePanel("已保存");
+        } catch (std::exception const& e) {
+            game.CoutN(e.what());
+            SyncFracturePanel("保存失败");
+        }
+    };
+    theme.Button(form, {191,590}, {126,42}, "恢复默认").onClicked = [this] {
+        game.fracture = FractureSettings{};
+        view.ResetFractures();
+        SyncFracturePanel("默认参数 / 未保存");
+    };
+    theme.Button(form, {333,590}, {96,42}, "关闭").onClicked = [this] {
+        ToggleFracturePanel();
+    };
+    SyncFracturePanel("已载入");
+    panel.SetVisibleRecursive(false);
+}
+
+void SceneMining::SyncFracturePanel(std::string_view message) {
+    for (auto& row : fractureRows) row.Sync();
+    if (fractureStatus) fractureStatus->SetText(message);
+}
+
+void SceneMining::ToggleFracturePanel() {
+    fracturePanelOpen = !fracturePanelOpen;
+    if (fracturePanel) fracturePanel->SetVisibleRecursive(fracturePanelOpen);
+    if (room && room->panel) room->panel->SetVisibleRecursive(!fracturePanelOpen);
+    if (fracturePanelOpen) {
+        viewLocked = false;
+        pointer->following = false;
+        pointer->CancelStroke();
+        tracking = dragging = showBrush = false;
+    } else {
+        view.ResetFractures();
+    }
+}
+
 void SceneMining::OnEscape() {
+    if (fracturePanelOpen) {
+        ToggleFracturePanel();
+        return;
+    }
     if (room && room->materials->IsOpen()) {
         room->materials->CloseList();
         return;
@@ -242,6 +315,7 @@ void SceneMining::Layout() {
     pointer->enabled = Ready() && ship.atlas;
     pointer->size = game.windowSize/scale;
     if (collisionToggle) collisionToggle->position = {24, 24-pointer->size.y};
+    if (fracturePanel) fracturePanel->position = {pointer->size.x*.5f, -pointer->size.y*.5f};
     if (room) room->panel->position = {pointer->size.x*.5f, 36-pointer->size.y};
     shortcuts->position = {game.windowSize.x/scale-24, -30};
     ui->Resize({0,game.windowSize.y}, scale);
@@ -404,7 +478,7 @@ void SceneMining::SyncShipPose() {
 }
 
 void SceneMining::OnMouseWheel(double, double steps) {
-    if (!Ready() || dialog || (game.console && game.console->visible)) return;
+    if (!Ready() || dialog || (game.console && game.console->visible) || fracturePanelOpen) return;
     if (room && room->UsingControls(game.mousePos)) return room->ScrollList(steps);
     bool ctrl = game.keyboard[GLFW_KEY_LEFT_CONTROL] || game.keyboard[GLFW_KEY_RIGHT_CONTROL];
     if (ctrl) {
@@ -449,8 +523,13 @@ bool SceneMining::BeginFrame() {
         return false;
     }
 
-    bool enabled = !(game.console && game.console->visible);
     auto& keys = game.keyboard;
+    bool inputBlocked = game.console && game.console->visible;
+    if (Ready() && !inputBlocked && keys[GLFW_KEY_TAB].Once()) {
+        ToggleFracturePanel();
+        return false;
+    }
+    bool enabled = !inputBlocked && !fracturePanelOpen;
     if (!room && enabled && keys[GLFW_KEY_DELETE].Once()) {
         dragging = showBrush = false;
         pointer->CancelStroke();
@@ -458,7 +537,8 @@ bool SceneMining::BeginFrame() {
         return false;
     }
     bool controls = (room && room->UsingControls(game.mousePos))
-        || (collisionToggle && collisionToggle->PosInArea(game.mousePos));
+        || (collisionToggle && collisionToggle->PosInArea(game.mousePos))
+        || (fracturePanelOpen && fracturePanel && fracturePanel->PosInArea(game.mousePos));
     bool pan = enabled && !controls && game.mouse[GLFW_MOUSE_BUTTON_RIGHT];
     float uiScale = Theme::Scale(game.windowSize);
     bool overMinimap = !room && Ready() && Minimap::Contains(game.mousePos, game.windowSize, uiScale);
@@ -553,6 +633,7 @@ void SceneMining::Tick() {
     RevealScreenFog();
     brushSize.Update(resizeBrush, double(miningTicks)*SimulationClock::step);
     if (usePointer) pointer->TickBrush(world,camera,brushSize.radius,&broken);
+    debris.settings = game.fracture;
     debris.Tick(broken);
 }
 
@@ -610,7 +691,9 @@ void SceneMining::PrepareFrame(double fraction) {
     PrepareBrush(renderCamera);
     if (displayedRadius != brushSize.radius) UpdateLabel();
     ship.PrepareDraw(world,renderCamera,pose,fraction);
+    debris.settings = game.fracture;
     debris.Prepare(renderCamera,fraction);
+    view.fractureSettings = game.fracture;
     view.Update(world, renderCamera);
     if (!room) {
         xx::XYd viewCenter = fitChart ? xx::XYd{ship.position}

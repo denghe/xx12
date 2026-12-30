@@ -143,7 +143,7 @@ private:
         xx::RGBA8 color, glow;
     };
     struct ContactDraw {
-        xx::XY point, bar, trackSize, fillSize;
+        xx::XY point;
         float glowRadius;
     };
     struct DebugLine { xx::XY a, b; float thickness; xx::RGBA8 color; };

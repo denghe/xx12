@@ -11,7 +11,8 @@ struct Game final : xx::GameBaseEx {
     Theme theme;
     xx::Shared<xx::Texture> shipAtlas;
     ShipSettings saved;
-    std::filesystem::path settingsPath;
+    FractureSettings fracture;
+    std::filesystem::path settingsPath, fractureSettingsPath;
     float runSeconds{};
     bool failed{};
     bool trackingMouseLeave{};

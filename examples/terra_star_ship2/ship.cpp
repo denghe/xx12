@@ -929,13 +929,8 @@ void Ship::PrepareDraw(Universe const& world, xx::Camera const& camera, Pose pos
     float pixels = Universe::tile * camera.scale;
     if (drilling && pixels >= 14) {
         for (auto [x,y,point] : contacts) {
-            auto hp = world.GetHealth(x,y);
-            if (!hp) continue; // removed by the brush after the collision tick
-            auto full = Universe::MaxHealth(world.Get(x,y));
-            auto bar = camera.ToScreenPos(xx::XYd{x+.12, y+.84} * Universe::tile);
-            xx::XY track{pixels*.76f, std::max(3.f, pixels*.09f)};
-            contactDraws.push_back({camera.ToScreenPos(point * Universe::tile), bar, track + 2.f,
-                                    {track.x*hp/full, track.y}, pixels*.39f});
+            if (terra::Empty(world.Get(x,y))) continue; // removed by the brush after the collision tick
+            contactDraws.push_back({camera.ToScreenPos(point * Universe::tile), pixels*.39f});
         }
     }
 
@@ -1092,11 +1087,8 @@ void Ship::Draw() const {
     auto& q = xx::GameBase::instance->Quad();
     q.DrawOutline(atlas.pointer, drawFrame, drawCenter,
         {pivotX, .5f}, drawScale / atlasScale, drawAngle, 1.f, xx::RGBA8_White, {5, 12, 26, 220}, outline);
-    for (auto const& c : contactDraws) {
+    for (auto const& c : contactDraws)
         q.DrawGlow(c.point, c.glowRadius, {255,125,24,220}, 2.5f, 0.f, 2.5f);
-        q.DrawRoundRect(c.bar.AddX(-1), c.trackSize, 2, {11,18,28,228}, 0, {}, {0,.5f});
-        q.DrawRoundRect(c.bar, c.fillSize, 1, {255,200,82,255}, 0, {}, {0,.5f});
-    }
     for (auto const& spark : sparkDraws) {
         q.DrawGlow(spark.position, spark.glowRadius, spark.glow, 3.f, 0.f, 1.8f);
         q.DrawRoundRect(spark.position, spark.size, 1, spark.color, 0, {}, {.5f, .5f}, spark.angle, 3.f);

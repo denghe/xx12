@@ -1,5 +1,6 @@
 #include "view.h"
 #include "ship.h"
+#include "tile_fracture.h"
 #include "xx_gamebase.h"
 #include "xx_rnd.h"
 #include "boundary.vs.h"
@@ -115,7 +116,9 @@ void View::LoadAssets() {
 
 void View::Reset() {
     maps.clear();
+    fractures.clear();
     visible.clear();
+    cracks.clear();
     for (auto& page : overview) page = {};
     fogUploadedRevision = ~uint64_t{};
 }
@@ -168,6 +171,7 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         showRoom = world.IsRoom();
         maps.clear();
     }
+    cracks.clear();
     auto from = camera.original + camera.offset, to = camera.original - camera.offset;
     auto& game = *xx::GameBase::instance;
     constexpr float width = Universe::width, depth = 4096;
@@ -248,6 +252,68 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         xx::XY center{(x*S+w*.5f)*T, (y*S+h*.5f)*T};
         visible.push_back({id, (center-from)*ratio});
     }
+    // Cracks replace tile health bars: damaged tiles reveal deterministic
+    // fracture spokes that grow as health drops, matching the shard lines
+    // used by TileDebris when the tile reaches zero health.
+    float crackPixels = float(T) * camera.scale;
+    if (crackPixels < 8.f) return;
+    int viewX0 = std::max(0, int(std::floor(from.x / T)));
+    int viewY0 = std::max(0, int(std::floor(from.y / T)));
+    int viewX1 = std::min(world.size.x-1, int(std::ceil(to.x / T)));
+    int viewY1 = std::min(world.size.y-1, int(std::ceil(to.y / T)));
+    int drawnTiles = 0;
+    auto addCrack = [&](xx::XY a, xx::XY b, float thickness, RGBA8 color, float offset) {
+        auto d = b - a;
+        float length = std::hypot(d.x, d.y);
+        if (length < .05f) return;
+        auto normal = xx::XY{-d.y/length, d.x/length} * offset;
+        cracks.push_back({(a+b)*.5f + normal, length, thickness, std::atan2(d.y, d.x), color});
+    };
+    for (auto const& v : visible) {
+        if (drawnTiles >= 512) break;
+        auto& chunk = world.chunks[v.id];
+        if (!chunk.health || !chunk.cells) continue;
+        int cx0 = (v.id % N) * S, cy0 = (v.id / N) * S;
+        int w = std::min(S, world.size.x - cx0), h = std::min(S, world.size.y - cy0);
+        int lx0 = std::max(0, viewX0 - cx0), lx1 = std::min(w-1, viewX1 - cx0);
+        int ly0 = std::max(0, viewY0 - cy0), ly1 = std::min(h-1, viewY1 - cy0);
+        for (int ly = ly0; ly <= ly1 && drawnTiles < 512; ++ly) for (int lx = lx0; lx <= lx1 && drawnTiles < 512; ++lx) {
+            int idx = ly*S + lx;
+            auto cell = (*chunk.cells)[idx];
+            if (terra::Empty(cell)) continue;
+            uint16_t full = Universe::MaxHealth(cell);
+            uint16_t hp = (*chunk.health)[idx];
+            if (!hp || hp >= full) continue;
+            int gx = cx0 + lx, gy = cy0 + ly;
+            uint64_t key = (uint64_t(uint32_t(gy)) << 32) | uint32_t(gx);
+            auto fit = fractures.find(key);
+            if (fit == fractures.end()) {
+                if (fractures.size() > 8192) fractures.clear();
+                fit = fractures.emplace(key, MakeTileFracture(gx, gy, fractureSettings)).first;
+            }
+            auto const& fracture = fit->second;
+            float damage = 1.f - float(hp)/float(full);
+            float baseThickness = std::max(1.f, crackPixels*.030f) * (.72f + .36f*damage)
+                                * fractureSettings.crackWidth;
+            for (auto const& line : fracture.cracks) {
+                if (damage < line.stage) continue;
+                float thickness = std::max(.8f, baseThickness * line.width);
+                float highlightThickness = std::max(.65f, thickness*.42f);
+                float highlightAlpha = (55 + 45*damage) * std::min(1.f,line.width)
+                                     * fractureSettings.crackHighlight;
+                auto highlight = RGBA8{255,248,232, uint8_t(std::clamp(highlightAlpha, 0.f, 255.f))};
+                auto dark = RGBA8{10,8,15, uint8_t(180 + 50*damage)};
+                for (size_t k = 0; k+1 < line.points.size(); ++k) {
+                    auto a = line.points[k], b = line.points[k+1];
+                    auto sa = camera.ToScreenPos(xx::XYd{gx+a.x, gy+a.y} * T);
+                    auto sb = camera.ToScreenPos(xx::XYd{gx+b.x, gy+b.y} * T);
+                    addCrack(sa, sb, highlightThickness, highlight, thickness*.65f + .65f);
+                    addCrack(sa, sb, thickness, dark, 0.f);
+                }
+            }
+            ++drawnTiles;
+        }
+    }
 }
 
 void View::PrepareBackdrop(xx::XY window) {
@@ -313,6 +379,12 @@ void View::Draw(Ship const& ship) {
             item->Fill(v.pos, tileScale, tilePixels);
             item->mipLevel = mipLevel;
         }
+    }
+    if (!cracks.empty()) {
+        auto& q = game.Quad();
+        for (auto const& crack : cracks)
+            q.DrawRoundRect(crack.center, {crack.length, crack.thickness}, crack.thickness*.5f,
+                            crack.color, 0, {}, {.5f,.5f}, crack.angle);
     }
     DrawFog();
     DrawExhaust(ship.exhaust);

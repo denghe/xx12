@@ -42,6 +42,27 @@ struct ShipSettings {
     void Save(std::filesystem::path const& path) const;
 };
 
+struct FractureSettings {
+    float crackCells = 6.f;
+    float crackBranches = 5.f;
+    float crackJaggedness = 1.f;
+    float crackWidth = 1.f;
+    float crackHighlight = 1.f;
+    float debrisSpeed = 1.f;
+    float debrisSpin = 1.f;
+    float debrisPlayback = 1.f;
+    float debrisShrink = .8f;
+    float debrisLife = .45f;
+    float debrisFlashTime = .12f;
+    float debrisFlash = 1.f;
+    float debrisShadow = 1.f;
+
+    static FractureSettings Read(std::istream& in);
+    void Write(std::ostream& out) const;
+    static FractureSettings Load(std::filesystem::path const& path);
+    void Save(std::filesystem::path const& path) const;
+};
+
 struct SliderRange {
     float min, max, step;
     int decimals = step < 1 ? 2 : 0;
@@ -53,6 +74,12 @@ struct Setting {
     std::string_view group, caption, key;
     SliderRange range;
     float& (*get)(ShipSettings&);
+};
+
+struct FractureSetting {
+    std::string_view group, caption, key;
+    SliderRange range;
+    float& (*get)(FractureSettings&);
 };
 
 // A single list determines the controls, their order, and the on-disk keys.
@@ -71,6 +98,22 @@ inline constexpr Setting settings[] = {
     {"尾焰细节", "锐度", "sharpness", {0,1,.01f}, [](ShipSettings& s) -> float& { return s.exhaust.fireSharpness; }},
     {"尾焰细节", "辉光", "glow", {0,1,.01f}, [](ShipSettings& s) -> float& { return s.exhaust.glow; }},
     {"尾焰细节", "不透明度", "opacity", {.1f,1,.01f}, [](ShipSettings& s) -> float& { return s.exhaust.opacity; }},
+};
+
+inline constexpr FractureSetting fractureSettings[] = {
+    {"裂痕", "分块数量", "crack_cells", {3,10,1}, [](FractureSettings& s) -> float& { return s.crackCells; }},
+    {"裂痕", "分支数量", "crack_branches", {0,12,1}, [](FractureSettings& s) -> float& { return s.crackBranches; }},
+    {"裂痕", "曲折程度", "crack_jagged", {0,2,.05f}, [](FractureSettings& s) -> float& { return s.crackJaggedness; }},
+    {"裂痕", "裂痕粗细", "crack_width", {.4f,2,.05f}, [](FractureSettings& s) -> float& { return s.crackWidth; }},
+    {"裂痕", "高光强度", "crack_highlight", {0,2,.05f}, [](FractureSettings& s) -> float& { return s.crackHighlight; }},
+    {"碎片", "播放速度", "debris_playback", {.01f,3,.01f}, [](FractureSettings& s) -> float& { return s.debrisPlayback; }},
+    {"碎片", "飞散速度", "debris_speed", {.2f,2.5f,.05f}, [](FractureSettings& s) -> float& { return s.debrisSpeed; }},
+    {"碎片", "旋转速度", "debris_spin", {0,2.5f,.05f}, [](FractureSettings& s) -> float& { return s.debrisSpin; }},
+    {"碎片", "收缩幅度", "debris_shrink", {0,1,.05f}, [](FractureSettings& s) -> float& { return s.debrisShrink; }},
+    {"碎片", "存活时间", "debris_life", {.15f,1.2f,.05f}, [](FractureSettings& s) -> float& { return s.debrisLife; }},
+    {"碎片", "闪光时间", "debris_flash_time", {.02f,.35f,.01f}, [](FractureSettings& s) -> float& { return s.debrisFlashTime; }},
+    {"碎片", "闪光强度", "debris_flash", {0,2,.05f}, [](FractureSettings& s) -> float& { return s.debrisFlash; }},
+    {"碎片", "阴影浓度", "debris_shadow", {0,2,.05f}, [](FractureSettings& s) -> float& { return s.debrisShadow; }},
 };
 
 } // namespace terra_star

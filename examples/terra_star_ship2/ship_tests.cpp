@@ -3,6 +3,7 @@
 #include "mining_camera.h"
 #include "minimap.h"
 #include "tile_debris.h"
+#include "tile_fracture.h"
 #include "storage.h"
 #include <chrono>
 #include <cmath>
@@ -1099,14 +1100,34 @@ void Debris() {
     camera.Init(1,3);
     debris.Tick(broken);
     debris.Prepare(camera,0);
-    Check(debris.bursts.size()==2 && debris.faces.size()==48 && debris.flashes.size()==2,
-          "each broken tile splits into eight textured triangles with a brief flash");
+    size_t expectedPieces = 0, expectedTris = 0, firstTris = 0;
+    for (int i=0; i<broken.count; ++i) {
+        auto fracture = MakeTileFracture(broken.tiles[i].x, broken.tiles[i].y);
+        for (auto const& shard : fracture.shards) {
+            ++expectedPieces;
+            expectedTris += shard.triangles.size();
+            if (!i) firstTris += shard.triangles.size();
+        }
+    }
+    Check(debris.bursts.size()==2 && debris.faces.size()==expectedTris*3 && debris.flashes.size()==2,
+          "each broken tile splits into textured shards along its crack network with a brief flash");
     float area = 0;
-    for (int i=0; i<24; i+=3) {
+    for (size_t i=0; i<firstTris*3; i+=3) {
         auto a = debris.faces[i+1].pos-debris.faces[i].pos, b = debris.faces[i+2].pos-debris.faces[i].pos;
         area += (a.x*b.y-a.y*b.x)*.5f;
     }
-    Check(std::abs(area-48*48)<.01f,"unscattered shards cover one whole tile");
+    Check(std::abs(area-48*48)<.05f,"unscattered shards cover one whole tile");
+    TileDebris slow, fast;
+    slow.settings.debrisPlayback = .01f;
+    fast.settings.debrisPlayback = 3.f;
+    slow.Tick(broken);
+    fast.Tick(broken);
+    for (int i=0; i<30; ++i) {
+        slow.Tick({});
+        fast.Tick({});
+    }
+    Check(!slow.bursts.empty() && fast.bursts.empty(),
+          "playback speed scales shatter effect duration");
     auto first=debris.faces.front();
     for (int i=0; i<20; ++i) debris.Tick({});
     debris.Prepare(camera,.5);
@@ -1595,7 +1616,37 @@ void Settings() {
     s.Write(data);
     auto loaded = ShipSettings::Read(data);
     for (auto& def : settings) Check(def.get(s) == def.get(loaded), "all tuning fields round-trip");
-    std::puts("PASS settings: legacy files, slider ranges, fade constraints and round-trip");
+
+    std::istringstream fractureInput("crack_cells 99\ncrack_branches -3\ncrack_jagged 1.5\n"
+                                     "debris_life 0.8\ndebris_playback 5\nunknown 4\n");
+    auto fractal = FractureSettings::Read(fractureInput);
+    Check(fractal.crackCells == 10 && fractal.crackBranches == 0
+          && std::abs(fractal.crackJaggedness - 1.5f) < 1e-6f
+          && std::abs(fractal.debrisLife - .8f) < 1e-6f
+          && fractal.debrisPlayback == 3.f
+          && fractal.debrisSpeed == 1.f,
+          "fracture settings clamp, keep defaults and ignore unknown keys");
+    for (auto& def : fractureSettings) {
+        auto r = def.range;
+        Check(std::abs(r.FromSlider(-1)-r.min) < 1e-6f && std::abs(r.FromSlider(2)-r.max) < 1e-6f,
+              "fracture slider endpoints");
+        def.get(fractal) = r.FromSlider(.37);
+        Check(r.FromSlider(r.Normalize(def.get(fractal))) == def.get(fractal),
+              "fracture slider quantization stable");
+    }
+    std::stringstream fractureData;
+    fractal.Write(fractureData);
+    auto fractureLoaded = FractureSettings::Read(fractureData);
+    for (auto& def : fractureSettings)
+        Check(def.get(fractal) == def.get(fractureLoaded), "all fracture fields round-trip");
+    auto path = std::filesystem::temp_directory_path() / "terra_star_ship2_fracture_settings_test.txt";
+    std::filesystem::remove(path);
+    fractal.Save(path);
+    auto fromDisk = FractureSettings::Load(path);
+    for (auto& def : fractureSettings)
+        Check(def.get(fractal) == def.get(fromDisk), "fracture settings persist to disk");
+    std::filesystem::remove(path);
+    std::puts("PASS settings: legacy files, slider ranges, fade constraints, fracture settings and round-trip");
 }
 
 void LabEstimates() {
@@ -2082,6 +2133,86 @@ void DrillDamageZone() {
     std::puts("PASS drill damage zone: shrunk physics, expanded multi-tile damage, bounded hits");
 }
 
+void Cracks() {
+    auto f = MakeTileFracture(15,5);
+    auto g = MakeTileFracture(15,5);
+    auto same = [](xx::XY a, xx::XY b) {
+        return std::abs(a.x-b.x) < 1e-6f && std::abs(a.y-b.y) < 1e-6f;
+    };
+    bool deterministic = f.cracks.size() == g.cracks.size()
+                      && f.shards.size() == g.shards.size();
+    if (deterministic) {
+        for (size_t i=0; i<f.cracks.size(); ++i) {
+            deterministic &= f.cracks[i].points.size() == g.cracks[i].points.size()
+                          && std::abs(f.cracks[i].stage-g.cracks[i].stage) < 1e-7f
+                          && std::abs(f.cracks[i].width-g.cracks[i].width) < 1e-7f;
+            for (size_t k=0; k<f.cracks[i].points.size() && deterministic; ++k)
+                deterministic &= same(f.cracks[i].points[k], g.cracks[i].points[k]);
+        }
+        for (size_t i=0; i<f.shards.size(); ++i) {
+            deterministic &= f.shards[i].triangles.size() == g.shards[i].triangles.size();
+            for (size_t k=0; k<f.shards[i].triangles.size() && deterministic; ++k)
+                for (int q=0; q<3; ++q)
+                    deterministic &= same(f.shards[i].triangles[k][q], g.shards[i].triangles[k][q]);
+        }
+    }
+    bool inside = true, bends = false;
+    for (auto const& line : f.cracks) {
+        inside &= line.points.size() >= 2;
+        bends |= line.points.size() >= 3;
+        for (auto p : line.points)
+            inside &= p.x >= 0.f && p.x <= 1.f && p.y >= 0.f && p.y <= 1.f;
+    }
+    Check(deterministic && inside && bends && f.cracks.size() >= 10 && f.shards.size() >= 4,
+          "complete tile fracture network is deterministic, jagged and inside the tile");
+
+    bool stagesValid = !f.cracks.empty() && f.cracks.front().stage == 0.f;
+    float previousStage = -1.f;
+    int distinctStages = 0;
+    for (auto const& line : f.cracks) {
+        stagesValid &= line.stage >= previousStage && line.stage < .96f;
+        if (line.stage > previousStage + 1e-6f) ++distinctStages;
+        previousStage = line.stage;
+    }
+    bool hasEarly = false, hasLate = false;
+    for (auto const& line : f.cracks) {
+        hasEarly |= line.stage <= .05f;
+        hasLate |= line.stage >= .65f;
+    }
+    Check(stagesValid && distinctStages >= 10 && hasEarly && hasLate,
+          "crack lines are assigned to distinct progressive health stages");
+    FractureSettings dense;
+    dense.crackCells = 10.f;
+    dense.crackBranches = 0.f;
+    auto fd = MakeTileFracture(15,5,dense);
+    Check(fd.shards.size() > f.shards.size(), "fracture settings change the generated network density");
+
+    double area = 0;
+    for (auto const& shard : f.shards) for (auto const& tri : shard.triangles) {
+        auto a = tri[1]-tri[0], b = tri[2]-tri[0];
+        area += std::abs(double(a.x)*b.y - double(a.y)*b.x) * .5;
+    }
+    Check(std::abs(area-1.0) < 1e-3, "shard triangulation covers the whole tile");
+
+    Universe room({26,12});
+    room.FillRoom(Cell(48));
+    BrokenTiles broken;
+    broken.tiles[0] = {15,5,(uint16_t)room.TileIndex(15,5)};
+    broken.count = 1;
+    TileDebris debris;
+    debris.Tick(broken);
+    auto const& burst = debris.bursts.back();
+    bool alongCracks = burst.pieces.size() == f.shards.size();
+    for (size_t i=0; i<burst.pieces.size() && alongCracks; ++i) {
+        alongCracks &= burst.pieces[i].triangles.size() == f.shards[i].triangles.size();
+        for (size_t k=0; k<burst.pieces[i].triangles.size() && alongCracks; ++k)
+            for (int q=0; q<3; ++q)
+                alongCracks &= same(burst.pieces[i].triangles[k][q], f.shards[i].triangles[k][q]);
+    }
+    Check(alongCracks && burst.ticks == 0, "tile pieces break apart along the complete crack network");
+    std::puts("PASS cracks: complete Voronoi-like network, staged lines, matching debris pieces");
+}
+
 int main() {
     Universe world;
     Steering(world);
@@ -2101,6 +2232,7 @@ int main() {
     Breakthrough();
     ReverseCut();
     Debris();
+    Cracks();
     Collision(world);
     WingSteering();
     BladeSlide();

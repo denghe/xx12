@@ -5,6 +5,7 @@
 #include "mining_pointer.h"
 #include "mining_shake.h"
 #include "tile_debris.h"
+#include "ui_slider_row.h"
 #include "xx_ui_dropdownlist.h"
 
 namespace terra_star {
@@ -74,14 +75,16 @@ private:
     xx::XY previousMouse{}, brushCenter{};
     BrushSize brushSize;
     xx::Shared<MiningPointer> pointer;
-    xx::Shared<xx::Label> label, shortcuts;
+    xx::Shared<xx::Label> label, shortcuts, fractureStatus;
     xx::Node* collisionToggle{};
+    xx::Node* fracturePanel{};
+    std::array<SliderRow, std::size(fractureSettings)> fractureRows;
     xx::XY labelPos{}, labelSize{}, shortcutPos{}, shortcutSize{};
     uint64_t miningTicks{};
     float ringRadius{}, ringInner{}, outlineInner{}, started{}, nextSave{};
     bool followShip{}, fitChart{}, dragging{}, showBrush{}, outside{}, fogged{};
     bool fly{}, usePointer{}, drill{}, ghost{}, tracking{}, minimapDrag{};
-    bool viewLocked{}, viewportRevealed{}, showCollisionBoxes{};
+    bool viewLocked{}, viewportRevealed{}, showCollisionBoxes{}, fracturePanelOpen{};
     float revealedRect[4]{};
     int resizeBrush{}, displayedRadius{}, nextGiant{}, hoveredGiant = -1;
     Cell hovered = vacuum;
@@ -102,6 +105,9 @@ private:
     void Giant();
     void SyncShipPose();
     void SyncViewState();
+    void BuildFracturePanel();
+    void ToggleFracturePanel();
+    void SyncFracturePanel(std::string_view message);
     void RevealScreenFog();
     void PrepareBrush(xx::Camera const& renderCamera);
 };

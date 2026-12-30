@@ -68,4 +68,42 @@ void ShipSettings::Save(std::filesystem::path const& path) const {
     std::filesystem::rename(tmp, path);
 }
 
+FractureSettings FractureSettings::Read(std::istream& in) {
+    FractureSettings result;
+    std::string key;
+    float value;
+    while (in >> key >> value) {
+        for (auto& def : fractureSettings) {
+            if (key != def.key) continue;
+            auto& r = def.range;
+            def.get(result) = std::clamp(r.step == 1 ? std::round(value) : value, r.min, r.max);
+            break;
+        }
+    }
+    return result;
+}
+
+void FractureSettings::Write(std::ostream& out) const {
+    auto copy = *this;
+    out << std::setprecision(9);
+    for (auto& def : fractureSettings) out << def.key << ' ' << def.get(copy) << '\n';
+}
+
+FractureSettings FractureSettings::Load(std::filesystem::path const& path) {
+    std::ifstream in(path);
+    return Read(in);
+}
+
+void FractureSettings::Save(std::filesystem::path const& path) const {
+    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
+    auto tmp = path;
+    tmp += ".tmp";
+    std::ofstream out(tmp, std::ios::trunc);
+    if (!out) throw std::runtime_error("Cannot create fracture-settings.txt.tmp");
+    Write(out);
+    out.close();
+    if (!out) throw std::runtime_error("Cannot write fracture-settings.txt.tmp");
+    std::filesystem::rename(tmp, path);
+}
+
 } // namespace terra_star
