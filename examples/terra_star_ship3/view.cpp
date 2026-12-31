@@ -197,7 +197,8 @@ void View::LoadAssets() {
         xx::DX12Binding::Texture(0), xx::DX12Binding::Sampler(0),
         xx::DX12Binding::Texture(1), xx::DX12Binding::Sampler(1),
         xx::DX12Binding::Texture(2), xx::DX12Binding::Sampler(2),
-        xx::DX12Binding::Texture(3), xx::DX12Binding::Sampler(3)
+        xx::DX12Binding::Texture(3), xx::DX12Binding::Sampler(3),
+        xx::DX12Binding::Texture(4)
     }, {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, topLeft), true},
         {"SIZE", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(TerrainInstance, size), true},
@@ -373,11 +374,25 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         auto& map = cm.map;
         int w = std::min(S,world.size.x-x*S), h = std::min(S,world.size.y-y*S);
         bool resize = !map.texture || map.mapSize != xx::XYi{w,h};
-        if (resize || c.renderDirty) {
+        if (resize || c.renderDirty || !cm.edgeMap.texture) {
             for (int j = 0; j < h; ++j) for (int i = 0; i < w; ++i)
                 tiles[j*w+i] = world.TileIndex(x*S+i, y*S+j);
             if (resize) map = xx::LoadTiledTextureEx(tiles.data(), w, h);
             else map.texture.Upload(tiles.data(), w*sizeof(uint16_t));
+
+            // Keep one row and column of neighboring tile IDs so the pixel
+            // shader can resolve exposed-edge turns across chunk boundaries.
+            int ew = w + 2, eh = h + 2;
+            std::vector<uint16_t> edgeTiles(size_t(ew) * eh, UINT16_MAX);
+            for (int j = -1; j <= h; ++j) for (int i = -1; i <= w; ++i) {
+                int gx = x*S + i, gy = y*S + j;
+                if (gx >= 0 && gy >= 0 && gx < world.size.x && gy < world.size.y)
+                    edgeTiles[size_t(j + 1) * ew + i + 1] = world.TileIndex(gx, gy);
+            }
+            if (resize || !cm.edgeMap.texture)
+                cm.edgeMap = xx::LoadTiledTextureEx(edgeTiles.data(), ew, eh);
+            else
+                cm.edgeMap.texture.Upload(edgeTiles.data(), ew*sizeof(uint16_t));
             UpdateLightMap(cm.light, world, x*S, y*S, w, h);
             c.renderDirty = false;
         }
@@ -582,13 +597,14 @@ void View::DrawTerrain(int layer) {
     terrain.SetConstants(0, &params, sizeof(params), true, true);
     for (auto const& v : visible) {
         auto& cm = maps.at(v.id);
-        if (!cm.map.texture || !cm.light.texture) continue;
+        if (!cm.map.texture || !cm.edgeMap.texture || !cm.light.texture) continue;
         TerrainInstance inst{v.topLeft,v.size,v.mapSize,v.originCell,mipLevel,cellPixels,jaggedFade,jewelMip};
         terrain.UpdateInstances(&inst, 1);
         xx::DXBindTexture(0, atlas);
         xx::DXBindTexture(1, cm.map);
         xx::DXBindTexture(2, cm.light);
         xx::DXBindTexture(3, treasureAtlas);
+        xx::DXBindTexture(4, cm.edgeMap);
         terrain.Draw(4, 1);
         ++game.drawCall;
         game.drawVerts += 6;

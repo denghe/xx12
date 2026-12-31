@@ -21,6 +21,8 @@ struct View {
     struct CrackDraw { xx::XY center; float length, thickness, angle; xx::RGBA8 color; };
     struct ChunkMap {
         xx::TiledTexture map;
+        // Tile IDs with a one-cell halo for turns that cross chunk seams.
+        xx::TiledTexture edgeMap;
         xx::Texture light;
     };
     struct Page {
