@@ -201,7 +201,8 @@ void SceneMining::Load(bool rebuild) {
     hovered = vacuum;
     hoveredGiant = -1;
     try {
-        if (!session.Loading()) session.Start(rebuild);
+        // A rebuild must replace even a finished or in-flight startup preload.
+        if (rebuild || !session.Loading()) session.Start(rebuild);
     } catch (std::exception const& e) {
         game.CoutN(e.what());
         game.failed = true;

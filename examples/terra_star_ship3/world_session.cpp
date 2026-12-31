@@ -4,19 +4,29 @@
 namespace terra_star {
 
 void WorldSession::Start(bool rebuild) {
-    assert(!Loading());
+    bool opened = ready;
+    // A startup preload may still own the session (or have finished without
+    // Finish() being called yet). Consume it before starting a rebuild so the
+    // map is always replaced instead of silently reusing the preloaded one.
+    if (loader.valid()) {
+        try {
+            loader.get();
+            opened = true;
+        } catch (...) {
+            if (!rebuild) throw;
+        }
+        loader = {};
+    }
     ready = false;
     rebuilding = rebuild;
     view.Reset();
     progress.Begin(rebuild ? LoadProgress::Waiting : LoadProgress::Opening);
     started = std::chrono::steady_clock::now();
-    loader = std::async(std::launch::async, [this, rebuild] {
+    loader = std::async(std::launch::async, [this, rebuild, opened] {
         if (rebuild) {
-            // The menu can request a rebuild before this session has ever
-            // opened its LMDB environment. Rebuild assumes an open storage,
-            // so initialize it first in that path; an already ready session
-            // keeps using its existing environment.
-            if (!ready) storage.Open(directory, world, 2026, progress);
+            // Rebuild assumes an open storage. A preloaded or already-ready
+            // session keeps its environment; otherwise initialize it first.
+            if (!opened) storage.Open(directory, world, 2026, progress);
             storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress);
         }
         else storage.Open(directory, world, 2026, progress);
