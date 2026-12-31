@@ -162,6 +162,16 @@ void SceneMining::Init() {
         centerLabel.Init(12, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("小地图飞船居中");
         minimapCenterToggle = &centerToggle;
         pointer->overlayControls4 = xx::WeakFromThis(minimapCenterToggle);
+        auto& crtSwitch = *ui->Make<HudToggle>();
+        crtSwitch.checked = game.crtEnabled;
+        crtSwitch.onToggle = [this](bool value) {
+            game.crtEnabled = value;
+        };
+        crtSwitch.Init(13, {0,0}, {0,0}, {210, 40});
+        auto& crtLabel = *crtSwitch.Make<xx::Label>();
+        crtLabel.Init(14, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("CRT 效果");
+        crtToggle = &crtSwitch;
+        pointer->overlayControls5 = xx::WeakFromThis(crtToggle);
     }
     BuildFracturePanel();
     pointer->panelControls = xx::WeakFromThis(fracturePanel);
@@ -364,6 +374,7 @@ void SceneMining::Layout() {
     if (ghostVisionToggle) ghostVisionToggle->position = {24, 70-pointer->size.y};
     if (minimapZoomToggle) minimapZoomToggle->position = {24, 116-pointer->size.y};
     if (minimapCenterToggle) minimapCenterToggle->position = {24, 162-pointer->size.y};
+    if (crtToggle) crtToggle->position = {24, 208-pointer->size.y};
     if (fracturePanel) fracturePanel->position = {pointer->size.x*.5f, -pointer->size.y*.5f};
     if (room) {
         float left = collisionToggle ? collisionToggle->position.x + collisionToggle->size.x + 8 : 24;
@@ -640,6 +651,7 @@ bool SceneMining::BeginFrame() {
         || (ghostVisionToggle && ghostVisionToggle->PosInArea(game.mousePos))
         || (minimapZoomToggle && minimapZoomToggle->PosInArea(game.mousePos))
         || (minimapCenterToggle && minimapCenterToggle->PosInArea(game.mousePos))
+        || (crtToggle && crtToggle->PosInArea(game.mousePos))
         || (fracturePanelOpen && fracturePanel && fracturePanel->PosInArea(game.mousePos));
     bool pan = enabled && !controls && game.mouse[GLFW_MOUSE_BUTTON_RIGHT];
     float uiScale = Theme::Scale(game.windowSize);

@@ -89,6 +89,7 @@ private:
     xx::Node* ghostVisionToggle{};
     xx::Node* minimapZoomToggle{};
     xx::Node* minimapCenterToggle{};
+    xx::Node* crtToggle{};
     xx::Node* fracturePanel{};
     std::array<SliderRow, std::size(fractureSettings)> fractureRows;
     xx::XY labelPos{}, labelSize{}, shortcutPos{}, shortcutSize{};

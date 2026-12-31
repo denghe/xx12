@@ -4,6 +4,7 @@
 #include "ui_dialog.h"
 #include "world_session.h"
 #include "xx_scenebase.h"
+#include "xx_framebuffer.h"
 
 namespace terra_star {
 
@@ -32,6 +33,9 @@ struct Game final : xx::GameBaseEx {
     bool ghostExpandsVision = false; // HUD switch (default off), kept for the session
     bool minimapIndependentZoom = false; // HUD switch (default off = linked to main view)
     bool minimapShipCentered = true; // HUD switch (default on = map centre follows ship)
+    bool crtEnabled = false; // HUD switch (default off): present the frame through Shader_CRT
+    xx::FrameBuffer crtFb;
+    xx::Shared<xx::Texture> crtSurface;
 
     void Init() override;
     void GfxInit() override;

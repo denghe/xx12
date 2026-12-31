@@ -28,6 +28,7 @@ void Game::GfxInit() {
         return 0;
     });
     theme.Init(*this);
+    crtFb.Init();
     try {
         session.view.LoadAssets();
         shipAtlas = Ship::LoadAtlas();
@@ -44,7 +45,22 @@ void Game::GfxInit() {
 }
 
 void Game::Update() { scene->Update(); }
-void Game::Draw() { scene->Draw(); }
+void Game::Draw() {
+    if (!scene) return;
+    if (!crtEnabled) {
+        scene->Draw();
+        return;
+    }
+    // Mirror hello's CRT in-game pipeline: draw the full frame (world, HUD and UI)
+    // into a window-sized surface, then present it through Shader_CRT.
+    xx::XY size{ float(std::max(1, int(windowSize.x + .5f))), float(std::max(1, int(windowSize.y + .5f))) };
+    if (!crtSurface || crtSurface->size.x != size.x || crtSurface->size.y != size.y) {
+        crtSurface = xx::MakeShared<xx::Texture>();
+        crtSurface->Make(size, false);
+    }
+    crtFb.DrawTo(crtSurface, clearColor, [this] { scene->Draw(); });
+    CRT().Draw(crtSurface.pointer);
+}
 void Game::OnFocus(bool focused) { if (scene) scene->OnFocus(focused); }
 void Game::OnMouseWheel(double x, double y) { if (scene) scene->OnMouseWheel(x,y); }
 
