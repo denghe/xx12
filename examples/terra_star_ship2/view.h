@@ -13,7 +13,7 @@ struct ExhaustParams;
 struct View {
     static constexpr int pageChunks = 8, pages = Universe::cols / pageChunks;
     static_assert(Universe::cols % pageChunks == 0);
-    static constexpr int step = 8, pageSize = pageChunks * Universe::side / step;
+    static constexpr int step = 4, pageSize = pageChunks * Universe::side / step;
     struct Visible {
         int id; xx::XY pos;
         xx::XY topLeft, size, mapSize, originCell;
@@ -37,9 +37,7 @@ struct View {
     std::vector<uint16_t> tiles;
     std::vector<uint16_t> terrainDist, terrainCaveDist;
     std::vector<uint8_t> terrainLight;
-    xx::Texture atlas, treasureAtlas, stars, noise, fogOverlay;
-    uint64_t fogUploadedRevision = ~uint64_t{};
-    std::vector<uint8_t> fogCurrentBits, fogPreviousBits;
+    xx::Texture atlas, treasureAtlas, stars, noise;
     std::array<xx::RGBA8, terra::materialCount> overviewColors{};
     xx::DX12Pipeline boundary, exhaust, shipDetail, terrain;
     struct SkyParams {
@@ -50,7 +48,6 @@ struct View {
     xx::XY skyScale{};
     float mipLevel{}, jewelMip{}, overviewScale{};
     float cellPixels{}, jaggedFade{};
-    float fogFade{};
     bool showOverview{}, showBoundary{}, showRoom{};
 
     void LoadAssets();
@@ -59,13 +56,11 @@ struct View {
     void Update(Universe& world, xx::Camera const& camera);
     void PrepareBackdrop(xx::XY window);
     void DrawBackdrop();
-    void DrawFog();
     void DrawExhaust(ExhaustParams const& params);
     void Draw(Ship const& ship);
 private:
     void DrawTerrain(int layer);
     void RefreshPage(Universe& world, int px, int py);
-    void UploadFog(Universe const& world, xx::Camera const& camera);
     void UpdateLightMap(xx::Texture& light, Universe const& world, int originX, int originY, int w, int h);
 };
 

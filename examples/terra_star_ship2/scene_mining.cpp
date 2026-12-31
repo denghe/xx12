@@ -10,7 +10,7 @@ constexpr int T = Universe::tile;
 
 namespace {
 // A compact styled checkbox: dark HUD panel, square box and hand-drawn tick.
-struct CollisionToggle final : xx::ButtonBase {
+struct HudToggle final : xx::ButtonBase {
     bool checked{};
     std::function<void(bool)> onToggle;
 
@@ -116,17 +116,41 @@ void SceneMining::Init() {
     ui.Emplace()->InitRoot();
     pointer = ui->Make<MiningPointer>();
     pointer->InitDerived<MiningPointer>(0, {}, {0,1});
-    auto& toggle = *ui->Make<CollisionToggle>();
+    auto& toggle = *ui->Make<HudToggle>();
     toggle.checked = showCollisionBoxes;
     toggle.onToggle = [this](bool value) {
         showCollisionBoxes = value;
         ship.showCollisionBoxes = value;
     };
-    toggle.Init(5, {0,0}, {0,0}, {186, 40});
+    toggle.Init(5, {0,0}, {0,0}, {210, 40});
     auto& toggleLabel = *toggle.Make<xx::Label>();
     toggleLabel.Init(6, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("显示碰撞盒");
     collisionToggle = &toggle;
     pointer->overlayControls = xx::WeakFromThis(collisionToggle);
+    ship.ghostExpandsVision = game.ghostExpandsVision;
+    auto& ghostToggle = *ui->Make<HudToggle>();
+    ghostToggle.checked = ship.ghostExpandsVision;
+    ghostToggle.onToggle = [this](bool value) {
+        game.ghostExpandsVision = ship.ghostExpandsVision = value;
+    };
+    ghostToggle.Init(7, {0,0}, {0,0}, {210, 40});
+    auto& ghostLabel = *ghostToggle.Make<xx::Label>();
+    ghostLabel.Init(8, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("幽灵模式扩大视野");
+    ghostVisionToggle = &ghostToggle;
+    pointer->overlayControls2 = xx::WeakFromThis(ghostVisionToggle);
+    if (!room) {
+        auto& mapToggle = *ui->Make<HudToggle>();
+        mapToggle.checked = game.minimapIndependentZoom;
+        mapToggle.onToggle = [this](bool value) {
+            game.minimapIndependentZoom = value;
+            minimap.SetIndependentZoom(value);
+        };
+        mapToggle.Init(9, {0,0}, {0,0}, {210, 40});
+        auto& mapLabel = *mapToggle.Make<xx::Label>();
+        mapLabel.Init(10, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("小地图独立缩放");
+        minimapZoomToggle = &mapToggle;
+        pointer->overlayControls3 = xx::WeakFromThis(minimapZoomToggle);
+    }
     BuildFracturePanel();
     pointer->panelControls = xx::WeakFromThis(fracturePanel);
     label = Theme::Label(*ui, {26,-30}, "", 17, 0xbdf4ff_rgb);
@@ -148,7 +172,7 @@ void SceneMining::Init() {
 }
 
 void SceneMining::Load(bool rebuild) {
-    game.failed = dragging = showBrush = outside = fogged = fly = minimapDrag = viewLocked = viewportRevealed = false;
+    game.failed = dragging = showBrush = outside = fly = minimapDrag = viewLocked = viewportRevealed = false;
     minimap.Reset();
     pointer->CancelStroke();
     nextGiant = 0;
@@ -182,8 +206,10 @@ void SceneMining::StartFlight() {
     if (!room) SyncShipPose();
     minimap.Reset();
     if (!room && world.viewState.valid)
-        minimap.reduction = std::clamp(float(world.viewState.minimapReduction),
-                                       Minimap::minReduction, Minimap::maxReduction);
+        minimap.independentReduction = std::clamp(float(world.viewState.minimapReduction),
+                                                  Minimap::minReduction, Minimap::maxReduction);
+    minimap.independentZoom = game.minimapIndependentZoom;
+    if (minimap.independentZoom) minimap.reduction = minimap.independentReduction;
     shake = {};
     debris = {};
     treasureFlight = {};
@@ -319,6 +345,8 @@ void SceneMining::Layout() {
     pointer->enabled = Ready() && ship.atlas;
     pointer->size = game.windowSize/scale;
     if (collisionToggle) collisionToggle->position = {24, 24-pointer->size.y};
+    if (ghostVisionToggle) ghostVisionToggle->position = {24, 70-pointer->size.y};
+    if (minimapZoomToggle) minimapZoomToggle->position = {24, 116-pointer->size.y};
     if (fracturePanel) fracturePanel->position = {pointer->size.x*.5f, -pointer->size.y*.5f};
     if (room) {
         float left = collisionToggle->position.x + collisionToggle->size.x + 8;
@@ -333,14 +361,13 @@ void SceneMining::Layout() {
 
 void SceneMining::UpdateLabel() {
     displayedRadius = brushSize.radius;
+    displayedShipScale = ship.scale;
+    displayedScreenScale = camera.logicScale;
     std::string text;
     if (!view.stars.texture) text = "terra_star_ship2.bc7 素材缺失或损坏";
     else if (!ship.atlas) text = "miner07-blender.png 素材缺失或损坏";
     else if (!room && session.rebuilding) text = "重建星域失败";
     else if (!room && game.failed) text = session.ready ? "保存失败 / 请检查磁盘和目录" : "无法打开星域 / 请检查存档和版本";
-    else if (fogged) {
-        text = "战争迷雾   未探索";
-    }
     else {
         auto material = outside ? "域外虚空" : hovered == vacuum ? "真空"
                       : hovered == terra::Cave ? "地表" : terra::materials[hovered].name;
@@ -348,7 +375,8 @@ void SceneMining::UpdateLabel() {
             text = brushSize.radius ? std::format("挖掘   半径 {} 格", brushSize.radius) : "挖掘   单格";
             if (brushSize.radius == DigCircle::maxRadius) text += " (最大)";
         } else text = tracking ? "钻尖跟随" : "手动驾驶";
-        if (ship.scale != 1.) text += std::format("    /    飞船 x{:.3g}", ship.scale);
+        text += std::format("    /    飞船 x{:.3g} ({:.2f} 格)", ship.scale, ship.LengthInCells());
+        text += std::format("    /    屏幕 x{:.3g}", double(camera.logicScale) / (48.0 / double(T)));
         text += std::format("    /    {}", material);
         if (!terra::Empty(hovered)) text += std::format("   HP {}/{}", hoveredHealth, Universe::MaxHealth(hovered));
         if (hoveredGiant >= 0) {
@@ -358,7 +386,7 @@ void SceneMining::UpdateLabel() {
     }
     if (Ready() && !game.failed) {
         displayedCargo = world.cargo.total;
-        if (HasTreasure(hovered) && !fogged && !outside)
+        if (HasTreasure(hovered) && !outside)
             text += std::format("    /    已收集 {}", world.cargo.counts[hovered]);
         else if (displayedCargo) text += std::format("    /    货舱 {}", displayedCargo);
     }
@@ -412,7 +440,7 @@ void SceneMining::SyncViewState() {
     auto& state = world.viewState;
     double zoom = state.valid ? state.zoom : double(48.f / T);
     if (!fitChart) zoom = camera.logicScale;
-    double reduction = double(minimap.reduction);
+    double reduction = double(minimap.independentReduction);
     if (state.valid && state.zoom == zoom && state.minimapReduction == reduction) return;
     state.valid = true;
     state.zoom = zoom;
@@ -461,7 +489,7 @@ void SceneMining::RevealScreenFog() {
     // the main screen's world rectangle scaled 100x in width and height
     // (centred on the screen), and keeps uncovering it as the mini-map is
     // dragged. The ship itself is not moved.
-    constexpr float revealScale = 100.f;
+    constexpr float revealScale = 100.f; // minimap-navigation reveal stays 100x the viewport
     float halfW = game.windowSize.x * (.5f * camera._1_scale) * revealScale;
     float halfH = game.windowSize.y * (.5f * camera._1_scale) * revealScale;
     float x0 = (camera.original.x - halfW) / T;
@@ -551,6 +579,8 @@ bool SceneMining::BeginFrame() {
     }
     bool controls = (room && room->UsingControls(game.mousePos))
         || (collisionToggle && collisionToggle->PosInArea(game.mousePos))
+        || (ghostVisionToggle && ghostVisionToggle->PosInArea(game.mousePos))
+        || (minimapZoomToggle && minimapZoomToggle->PosInArea(game.mousePos))
         || (fracturePanelOpen && fracturePanel && fracturePanel->PosInArea(game.mousePos));
     bool pan = enabled && !controls && game.mouse[GLFW_MOUSE_BUTTON_RIGHT];
     float uiScale = Theme::Scale(game.windowSize);
@@ -656,12 +686,10 @@ void SceneMining::PrepareBrush(xx::Camera const& renderCamera) {
     auto p = camera.ToLogicPos(game.mousePos) / T;
     bool inWindow = !game.mousePos.IsOutOfEdge(game.windowSize);
     bool beyond = inWindow && p.IsOutOfEdge(world.size);
-    bool hidden = inWindow && !beyond && !world.IsExplored(int(p.x), int(p.y));
-    bool hoveredMap = usePointer && !dialog && inWindow && !beyond && !hidden;
+    bool hoveredMap = usePointer && !dialog && inWindow && !beyond;
     bool display = hoveredMap && game.focused && pointer->Shift();
-    bool changed = outside != beyond || fogged != hidden || showBrush != display;
+    bool changed = outside != beyond || showBrush != display;
     outside = beyond;
-    fogged = hidden;
     showBrush = display;
     if (!hoveredMap) {
         if (changed || hovered != vacuum || hoveredGiant != -1) {
@@ -704,7 +732,8 @@ void SceneMining::PrepareFrame(double fraction) {
         room->PrepareCaptions(renderCamera, Theme::Scale(game.windowSize));
     }
     PrepareBrush(renderCamera);
-    if (displayedRadius != brushSize.radius || displayedCargo != world.cargo.total) UpdateLabel();
+    if (displayedRadius != brushSize.radius || displayedCargo != world.cargo.total
+        || displayedShipScale != ship.scale || displayedScreenScale != camera.logicScale) UpdateLabel();
     ship.PrepareDraw(world,renderCamera,pose,fraction);
     debris.settings = game.fracture;
     debris.Prepare(renderCamera,fraction);
@@ -712,6 +741,14 @@ void SceneMining::PrepareFrame(double fraction) {
     view.fractureSettings = game.fracture;
     view.Update(world, renderCamera);
     if (!room) {
+        if (!minimap.independentZoom) {
+            float linked = Minimap::LinkedReduction(game.windowSize.x * renderCamera._1_scale / T,
+                                                    game.windowSize.y * renderCamera._1_scale / T);
+            if (linked != minimap.reduction) {
+                minimap.reduction = linked;
+                minimap.hasCenter = false;
+            }
+        }
         xx::XYd viewCenter = fitChart ? xx::XYd{ship.position}
             : xx::XYd{double(camera.original.x) / T, double(camera.original.y) / T};
         minimap.Update(world, ship, view.overviewColors, game.time, viewCenter, minimapDrag);

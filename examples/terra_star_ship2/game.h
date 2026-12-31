@@ -18,6 +18,8 @@ struct Game final : xx::GameBaseEx {
     bool rebuildWorld{};
     bool trackingMouseLeave{};
     bool shipLabReturnToMining{};
+    bool ghostExpandsVision = false; // HUD switch (default off), kept for the session
+    bool minimapIndependentZoom = false; // HUD switch (default off = linked to main view)
 
     void Init() override;
     void GfxInit() override;

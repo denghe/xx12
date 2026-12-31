@@ -60,7 +60,7 @@ struct Ship {
     static constexpr double ghostVisionMultiplier = 100.;
     // The drill rim is wider than the wings. Use the same design units as the hull.
     static constexpr float visualHeight = float(2 * drillRadius * lengthInCells / designLength) * Universe::tile;
-    static constexpr double initialVisionRadius = 10.; // tiles around the ship that reveal fog / generate chunks
+    static constexpr double initialVisionRadius = 60.; // tiles at 1x scale; grows linearly with runtime scale
     // Logic-scale camera bounds that keep the visible hull between 1/50 and
     // 1/4 of the logical viewport height. Larger ships may zoom farther out.
     static constexpr float minScreenFraction = 1.f / 50.f, maxScreenFraction = 1.f / 4.f;
@@ -81,8 +81,11 @@ struct Ship {
     double CellsPerPixel() const { return designToCells * scale; }
     double DrillRadiusCells() const { return drillRadius * designToCells * scale; }
     double ReboundHeight() const { return reboundHeight * scale; }
-    double visionRadius = initialVisionRadius; // base radius, unaffected by temporary boosts
-    double VisionRadius() const { return visionRadius * (ghosting ? ghostVisionMultiplier : 1.); }
+    bool ghostExpandsVision = false; // HUD switch (default off); kept across Reset/Spawn
+    double revealedX{}, revealedY{}, revealedRadius = -1.; // last sight circle already published
+    double VisionRadius() const {
+        return initialVisionRadius * scale * (ghosting && ghostExpandsVision ? ghostVisionMultiplier : 1.);
+    }
     bool drilling{};
     bool movedThisTick{};
     bool showCollisionBoxes{}; // debug overlay checkbox

@@ -1846,7 +1846,7 @@ void FogOfWar() {
     Check(!world.IsExplored(c,c) && !world.chunks[Universe::Id(c,c)].generated,
           "world starts empty under fog");
     int revealed = world.RevealCircle(c + .5, c, Ship::initialVisionRadius);
-    Check(revealed > 0 && world.IsExplored(c,c) && world.IsExplored(c+9,c) && !world.IsExplored(c+20,c),
+    Check(revealed > 0 && world.IsExplored(c,c) && world.IsExplored(c+59,c) && !world.IsExplored(c+64,c),
           "ship vision reveals only its radius");
     auto& center = world.chunks[Universe::Id(c,c)];
     Check(center.generated && center.cells && center.revision == 1,
@@ -1861,34 +1861,33 @@ void FogOfWar() {
           && *world.chunks[Universe::Id(c,c)].cells == *other.chunks[Universe::Id(c,c)].cells,
           "on-demand generation is deterministic");
 
-    // Hidden cells in the same generated chunk remain protected.
+    // Fog only marks minimap exploration: generated terrain stays interactive
+    // even before the vision circle reaches it.
     int hx = 0, hy = 0;
     for (int y = c; y < c+200 && !hx; ++y)
         for (int x = c+20; x < c+200; ++x)
             if (!world.IsExplored(x, y) && world.Get(x, y) != vacuum) { hx = x; hy = y; break; }
-    Check(hx && Universe::Id(hx, hy) == Universe::Id(c, c), "fogged terrain exists in the generated chunk");
-    Cell hidden = world.Get(hx, hy);
-    auto cargoBefore = world.cargo.total;
-    Check(!world.Damage(hx, hy, 10), "hidden terrain cannot be damaged");
+    Check(hx && Universe::Id(hx, hy) == Universe::Id(c, c), "unexplored terrain exists in the generated chunk");
+    auto hp = world.GetHealth(hx, hy);
+    Check(hp > 1 && !world.Damage(hx, hy, 1) && world.GetHealth(hx, hy) == hp - 1,
+          "unexplored generated terrain can be damaged");
     BrokenTiles hiddenCuts;
-    world.Dig({hx, hy, 1},nullptr,&hiddenCuts);
-    Check(world.Get(hx, hy) == hidden && !hiddenCuts.treasureCount && world.cargo.total==cargoBefore,
-          "brush cannot dig or collect hidden terrain");
+    world.Dig({hx, hy, 0},nullptr,&hiddenCuts);
+    Check(world.Get(hx, hy) == vacuum, "unexplored generated terrain can be mined");
+    Check(!world.IsExplored(hx, hy), "mining does not mark minimap exploration");
     world.RevealCircle(hx, hy, 4);
-    Check(world.IsExplored(hx, hy), "ship vision clears nearby fog");
-    world.Dig({hx, hy, 0});
-    Check(world.Get(hx, hy) == vacuum, "revealed terrain can be mined");
+    Check(world.IsExplored(hx, hy), "ship vision marks nearby minimap fog as explored");
     auto revision = world.exploredRevision;
     Check(world.RevealCircle(c + .5, c, Ship::initialVisionRadius) == 0
           && world.exploredRevision == revision, "repeating a reveal is a no-op");
 
-    // The reveal circle spans 10 tiles around the ship centre.
+    // The reveal circle spans 60 tiles around the ship centre.
     Universe probe;
     probe.Plan(2026);
     constexpr int px = 202, py = 202;
     probe.RevealCircle(px, py, Ship::initialVisionRadius);
-    Check(probe.IsExplored(px+10, py) && !probe.IsExplored(px+15, py),
-          "vision radius covers 10 tiles");
+    Check(probe.IsExplored(px+60, py) && !probe.IsExplored(px+64, py),
+          "vision radius covers 60 tiles");
 
     // Camera bounds keep the hull between 1/4 and 1/50 of viewport height.
     auto [minZoom, maxZoom] = Ship::ZoomLimits(720.f);
@@ -1896,7 +1895,7 @@ void FogOfWar() {
           std::abs(Ship::visualHeight * maxZoom / 720.f - Ship::maxScreenFraction) < 1e-5f
           && std::abs(Ship::visualHeight * minZoom / 720.f - Ship::minScreenFraction) < 1e-5f,
           "camera zoom limits match ship screen-size fractions");
-    std::puts("PASS fog: lazy planning, ship vision radius, hidden dig protection, determinism and zoom bounds");
+    std::puts("PASS fog: lazy planning, ship vision radius, minimap-only fog, open mining, determinism and zoom bounds");
 }
 
 void ViewportReveal() {
@@ -1937,12 +1936,37 @@ void ViewportReveal() {
 }
 
 void MinimapZoom() {
+    Minimap linked;
+    linked.Reset();
+    Check(!linked.independentZoom && linked.reduction == Minimap::defaultReduction,
+          "minimap starts linked to the main view");
+    float r = Minimap::LinkedReduction(26.6667f, 15.f);
+    float coverage = float(Minimap::resolution) * r / 48.f;
+    Check(Minimap::linkedViewScale == 20.f
+          && std::abs(coverage - Minimap::linkedViewScale * 26.6667f) < 1e-2f,
+          "linked minimap covers 20x the main screen view");
+    Check(Minimap::LinkedReduction(20.f, 50.f) == Minimap::LinkedReduction(50.f, 20.f)
+          && std::abs(float(Minimap::resolution) * Minimap::LinkedReduction(20.f, 50.f) / 48.f - 1000.f) < 1e-2f,
+          "linked coverage follows the larger viewport axis");
+    Check(Minimap::LinkedReduction(.01f, .01f) == Minimap::minReduction
+          && Minimap::LinkedReduction(1e6f, 1e6f) == Minimap::maxReduction,
+          "linked zoom clamps to the 1/100..1/10000 range");
+    auto linkedWheel = linked.OnMouseWheel({1138,142}, {1280,720}, 1.f, 1);
+    Check(linkedWheel && linked.reduction == Minimap::defaultReduction
+          && linked.independentReduction == Minimap::defaultReduction,
+          "linked minimap consumes the wheel without independent zoom");
+    linked.independentReduction = 400.f;
+    linked.SetIndependentZoom(true);
+    Check(linked.independentZoom && linked.reduction == 400.f,
+          "independent mode restores the saved minimap zoom");
+
     Minimap map;
     for (float scale : {.75f, 1.f, 1.5f}) {
         auto wheel = [&](float x, float y, double steps) {
             return map.OnMouseWheel(xx::XY{x,y}*scale, xx::XY{1280,720}*scale, scale, steps);
         };
         map.Reset();
+        map.SetIndependentZoom(true);
         Check(!wheel(1019,142,1) && !wheel(1256,142,1) && !wheel(1138,23,1) && !wheel(1138,260,1)
               && map.CellsPerTexel()==1000.f/48.f, "outside the minimap the wheel reaches the camera");
         map.hasCenter = true;
@@ -1956,7 +1980,7 @@ void MinimapZoom() {
         Check(wheel(1138,142,.5) && map.reduction<10000 && map.reduction>8000,
               "fractional wheel steps zoom the minimap smoothly");
     }
-    std::puts("PASS minimap: scaled bounds, independent wheel, immediate refresh and 1/100 to 1/10000 limits");
+    std::puts("PASS minimap: linked 20x view, independent wheel, scaled bounds, refresh and 1/100 to 1/10000 limits");
 }
 
 void MinimapDrag() {
@@ -1992,20 +2016,21 @@ void FlightIntoFog() {
     world.Plan(2026);
     auto& next = world.chunks[Universe::Id(edge,y)];
     Ship s;
-    s.Spawn(world, Ship::Pose{{edge-60.,double(y)},0});
-    Check(world.IsExplored(edge-60,y) && !next.generated, "restored vision stays local");
+    s.Spawn(world, Ship::Pose{{edge-100.,double(y)},0});
+    Check(world.IsExplored(edge-100,y) && !next.generated, "restored vision stays local");
     // Cut a clear approach into the chunk containing the planet to the east.
-    world.Dig({edge-60,y,10});
+    world.Dig({edge-100,y,10});
     bool prepared = false;
     for (int tick=0; tick<6*SimulationClock::hz; ++tick) {
         s.Tick(world,{1,0},false);
         if (s.position.x < edge) world.Dig({int(s.position.x),y,5});
         if (!prepared && next.generated) {
-            Check(s.position.x >= edge-30 && s.position.x < edge-29 && !world.IsExplored(edge,y) && next.cells &&
+            Check(s.position.x >= edge-80 && s.position.x < edge-79 && !world.IsExplored(edge,y) && next.cells &&
                   !terra::Empty(world.Get(c+391,y)), "next planet is ready ahead of the fog edge");
             auto hp = world.GetHealth(c+391,y);
             world.Damage(c+391,y,1);
-            Check(world.GetHealth(c+391,y)==hp, "prefetch does not permit remote damage");
+            Check(hp > 1 && world.GetHealth(c+391,y)==hp-1,
+                  "prefetched terrain is interactive before vision reaches it");
             prepared = true;
         }
         if (s.position.x >= edge-10) break;
@@ -2015,25 +2040,26 @@ void FlightIntoFog() {
     Check(!world.chunks[Universe::Id(edge+Universe::side,y)].generated, "distant chunks remain lazy");
 
     // At 100x the ship moves 15 cells per tick. Check the full width of the trail.
+    s.ghostExpandsVision = true;
     s.forwardSpeed = Ship::speed * Ship::ghostSpeedMultiplier;
     int start = int(s.position.x);
     for (int i=0; i<80; ++i) {
         s.Tick(world,{1,0},false,true,nullptr,true);
         int x = int(s.position.x);
-        Check(s.VisionRadius()==1000 && world.chunks[Universe::Id(x+1018,y)].generated,
-              "ghost flight prepares terrain beyond the expanded 1000-cell vision");
+        Check(s.VisionRadius()==6000 && world.chunks[Universe::Id(x+6020,y)].generated,
+              "ghost flight prepares terrain beyond the expanded 6000-cell vision");
         for (int j=x-14; j<=x; ++j)
-            Check(world.IsExplored(j,y) && world.IsExplored(j,y+999) && world.IsExplored(j,y-999),
+            Check(world.IsExplored(j,y) && world.IsExplored(j,y+5999) && world.IsExplored(j,y-5999),
                   "continuous swept vision at full speed");
     }
-    Check(s.position.x>=start+1200 && !world.IsExplored(start+600,y+1005),
-          "ghost vision stops beyond 1000 cells plus fog block rounding");
+    Check(s.position.x>=start+1200 && !world.IsExplored(start+600,y+6005),
+          "ghost vision stops beyond 6000 cells plus fog block rounding");
     s.Tick(world,{},false);
-    Check(s.VisionRadius()==10 && world.IsExplored(start+600,y+999),
+    Check(s.VisionRadius()==60 && world.IsExplored(start+600,y+5999),
           "releasing Space restores normal sight and preserves explored terrain");
-    s.position = {double(c),double(c+2048)};
+    s.position = {double(c),double(c+8192)};
     s.Tick(world,{},false);
-    Check(world.IsExplored(c+9,c+2048) && !world.IsExplored(c+16,c+2048),
+    Check(world.IsExplored(c+59,c+8192) && !world.IsExplored(c+64,c+8192),
           "new terrain uses the original reveal radius after ghost flight");
 
     Universe seam;
@@ -2045,10 +2071,10 @@ void FlightIntoFog() {
     auto& left = seam.chunks[Universe::Id(c-1,c)];
     left.renderDirty = false;
     auto old = seam.TileIndex(c-1,c);
-    seam.RevealCircle(c-20,c-20,Ship::initialVisionRadius);
+    seam.RevealCircle(c-Ship::initialVisionRadius,c-Ship::initialVisionRadius,Ship::initialVisionRadius);
     Check(left.renderDirty && old!=seam.TileIndex(c-1,c) && !seam.IsExplored(c,c),
           "diagonal approach refreshes the old tile border before uncovering the seam");
-    std::puts("PASS flight into fog: 10/1000-cell sight, 1200-cell ghost sweep, release, prefetch and seams");
+    std::puts("PASS flight into fog: 60/6000-cell sight, 1200-cell ghost sweep, release, prefetch and seams");
 }
 
 void Persistence() {
@@ -2167,6 +2193,8 @@ void ShipScaling() {
     Universe empty;
     Ship s;
     s.Reset();
+    Check(s.VisionRadius() == Ship::initialVisionRadius && Ship::initialVisionRadius == 60.,
+          "base ship sight starts at 60 tiles");
     s.SetScale(2.5, empty);
     Check(std::abs(s.scale-2.5) < 1e-12
           && std::abs(s.TipReach()-2.5*Ship::tipReach) < 1e-12
@@ -2174,9 +2202,27 @@ void ShipScaling() {
           && std::abs(s.LengthInCells()-2.5*Ship::lengthInCells) < 1e-12
           && std::abs(s.CellsPerPixel()-2.5*Ship::designToCells) < 1e-12
           && std::abs(s.DrillRadiusCells()-2.5*Ship::drillRadius*Ship::designToCells) < 1e-12
-          && std::abs(s.ReboundHeight()-2.5*Ship::reboundHeight) < 1e-12,
-          "runtime ship scale multiplies hull, drill and recoil geometry");
+          && std::abs(s.ReboundHeight()-2.5*Ship::reboundHeight) < 1e-12
+          && std::abs(s.VisionRadius()-2.5*Ship::initialVisionRadius) < 1e-12,
+          "runtime ship scale multiplies hull, drill, recoil and sight geometry linearly");
+    Check(!s.ghostExpandsVision, "ghost vision expansion defaults off");
+    s.Tick(empty, {}, false, true, nullptr, true);
+    Check(std::abs(s.VisionRadius()-150.) < 1e-9,
+          "ghost mode keeps the scaled base sight while the switch is off");
+    s.Tick(empty, {}, false);
+    Check(std::abs(s.VisionRadius()-150.) < 1e-9,
+          "leaving ghost mode keeps the scaled sight");
+    s.ghostExpandsVision = true;
+    s.Tick(empty, {}, false, true, nullptr, true);
+    Check(std::abs(s.VisionRadius()-15000.) < 1e-9,
+          "ghost vision switch on multiplies the scaled sight radius");
+    s.Tick(empty, {}, false);
+    Check(std::abs(s.VisionRadius()-150.) < 1e-9,
+          "leaving ghost mode restores sight from the ship scale");
+    s.ghostExpandsVision = false;
     s.Reset();
+    Check(!s.ghostExpandsVision && s.VisionRadius() == Ship::initialVisionRadius,
+          "reset keeps the ghost vision switch off and restores base sight");
     s.ScaleByWheel(1, empty);
     Check(std::abs(s.scale-1.25) < 1e-12, "Ctrl-wheel up enlarges the ship");
     s.ScaleByWheel(-1, empty);
@@ -2185,8 +2231,40 @@ void ShipScaling() {
     Check(s.scale == Ship::minScale, "ship scale cannot shrink below its current base size");
     s.ScaleByWheel(1000, empty);
     Check(s.scale == Ship::maxScale && Ship::maxScale == 200., "ship scale reaches 200x");
+    Check(std::abs(s.VisionRadius()-Ship::maxScale*Ship::initialVisionRadius) < 1e-9,
+          "ship sight grows linearly to 12000 tiles at 200x");
     s.Reset();
-    Check(s.scale == 1., "reset returns the ship to base size");
+    Check(s.scale == 1. && s.VisionRadius() == Ship::initialVisionRadius,
+          "reset returns the ship to base size and sight");
+
+    constexpr int sc = Universe::width / 2;
+    Universe scaledFog;
+    scaledFog.Plan(2026);
+    Ship bigSight;
+    bigSight.Spawn(scaledFog, Ship::Pose{{sc + .5, double(sc)}, 0, 2.5});
+    Check(bigSight.scale == 2.5 && bigSight.VisionRadius() == 150.
+          && scaledFog.IsExplored(sc + 148, sc) && !scaledFog.IsExplored(sc + 156, sc),
+          "spawned 2.5x ship reveals fog at its 150-tile sight instead of the base 60");
+
+    Universe growFog;
+    growFog.Plan(2026);
+    Ship growSight;
+    growSight.Spawn(growFog, Ship::Pose{{sc + .5, double(sc)}, 0});
+    Check(!growFog.IsExplored(sc + 148, sc), "base sight leaves fog beyond 60 tiles");
+    growSight.SetScale(2.5, growFog);
+    growSight.Tick(growFog, {}, false, false);
+    Check(growSight.VisionRadius() == 150. && growFog.IsExplored(sc + 148, sc)
+          && !growFog.IsExplored(sc + 156, sc),
+          "scaling the ship up expands its revealed circle on the next logic tick");
+
+    Universe ghostFog;
+    ghostFog.Plan(2026);
+    Ship ghostOff;
+    ghostOff.Spawn(ghostFog, Ship::Pose{{sc + .5, double(sc)}, 0, 2.5});
+    ghostOff.Tick(ghostFog, {}, false, true, nullptr, true);
+    Check(ghostOff.VisionRadius() == 150. && ghostFog.IsExplored(sc + 148, sc)
+          && !ghostFog.IsExplored(sc + 156, sc),
+          "default ghost flight reveals only the scaled base radius");
 
     Universe savedWorld;
     Ship restored;
@@ -2218,7 +2296,7 @@ void ShipScaling() {
     auto [min200,max200] = Ship::ZoomLimits(720.f, 200.);
     Check(std::abs(min200*200.f - min0) < 1e-6f && std::abs(max200 - max0) < 1e-6f,
           "camera zoom-out limit expands with runtime ship scale");
-    std::puts("PASS ship scaling: wheel steps, limits, scaled collision/drill, escape and zoom-out");
+    std::puts("PASS ship scaling: wheel steps, limits, linear sight growth, ghost vision switch, scaled collision/drill, escape and zoom-out");
 }
 
 void AngledWallDamage() {

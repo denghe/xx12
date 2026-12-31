@@ -226,8 +226,13 @@ void InvalidateTerrain(Universe& world, int x0, int y0, int x1, int y1) {
     int lastX = std::min(world.size.x - 1, x1 + pad) / S;
     int lastY = std::min(world.size.y - 1, y1 + pad) / S;
     for (int y = std::max(0, y0 - pad) / S; y <= lastY; ++y)
-        for (int x = std::max(0, x0 - pad) / S; x <= lastX; ++x)
-            world.chunks[y * Universe::cols + x].renderDirty = true;
+        for (int x = std::max(0, x0 - pad) / S; x <= lastX; ++x) {
+            auto& chunk = world.chunks[y * Universe::cols + x];
+            chunk.renderDirty = true;
+            // Overview lighting is baked per chunk and reads neighbouring
+            // terrain within the light radius, so refresh seams too.
+            chunk.overviewDirty = true;
+        }
 }
 
 } // namespace
@@ -379,14 +384,6 @@ bool Universe::IsExplored(int x, int y) const {
     return IsExploredBlock(x / fogBlock, y / fogBlock);
 }
 
-bool Universe::RevealBlock(int bx, int by) {
-    auto& byte = explored[size_t(by) * fogPackedWidth + (bx >> 3)];
-    auto mask = uint8_t(1u << (bx & 7));
-    if (byte & mask) return false;
-    byte |= mask;
-    return true;
-}
-
 int Universe::RevealCircle(double cx, double cy, double radius) {
     if (explored.empty() || radius <= 0) return 0;
     // Allow for the full fog block and one tile of edge neighbors.
@@ -405,14 +402,35 @@ int Universe::RevealCircle(double cx, double cy, double radius) {
     int by1 = std::clamp(int(std::floor((cy + radius) / fogBlock)), 0, fogSide - 1);
     double limit = radius * radius;
     int revealed{};
+    // Work byte-wise per fog row and skip already-full bytes. Large scaled
+    // ships have big reveal circles; most of the interior is already set, so
+    // only the boundary bytes need per-block distance checks.
     for (int by = by0; by <= by1; ++by) {
         double ny = std::clamp(cy, double(by * fogBlock), double((by + 1) * fogBlock));
         double dy = ny - cy;
-        for (int bx = bx0; bx <= bx1; ++bx) {
-            double nx = std::clamp(cx, double(bx * fogBlock), double((bx + 1) * fogBlock));
-            double dx = nx - cx;
-            if (dx*dx + dy*dy > limit) continue;
-            revealed += RevealBlock(bx, by);
+        double rem = limit - dy*dy;
+        if (rem < 0) continue;
+        double dxr = std::sqrt(rem);
+        int lo = std::max(bx0, int(std::floor((cx - dxr) / fogBlock)) - 1);
+        int hi = std::min(bx1, int(std::floor((cx + dxr) / fogBlock)) + 1);
+        if (lo > hi) continue;
+        int firstByte = lo >> 3, lastByte = hi >> 3;
+        for (int byteIndex = firstByte; byteIndex <= lastByte; ++byteIndex) {
+            auto& byte = explored[size_t(by) * fogPackedWidth + byteIndex];
+            int firstBit = byteIndex == firstByte ? (lo & 7) : 0;
+            int lastBit = byteIndex == lastByte ? (hi & 7) : 7;
+            uint8_t mask = uint8_t((0xFFu >> (7 - (lastBit - firstBit))) << firstBit);
+            if ((byte & mask) == mask) continue;
+            for (int bit = firstBit; bit <= lastBit; ++bit) {
+                uint8_t m = uint8_t(1u << bit);
+                if (byte & m) continue;
+                int bx = (byteIndex << 3) | bit;
+                double nx = std::clamp(cx, double(bx * fogBlock), double((bx + 1) * fogBlock));
+                double dx = nx - cx;
+                if (dx*dx + dy*dy > limit) continue;
+                byte |= m;
+                ++revealed;
+            }
         }
     }
     if (revealed) ++exploredRevision;
@@ -472,34 +490,27 @@ void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect) 
             auto p = c.cells->data() + Index(first,y);
             int n = x - first;
             int changed = 0;
-            for (int i = 0; i < n;) {
-                int gx = first + i;
-                int blockEnd = std::min(n, ((gx / fogBlock) + 1) * fogBlock - first);
-                // Fog of war hides unexplored terrain: never cut or report
-                // tiles the player has not revealed yet.
-                if (!IsExplored(gx, y)) { i = blockEnd; continue; }
-                for (; i < blockEnd; ++i) {
-                    if (terra::Empty(p[i])) continue;
-                    // Credit once at removal, in the same save snapshot as the
-                    // mined cell. Animation limits and skipping Draw never cost loot.
-                    bool treasure = collect && HasTreasure(p[i]);
-                    if (treasure) {
-                        ++cargo.counts[p[i]];
-                        ++cargo.total;
-                    }
-                    if (broken) {
-                        bool burst = broken->count < broken->tiles.size();
-                        bool pickup = treasure && broken->treasureCount < broken->treasures.size();
-                        if (burst || pickup) {
-                            BrokenTiles::Tile tile{first+i, y, TileIndex(first+i,y)};
-                            if (burst) broken->tiles[broken->count++] = tile;
-                            if (pickup) broken->treasures[broken->treasureCount++] = tile;
-                        }
-                    }
-                    p[i] = floor;
-                    if (c.health) (*c.health)[Index(first+i,y)] = 0;
-                    ++changed;
+            for (int i = 0; i < n; ++i) {
+                if (terra::Empty(p[i])) continue;
+                // Credit once at removal, in the same save snapshot as the
+                // mined cell. Animation limits and skipping Draw never cost loot.
+                bool treasure = collect && HasTreasure(p[i]);
+                if (treasure) {
+                    ++cargo.counts[p[i]];
+                    ++cargo.total;
                 }
+                if (broken) {
+                    bool burst = broken->count < broken->tiles.size();
+                    bool pickup = treasure && broken->treasureCount < broken->treasures.size();
+                    if (burst || pickup) {
+                        BrokenTiles::Tile tile{first+i, y, TileIndex(first+i,y)};
+                        if (burst) broken->tiles[broken->count++] = tile;
+                        if (pickup) broken->treasures[broken->treasureCount++] = tile;
+                    }
+                }
+                p[i] = floor;
+                if (c.health) (*c.health)[Index(first+i,y)] = 0;
+                ++changed;
             }
             if (!changed) continue;
             if (floor == vacuum) {
@@ -527,7 +538,7 @@ void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect) 
 }
 
 bool Universe::Damage(int x, int y, uint16_t amount, BrokenTiles* broken) {
-    if (x < 0 || x >= size.x || y < 0 || y >= size.y || !amount || !IsExplored(x, y)) return false;
+    if (x < 0 || x >= size.x || y < 0 || y >= size.y || !amount) return false;
     auto health = GetHealth(x, y);
     if (!health) return false;
     if (amount >= health) {

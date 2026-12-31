@@ -82,13 +82,16 @@ private:
     xx::Shared<MiningPointer> pointer;
     xx::Shared<xx::Label> label, shortcuts, fractureStatus;
     xx::Node* collisionToggle{};
+    xx::Node* ghostVisionToggle{};
+    xx::Node* minimapZoomToggle{};
     xx::Node* fracturePanel{};
     std::array<SliderRow, std::size(fractureSettings)> fractureRows;
     xx::XY labelPos{}, labelSize{}, shortcutPos{}, shortcutSize{};
     uint64_t miningTicks{};
     uint64_t displayedCargo{};
+    double displayedShipScale = -1., displayedScreenScale = -1.;
     float ringRadius{}, ringInner{}, outlineInner{}, started{}, nextSave{};
-    bool followShip{}, fitChart{}, dragging{}, showBrush{}, outside{}, fogged{};
+    bool followShip{}, fitChart{}, dragging{}, showBrush{}, outside{};
     bool fly{}, usePointer{}, drill{}, ghost{}, tracking{}, minimapDrag{};
     bool viewLocked{}, viewportRevealed{}, showCollisionBoxes{}, fracturePanelOpen{};
     float revealedRect[4]{};

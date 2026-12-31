@@ -5,17 +5,23 @@
 
 namespace terra_star {
 
-// Top-right local minimap. It is drawn at a configurable reduction relative
-// to the default near view (48 screen pixels per cell -> 48/reduction pixels
-// per cell; default reduction 1000, wheel range 100..10000). The view centre
+// Top-right local minimap. By default it is linked to the main view and
+// covers 20x the visible world rectangle (the larger viewport axis defines
+// the square span, clamped to reduction 100..10000). The HUD "independent
+// zoom" switch enables its own wheel-controlled reduction relative to the
+// default near view (48 screen pixels per cell -> 48/reduction pixels per
+// cell; default reduction 1000, wheel range 100..10000). The view centre
 // follows the main camera in normal play (and the ship under the whole-map
 // star chart): explored terrain, fog of war and a live ship marker. One texel
 // averages a 2x2 cell footprint.
 struct Minimap {
     static constexpr int resolution = 224;
     static constexpr float defaultReduction = 1000.f, minReduction = 100.f, maxReduction = 10000.f;
+    static constexpr float linkedViewScale = 20.f; // linked mode covers 20x the main viewport
     static constexpr float panelPad = 6.f, panelMargin = 24.f;
-    float reduction = defaultReduction;
+    float reduction = defaultReduction; // effective scale used for drawing and dragging
+    float independentReduction = defaultReduction; // saved user zoom used when independentZoom is on
+    bool independentZoom{}; // false: scale follows the main camera viewport
     xx::Texture texture;
     std::vector<xx::RGBA8> pixels;
     xx::XYd center{};
@@ -25,6 +31,18 @@ struct Minimap {
     bool hasCenter{};
 
     float CellsPerTexel() const { return reduction / 48.f; }
+
+    // Linked mode: the square minimap covers at least 20x the main screen's
+    // visible world rectangle, so the larger viewport axis defines its span.
+    static float LinkedReduction(float viewWidthCells, float viewHeightCells) {
+        float coverage = linkedViewScale * std::max(viewWidthCells, viewHeightCells);
+        return std::clamp(48.f * coverage / float(resolution), minReduction, maxReduction);
+    }
+    void SetIndependentZoom(bool value) {
+        independentZoom = value;
+        if (value) reduction = independentReduction;
+        hasCenter = false;
+    }
 
     // Screen-space panel geometry shared by drawing, wheel and drag hit tests.
     static float PanelSize(float uiScale) { return resolution * uiScale + 2.f * panelPad * uiScale; }

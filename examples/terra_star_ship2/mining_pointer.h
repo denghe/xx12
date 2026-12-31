@@ -9,7 +9,7 @@ namespace terra_star {
 // Receive presses through the scene's UI root so a short click between
 // simulation ticks still counts, and menu/dialog clicks stay with their UI.
 struct MiningPointer final : xx::MouseEventHandlerNode {
-    xx::Weak<xx::Node> controls, overlayControls, panelControls;
+    xx::Weak<xx::Node> controls, overlayControls, overlayControls2, overlayControls3, panelControls;
     bool following{}, brushDown{};
     std::vector<xx::XY> brushPresses;
     std::optional<DigCircle> lastDig;
@@ -30,6 +30,8 @@ struct MiningPointer final : xx::MouseEventHandlerNode {
         auto mouse = xx::GameBase::instance->mousePos;
         if ((controls && controls->PosInArea(mouse))
             || (overlayControls && overlayControls->PosInArea(mouse))
+            || (overlayControls2 && overlayControls2->PosInArea(mouse))
+            || (overlayControls3 && overlayControls3->PosInArea(mouse))
             || (panelControls && panelControls->PosInArea(mouse))) return 1;
         lastDig.reset();
         brushDown = Shift();
@@ -57,8 +59,6 @@ struct MiningPointer final : xx::MouseEventHandlerNode {
         auto dig = [&](xx::XY screen) {
             auto p = camera.ToLogicPos(screen) / Universe::tile;
             if (p.IsOutOfEdge(world.size)) return lastDig.reset();
-            // The brush cannot cut terrain still hidden under fog of war.
-            if (!world.IsExplored(int(p.x), int(p.y))) return lastDig.reset();
             DigCircle circle{int(p.x),int(p.y),radius};
             world.Dig(circle,lastDig ? &*lastDig : nullptr,broken);
             lastDig = circle;

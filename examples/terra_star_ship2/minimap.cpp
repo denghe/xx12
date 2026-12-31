@@ -6,7 +6,9 @@
 namespace terra_star {
 
 void Minimap::Reset() {
+    independentZoom = false;
     reduction = defaultReduction;
+    independentReduction = defaultReduction;
     hasCenter = false;
     exploredRevision = ~uint64_t{};
     lastBuild = -1e9;
@@ -14,8 +16,10 @@ void Minimap::Reset() {
 
 bool Minimap::OnMouseWheel(xx::XY mouse, xx::XY window, float uiScale, double steps) {
     if (!Contains(mouse, window, uiScale)) return false;
-    float next = std::clamp(reduction * std::pow(1.25f, -float(steps)), minReduction, maxReduction);
-    if (next != reduction) {
+    if (!independentZoom) return true; // linked mode consumes the wheel without changing scale
+    float next = std::clamp(independentReduction * std::pow(1.25f, -float(steps)), minReduction, maxReduction);
+    if (next != independentReduction) {
+        independentReduction = next;
         reduction = next;
         hasCenter = false; // rebuild next frame even if stationary or within the 20 Hz throttle
     }
@@ -45,7 +49,7 @@ void Minimap::Update(Universe const& world, Ship const& ship,
     constexpr int N = resolution;
     float cpt = CellsPerTexel();
     pixels.resize(size_t(N) * N);
-    const xx::RGBA8 fogColor{9, 15, 33, 255};
+    const xx::RGBA8 fogColor{3, 5, 10, 255};
     const xx::RGBA8 vacuumColor{6, 9, 20, 255};
     auto const& c = viewCenter;
     for (int py = 0; py < N; ++py) {
@@ -64,17 +68,17 @@ void Minimap::Update(Universe const& world, Ship const& ship,
                     if (cell == vacuum) color = vacuumColor;
                     else if (unsigned(cell) < terra::materialCount) color = palette[cell];
                 } else {
-                    // Give unexplored space a living nebula surface. The
-                    // function is world-anchored, so the clouds stay in place
-                    // while the camera moves, with a restrained time drift.
+                    // Unexplored space stays near black on the minimap. A
+                    // faint world-anchored drift keeps it alive without
+                    // competing with the explored terrain colors.
                     float n = std::sin(wx * .021f + wy * .013f + float(time) * .11f);
                     n += .55f * std::sin(wx * .047f - wy * .031f - float(time) * .07f);
                     n = std::clamp(.5f + .28f * n, 0.f, 1.f);
                     float violet = std::max(0.f, std::sin(wx * .009f + wy * .017f - float(time) * .035f));
                     color = {
-                        uint8_t(7.f + 16.f * n + 8.f * violet),
-                        uint8_t(13.f + 27.f * n + 7.f * violet),
-                        uint8_t(31.f + 52.f * n + 36.f * violet),
+                        uint8_t(1.f + 2.f * n + 1.f * violet),
+                        uint8_t(2.f + 3.f * n + 1.f * violet),
+                        uint8_t(4.f + 6.f * n + 2.f * violet),
                         255};
                 }
                 r += color.r; g += color.g; b += color.b;

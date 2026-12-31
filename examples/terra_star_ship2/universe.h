@@ -149,7 +149,6 @@ struct Universe {
     uint16_t TileIndex(int x, int y) const;
 private:
     std::vector<int> giantsByX;
-    bool RevealBlock(int bx, int by);
     void DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect = true);
 };
 

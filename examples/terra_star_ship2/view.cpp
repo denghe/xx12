@@ -216,21 +216,70 @@ void View::Reset() {
     visible.clear();
     cracks.clear();
     for (auto& page : overview) page = {};
-    fogUploadedRevision = ~uint64_t{};
-    fogCurrentBits.clear();
-    fogPreviousBits.clear();
-    fogOverlay = {};
-    fogFade = 0;
 }
 
 void View::RefreshPage(Universe& world, int px, int py) {
     auto& page = overview[py*pages + px];
+    // Coarse occupancy grid aligned with the 4-cell overview texels, padded
+    // by a 16-cell halo. It mirrors the terrain shader's 10-cell rock light:
+    // cells near open space are bright, deep rock fades to black. Baking it
+    // into the page keeps the zoomed-out look close to the detailed pass.
+    constexpr int block = step, blocks = S / block, halo = 4, grid = blocks + 2 * halo;
+    constexpr uint16_t farDist = 20;
+    std::array<uint16_t, grid * grid> dist{};
+    std::array<float, grid * grid> ambient{};
     for (int cy = 0; cy < pageChunks; ++cy) for (int cx = 0; cx < pageChunks; ++cx) {
         auto& c = world.chunks[(py*pageChunks+cy)*N + px*pageChunks+cx];
         if (!c.overviewDirty) continue;
         c.overviewDirty = false;
         if (!c.cells && !c.revision) continue;
         if (page.pixels.empty()) page.pixels.resize(pageSize*pageSize, RGBA8{0,0,0,0});
+        int ox = (px*pageChunks+cx)*S, oy = (py*pageChunks+cy)*S;
+        auto emptyAt = [&](int x, int y) {
+            if (x < 0 || y < 0 || x >= S || y >= S) {
+                int gx = ox + x, gy = oy + y;
+                if (gx < 0 || gy < 0 || gx >= world.size.x || gy >= world.size.y) return true;
+                return terra::Empty(world.Get(gx, gy));
+            }
+            return !c.cells || terra::Empty((*c.cells)[y*S + x]);
+        };
+        for (int gy = 0; gy < grid; ++gy) for (int gx = 0; gx < grid; ++gx) {
+            int bx = (gx - halo) * block, by = (gy - halo) * block;
+            bool solid = false;
+            for (int j = 0; j < block && !solid; ++j)
+                for (int i = 0; i < block; ++i)
+                    if (!emptyAt(bx + i, by + j)) { solid = true; break; }
+            dist[gy*grid + gx] = solid ? farDist : 0;
+        }
+        auto relax = [&](int gx, int gy, int nx, int ny, int cost) {
+            if (nx < 0 || ny < 0 || nx >= grid || ny >= grid) return;
+            auto& d = dist[gy*grid + gx];
+            int v = int(dist[ny*grid + nx]) + cost;
+            if (v < int(d)) d = uint16_t(std::min(v, int(farDist)));
+        };
+        for (int gy = 0; gy < grid; ++gy) for (int gx = 0; gx < grid; ++gx) {
+            if (!dist[gy*grid + gx]) continue;
+            relax(gx, gy, gx-1, gy, 2);
+            relax(gx, gy, gx-1, gy-1, 3);
+            relax(gx, gy, gx, gy-1, 2);
+            relax(gx, gy, gx+1, gy-1, 3);
+        }
+        for (int gy = grid-1; gy >= 0; --gy) for (int gx = grid-1; gx >= 0; --gx) {
+            if (!dist[gy*grid + gx]) continue;
+            relax(gx, gy, gx+1, gy, 2);
+            relax(gx, gy, gx+1, gy+1, 3);
+            relax(gx, gy, gx, gy+1, 2);
+            relax(gx, gy, gx-1, gy+1, 3);
+        }
+        for (int i = 0; i < grid * grid; ++i) {
+            // One distance step is 2 units = 4 cells; subtract two cells to
+            // approximate the block-centre distance to the open boundary.
+            float cells = std::max(0.f, float(dist[i]) * 2.f - 2.f);
+            float d01 = std::clamp(cells / float(Universe::lightRadius), 0.f, 1.f);
+            float fade = 1.f - d01;
+            float exposure = fade*fade*fade*fade * (1.f + 4.f*d01);
+            ambient[i] = terrainExposurePeak * exposure;
+        }
         for (int y = 0; y < S; y += step) for (int x = 0; x < S; x += step) {
             unsigned r{}, g{}, b{}, a{};
             if (c.cells) {
@@ -238,60 +287,22 @@ void View::RefreshPage(Universe& world, int px, int py) {
                     auto id = (*c.cells)[(y+j)*S+x+i];
                     if (id == vacuum) continue;
                     auto color = overviewColors[id];
-                    r += color.r; g += color.g; b += color.b; a += 255;
+                    int bi = ((y+j)/block + halo)*grid + (x+i)/block + halo;
+                    float light = ambient[bi];
+                    r += unsigned(color.r * light + .5f);
+                    g += unsigned(color.g * light + .5f);
+                    b += unsigned(color.b * light + .5f);
+                    a += 255;
                 }
             }
             // Divide by the whole footprint, including vacuum (premultiplied alpha).
             constexpr int n = step*step;
             page.pixels[(cy*S+y)/step * pageSize + (cx*S+x)/step] = {
-                uint8_t(r/n), uint8_t(g/n), uint8_t(b/n), uint8_t(a/n)};
+                uint8_t(std::min(r/n, 255u)), uint8_t(std::min(g/n, 255u)),
+                uint8_t(std::min(b/n, 255u)), uint8_t(a/n)};
         }
         page.upload = true;
     }
-}
-
-void View::UploadFog(Universe const& world, xx::Camera const& camera) {
-    constexpr int overlayWidth = 320, overlayHeight = 180;
-    auto& game = *xx::GameBase::instance;
-    auto const& bits = world.explored;
-    bool changed = fogUploadedRevision != world.exploredRevision;
-    if (changed || fogCurrentBits.empty()) {
-        if (fogCurrentBits.empty()) fogPreviousBits = bits;
-        else fogPreviousBits = fogCurrentBits;
-        fogCurrentBits = bits;
-        fogUploadedRevision = world.exploredRevision;
-        if (!fogPreviousBits.empty() && fogPreviousBits != fogCurrentBits) fogFade = 1.f;
-    }
-    auto exploredAt = [](std::vector<uint8_t> const& data, int x, int y) {
-        if (data.empty() || x < 0 || y < 0 || x >= Universe::fogSide || y >= Universe::fogSide) return 0.f;
-        auto byte = data[size_t(y) * Universe::fogPackedWidth + (x >> 3)];
-        return float((byte >> (x & 7)) & 1);
-    };
-    auto smoothExplored = [&](std::vector<uint8_t> const& data, float x, float y) {
-        int bx = int(std::floor(x / Universe::fogBlock));
-        int by = int(std::floor(y / Universe::fogBlock));
-        return .5f * exploredAt(data, bx, by)
-             + .125f * (exploredAt(data, bx + 1, by) + exploredAt(data, bx - 1, by)
-                      + exploredAt(data, bx, by + 1) + exploredAt(data, bx, by - 1));
-    };
-    std::vector<RGBA8> pixels(size_t(overlayWidth) * overlayHeight, {0,0,0,255});
-    for (int y = 0; y < overlayHeight; ++y) for (int x = 0; x < overlayWidth; ++x) {
-        xx::XY screen{(x + .5f) * game.windowSize.x / overlayWidth,
-                      (y + .5f) * game.windowSize.y / overlayHeight};
-        auto cell = camera.ToLogicPos(screen) / T;
-        float clear = std::clamp(smoothExplored(fogCurrentBits, cell.x, cell.y), 0.f, 1.f);
-        float oldClear = std::clamp(smoothExplored(fogPreviousBits, cell.x, cell.y), 0.f, 1.f);
-        float newlyRevealed = std::clamp(clear - oldClear, 0.f, 1.f);
-        float alpha = std::clamp(1.f - clear + newlyRevealed * fogFade, 0.f, 1.f);
-        pixels[size_t(y) * overlayWidth + x].a = uint8_t(alpha * 255.f + .5f);
-    }
-    if (!fogOverlay.texture) {
-        fogOverlay = xx::LoadTexture(pixels.data(), overlayWidth, overlayHeight, xx::TextureFormat::RGBA8);
-        fogOverlay.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
-    } else {
-        fogOverlay.texture.Upload(pixels.data(), overlayWidth * 4);
-    }
-    fogFade = std::max(0.f, fogFade - game.delta * 1.7f);
 }
 
 void View::Update(Universe& world, xx::Camera const& camera) {
@@ -317,14 +328,14 @@ void View::Update(Universe& world, xx::Camera const& camera) {
         sky.depth = depth;
         sky.time = game.time;
     }
-    if (!showRoom) {
-        UploadFog(world, camera);
-    }
     int x0 = std::max(0, int(from.x/(T*S))), y0 = std::max(0, int(from.y/(T*S)));
     int x1 = std::min((world.size.x+S-1)/S, int(std::ceil(to.x/(T*S))));
     int y1 = std::min((world.size.y+S-1)/S, int(std::ceil(to.y/(T*S))));
     visible.clear();
-    showOverview = !showRoom && (camera.scale*T < .55f || (x1-x0)*(y1-y0) > 128);
+    // Keep the detailed terrain shader for as long as practical; overview
+    // pages are 4-cell samples, so only hand off once individual cells are
+    // very small or the visible chunk count gets expensive.
+    showOverview = !showRoom && (camera.scale*T < .25f || (x1-x0)*(y1-y0) > 384);
     if (showOverview) {
         overviewScale = step * T * camera.scale;
         for (int py = y0/pageChunks; py*pageChunks < y1; ++py) {
@@ -533,13 +544,6 @@ void View::DrawBackdrop() {
     }
 }
 
-void View::DrawFog() {
-    if (showRoom || !fogOverlay.texture) return;
-    auto& game = *xx::GameBase::instance;
-    game.Quad().Draw(&fogOverlay, fogOverlay.Rect(), game.windowSize * .5f, .5f,
-                     game.windowSize / fogOverlay.size, 0, 1, {255,255,255,255});
-}
-
 void View::DrawExhaust(ExhaustParams const& params) {
     if (params.power <= 0) return;
     auto& game = *xx::GameBase::instance;
@@ -611,7 +615,6 @@ void View::Draw(Ship const& ship) {
                             crack.color, 0, {}, {.5f,.5f}, crack.angle);
         DrawTerrain(2);
     }
-    DrawFog();
     DrawExhaust(ship.exhaust);
 }
 

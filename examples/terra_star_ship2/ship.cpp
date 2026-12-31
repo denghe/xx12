@@ -418,7 +418,7 @@ void Ship::Reset() {
     heading = 0;
     scale = 1.;
     forwardSpeed = 0;
-    visionRadius = initialVisionRadius;
+    revealedRadius = -1.;
     ghosting = false;
     escapingTerrain = false;
     wingVelocity = {};
@@ -448,7 +448,10 @@ void Ship::Spawn(Universe& world, std::optional<Pose> pose) {
         position = {cx + 2. - tipReach, double(cy)};
     }
     previous = {position, heading};
-    world.RevealCircle(position.x, position.y, VisionRadius());
+    revealedRadius = VisionRadius();
+    revealedX = position.x;
+    revealedY = position.y;
+    world.RevealCircle(position.x, position.y, revealedRadius);
     if (pose) {
         escapingTerrain = true;
         return;
@@ -618,16 +621,26 @@ Ship::Motion Ship::ResolveInput(Universe const& world, Input const& input, bool 
 Ship::Impact Ship::Tick(Universe& world, Input const& input, bool drill, bool enabled, BrokenTiles* broken, bool ghost) {
     auto impact = Move(world,input,drill,enabled,broken,ghost);
     if (!world.explored.empty()) {
-        // At full ghost speed two consecutive poses are 15 cells apart.
-        // Sample the flight path too, so the interpolated ship stays in view.
-        auto delta = position - previous.position;
         double radius = VisionRadius();
-        int steps = std::max(1, int(std::ceil(std::hypot(delta.x,delta.y) / Universe::fogBlock)));
-        for (int i=1; i<steps; ++i) {
-            auto p = previous.position + delta * (double(i)/steps);
-            world.RevealCircle(p.x,p.y,radius);
+        auto delta = position - XYd{revealedX, revealedY};
+        double distance = std::hypot(delta.x, delta.y);
+        // Fog blocks are 4 cells wide: revealing every tick at cruise speed
+        // only rescans the same huge circle. Publish again after roughly one
+        // cell of travel, when the sight radius changes, or on the first tick.
+        if (revealedRadius != radius || distance >= 1.) {
+            // Sample long ghost flights so the swept circle stays continuous.
+            // The spacing keeps the chord sagitta well below one cell.
+            double spacing = std::max(double(Universe::fogBlock), std::sqrt(2. * std::max(radius, 1.)));
+            int steps = std::max(1, int(std::ceil(distance / spacing)));
+            for (int i=1; i<steps; ++i) {
+                auto p = XYd{revealedX, revealedY} + delta * (double(i)/steps);
+                world.RevealCircle(p.x,p.y,radius);
+            }
+            world.RevealCircle(position.x,position.y,radius);
+            revealedX = position.x;
+            revealedY = position.y;
+            revealedRadius = radius;
         }
-        world.RevealCircle(position.x,position.y,radius);
     }
     return impact;
 }
