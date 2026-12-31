@@ -1,5 +1,6 @@
 #pragma once
 #include "pch.h"
+#include "xx_framebuffer.h"
 #include <array>
 
 struct SceneShaderQuad : xx::SceneBase {
@@ -126,4 +127,22 @@ struct SceneShaderQuadSDF : xx::SceneBase {
 	void Init();
 	void Update() override;
 	void Draw() override;
+};
+
+// Shader_CRT (extracted from Ooo's data.win shLoopHeroCRT): renders the source scene into an
+// offscreen canvas, then blits it with the CRT post-process shader.
+struct SceneShaderCRT : xx::SceneBase {
+	xx::FrameBuffer fb;
+	xx::Shared<xx::Texture> canvas;
+	xx::Shared<xx::Texture> sunTex;
+	xx::Shared<xx::Label> status;
+	float t{};
+	bool raw{}, statusRaw{};
+	int32_t shownW{}, shownH{};
+	void Init();
+	void Update() override;
+	void Draw() override;
+	void EnsureCanvas(int32_t w, int32_t h);
+	void DrawSource();
+	void RefreshStatus(int32_t w, int32_t h);
 };

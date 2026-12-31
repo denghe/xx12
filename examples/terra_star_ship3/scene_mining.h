@@ -46,7 +46,7 @@ struct TestRoom {
 
     void BuildControls(Game& game, xx::Node& root, std::function<void()> submit, std::function<void()> back);
     void Fill();
-    void PrepareCaptions(xx::Camera const& camera, float uiScale);
+    void PrepareCaptions(xx::Camera const& camera);
     void DrawCaptions() const;
     bool UsingControls(xx::XY mouse) const;
     void ScrollList(double steps);

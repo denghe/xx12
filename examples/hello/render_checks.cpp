@@ -470,12 +470,42 @@ struct RenderChecks : GameBase {
         CHECK(rayCorner.r == 0 && rayCorner.g == 0 && rayCorner.b == 0 && rayCorner.a == 0);
     }
 
+    void CheckCRT() {
+        FrameBuffer fb;
+        fb.Init();
+        // White 1x1 source isolates the scanline modulation extracted from Ooo's shLoopHeroCRT:
+        //   G *= sin(uv.y * u_resolution.y) * 0.2 + 1
+        //   R,B *= cos(uv.y * u_resolution.y) * 0.2 + 1
+        // uv spans 0..1 top-to-bottom, so the pattern depends only on the row.
+        constexpr int W = 512, H = 256;
+        auto dst = fb.Draw({ W, H }, true, RGBA8{}, [&] {
+            CRT().Draw(whiteTex.tex.pointer, { W, H });
+        });
+        std::vector<RGBA8> img(W * H);
+        dst->texture.Read(img.data(), W * 4, 0, 0, W, H);
+        int maxErr = 0, maxModulation = 0;
+        for (int y = 0; y < H; ++y) {
+            float row = ((float(y) + 0.5f) / float(H) * 2.f - 1.f) * float(H);
+            int expG = int(std::clamp((std::sin(row) * 0.2f + 1.f) * 255.f + 0.5f, 0.f, 255.f));
+            int expRB = int(std::clamp((std::cos(row) * 0.2f + 1.f) * 255.f + 0.5f, 0.f, 255.f));
+            maxModulation = std::max({ maxModulation, std::abs(expG - 255), std::abs(expRB - 255) });
+            for (int x : { 0, 1, 77, W - 1 }) {
+                auto p = img[y * W + x];
+                maxErr = std::max({ maxErr, std::abs(int(p.g) - expG), std::abs(int(p.r) - expRB),
+                    std::abs(int(p.b) - expRB), std::abs(int(p.a) - 255) });
+            }
+        }
+        CHECK(maxModulation > 25);
+        CHECK(maxErr <= 2);
+    }
+
     void GfxInit() override {
         CheckOutputShortcuts();
         CheckMips();
         CheckTiledEx();
         CheckTargets();
         CheckQuadShaders();
+        CheckCRT();
         CheckUI();
         CheckControls();
         fprintf(stderr, "Render checks finished with %d failures\n", failures);

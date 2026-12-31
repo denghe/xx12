@@ -819,6 +819,40 @@ Ship::Impact Ship::Move(Universe& world, Input const& input, bool drill, bool en
         wingVelocity += reaction * (1. + wingRestitution);
         left *= 1. - sweep(wingVelocity*(left*step), turn*left);
     }
+    // The steering motor has plenty of torque: when the drill tip or hull
+    // (not the wings) stops a manual turn, turn the blocked rotation into a
+    // backward recoil along the hull axis and retry. The ship is shoved off
+    // the rock and finishes the turn instead of stalling in place.
+    if (left > 0 && turn && !backing && !input.target) {
+        auto axis = Direction(heading);
+        double arc = TipReach() * std::abs(turn*left);
+        // Scale the reaction with the hull, then try progressively longer
+        // combined back-off + rotation steps. Larger ships need a longer
+        // recoil for the same angular torque to clear the contact.
+        double maxBack = reverseSpeed * scale * step;
+        bool recoiled = false;
+        for (int i = 0; i < 4 && left > 0; ++i) {
+            double back = std::min(arc * (1.5 + .75*i), maxBack);
+            double spent = sweep(axis * -back, turn*left);
+            recoiled |= spent > 0;
+            left *= 1. - spent;
+        }
+        if (left > 0) {
+            // Shallow contact can need more backward room than one steering
+            // step can rotate through. The torque still pushes the hull
+            // straight back this tick, so the next tick can finish the turn.
+            double moved = sweep(axis * -maxBack, 0);
+            recoiled |= moved > 0;
+            if (moved > 0) left *= 1. - sweep(0, turn*left);
+        }
+        if (recoiled) {
+            // Torque wins over the engine this tick: cancel forward thrust so
+            // A+W backs off and turns just like A alone instead of driving
+            // straight back into the rock.
+            forwardSpeed = 0;
+            throttle = 0;
+        }
+    }
     if (left > 0) wingVelocity = {}; // opposed by another obstacle
     turn *= 1.-left;
     // Give the wings a chance to turn the hull first. Stop nudging as soon

@@ -13,6 +13,7 @@
 #include "xx_shader_quad.h"
 #include "xx_shader_quad_simple.h"
 #include "xx_shader_quad_golden_rays.h"
+#include "xx_shader_crt.h"
 #include "xx_shader_quad_light.h"
 #include "xx_shader_spine.h"
 #include "xx_shader_texvert.h"
@@ -348,6 +349,9 @@ namespace xx {
 
         Shader_QuadGoldenRays shaderQuadGoldenRays;
         Shader_QuadGoldenRays& QuadGoldenRays() { return ShaderBegin(shaderQuadGoldenRays); }
+
+        Shader_CRT shaderCRT;
+        Shader_CRT& CRT() { return ShaderBegin(shaderCRT); }
 
         Shader_QuadLight shaderQuadLight;
         Shader_QuadLight& QuadLight() { return ShaderBegin(shaderQuadLight); }

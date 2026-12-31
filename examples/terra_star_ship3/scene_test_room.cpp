@@ -79,9 +79,11 @@ void TestRoom::Fill() {
     current->SetText(std::format("当前  {}",terra::materials[material].name));
 }
 
-void TestRoom::PrepareCaptions(xx::Camera const& camera, float uiScale) {
+void TestRoom::PrepareCaptions(xx::Camera const& camera) {
     std::erase_if(captions, [&](auto const& c) { return world.Get(c.x,c.y) == vacuum; });
-    float scale = std::min(uiScale, camera.scale * Universe::tile / 40.f);
+    // Keep the fitted room at the original 16 px caption size (48 px cells),
+    // then scale the caption with the same on-screen tile size as the camera.
+    float scale = camera.scale * Universe::tile / 48.f;
     for (auto& c : captions) {
         auto pos = camera.ToScreenPos(xx::XY{c.x+.5f, c.y+1.33f} * Universe::tile);
         if (c.name.pos == pos && c.name.scale.x == scale) continue;

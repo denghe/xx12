@@ -117,29 +117,29 @@ void SceneMining::Init() {
     ui.Emplace()->InitRoot();
     pointer = ui->Make<MiningPointer>();
     pointer->InitDerived<MiningPointer>(0, {}, {0,1});
-    auto& toggle = *ui->Make<HudToggle>();
-    toggle.checked = showCollisionBoxes;
-    toggle.onToggle = [this](bool value) {
-        showCollisionBoxes = value;
-        ship.showCollisionBoxes = value;
-    };
-    toggle.Init(5, {0,0}, {0,0}, {210, 40});
-    auto& toggleLabel = *toggle.Make<xx::Label>();
-    toggleLabel.Init(6, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("显示碰撞盒");
-    collisionToggle = &toggle;
-    pointer->overlayControls = xx::WeakFromThis(collisionToggle);
     ship.ghostExpandsVision = game.ghostExpandsVision;
-    auto& ghostToggle = *ui->Make<HudToggle>();
-    ghostToggle.checked = ship.ghostExpandsVision;
-    ghostToggle.onToggle = [this](bool value) {
-        game.ghostExpandsVision = ship.ghostExpandsVision = value;
-    };
-    ghostToggle.Init(7, {0,0}, {0,0}, {210, 40});
-    auto& ghostLabel = *ghostToggle.Make<xx::Label>();
-    ghostLabel.Init(8, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("幽灵模式扩大视野");
-    ghostVisionToggle = &ghostToggle;
-    pointer->overlayControls2 = xx::WeakFromThis(ghostVisionToggle);
     if (!room) {
+        auto& toggle = *ui->Make<HudToggle>();
+        toggle.checked = showCollisionBoxes;
+        toggle.onToggle = [this](bool value) {
+            showCollisionBoxes = value;
+            ship.showCollisionBoxes = value;
+        };
+        toggle.Init(5, {0,0}, {0,0}, {210, 40});
+        auto& toggleLabel = *toggle.Make<xx::Label>();
+        toggleLabel.Init(6, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("显示碰撞盒");
+        collisionToggle = &toggle;
+        pointer->overlayControls = xx::WeakFromThis(collisionToggle);
+        auto& ghostToggle = *ui->Make<HudToggle>();
+        ghostToggle.checked = ship.ghostExpandsVision;
+        ghostToggle.onToggle = [this](bool value) {
+            game.ghostExpandsVision = ship.ghostExpandsVision = value;
+        };
+        ghostToggle.Init(7, {0,0}, {0,0}, {210, 40});
+        auto& ghostLabel = *ghostToggle.Make<xx::Label>();
+        ghostLabel.Init(8, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("幽灵模式扩大视野");
+        ghostVisionToggle = &ghostToggle;
+        pointer->overlayControls2 = xx::WeakFromThis(ghostVisionToggle);
         auto& mapToggle = *ui->Make<HudToggle>();
         mapToggle.checked = game.minimapIndependentZoom;
         mapToggle.onToggle = [this](bool value) {
@@ -366,7 +366,7 @@ void SceneMining::Layout() {
     if (minimapCenterToggle) minimapCenterToggle->position = {24, 162-pointer->size.y};
     if (fracturePanel) fracturePanel->position = {pointer->size.x*.5f, -pointer->size.y*.5f};
     if (room) {
-        float left = collisionToggle->position.x + collisionToggle->size.x + 8;
+        float left = collisionToggle ? collisionToggle->position.x + collisionToggle->size.x + 8 : 24;
         room->panel->position = {std::max(pointer->size.x*.5f, left + room->panel->size.x*.5f), 36-pointer->size.y};
     }
     shortcuts->position = {game.windowSize.x/scale-24, -30};
@@ -795,7 +795,7 @@ void SceneMining::PrepareFrame(double fraction) {
         // The physical limits remain visible even after digging out every tile.
         room->borderOrigin = renderCamera.ToScreenPos({}) - 1.f;
         room->borderSize = xx::XY(world.size) * (renderCamera.scale * T) + 2.f;
-        room->PrepareCaptions(renderCamera, Theme::Scale(game.windowSize));
+        room->PrepareCaptions(renderCamera);
     }
     PrepareBrush(renderCamera);
     if (displayedRadius != brushSize.radius || displayedCargo != world.cargo.total

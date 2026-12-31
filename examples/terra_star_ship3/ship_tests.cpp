@@ -1259,11 +1259,17 @@ void Collision(Universe& world) {
     chunk = {};
     Put(world,130,128);
     s.Reset();
-    s.position = {130. - Ship::physicalTipReach*std::cos(pi/24) - .0028,128.5};
+    auto touchingWall = xx::XYd{130. - Ship::physicalTipReach*std::cos(pi/24) - .0028,128.5};
+    s.position = touchingWall;
     s.heading = -pi/24;
     s.Advance(world,{0,1},false,.05f);
-    Check(!s.movedThisFrame && s.heading < 0 && s.heading > -pi/24, "rotation stops at intermediate impact");
-    s.Advance(world,{},true,.05f);
+    Check(s.position.x < touchingWall.x - .01 && std::abs(s.heading - pi/24) < 1e-6,
+          "blocked rotation backs the hull off and completes the turn");
+    Check(world.GetHealth(130,128) == 10, "torque recoil backs off without mining");
+    s.Reset();
+    s.position = touchingWall;
+    s.heading = -pi/24;
+    s.Advance(world,{},true,.1f);
     Check(world.GetHealth(130,128) < 10, "rotating cutting edge makes contact");
 
     chunk = {};
@@ -1497,7 +1503,9 @@ void CornerSteering() {
 
 void WallScrape() {
     constexpr double angle = 132.5*pi/180;
-    constexpr Ship::Input downLeft{1,1}; // pushes toward 135 degrees, blocked by the wall
+    // Steering into a wall (W+A) now uses torque recoil instead of scraping;
+    // forward-only angled thrust still scrapes along the face.
+    constexpr Ship::Input intoWall{1,0};
     auto tip = [](Ship const& s) { return s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*s.PhysicalTipReach(); };
     auto onWall = [&](double y) {
         TestShip s;
@@ -1513,16 +1521,16 @@ void WallScrape() {
         Put(world,128,130,terra::Cell(48));
         auto s = onWall(129.8);
         for (int i = 0; i < fps; ++i) {
-            s.Advance(world, downLeft, false, 1./fps);
+            s.Advance(world, intoWall, false, 1./fps);
             auto p = tip(s);
             Check(p.x >= 128-1e-7 && p.y <= 130+1e-7, "scraping stays outside both faces");
-            if (s.ticks == 24) Check(p.y > 129.87 && p.y < 129.96, "blocked rotation still gives a slow slide");
+            if (s.ticks == 24) Check(p.y > 129.87 && p.y < 129.96, "angled forward thrust still gives a slow slide");
         }
         auto p = tip(s);
         Check(std::abs(p.x-128)<1e-5 && std::abs(p.y-130)<1e-5, "slide reaches corner at all frame rates");
         Check(world.GetHealth(127,129)==40 && world.GetHealth(128,130)<50, "wall and floor take contact damage");
         for (int i=1; i<=12; ++i) {
-            auto impact = s.Tick(world,downLeft,false);
+            auto impact = s.Tick(world,intoWall,false);
             auto q = tip(s);
             double gap = std::hypot(q.x-p.x,q.y-p.y);
             Check(q.x >= 128-1e-7 && q.y <= 130+1e-7 && gap <= .04*Ship::shipScale, "bounded corner recoil");
@@ -1537,7 +1545,7 @@ void WallScrape() {
         s.tuning.drill.hitsPerSecond = float(rate);
         double maxGap = 0;
         for (int i=1; i<=132; ++i) {
-            auto impact = s.Tick(world,downLeft,false);
+            auto impact = s.Tick(world,intoWall,false);
             auto p = tip(s);
             Check(std::abs(s.FollowPosition().x - (128-s.PhysicalTipReach()*std::cos(angle))) < 1e-5, "recoil does not move camera target");
             Check(!impact.hit || p.x < 128.00001, "no hits in mid-air");
@@ -1551,9 +1559,9 @@ void WallScrape() {
     for (int y = 126; y < 140; ++y) Put(wall,127,y,terra::Cell(48));
     auto fast = onWall(128.1);
     fast.forwardSpeed = Ship::speed;
-    for (int i=0; i<120; ++i) fast.Tick(wall,downLeft,false);
+    for (int i=0; i<120; ++i) fast.Tick(wall,intoWall,false);
     auto from = tip(fast);
-    for (int i=0; i<60; ++i) fast.Tick(wall,downLeft,false);
+    for (int i=0; i<60; ++i) fast.Tick(wall,intoWall,false);
     Check(from.y > 129 && tip(fast).y-from.y > .25 && tip(fast).y-from.y < .3,
           "fast glancing impact slows to controlled scraping");
 
@@ -1566,7 +1574,7 @@ void WallScrape() {
     Check(partial.forwardSpeed < 0 && tip(partial).x > lifted.x && partial.FollowPosition() == partial.position,
           "reverse immediately from mid-bounce");
     auto release = onWall(128.1);
-    for (int i=0; i<16; ++i) release.Tick(wall,downLeft,false);
+    for (int i=0; i<16; ++i) release.Tick(wall,intoWall,false);
     release.Tick(wall,{},false);
     Check(!release.drilling && !release.exhaust.power && release.FollowPosition()==release.position,
           "release cancels contact movement");
@@ -1574,6 +1582,111 @@ void WallScrape() {
     for (int i=0; i<24; ++i) release.Tick(wall,{},false);
     Check(release.position==resting, "no drift after release");
     std::puts("PASS scrape: angled wall, corner, short recoil, steady camera and 1-30 hits/s at 10-240 fps");
+}
+
+void TorqueRecoil() {
+    // Test room: the drill tip rests on a flat ceiling while the hull points
+    // up-right (or up-left). Steering into the ceiling with no thrust must
+    // shove the hull backward off the rock and keep turning at full rate.
+    for (int side : {-1, 1}) for (int fps : {10, 60, 120, 144, 240}) {
+        Universe world;
+        for (int x = 116; x <= 140; ++x) Put(world,x,127,terra::Cell(48));
+        TestShip s;
+        double angle = side < 0 ? -pi/6 : -5*pi/6;
+        xx::XYd axis{std::cos(angle),std::sin(angle)};
+        s.heading = angle;
+        s.position = xx::XYd{128.5, 128} - axis*s.PhysicalTipReach();
+        auto start = s.position;
+        for (int i = 0; i < fps/5; ++i) {
+            s.Advance(world,{0,double(side)},false,1./fps);
+            auto tip = s.position + xx::XYd{std::cos(s.heading),std::sin(s.heading)}*s.PhysicalTipReach();
+            Check(tip.y >= 128 - 1e-7, "recoil turn keeps the tip outside the ceiling");
+        }
+        Check(side*(s.heading - angle) > 55*pi/180, "blocked turn still rotates at nearly full rate");
+        Check(s.position.y > start.y + .1*Ship::shipScale && side*(s.position.x - start.x) > .1*Ship::shipScale,
+              "torque recoil shoves the hull backward off the wall");
+        Check(world.Get(128,127) == terra::Cell(48) && world.GetHealth(128,127) > 40,
+              "torque recoil does not dig through the ceiling");
+    }
+
+    // Open space keeps the old in-place rotation: no recoil without contact.
+    Universe open;
+    TestShip free;
+    free.position = {128,128};
+    auto rest = free.position;
+    for (int i = 0; i < 24; ++i) free.Tick(open,{0,-1},false);
+    Check(free.position == rest && std::abs(free.heading + pi/3) < 1e-8, "free rotation stays in place");
+
+    // With the stern against rock the hull cannot back off, so the turn
+    // stalls instead of pushing through the obstacle.
+    Universe pocket;
+    for (int x = 116; x <= 140; ++x) Put(pocket,x,127,terra::Cell(48));
+    for (int y = 126; y <= 134; ++y) Put(pocket,127,y,terra::Cell(48));
+    TestShip pinned;
+    pinned.heading = -pi/6;
+    pinned.position = {128.9, 128.25};
+    for (int i = 0; i < 60; ++i) pinned.Tick(pocket,{0,-1},false);
+    Check(pinned.position.x >= 128 - 1e-7 && pocket.GetHealth(127,128) == 50,
+          "a blocked stern still stops the recoil turn");
+
+    // Scaled hulls need proportionally scaled recoil torque: a large ship
+    // pressed into the ceiling must keep turning at full rate too.
+    for (double scale : {2., 20., 50.}) {
+        Universe ceiling;
+        for (int x = 60; x <= 196; ++x) Put(ceiling, x, 127, terra::Cell(48));
+        TestShip big;
+        big.Reset();
+        big.scale = scale;
+        double angle = -pi/6;
+        xx::XYd axis{std::cos(angle), std::sin(angle)};
+        big.heading = angle;
+        big.position = xx::XYd{128.5, 128} - axis*big.PhysicalTipReach();
+        auto start = big.position;
+        int turned = 0;
+        for (int i = 0; i < 24; ++i) {
+            auto before = big.heading;
+            big.Tick(ceiling, {0,-1}, false);
+            if (big.heading != before) ++turned;
+        }
+        Check(turned >= 22 && big.position.y > start.y + .002*scale
+              && big.position.x < start.x - .002*scale,
+              "scaled hull recoils off the ceiling without stalling");
+    }
+    // Holding W together with A must not cancel the torque recoil: while the
+    // turn is blocked, A+W backs off and rotates on the same path as A alone.
+    for (double scale : {1., 2., 20., 50.}) {
+        Universe steeringWorld, thrustWorld;
+        for (int x = 60; x <= 196; ++x) {
+            Put(steeringWorld, x, 127, terra::Cell(48));
+            Put(thrustWorld, x, 127, terra::Cell(48));
+        }
+        auto place = [&](TestShip& s) {
+            s.Reset();
+            s.scale = scale;
+            double angle = -pi/6;
+            xx::XYd axis{std::cos(angle), std::sin(angle)};
+            s.heading = angle;
+            s.position = xx::XYd{128.5, 128} - axis*s.PhysicalTipReach();
+        };
+        TestShip steering, thrust;
+        place(steering);
+        place(thrust);
+        thrust.forwardSpeed = Ship::speed; // W already driving into the ceiling
+        auto start = thrust.position;
+        int turned = 0;
+        for (int i = 0; i < 24; ++i) {
+            auto before = thrust.heading;
+            steering.Tick(steeringWorld, {0,-1}, false);
+            thrust.Tick(thrustWorld, {1,-1}, false);
+            turned += thrust.heading != before;
+        }
+        Check(turned >= 22 && std::abs(thrust.heading-steering.heading) < .01 &&
+              thrust.position.y > start.y + .1*scale &&
+              thrust.position.x < start.x - .1*scale &&
+              thrustWorld.GetHealth(128,127) > 40,
+              "A+W recoils off the ceiling and turns like A alone");
+    }
+    std::puts("PASS torque recoil: ceiling contact backs the hull off and turns, pinned stern stalls, scaled hulls keep turning");
 }
 
 void Health() {
@@ -2592,6 +2705,7 @@ int main() {
     BladeSlide();
     CornerSteering();
     WallScrape();
+    TorqueRecoil();
     ShipScaling();
     AngledWallDamage();
     DrillDamageZone();
