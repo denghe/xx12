@@ -7,7 +7,7 @@ static int RunApp(int argc, char** argv) {
     auto& directory = game.session.directory;
     wchar_t* local{};
     size_t length{};
-    auto saveName = std::format("world-{}-v3", terra_star::Universe::width);
+    auto saveName = std::format("world-{}-v4", terra_star::Universe::width);
     if (!_wdupenv_s(&local, &length, L"LOCALAPPDATA") && local) {
         directory = std::filesystem::path(local) / "xx12" / "TerraStarShip3" / saveName;
         free(local);

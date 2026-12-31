@@ -2,6 +2,7 @@
 #include "minerals.h"
 #include "progress.h"
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace terra_star {
@@ -30,8 +31,8 @@ struct BrokenTiles {
 // remaining terrain, including the exposed floor of a giant planet.
 struct Body {
     int x, y, radius, type;
-    // In v3 worlds this is a stable PlanetLibrary asset id. Procedural seeds
-    // remain accepted as a fallback when reading hand-built test bodies.
+    // In baked worlds this records the PlanetLibrary asset id used at
+    // generation time. Procedural seeds remain accepted for hand-built test bodies.
     uint32_t seed;
     static constexpr char const* names[]{"冰晶星", "熔岩星", "紫晶星", "翡翠星", "金砂星", "银辉星"};
     bool HasGround() const { return radius >= 1500; }
@@ -57,13 +58,42 @@ struct Universe {
     static_assert(side % (8 * fogBlock) == 0); // each packed byte belongs to one chunk
     using Cells = std::array<Cell, side * side>;
     using Health = std::array<uint16_t, side * side>;
+    // Chunk cell storage. Loaded worlds borrow all cells from one contiguous
+    // arena (no per-chunk heap allocation or page-zeroing during load), while
+    // runtime-generated chunks own an individual allocation.
+    struct CellsPtr {
+        Cells* ptr{};
+        bool owned{};
+        CellsPtr() noexcept = default;
+        CellsPtr(std::nullptr_t) noexcept {}
+        CellsPtr(CellsPtr&& o) noexcept : ptr(std::exchange(o.ptr, nullptr)), owned(std::exchange(o.owned, false)) {}
+        CellsPtr& operator=(CellsPtr&& o) noexcept {
+            if (this != &o) { reset(); ptr = std::exchange(o.ptr, nullptr); owned = std::exchange(o.owned, false); }
+            return *this;
+        }
+        CellsPtr(CellsPtr const&) = delete;
+        CellsPtr& operator=(CellsPtr const&) = delete;
+        CellsPtr& operator=(std::unique_ptr<Cells>&& p) noexcept { reset(); ptr = p.release(); owned = true; return *this; }
+        CellsPtr& operator=(std::nullptr_t) noexcept { reset(); return *this; }
+        ~CellsPtr() { reset(); }
+        void reset() noexcept { if (owned) delete ptr; ptr = nullptr; owned = false; }
+        Cells* get() const noexcept { return ptr; }
+        Cells* operator->() const noexcept { return ptr; }
+        Cells& operator*() const noexcept { return *ptr; }
+        explicit operator bool() const noexcept { return ptr != nullptr; }
+        friend bool operator==(CellsPtr const& p, std::nullptr_t) noexcept { return p.ptr == nullptr; }
+        friend bool operator!=(CellsPtr const& p, std::nullptr_t) noexcept { return p.ptr != nullptr; }
+        friend bool operator==(std::nullptr_t, CellsPtr const& p) noexcept { return p.ptr == nullptr; }
+        friend bool operator!=(std::nullptr_t, CellsPtr const& p) noexcept { return p.ptr != nullptr; }
+        static CellsPtr Borrow(Cells* p) noexcept { CellsPtr r; r.ptr = p; return r; }
+    };
     using FogBits = std::vector<uint8_t>;
     struct ChunkData {
         Cells cells;
         Health health;
     };
     struct Chunk {
-        std::unique_ptr<Cells> cells;
+        CellsPtr cells;
         std::unique_ptr<Health> health; // absent until the first nonlethal hit
         uint32_t occupied{}; // includes exposed ground, excludes vacuum
         uint64_t revision{}, savedRevision{};
@@ -84,6 +114,8 @@ struct Universe {
     uint64_t seed{};
     std::vector<Body> bodies;
     std::vector<int> giants;
+    // Contiguous backing storage for borrowed chunk cell arrays loaded from a save.
+    std::unique_ptr<Cells[]> cellArena;
     std::vector<Chunk> chunks;
     struct Cargo {
         std::array<uint64_t, terra::materialCount> counts{};

@@ -2432,6 +2432,45 @@ void Persistence() {
               && !reloaded.shipPose.valid && !reloaded.viewState.valid,
               "rebuilt save stores baked terrain without old pose/zoom");
     }
+    {
+        // Loaded worlds are self-contained: opening one never reads, validates
+        // or recreates the planet library.
+        auto root = fs::temp_directory_path() / ("terra_star_ship3_library_free_" + std::to_string(stamp));
+        auto worldDir = root / "world";
+        fs::remove_all(root);
+        Universe::Cells sample{};
+        uint64_t savedSeed{};
+        size_t savedBodies{};
+        {
+            Universe world; LoadProgress progress; Storage storage;
+            storage.Open(worldDir, world, 2026, progress);
+            Check(fs::exists(root / "planet-library.ts2l"), "new world builds the planet library");
+            savedSeed = world.seed;
+            savedBodies = world.bodies.size();
+            int sampleChunk = -1;
+            for (uint32_t i = 0; i < Universe::count; ++i)
+                if (world.chunks[i].cells) { sampleChunk = int(i); break; }
+            Check(sampleChunk >= 0, "new world bakes terrain");
+            sample = *world.chunks[sampleChunk].cells;
+            storage.Save(world, true);
+        }
+        fs::remove(root / "planet-library.ts2l");
+        {
+            Universe world; LoadProgress progress; Storage storage;
+            storage.Open(worldDir, world, 999, progress);
+            Check(world.seed == savedSeed && world.bodies.size() == savedBodies,
+                  "existing save loads without the planet library");
+            Check(world.planetLibrary == nullptr, "loaded world keeps no runtime planet library");
+            Check(!fs::exists(root / "planet-library.ts2l"),
+                  "loading does not recreate a deleted planet library");
+            int sampleChunk = -1;
+            for (uint32_t i = 0; i < Universe::count; ++i)
+                if (world.chunks[i].cells) { sampleChunk = int(i); break; }
+            Check(sampleChunk >= 0 && *world.chunks[sampleChunk].cells == sample,
+                  "terrain stays identical without the planet library");
+        }
+        fs::remove_all(root);
+    }
     fs::remove_all(dir);
     std::puts("PASS persistence: baked fresh save, fog + terrain round trip, no-op save and baked rebuild");
 }

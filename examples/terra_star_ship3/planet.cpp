@@ -83,7 +83,6 @@ void PlanetLibrary::AddGenerated(int count) {
         asset.recipe.Generate(asset.cells);
         assets.push_back(std::move(asset));
     }
-    signature = 0;
 }
 
 std::shared_ptr<PlanetLibrary const> PlanetLibrary::BuiltIn() {
@@ -107,35 +106,6 @@ uint32_t PlanetLibrary::Choose(uint64_t worldSeed, uint32_t bodyIndex, int radiu
         if (int(asset.tier) == tier && asset.recipe.type == type) candidates.push_back(asset.id);
     if (candidates.empty()) return assets.empty() ? 0 : assets.front().id;
     return candidates[hash % candidates.size()];
-}
-
-uint64_t PlanetLibrary::Signature() const {
-    if (signature) return signature;
-    std::vector<uint32_t> ids;
-    ids.reserve(assets.size());
-    for (auto const& asset : assets) ids.push_back(asset.id);
-    signature = Signature(ids);
-    return signature;
-}
-
-uint64_t PlanetLibrary::Signature(std::vector<uint32_t> const& ids) const {
-    uint64_t hash = 1469598103934665603ull;
-    auto add = [&](void const* data, size_t size) {
-        auto bytes = static_cast<unsigned char const*>(data);
-        for (size_t i = 0; i < size; ++i) {
-            hash ^= bytes[i];
-            hash *= 1099511628211ull;
-        }
-    };
-    for (auto id : ids) {
-        auto asset = Find(id);
-        if (!asset) continue;
-        add(&asset->id, sizeof(asset->id));
-        add(&asset->tier, sizeof(asset->tier));
-        add(&asset->recipe, sizeof(asset->recipe));
-        add(asset->cells.data(), asset->cells.size());
-    }
-    return hash ? hash : 1;
 }
 
 void PlanetLibrary::Save(std::filesystem::path const& path) const {
@@ -170,7 +140,6 @@ void PlanetLibrary::Load(std::filesystem::path const& path) {
         || count < tierCount * variantCount * std::size(Body::names))
         throw std::runtime_error("Invalid planet library header");
     assets.clear();
-    signature = 0;
     assets.reserve(count);
     for (uint32_t i = 0; i < count; ++i) {
         PlanetAsset asset;

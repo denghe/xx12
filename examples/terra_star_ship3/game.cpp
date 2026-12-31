@@ -30,6 +30,9 @@ void Game::GfxInit() {
     theme.Init(*this);
     crtFb.Init();
     try {
+        // Warm an existing baked world in the background while assets load,
+        // so entering mining from the menu is immediate.
+        if (std::filesystem::exists(session.directory / "data.mdb")) session.Start(false);
         session.view.LoadAssets();
         shipAtlas = Ship::LoadAtlas();
         settingsPath = session.directory.parent_path() / "exhaust-settings.txt";

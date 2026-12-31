@@ -30,6 +30,7 @@ class Storage {
     bool hasCargo{};
     std::future<void> writer;
     void Finish(Universe& world);
+    void EnsureLibrary();
 
 public:
     void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress);

@@ -39,14 +39,11 @@ public:
 
     PlanetAsset const* Find(uint32_t id) const;
     uint32_t Choose(uint64_t worldSeed, uint32_t bodyIndex, int radius, int type) const;
-    uint64_t Signature() const;
-    uint64_t Signature(std::vector<uint32_t> const& ids) const;
     static int TierForRadius(int radius);
     std::vector<PlanetAsset> const& Assets() const { return assets; }
 
 private:
     std::vector<PlanetAsset> assets;
-    mutable uint64_t signature{};
     void Load(std::filesystem::path const& path);
     void Save(std::filesystem::path const& path) const;
 };

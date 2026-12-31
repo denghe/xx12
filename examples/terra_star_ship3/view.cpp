@@ -13,6 +13,8 @@
 #include "terrain.ps.h"
 #include <fstream>
 #include <cstring>
+#include <atomic>
+#include <thread>
 #include "xx_zstd.h"
 
 namespace terra_star {
@@ -70,6 +72,11 @@ xx::Texture Starfield() {
     std::vector<RGBA8> pixels(w*h);
     std::vector<float> values(256*256);
     for (auto& v : values) v = rnd.Next(-1.f,1.f);
+    // Consume the same RNG draws in the same row-major order as the original
+    // single-threaded pass, then evaluate the noise rows in parallel. The
+    // resulting pixels stay identical while the startup cost drops sharply.
+    std::vector<float> jitter(size_t(w)*h);
+    for (auto& v : jitter) v = rnd.Next(.23f);
     auto noise = [&](float x, float y, int n) {
         x *= n*2; y *= n;
         int i = int(std::floor(x)), j = int(std::floor(y));
@@ -81,15 +88,26 @@ xx::Texture Starfield() {
         b += u*(at(i+1,j+1)-b);
         return a + (b-a)*v;
     };
-    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
-        float u = float(x)/w, v = float(y)/h;
-        float a = noise(u,v,4), b = noise(u,v,8);
-        float crease = 1 - std::abs(noise(u+.03f*b,v+.09f*a,2) + .25f*b + .08f*noise(u,v,32));
-        float gas = std::max(0.f, .36f + .36f*a + .21f*b + .12f*noise(u,v,16) + .06f*noise(u,v,64));
-        float light = std::max(0.f, crease) * gas * (.85f + rnd.Next(.23f));
-        float blue = .5f + .5f*noise(u+.3f,v+.5f,4);
-        pixels[y*w+x] = {uint8_t(3+light*(39-32*blue)), uint8_t(6+light*(8+36*blue)), uint8_t(17+light*65), 255};
-    }
+    std::atomic<int> nextRow{};
+    auto fillRows = [&] {
+        for (int y; (y = nextRow.fetch_add(1, std::memory_order_relaxed)) < h;) {
+            for (int x = 0; x < w; ++x) {
+                float u = float(x)/w, v = float(y)/h;
+                float a = noise(u,v,4), b = noise(u,v,8);
+                float crease = 1 - std::abs(noise(u+.03f*b,v+.09f*a,2) + .25f*b + .08f*noise(u,v,32));
+                float gas = std::max(0.f, .36f + .36f*a + .21f*b + .12f*noise(u,v,16) + .06f*noise(u,v,64));
+                float light = std::max(0.f, crease) * gas * (.85f + jitter[size_t(y)*w+x]);
+                float blue = .5f + .5f*noise(u+.3f,v+.5f,4);
+                pixels[y*w+x] = {uint8_t(3+light*(39-32*blue)), uint8_t(6+light*(8+36*blue)), uint8_t(17+light*65), 255};
+            }
+        }
+    };
+    unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1u, 12u);
+    std::vector<std::thread> pool;
+    pool.reserve(workers - 1);
+    for (unsigned i = 1; i < workers; ++i) pool.emplace_back(fillRows);
+    fillRows();
+    for (auto& t : pool) t.join();
     for (int i = 0; i < 5600; ++i) {
         int x = rnd.Next(w), y = rnd.Next(h);
         float bright = rnd.Next<float>();
@@ -124,7 +142,18 @@ void View::LoadAssets() {
     std::vector<uint8_t> compressed;
     xx::Data decompressed;
     std::vector<uint8_t> raw;
-    if (std::filesystem::exists(compressedPath)) {
+    // Local builds keep the uncompressed atlas beside the compressed one:
+    // read it directly to skip ~30 ms of single-threaded Zstandard decode.
+    // Release bundles that only ship the compressed file still work.
+    if (std::filesystem::exists(base)) {
+        std::ifstream file(base, std::ios::binary | std::ios::ate);
+        if (!file) throw std::runtime_error("Cannot open terra_star_ship3.bc7");
+        auto length = static_cast<size_t>(file.tellg());
+        raw.resize(length);
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(raw.data()), raw.size()))
+            throw std::runtime_error("Cannot read terra_star_ship3.bc7");
+    } else if (std::filesystem::exists(compressedPath)) {
         std::ifstream file(compressedPath, std::ios::binary | std::ios::ate);
         if (!file) throw std::runtime_error("Cannot open terra_star_ship3.bc7.zst");
         auto length = static_cast<size_t>(file.tellg());
@@ -134,13 +163,7 @@ void View::LoadAssets() {
             throw std::runtime_error("Cannot read terra_star_ship3.bc7.zst");
         xx::ZstdDecompress(xx::Span(compressed.data(), compressed.size()), decompressed);
     } else {
-        std::ifstream file(base, std::ios::binary | std::ios::ate);
-        if (!file) throw std::runtime_error("Cannot open terra_star_ship3.bc7");
-        auto length = static_cast<size_t>(file.tellg());
-        raw.resize(length);
-        file.seekg(0);
-        if (!file.read(reinterpret_cast<char*>(raw.data()), raw.size()))
-            throw std::runtime_error("Cannot read terra_star_ship3.bc7");
+        throw std::runtime_error("Cannot open terra_star_ship3.bc7 or terra_star_ship3.bc7.zst");
     }
     xx::Span data = decompressed.len ? xx::Span(decompressed) : xx::Span(raw.data(), raw.size());
     size_t offset = 0;

@@ -335,6 +335,7 @@ void Universe::Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> lib
     assert(!IsRoom());
     seed = worldSeed;
     planetLibrary = library ? std::move(library) : PlanetLibrary::BuiltIn();
+    cellArena.reset();
     bodies.clear();
     Layout layout(seed, bodies);
     layout.Plan();

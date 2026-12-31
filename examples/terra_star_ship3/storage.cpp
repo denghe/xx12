@@ -161,9 +161,10 @@ struct Transaction {
     void Commit() { Check(mdb_txn_commit(txn.release())); }
 
     struct WorldInfo {
-        uint64_t version{3}, libraryVersion{PlanetLibrary::version}, librarySignature{}, width{Universe::width}, side{Universe::side}, seed{}, bodies{};
+        uint64_t version{4}, width{Universe::width}, side{Universe::side}, seed{}, bodies{};
         uint64_t fogBlock{Universe::fogBlock};
     };
+    static_assert(sizeof(WorldInfo) == 48);
 
     void PutFog(void const* words) {
         std::vector<uint8_t> compressed(ZSTD_compressBound(Universe::fogBytes));
@@ -174,7 +175,7 @@ struct Transaction {
     }
 
     // Absence of the Terra Star header is only valid in a completely empty DB.
-    bool Read(Universe& world, LoadProgress& progress, std::shared_ptr<PlanetLibrary const> const& library) {
+    bool Read(Universe& world, LoadProgress& progress) {
         MDB_val data{};
         int result = mdb_get(txn.get(), db, &header, &data);
         if (result == MDB_NOTFOUND) {
@@ -184,29 +185,25 @@ struct Transaction {
             return false;
         }
         Check(result);
-        WorldInfo info;
+        WorldInfo info{};
         if (data.mv_size < sizeof(info)) throw std::runtime_error("Missing star catalogue");
         std::memcpy(&info, data.mv_data, sizeof(info));
-        if (info.version != WorldInfo{}.version || info.libraryVersion != PlanetLibrary::version
+        if (info.version != WorldInfo{}.version
             || info.width != Universe::width || info.side != Universe::side
             || info.fogBlock != Universe::fogBlock || !info.bodies || info.bodies > 1000000
             || data.mv_size != sizeof(info) + info.bodies * sizeof(Body))
             throw std::runtime_error("Incompatible Terra Star world");
         world.seed = info.seed;
-        world.planetLibrary = library;
+        // A loaded world is a complete baked snapshot: it never reads or
+        // validates the planet library again.
+        world.planetLibrary.reset();
         world.bodies.resize(info.bodies);
         std::memcpy(world.bodies.data(), static_cast<char*>(data.mv_data)+sizeof(info), info.bodies*sizeof(Body));
-        std::vector<uint32_t> assetIds;
-        assetIds.reserve(world.bodies.size());
         for (auto& b : world.bodies) {
             if (unsigned(b.x) >= info.width || unsigned(b.y) >= info.width || b.radius < 1
                 || b.radius > Universe::width || unsigned(b.type) >= std::size(Body::names))
                 throw std::runtime_error("Invalid body in star catalogue");
-            if (!library->Find(b.seed)) throw std::runtime_error("Missing planet library asset");
-            assetIds.push_back(b.seed);
         }
-        if (info.librarySignature != library->Signature(assetIds))
-            throw std::runtime_error("Planet library assets changed");
         world.IndexGiants();
         {
             MDB_val fogData{};
@@ -225,42 +222,78 @@ struct Transaction {
         // until all workers return, before this transaction is released.
         struct CompressedChunk { uint32_t id; MDB_val data; };
         std::vector<CompressedChunk> input;
-        input.reserve(Universe::count);
-        for (uint32_t id = 0; id < Universe::count; ++id) {
-            MDB_val key{sizeof(id), &id};
-            world.chunks[id] = {};
-            int rc = mdb_get(txn.get(), db, &key, &data);
-            if (rc == MDB_NOTFOUND) continue;
-            Check(rc);
-            input.push_back({id, data});
+        input.reserve(16384);
+        world.chunks.clear();
+        world.chunks.resize(Universe::count);
+        {
+            MDB_cursor* rawCursor{};
+            Check(mdb_cursor_open(txn.get(), db, &rawCursor));
+            struct CursorGuard {
+                MDB_cursor* cursor;
+                ~CursorGuard() { if (cursor) mdb_cursor_close(cursor); }
+            } cursor{rawCursor};
+            MDB_val key{}, value{};
+            for (int rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_FIRST);
+                 rc == MDB_SUCCESS;
+                 rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_NEXT)) {
+                if (key.mv_size != sizeof(uint32_t)) continue;
+                uint32_t id{};
+                std::memcpy(&id, key.mv_data, sizeof(id));
+                if (id >= Universe::count) throw std::runtime_error("Invalid chunk key");
+                input.push_back({id, value});
+            }
         }
+        // One contiguous arena keeps the parallel decode free of per-chunk
+        // heap locks and page-zeroing: each worker decompresses straight into
+        // its slot, so chunk cells are complete when borrowed by the world.
+        world.cellArena.reset();
+        world.cellArena = std::make_unique_for_overwrite<Cells[]>(input.size());
         progress.RunParallel(LoadProgress::Reading, int(input.size()), [&](int i) {
             auto const& in = input[i];
             auto& chunk = world.chunks[in.id];
-            ChunkData decoded;
-            auto n = ZSTD_decompress(&decoded, sizeof(decoded), in.data.mv_data, in.data.mv_size);
-            if (n != sizeof(Cells) && n != sizeof(ChunkData))
-                throw std::runtime_error("Invalid star terrain chunk size");
-            chunk.cells = std::make_unique<Cells>(decoded.cells);
-            chunk.generated = true;
-            auto& cells = *chunk.cells;
+            Cells* dst = &world.cellArena[i];
+            std::unique_ptr<Health> health;
+            // Untouched chunks store cells only. Combined cell+health frames
+            // keep the scratch path and reuse its cell half.
+            auto contentSize = ZSTD_getFrameContentSize(in.data.mv_data, in.data.mv_size);
+            if (contentSize == sizeof(Cells)) {
+                auto n = ZSTD_decompress(dst->data(), sizeof(Cells), in.data.mv_data, in.data.mv_size);
+                if (n != sizeof(Cells))
+                    throw std::runtime_error("Invalid star terrain chunk size");
+            } else {
+                ChunkData decoded;
+                auto n = ZSTD_decompress(&decoded, sizeof(decoded), in.data.mv_data, in.data.mv_size);
+                if (n == sizeof(Cells)) *dst = decoded.cells;
+                else if (n == sizeof(ChunkData)) {
+                    *dst = decoded.cells;
+                    auto savedHealth = std::make_unique_for_overwrite<Health>();
+                    *savedHealth = decoded.health;
+                    health = std::move(savedHealth);
+                } else {
+                    throw std::runtime_error("Invalid star terrain chunk size");
+                }
+            }
+            auto& cells = *dst;
             // MSVC's STL vectorizes these scans for bytes, but not for Cell enums.
             auto first = reinterpret_cast<unsigned char const*>(cells.data());
             auto last = first + cells.size();
             if (*std::max_element(first, last) >= terra::materialCount)
                 throw std::runtime_error("Invalid star terrain chunk");
-            chunk.occupied = uint32_t(cells.size() - std::count(first, last, static_cast<unsigned char>(vacuum)));
-            if (!chunk.occupied) chunk.cells.reset();
-            else if (n == sizeof(ChunkData)) {
+            uint32_t occupied = uint32_t(cells.size() - std::count(first, last, static_cast<unsigned char>(vacuum)));
+            if (!occupied) return;
+            if (health) {
                 for (size_t j = 0; j < cells.size(); ++j) {
-                    auto hp = decoded.health[j], full = Universe::MaxHealth(cells[j]);
+                    auto hp = (*health)[j], full = Universe::MaxHealth(cells[j]);
                     if (hp > full || (!hp && full)) throw std::runtime_error("Invalid terrain health");
                 }
-                chunk.health = std::make_unique<Health>(decoded.health);
+                chunk.health = std::move(health);
             }
+            chunk.occupied = occupied;
+            chunk.cells = Universe::CellsPtr::Borrow(dst);
+            chunk.generated = true;
         });
-        // Version 3 stores a complete baked map. Empty chunks are represented
-        // by the generated bit in the catalogue and need no cell allocation.
+        // A complete baked map is stored. Empty chunks are represented by the
+        // generated bit in the catalogue and need no cell allocation.
         for (auto& chunk : world.chunks) chunk.generated = true;
         return true;
     }
@@ -318,10 +351,6 @@ struct Transaction {
 
     void CommitWorld(Universe const& world, LoadProgress& progress) {
         WorldInfo info;
-        std::vector<uint32_t> assetIds;
-        assetIds.reserve(world.bodies.size());
-        for (auto const& body : world.bodies) assetIds.push_back(body.seed);
-        info.librarySignature = world.planetLibrary ? world.planetLibrary->Signature(assetIds) : 0;
         info.seed = world.seed;
         info.bodies = world.bodies.size();
         std::vector<char> buf(sizeof(info) + info.bodies*sizeof(Body));
@@ -346,11 +375,14 @@ struct Transaction {
 
 } // namespace
 
+void Storage::EnsureLibrary() {
+    library = PlanetLibrary::LoadOrBuild(directory.parent_path() / "planet-library.ts2l");
+}
+
 void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress) {
     directory = fs::absolute(dir).lexically_normal();
     if (!directory.has_filename()) directory = directory.parent_path();
     fs::create_directories(directory);
-    library = PlanetLibrary::LoadOrBuild(directory.parent_path() / "planet-library.ts2l");
     MDB_env* handle{};
     Check(mdb_env_create(&handle));
     env.reset(handle);
@@ -358,13 +390,15 @@ void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, L
     auto path = directory.u8string();
     Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), 0, 0664));
     Transaction tx(handle);
-    if (!tx.Read(world, progress, library)) {
-        // Bake the complete map once. Future sessions restore the baked
-        // chunks and keep exploration as an independent fog bitmap.
+    if (!tx.Read(world, progress)) {
+        // Creating a new world reads the current planet library and snapshots
+        // its assets into the baked map. Opening an existing save never reads
+        // or validates the library.
+        EnsureLibrary();
         world.Plan(initialSeed, library);
         tx.CommitWorld(world, progress);
         for (auto& chunk : world.chunks) chunk.savedRevision = chunk.revision;
-    } else world.planetLibrary = library;
+    }
 }
 
 void Storage::Finish(Universe& world) {
@@ -433,6 +467,8 @@ void Storage::Save(Universe& world, bool wait) {
 void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress) {
     Finish(world);
     Universe replacement;
+    // Rebuild always snapshots the current library file (including updates).
+    EnsureLibrary();
     replacement.Plan(seed, library);
     Transaction tx(env.get());
     Check(mdb_drop(tx.txn.get(), tx.db, 0));
