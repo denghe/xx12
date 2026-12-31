@@ -125,61 +125,9 @@ xx::Shared<xx::Texture> MakeTileAtlasTexture(int tileSize = 32) {
 	return xx::MakeShared<xx::Texture>(xx::LoadTexture(px.data(), w, h, xx::TextureFormat::RGBA8));
 }
 
-xx::RGBA8 LerpColor(xx::RGBA8 a, xx::RGBA8 b, float t) {
-	auto ch = [t](uint8_t x, uint8_t y) {
-		return uint8_t(std::clamp(float(x) + (float(y) - float(x)) * t + 0.5f, 0.f, 255.f));
-	};
-	return { ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), ch(a.a, b.a) };
-}
-
 float Hash01(int i) {
 	float v = std::sin(float(i) * 127.1f + 13.7f) * 43758.5453f;
 	return v - std::floor(v);
-}
-
-// Procedural sunset disc with horizontal cutouts, premultiplied RGBA8 for the sprite quad.
-xx::Shared<xx::Texture> MakeCrtSunTexture(int size = 384) {
-	std::vector<uint32_t> px(size_t(size) * size, 0);
-	constexpr float cutY[]{ 0.50f, 0.57f, 0.64f, 0.71f, 0.775f, 0.835f, 0.895f, 0.945f };
-	constexpr float cutH[]{ 0.008f, 0.012f, 0.017f, 0.023f, 0.030f, 0.038f, 0.047f, 0.058f };
-	auto mixf = [](float a, float b, float k) { return a + (b - a) * k; };
-	for (int y = 0; y < size; ++y) {
-		for (int x = 0; x < size; ++x) {
-			float nx = ((x + 0.5f) / size) * 2.f - 1.f;
-			float ny = ((y + 0.5f) / size) * 2.f - 1.f;
-			float dist = std::sqrt(nx * nx + ny * ny);
-			float aa = 1.6f / (size * 0.5f);
-			float alpha = std::clamp((1.f - dist) / aa + 0.5f, 0.f, 1.f);
-			if (alpha <= 0.f) continue;
-			float t = (ny + 1.f) * 0.5f;
-			float r{}, g{}, b{};
-			if (t < 0.55f) {
-				float k = t / 0.55f;
-				r = 255.f;
-				g = mixf(244.f, 156.f, k);
-				b = mixf(122.f, 78.f, k);
-			}
-			else {
-				float k = (t - 0.55f) / 0.45f;
-				r = 255.f;
-				g = mixf(156.f, 52.f, k);
-				b = mixf(78.f, 122.f, k);
-			}
-			float edge = 1.3f / size;
-			for (int i = 0; i < int(std::size(cutY)); ++i) {
-				alpha *= std::clamp((std::abs(t - cutY[i]) - cutH[i]) / edge + 0.5f, 0.f, 1.f);
-			}
-			if (alpha <= 0.f) continue;
-			uint8_t R = uint8_t(std::clamp(r * alpha + 0.5f, 0.f, 255.f));
-			uint8_t G = uint8_t(std::clamp(g * alpha + 0.5f, 0.f, 255.f));
-			uint8_t B = uint8_t(std::clamp(b * alpha + 0.5f, 0.f, 255.f));
-			uint8_t A = uint8_t(std::clamp(alpha * 255.f + 0.5f, 0.f, 255.f));
-			px[size_t(y) * size + x] = (uint32_t(A) << 24) | (uint32_t(B) << 16) | (uint32_t(G) << 8) | uint32_t(R);
-		}
-	}
-	auto tex = xx::MakeShared<xx::Texture>(xx::LoadTexture(px.data(), size, size, xx::TextureFormat::RGBA8));
-	tex->SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
-	return tex;
 }
 
 } // namespace
@@ -750,186 +698,228 @@ void SceneShaderTiledEx::Draw() {
 }
 
 // -----------------------------------------------------------------------------
-// 16. Shader_CRT (extracted from Ooo / shLoopHeroCRT)
+// 16. Shader_CRT in-game pipeline (320x240 -> FillGap -> ShockWave -> integer scale -> CRT)
 // -----------------------------------------------------------------------------
-void SceneShaderCRT::Init() {
-	SetupShaderHud(ui, "Shader_CRT",
-		"Extracted from Ooo shLoopHeroCRT: G *= sin(v * u_resolution.y) * 0.2 + 1, R/B *= cos(...) * 0.2 + 1  |  Hold Space: raw");
+namespace {
+
+// Cubic ease-out gives the shockwave its quick expand / slow settle motion.
+float ShockEaseOut(float x) {
+	x = std::clamp(x, 0.f, 1.f);
+	float inv = 1.f - x;
+	return 1.f - inv * inv * inv;
+}
+
+} // namespace
+
+void SceneCRTGame::ShockState::Trigger(float x, float y, float startTime, float maxTime_, float maxAmount_, float maxSpread_, float maxWidth_) {
+	posX = x;
+	posY = y;
+	time = startTime;
+	maxTime = maxTime_;
+	maxAmount = maxAmount_;
+	maxSpread = maxSpread_;
+	maxWidth = maxWidth_;
+	ticking = time < maxTime;
+	Compute();
+}
+
+void SceneCRTGame::ShockState::Compute() {
+	float r = std::clamp(time / maxTime, 0.f, 1.f);
+	float out = ShockEaseOut(r);
+	float in = ShockEaseOut(1.f - r);
+	spread = maxSpread * out;
+	amount = maxAmount * in;
+	width = maxWidth * in;
+}
+
+void SceneCRTGame::ShockState::Update(float dt) {
+	if (!ticking) return;
+	time += dt;
+	if (time >= maxTime) {
+		time = maxTime;
+		ticking = false;
+	}
+	Compute();
+}
+
+void SceneCRTGame::ShockState::Reset() {
+	ticking = false;
+	time = 0.f;
+	amount = spread = width = 0.f;
+}
+
+void SceneCRTGame::Init() {
+	SetupShaderHud(ui, "Shader_CRT · In-Game Pipeline",
+		"8x source -> 320x240 -> FillGap -> ShockWave -> integer scale + Shader_CRT (isFilter)  |  Space: toggle  |  Click: shockwave");
 	status = ui->Make<xx::Label>();
 	status->screenAnchor = xx::ScreenAnchor::BottomRight;
 	status->Init(10, { -24, -28 }, { 1, 0 }, 16, xx::RGBA8{ 255, 224, 130, 255 }).SetText("");
 	fb.Init();
-	sunTex = MakeCrtSunTexture(384);
+	// Embedded source image (2560x1920 = 320x240 at 8x).
+	auto frame = gallery::Resource(L"CRTSOURCE", xx::TextureFilter::Nearest);
+	sourceTexture = frame.tex;
+	// Entering the scene switches the window to the source image size (320*8 x 240*8).
+	// The previous window size is restored by the destructor when leaving the scene.
+	restoreSize = gg.windowSize;
+	if (sourceTexture && sourceTexture->size.x >= 320.f && sourceTexture->size.y >= 240.f) {
+		gg.SetWindowMode(sourceTexture->size);
+	}
 }
 
-void SceneShaderCRT::Update() {
-	t += gg.delta;
-	raw = bool(gg.keyboard[GLFW_KEY_SPACE]);
-	int32_t w = std::max(1, int32_t(gg.windowSize.x + 0.5f));
-	int32_t h = std::max(1, int32_t(gg.windowSize.y + 0.5f));
-	EnsureCanvas(w, h);
-	RefreshStatus(w, h);
+SceneCRTGame::~SceneCRTGame() {
+	if (gg.running && restoreSize.x > 0.f && restoreSize.y > 0.f) {
+		gg.SetWindowMode(restoreSize);
+	}
 }
 
-void SceneShaderCRT::EnsureCanvas(int32_t w, int32_t h) {
-	if (canvas && canvas->size.x == float(w) && canvas->size.y == float(h)) return;
-	canvas = xx::MakeShared<xx::Texture>();
-	canvas->Make({ float(w), float(h) }, false);
+void SceneCRTGame::EnsureSurfaces() {
+	if (appSurface) return;
+	auto make = [] {
+		auto t = xx::MakeShared<xx::Texture>();
+		t->Make({ 320.f, 240.f }, false);
+		return t;
+	};
+	appSurface = make();
+	gapSurface = make();
+	finalSurface = make();
 }
 
-void SceneShaderCRT::RefreshStatus(int32_t w, int32_t h) {
-	if (raw == statusRaw && w == shownW && h == shownH) return;
-	statusRaw = raw;
+void SceneCRTGame::PlayAreaRect(int32_t& scale, int32_t& xx, int32_t& yy) const {
+	int32_t wsx = std::max(1, int32_t(gg.windowSize.x + 0.5f));
+	int32_t wsy = std::max(1, int32_t(gg.windowSize.y + 0.5f));
+	// Fullscreen scaling: scale = display height div 240.
+	// Also fit the width so the play area stays inside a narrow hello window.
+	scale = std::max(1, std::min(wsy / 240, wsx / 320));
+	xx = wsx / 2 - (320 * scale) / 2;
+	yy = wsy / 2 - (240 * scale) / 2;
+}
+
+void SceneCRTGame::RefreshStatus(int32_t scale) {
+	int32_t w = int32_t(gg.windowSize.x + 0.5f), h = int32_t(gg.windowSize.y + 0.5f);
+	if (statusShown && filter == shownFilter && scale == shownScale && w == shownW && h == shownH) return;
+	statusShown = true;
+	shownFilter = filter;
+	shownScale = scale;
 	shownW = w;
 	shownH = h;
-	if (raw) status->SetText(std::format("CRT OFF  |  raw source  |  {} x {}", w, h));
-	else status->SetText(std::format("CRT ON  |  Shader_CRT  |  u_resolution = {} x {}", w, h));
+	status->SetText(std::format("isFilter = {}  |  u_resolution = {} x {}  |  scale x{}",
+		filter ? "true" : "false", 320 * scale, 240 * scale, scale));
 }
 
-void SceneShaderCRT::Draw() {
-	fb.DrawTo(canvas, xx::RGBA8{ 7, 8, 22, 255 }, [&] { DrawSource(); });
-	if (raw) {
-		gg.Quad().Draw(canvas.pointer, canvas->Rect(), {}, { 0.f, 0.f }, { 1.f, 1.f }, 0.f, 1.f, xx::RGBA8_White);
+void SceneCRTGame::Update() {
+	float dt = std::min(gg.delta, 0.1f);
+	t += dt;
+	++frameNo;
+	EnsureSurfaces();
+
+	// Space toggles the isFilter CRT pass.
+	bool space = bool(gg.keyboard[GLFW_KEY_SPACE]);
+	if (space && !spaceWasDown) filter = !filter;
+	spaceWasDown = space;
+
+	int32_t scale{}, xx{}, yy{};
+	PlayAreaRect(scale, xx, yy);
+
+	// Click inside the 4:3 play area: large shockwave at the normalized hit position + camera shake.
+	bool click = gg.mouseInWindow && gg.mouse[GLFW_MOUSE_BUTTON_LEFT] && !gg.GameInputBlocked();
+	if (click && !clickWasDown) {
+		float mx = gg.mousePos.x, my = gg.mousePos.y;
+		if (mx >= float(xx) && mx < float(xx + 320 * scale) && my >= float(yy) && my < float(yy + 240 * scale)) {
+			shock.Trigger((mx - float(xx)) / float(320 * scale), (my - float(yy)) / float(240 * scale), 10.f / 60.f, 2.f, 0.02f, 1.5f, 0.1f);
+			shakeAmp = std::max(shakeAmp, 10.f);
+		}
+	}
+	clickWasDown = click;
+
+	shock.Update(dt);
+
+	// Shake: amplitude *= 0.8 per 60 fps step, offset = random(-amp, amp) in surface pixels.
+	if (shakeAmp > 0.1f) {
+		shakeAmp *= std::pow(0.8f, dt * 60.f);
+		if (shakeAmp < 0.1f) shakeAmp = 0.f;
+		shakeX = (Hash01(frameNo * 2 + 1) * 2.f - 1.f) * shakeAmp;
+		shakeY = (Hash01(frameNo * 2 + 2) * 2.f - 1.f) * shakeAmp;
 	}
 	else {
-		gg.CRT().Draw(canvas.pointer, canvas->size);
+		shakeAmp = 0.f;
+		shakeX = shakeY = 0.f;
 	}
+
+	RefreshStatus(scale);
+}
+
+void SceneCRTGame::Draw() {
+	// 1) 320x240 source surface.
+	fb.DrawTo(appSurface, xx::RGBA8{ 11, 9, 30, 255 }, [&] { DrawRoom(); });
+	// 2) FillGap pass: u_gap = shake / 320x240.
+	fb.DrawTo(gapSurface, std::nullopt, [&] {
+		gg.FillGap().Draw(appSurface.pointer, { 320.f, 240.f }, { shakeX / 320.f, shakeY / 240.f });
+	});
+	// 3) ShockWave pass: u_resolution = 320x240.
+	fb.DrawTo(finalSurface, std::nullopt, [&] {
+		gg.ShockWave().Draw(gapSurface.pointer, { 320.f, 240.f }, { shock.posX, shock.posY }, shock.amount, shock.spread, shock.width);
+	});
+	// 4) Present: border/frame (outside CRT) then the 4:3 play area at integer scale.
+	int32_t scale{}, xx{}, yy{};
+	PlayAreaRect(scale, xx, yy);
+	Present(scale, xx, yy);
+	// Dark backing panels keep the gallery labels readable over the decorative border.
+	auto& q = gg.Quad();
+	float s = gg.scale;
+	q.DrawRoundRect({ 382.f * s, 49.f * s }, { 740.f * s, 78.f * s }, 8.f * s, xx::RGBA8{ 10, 9, 23, 216 }, 0.f, {}, { 0.5f, 0.5f });
+	q.DrawRoundRect({ float(int32_t(gg.windowSize.x + 0.5f)) * 0.5f, float(int32_t(gg.windowSize.y + 0.5f)) - 16.f * s }, { float(int32_t(gg.windowSize.x + 0.5f)), 32.f * s }, 0.f, xx::RGBA8{ 10, 9, 23, 198 }, 0.f, {}, { 0.5f, 0.5f });
 	SceneBase::Draw();
 }
 
-void SceneShaderCRT::DrawSource() {
+void SceneCRTGame::Present(int32_t scale, int32_t xx, int32_t yy) {
 	auto& q = gg.Quad();
-	float s = gg.scale;
-	float W = gg.size.x, H = gg.size.y;
-	float cx = W * 0.5f;
-	float horizonY = H * 0.60f;
-	auto whiteTex = gg.whiteTex.tex.pointer;
-	auto whiteRect = gg.whiteTex.uvRect;
-	// Solid rectangle. Vertex colour is premultiplied because the engine blends with (One, OneMinusSrcAlpha).
-	auto rect = [&](float x, float y, float w, float h, xx::RGBA8 c, float alpha = 1.f) {
-		float a = alpha * float(c.a) / 255.f;
-		xx::RGBA8 pc{
-			uint8_t(std::clamp(float(c.r) * a + 0.5f, 0.f, 255.f)),
-			uint8_t(std::clamp(float(c.g) * a + 0.5f, 0.f, 255.f)),
-			uint8_t(std::clamp(float(c.b) * a + 0.5f, 0.f, 255.f)),
-			uint8_t(std::clamp(a * 255.f + 0.5f, 0.f, 255.f)) };
-		q.Draw(whiteTex, whiteRect, { x * s, y * s }, { 0.f, 0.f }, { w * s, h * s }, 0.f, 1.f, pc);
-	};
-	auto circle = [&](float x, float y, float r, xx::RGBA8 c, float cm = 1.f) {
-		q.DrawRoundRect({ x * s, y * s }, { r * 2.f * s, r * 2.f * s }, r * s, c, 0.f, {}, { 0.5f, 0.5f }, 0.f, cm);
-	};
-	auto bar = [&](float x, float y, float w, float h, float radians, xx::RGBA8 c, float cm = 1.f) {
-		q.DrawRoundRect({ x * s, y * s }, { w * s, h * s }, h * 0.5f * s, c, 0.f, {}, { 0.5f, 0.5f }, radians, cm);
-	};
+	float wsx = float(int32_t(gg.windowSize.x + 0.5f));
+	float wsy = float(int32_t(gg.windowSize.y + 0.5f));
 
-	// ---- sky gradient ----
-	static constexpr xx::RGBA8 skyStops[]{
-		{ 7, 9, 28, 255 }, { 22, 16, 58, 255 }, { 60, 26, 96, 255 },
-		{ 128, 42, 112, 255 }, { 214, 76, 108, 255 }, { 255, 134, 86, 255 } };
-	auto skyAt = [&](float t) {
-		t = std::clamp(t, 0.f, 1.f) * float(std::size(skyStops) - 1);
-		int i = std::min(int(t), int(std::size(skyStops)) - 2);
-		return LerpColor(skyStops[i], skyStops[i + 1], t - float(i));
-	};
-	constexpr int skyBands = 24;
-	for (int i = 0; i < skyBands; ++i) {
-		float t0 = float(i) / skyBands, t1 = float(i + 1) / skyBands;
-		float y0 = t0 * horizonY;
-		float y1 = t1 * horizonY + (i + 1 < skyBands ? 1.f : 0.f);
-		rect(0.f, y0, W, y1 - y0, skyAt((t0 + t1) * 0.5f));
-	}
-
-	// ---- twinkling stars ----
-	for (int i = 0; i < 64; ++i) {
-		float x = Hash01(i * 3 + 1) * W;
-		float y = 14.f + Hash01(i * 3 + 2) * (horizonY * 0.62f);
-		float fs = Hash01(i * 3 + 3);
-		float tw = 0.30f + 0.70f * (0.5f + 0.5f * std::sin(t * (1.1f + fs * 2.4f) + float(i) * 1.7f));
-		xx::RGBA8 base = (i % 5 == 0) ? xx::RGBA8{ 255, 188, 224, 255 }
-			: ((i % 3 == 0) ? xx::RGBA8{ 168, 228, 255, 255 } : xx::RGBA8{ 244, 244, 255, 255 });
-		float sz = 1.6f + fs * 2.2f;
-		rect(x - sz * 0.5f, y - sz * 0.5f, sz, sz, base, tw);
-		if (fs > 0.72f) {
-			rect(x - sz * 1.9f, y - 0.5f, sz * 3.8f, 1.0f, base, tw * 0.55f);
-			rect(x - 0.5f, y - sz * 1.9f, 1.0f, sz * 3.8f, base, tw * 0.55f);
+	// Tiled border background: dark fill + bunny-eye icons.
+	q.Draw(gg.whiteTex.tex.pointer, gg.whiteTex.uvRect, { 0.f, 0.f }, { 0.f, 0.f }, { wsx, wsy }, 0.f, 1.f, xx::RGBA8{ 10, 9, 23, 255 });
+	float cell = 34.f * float(scale);
+	int32_t cols = int32_t(wsx / cell) + 2;
+	int32_t rows = int32_t(wsy / cell) + 2;
+	xx::RGBA8 eyeColor{ 20, 12, 71, 255 };
+	float fx = float(xx), fy = float(yy), fw = float(320 * scale), fh = float(240 * scale);
+	for (int32_t gy = 0; gy <= rows; ++gy) {
+		for (int32_t gx = 0; gx <= cols; ++gx) {
+			float ex = float(gx) * cell + ((gy & 1) ? cell * 0.5f : 0.f) + cell * 0.25f;
+			float ey = float(gy) * cell + cell * 0.5f;
+			float margin = 8.f * float(scale);
+			if (ex + margin > fx && ex - margin < fx + fw && ey + margin > fy && ey - margin < fy + fh) continue;
+			q.DrawRing({ ex, ey }, 5.4f * float(scale), 0.60f, eyeColor, 0.02f, 0.f, 0.5f, 0.f, 1.f);
+			float er = 1.9f * float(scale);
+			q.DrawRoundRect({ ex - 3.4f * scale, ey - 5.2f * scale }, { er * 2.f, er * 2.f }, er, eyeColor, 0.f, {}, { 0.5f, 0.5f });
+			q.DrawRoundRect({ ex + 3.4f * scale, ey - 5.2f * scale }, { er * 2.f, er * 2.f }, er, eyeColor, 0.f, {}, { 0.5f, 0.5f });
 		}
 	}
 
-	// ---- sun: warm halo + gradient disc with cutout bands ----
-	float sunY = horizonY - H * 0.075f;
-	float sunR = H * 0.165f;
-	q.DrawGlow({ cx * s, sunY * s }, sunR * 2.5f * s, { 255, 120, 70, 255 }, 2.4f, 0.12f, 0.85f);
-	q.Draw(sunTex.pointer, sunTex->Rect(), { cx * s, sunY * s }, 0.5f,
-		{ (sunR * 2.f / sunTex->size.x) * s, (sunR * 2.f / sunTex->size.y) * s }, 0.f, 1.f, xx::RGBA8_White);
+	// 3*scale purple frame around the play area.
+	float frame = 3.f * float(scale);
+	xx::RGBA8 frameColor{ 42, 32, 121, 255 };
+	auto bar = [&](float x, float y, float w, float h) {
+		q.Draw(gg.whiteTex.tex.pointer, gg.whiteTex.uvRect, { x, y }, { 0.f, 0.f }, { w, h }, 0.f, 1.f, frameColor);
+	};
+	bar(fx - frame, fy - frame, fw + 2.f * frame, frame);
+	bar(fx - frame, fy + fh, fw + 2.f * frame, frame);
+	bar(fx - frame, fy, frame, fh);
+	bar(fx + fw, fy, frame, fh);
 
-	// ---- ground ----
-	xx::RGBA8 gTop{ 34, 14, 58, 255 }, gBot{ 5, 4, 14, 255 };
-	constexpr int groundBands = 10;
-	for (int i = 0; i < groundBands; ++i) {
-		float t0 = float(i) / groundBands, t1 = float(i + 1) / groundBands;
-		float y0 = horizonY + t0 * (H - horizonY);
-		float y1 = horizonY + t1 * (H - horizonY);
-		rect(0.f, y0, W, y1 - y0 + (i + 1 < groundBands ? 1.f : 0.f), LerpColor(gTop, gBot, (t0 + t1) * 0.5f));
+	// Play area at integer scale, wrapped by Shader_CRT when isFilter is on.
+	if (filter) {
+		gg.CRT().Draw(finalSurface.pointer);
 	}
-
-	// ---- horizon glow ----
-	rect(0.f, horizonY - 14.f, W, 28.f, { 255, 90, 160, 255 }, 0.10f);
-	rect(0.f, horizonY - 7.f, W, 14.f, { 255, 110, 170, 255 }, 0.16f);
-	rect(0.f, horizonY - 3.f, W, 6.f, { 255, 150, 190, 255 }, 0.35f);
-	bar(cx, horizonY, W, 2.4f, 0.f, { 255, 214, 236, 255 }, 1.25f);
-
-	// ---- perspective floor grid ----
-	constexpr int hLines = 15;
-	float scroll = std::fmod(t * 0.28f, 1.f);
-	for (int i = 0; i < hLines; ++i) {
-		float p = (float(i) + scroll) / float(hLines);
-		float y = horizonY + (H - horizonY) * p * p;
-		xx::RGBA8 c = LerpColor({ 72, 236, 255, 255 }, { 255, 86, 208, 255 }, p);
-		c.a = uint8_t(60.f + 195.f * p);
-		float th = 1.0f + 2.6f * p;
-		bar(cx, y, W, th, 0.f, c, 0.65f + 0.65f * p);
+	else {
+		q.Draw(finalSurface.pointer, finalSurface->Rect(), { fx, fy }, { 0.f, 0.f }, { float(scale), float(scale) }, 0.f, 1.f, xx::RGBA8_White);
 	}
-	for (int k = -10; k <= 10; ++k) {
-		float bx = cx + float(k) * W * 0.085f;
-		float dx = bx - cx, dy = (H + 2.f) - horizonY;
-		float len = std::sqrt(dx * dx + dy * dy);
-		float ang = std::atan2(dy, dx);
-		float mx = (cx + bx) * 0.5f, my = (horizonY + H + 2.f) * 0.5f;
-		float fk = std::abs(float(k)) / 10.f;
-		xx::RGBA8 c = LerpColor({ 80, 240, 255, 255 }, { 255, 96, 214, 255 }, fk);
-		c.a = uint8_t(205.f - 70.f * fk);
-		bar(mx, my, len, 7.f, ang, c, 0.30f);
-		bar(mx, my, len, 2.0f, ang, c, 1.20f);
-	}
-
-	// ---- floating neon rings ----
-	{
-		xx::XY p1{ W * 0.16f, H * 0.33f };
-		q.DrawRing(p1 * s, 58.f * s, 0.86f, { 120, 240, 255, 235 }, 0.02f, 14.f, 0.55f, t * 0.55f, 1.35f);
-		q.DrawRing(p1 * s, 33.f * s, 0.80f, { 90, 200, 255, 210 }, 0.02f, 0.f, 0.5f, 0.f, 1.0f);
-		xx::XY p2{ W * 0.84f, H * 0.30f };
-		q.DrawRing(p2 * s, 46.f * s, 0.84f, { 255, 120, 220, 235 }, 0.02f, 10.f, 0.58f, -t * 0.7f, 1.4f);
-		q.DrawRing(p2 * s, 26.f * s, 0.78f, { 255, 150, 230, 210 }, 0.02f, 0.f, 0.5f, 0.f, 1.0f);
-	}
-
-	// ---- bright orb with a short trail ----
-	{
-		float oy0 = H * 0.30f;
-		float ampX = W * 0.33f;
-		auto orbPos = [&](float tt) {
-			return xx::XY{ cx + std::sin(tt * 0.55f) * ampX, oy0 + std::sin(tt * 1.1f) * 34.f };
-		};
-		auto op = orbPos(t);
-		q.DrawGlow(op * s, 46.f * s, { 90, 200, 255, 200 }, 2.2f, 0.15f, 1.0f);
-		for (int i = 5; i >= 1; --i) {
-			auto tp = orbPos(t - float(i) * 0.045f);
-			circle(tp.x, tp.y, 9.f - float(i) * 1.3f, { 140, 226, 255, uint8_t(200 - i * 30) });
-		}
-		circle(op.x, op.y, 11.f, { 245, 255, 255, 255 });
-	}
-
-	// ---- arcade score readout (bitmap digits) ----
-	gg.Numbers().Alloc()->Fill({ (W - 320.f) * s, 102.f * s }, 2.8f * s, { 255, 232, 120, 255 }, "013370");
-	gg.Numbers().Alloc()->Fill({ (W - 320.f) * s, 146.f * s }, 1.7f * s, { 150, 240, 255, 255 }, "0042");
 }
 
+void SceneCRTGame::DrawRoom() {
+	// Source image is 2560x1920 (320x240 at 8x). Drawing it with nearest filtering at
+	// 0.125 into the 320x240 source surface samples the centre of each 8x8 block.
+	auto& q = gg.Quad();
+	XY sc{ 320.f / sourceTexture->size.x, 240.f / sourceTexture->size.y };
+	q.Draw(sourceTexture.pointer, sourceTexture->Rect(), {}, { 0.f, 0.f }, sc, 0.f, 1.f, xx::RGBA8_White);
+}

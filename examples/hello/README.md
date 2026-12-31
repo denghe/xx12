@@ -24,14 +24,14 @@
 
 ## Shader 示例
 
-主菜单的中间列和右列共有 16 个示例，覆盖引擎初始化的 12 个 shader。入口见 [scene_menu.cpp](scene_menu.cpp)，各场景的初始化和绘制见 [scene_shaders.cpp](scene_shaders.cpp)。其中 `QuadGray`、`QuadOutline`、`QuadTilingOffset` 和 `QuadSDF` 演示 `Quad` 的不同绘制模式。
+主菜单的中、右两列有 15 个 Shader 示例，左列另有 `CRT: In-Game Pipeline`，合计覆盖引擎初始化的 14 个 shader。入口见 [scene_menu.cpp](scene_menu.cpp)，各场景的初始化和绘制见 [scene_shaders.cpp](scene_shaders.cpp)。其中 `QuadGray`、`QuadOutline`、`QuadTilingOffset` 和 `QuadSDF` 演示 `Quad` 的不同绘制模式。
 
 - **Tiled**：每格用两个 8 位数分别表示单行图集索引和亮度。
 - **TiledEx**：`SceneShaderTiledEx` 把 [Alpine](ui/alpine.png) 按 40 × 31 像素划成 22 列、16 行。`LoadTiledTextureEx` 为每格保存一个 16 位索引。按行编号的 0～351 还原山景，65535 超出这张图的范围，露出下层的 [Orbit](ui/orbit.png) 星空。移动鼠标查看格子坐标和当前索引，按住空格暂停切换，松开继续。
 
-- **CRT**：从 GameMaker Studio 2 游戏 Ooo 的 `data.win` 中提取的 `shLoopHeroCRT` 后处理，引擎内命名 `Shader_CRT`。场景先用 `FrameBuffer` 把程序化日落和透视网格画到与窗口等大的离屏画布，再由 `CRT().Draw` 全屏输出：绿色通道乘 `sin(uv.y * u_resolution.y) * 0.2 + 1`，红、蓝通道乘 `cos(uv.y * u_resolution.y) * 0.2 + 1`；`u_resolution` 传入画布像素尺寸，扫描线周期为 2π 像素。按住空格对比未经 CRT 处理的原始画面。原始 GLSL 源码、偏移和说明见 [extracted/ooo_shLoopHeroCRT](extracted/ooo_shLoopHeroCRT/README.md)。
+- **CRT in-game pipeline**：`SceneCRTGame` 演示 320×240 画面叠加 CRT 扫描线的完整合成流程。内嵌的源图 [ooo.png](ooo.png)（2560×1920，即 320×240 的 8 倍图，资源名 `CRTSOURCE`）先用最近邻缩回 320×240 源表面，再依次经过 `FillGap().Draw`（`u_gap = 震动偏移 / 320×240`）、`ShockWave().Draw`（`u_resolution = 320×240`，点击画面触发大冲击波并演示震动裁边），最后在 `isFilter` 为真时用 `CRT().Draw` 按整数倍输出。进入该场景时 hello 窗口切到源图的尺寸 2560×1920（`scale = min(window_h / 240, window_w / 320) = 8`，4:3 画面铺满窗口，`u_resolution = 2560×1920`），离开场景时恢复进入前的窗口尺寸；在其它尺寸的窗口里仍按窗口内最大整数倍居中绘制并带背景与紫色边框。空格切换 `isFilter`。CRT 扫描线周期为 π 像素（uv 先映射到 -1～1 再乘表面像素高度），R/B 与 G 相位相差 90°，幅度 20%。
 
-![CRT 场景：程序化日落和透视网格，全屏叠加 CRT 扫描线](crt.png)
+![CRT in-game pipeline 场景：源图经 320×240、FillGap、ShockWave、x8 放大后由 CRT 扫描线输出到 2560×1920 窗口](crt-game.png)
 
 ## Windows · RPG 背包与装备
 
@@ -70,7 +70,7 @@
 | 分层角色、稀有度、穿脱属性差值 | [scene_ui_window.cpp](scene_ui_window.cpp) 的 `ShowEquipment` 和 `ShowDetails` | `Frame`、`Image`、`Tint` |
 | 音量与静音、滑动开关、左右切换选项 | [scene_ui_settings.cpp](scene_ui_settings.cpp) 的 `Level`、`Toggle` 和 `Choice` | `Slider::SetValueEx`、`CheckBox::onValueChanged`、`Button::onClicked` |
 | 画面滤镜、受击预览和弹窗 | [scene_ui_settings.cpp](scene_ui_settings.cpp) 的 `MakePreview`、`RefreshPreview`、`Update` 和 `Show` | `Image`、`FillTransRecursive`、`Background`、`PushUIModal` |
-| 离屏渲染 + CRT 扫描线后处理 | [scene_shaders.cpp](scene_shaders.cpp) 的 `SceneShaderCRT` | `FrameBuffer::DrawTo`、`CRT().Draw` |
+| 整数缩放 + CRT 合成管线（FillGap / ShockWave / 边框 / CRT） | [scene_shaders.cpp](scene_shaders.cpp) 的 `SceneCRTGame` | `FillGap().Draw`、`ShockWave().Draw`、`CRT().Draw` |
 
 [inventory.png](ui/inventory.png) 上半部按每行 8 格、每格 32 × 32 排列。0 至 17 是装备，18 至 23 是补给，24 和 25 是金币、背包，26 至 31 是空装备栏剪影。下方的白色光芒由稀有度着色。[adventurer.png](ui/adventurer.png) 每行 7 格，每格 96 × 112。前 9 帧按主题顺序存放背景，第 10 帧是基础角色，之后每个装备图层的帧号为 `10 + 物品 ID`，从 0 开始计数。
 

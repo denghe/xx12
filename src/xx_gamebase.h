@@ -14,6 +14,8 @@
 #include "xx_shader_quad_simple.h"
 #include "xx_shader_quad_golden_rays.h"
 #include "xx_shader_crt.h"
+#include "xx_shader_fill_gap.h"
+#include "xx_shader_shock_wave.h"
 #include "xx_shader_quad_light.h"
 #include "xx_shader_spine.h"
 #include "xx_shader_texvert.h"
@@ -352,6 +354,12 @@ namespace xx {
 
         Shader_CRT shaderCRT;
         Shader_CRT& CRT() { return ShaderBegin(shaderCRT); }
+
+        Shader_FillGap shaderFillGap;
+        Shader_FillGap& FillGap() { return ShaderBegin(shaderFillGap); }
+
+        Shader_ShockWave shaderShockWave;
+        Shader_ShockWave& ShockWave() { return ShaderBegin(shaderShockWave); }
 
         Shader_QuadLight shaderQuadLight;
         Shader_QuadLight& QuadLight() { return ShaderBegin(shaderQuadLight); }

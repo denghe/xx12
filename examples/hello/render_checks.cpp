@@ -473,13 +473,13 @@ struct RenderChecks : GameBase {
     void CheckCRT() {
         FrameBuffer fb;
         fb.Init();
-        // White 1x1 source isolates the scanline modulation extracted from Ooo's shLoopHeroCRT:
+        // White 1x1 source isolates the Shader_CRT scanline modulation:
         //   G *= sin(uv.y * u_resolution.y) * 0.2 + 1
         //   R,B *= cos(uv.y * u_resolution.y) * 0.2 + 1
         // uv spans 0..1 top-to-bottom, so the pattern depends only on the row.
         constexpr int W = 512, H = 256;
         auto dst = fb.Draw({ W, H }, true, RGBA8{}, [&] {
-            CRT().Draw(whiteTex.tex.pointer, { W, H });
+            CRT().Draw(whiteTex.tex.pointer);
         });
         std::vector<RGBA8> img(W * H);
         dst->texture.Read(img.data(), W * 4, 0, 0, W, H);
@@ -499,6 +499,40 @@ struct RenderChecks : GameBase {
         CHECK(maxErr <= 2);
     }
 
+    void CheckCRTPipeline() {
+        FrameBuffer fb;
+        fb.Init();
+        // FillGap pass: zero gap is identity; +/-0.25 clamps UVs to [0, 0.5] / [0.5, 1]
+        // (u_resolution = 4x1, pixel = 0.25, so the clamped edge lands at 0.5).
+        RGBA8 row[4]{ { 10, 0, 0, 255 }, { 20, 0, 0, 255 }, { 30, 0, 0, 255 }, { 40, 0, 0, 255 } };
+        auto rowTex = xx::LoadTexture(row, 4, 1, TextureFormat::RGBA8);
+        RGBA8 out[4]{};
+        auto dst = fb.Draw({ 4, 1 }, true, RGBA8{}, [&] { FillGap().Draw(&rowTex, { 4.f, 1.f }); });
+        dst->texture.Read(out, 16, 0, 0, 4, 1);
+        CHECK(out[0].r == 10 && out[1].r == 20 && out[2].r == 30 && out[3].r == 40);
+        dst = fb.Draw({ 4, 1 }, true, RGBA8{}, [&] { FillGap().Draw(&rowTex, { 4.f, 1.f }, { 0.25f, 0.f }); });
+        dst->texture.Read(out, 16, 0, 0, 4, 1);
+        CHECK(out[0].r == 10 && out[1].r == 20 && out[2].r == 30 && out[3].r == 30);
+        dst = fb.Draw({ 4, 1 }, true, RGBA8{}, [&] { FillGap().Draw(&rowTex, { 4.f, 1.f }, { -0.25f, 0.f }); });
+        dst->texture.Read(out, 16, 0, 0, 4, 1);
+        CHECK(out[0].r == 30 && out[1].r == 30 && out[2].r == 30 && out[3].r == 40);
+
+        // ShockWave pass: idle parameters copy the surface; an active ring displaces samples
+        // radially near the wavefront while leaving the centre untouched.
+        std::vector<RGBA8> pattern(16 * 16);
+        for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x)
+            pattern[y * 16 + x] = { uint8_t(x * 16), uint8_t(y * 16), 0, 255 };
+        auto patternTex = xx::LoadTexture(pattern.data(), 16, 16, TextureFormat::RGBA8);
+        std::vector<RGBA8> img(16 * 16), img2(16 * 16);
+        dst = fb.Draw({ 16, 16 }, true, RGBA8{}, [&] { ShockWave().Draw(&patternTex, { 16.f, 16.f }, { 0.5f, 0.5f }, 0.f, 0.f, 0.f); });
+        dst->texture.Read(img.data(), 64, 0, 0, 16, 16);
+        CHECK(!memcmp(img.data(), pattern.data(), 16 * 16 * sizeof(RGBA8)));
+        dst = fb.Draw({ 16, 16 }, true, RGBA8{}, [&] { ShockWave().Draw(&patternTex, { 16.f, 16.f }, { 0.5f, 0.5f }, 0.05f, 0.5f, 0.2f); });
+        dst->texture.Read(img2.data(), 64, 0, 0, 16, 16);
+        CHECK(img2[8 * 16 + 8].r == pattern[8 * 16 + 8].r && img2[8 * 16 + 8].g == pattern[8 * 16 + 8].g);
+        CHECK(img2[8 * 16 + 12].r < pattern[8 * 16 + 12].r);
+    }
+
     void GfxInit() override {
         CheckOutputShortcuts();
         CheckMips();
@@ -506,6 +540,7 @@ struct RenderChecks : GameBase {
         CheckTargets();
         CheckQuadShaders();
         CheckCRT();
+        CheckCRTPipeline();
         CheckUI();
         CheckControls();
         fprintf(stderr, "Render checks finished with %d failures\n", failures);

@@ -32,6 +32,7 @@ void SceneMenu::Init() {
 	addButton(-360, 2, "UI Windows (Inventory)", [] { gg.SwitchScene<SceneUIWindow>(); });
 	addButton(-360, 3, "UI Settings", [] { gg.SwitchScene<SceneUISettings>(); });
 	addButton(-360, 4, "BMText Stress (x100)", [] { gg.SwitchScene<SceneBMTextBench>(); });
+	addButton(-360, 5, "CRT: In-Game Pipeline", [] { gg.SwitchScene<SceneCRTGame>(); });
 
 	// Column 2: Shaders (1-8)
 	addHeader(0, "Shader Tests (1-8)");
@@ -45,7 +46,7 @@ void SceneMenu::Init() {
 	addButton(0, 7, "Shader: HPBar", [] { gg.SwitchScene<SceneShaderHPBar>(); });
 
 	// Column 3: Shaders (9-16)
-	addHeader(360, "Shader Tests (9-16)");
+	addHeader(360, "Shader Tests (9-15)");
 	addButton(360, 0, "Shader: Numbers", [] { gg.SwitchScene<SceneShaderNumbers>(); });
 	addButton(360, 1, "Shader: Tiled", [] { gg.SwitchScene<SceneShaderTiled>(); });
 	addButton(360, 2, "Shader: TiledEx", [] { gg.SwitchScene<SceneShaderTiledEx>(); });
@@ -53,7 +54,6 @@ void SceneMenu::Init() {
 	addButton(360, 4, "Shader: Spine", [] { gg.SwitchScene<SceneShaderSpine>(); });
 	addButton(360, 5, "Shader: QuadSDF (Uber)", [] { gg.SwitchScene<SceneShaderQuadSDF>(); });
 	addButton(360, 6, "Shader: QuadGoldenRays", [] { gg.SwitchScene<SceneShaderQuadGoldenRays>(); });
-	addButton(360, 7, "Shader: CRT", [] { gg.SwitchScene<SceneShaderCRT>(); });
 
 	auto& hint = *ui->Make<xx::Label>();
 	hint.screenAnchor = xx::ScreenAnchor::BottomCenter;

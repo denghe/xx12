@@ -33,16 +33,16 @@ void Shader_CRT::End() {
     assert(GameBase::instance->shader == this);
 }
 
-void Shader_CRT::Draw(Texture* src, XY resolution) {
+void Shader_CRT::Draw(Texture* src, XY resolution, XY pos, XY size) {
     auto& g = *GameBase::instance;
     assert(g.shader == this && src);
     if (resolution.x <= 0.f || resolution.y <= 0.f) resolution = src->size;
-    auto w = g.windowSize;
+    if (size.x <= 0.f || size.y <= 0.f) size = g.windowSize;
     CRTVertex verts[4]{
-        { { 0.f, 0.f }, { 0.f, 0.f } },
-        { { 0.f, w.y }, { 0.f, 1.f } },
-        { { w.x, 0.f }, { 1.f, 0.f } },
-        { { w.x, w.y }, { 1.f, 1.f } },
+        { { pos.x, pos.y }, { 0.f, 0.f } },
+        { { pos.x, pos.y + size.y }, { 0.f, 1.f } },
+        { { pos.x + size.x, pos.y }, { 1.f, 0.f } },
+        { { pos.x + size.x, pos.y + size.y }, { 1.f, 1.f } },
     };
     pipeline.UpdateVertices(verts, 4);
     Params p{ resolution, { 0.f, 0.f } };
@@ -51,6 +51,16 @@ void Shader_CRT::Draw(Texture* src, XY resolution) {
     pipeline.Draw(4);
     g.drawVerts += 6;
     ++g.drawCall;
+}
+
+void Shader_CRT::Draw(Texture* src, XY pos, XY size) {
+    assert(size.x > 0.f && size.y > 0.f);
+    Draw(src, size, pos, size);
+}
+
+void Shader_CRT::Draw(Texture* src) {
+    auto w = GameBase::instance->windowSize;
+    Draw(src, w, { 0.f, 0.f }, w);
 }
 
 }

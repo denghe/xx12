@@ -129,20 +129,44 @@ struct SceneShaderQuadSDF : xx::SceneBase {
 	void Draw() override;
 };
 
-// Shader_CRT (extracted from Ooo's data.win shLoopHeroCRT): renders the source scene into an
-// offscreen canvas, then blits it with the CRT post-process shader.
-struct SceneShaderCRT : xx::SceneBase {
+// 320x240 in-game pipeline: a 320x240 surface goes through FillGap -> ShockWave,
+// is drawn at an integer scale inside tiled border/frame sprites, and is wrapped by
+// Shader_CRT when isFilter is on, with u_resolution = (320 * scale, 240 * scale).
+struct SceneCRTGame : xx::SceneBase {
+	// Shockwave state; durations are in seconds.
+	struct ShockState {
+		float posX{}, posY{};
+		float amount{}, spread{}, width{};
+		float time{}, maxTime{ 2.f }, maxAmount{}, maxSpread{}, maxWidth{};
+		bool ticking{};
+		void Trigger(float x, float y, float startTime, float maxTime_, float maxAmount_, float maxSpread_, float maxWidth_);
+		void Update(float dt);
+		void Compute();
+		void Reset();
+	};
 	xx::FrameBuffer fb;
-	xx::Shared<xx::Texture> canvas;
-	xx::Shared<xx::Texture> sunTex;
+	xx::Shared<xx::Texture> sourceTexture;
+	XY restoreSize{};
+	xx::Shared<xx::Texture> appSurface;
+	xx::Shared<xx::Texture> gapSurface;
+	xx::Shared<xx::Texture> finalSurface;
 	xx::Shared<xx::Label> status;
+	ShockState shock;
 	float t{};
-	bool raw{}, statusRaw{};
-	int32_t shownW{}, shownH{};
+	int32_t frameNo{};
+	float shakeAmp{}, shakeX{}, shakeY{};
+	bool filter{ true };
+	bool spaceWasDown{}, clickWasDown{};
+	bool statusShown{};
+	bool shownFilter{ true };
+	int32_t shownScale{}, shownW{}, shownH{};
+	~SceneCRTGame() override;
 	void Init();
 	void Update() override;
 	void Draw() override;
-	void EnsureCanvas(int32_t w, int32_t h);
-	void DrawSource();
-	void RefreshStatus(int32_t w, int32_t h);
+	void EnsureSurfaces();
+	void DrawRoom();
+	void Present(int32_t scale, int32_t xx, int32_t yy);
+	void PlayAreaRect(int32_t& scale, int32_t& xx, int32_t& yy) const;
+	void RefreshStatus(int32_t scale);
 };
