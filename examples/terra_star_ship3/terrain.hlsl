@@ -21,7 +21,7 @@ cbuffer TerrainParams : register(b0) {
 // Increment this whenever terrain.hlsl changes. It is rendered as a small
 // V## badge in the upper-left of the terrain pass so captures identify the
 // shader binary that produced them.
-static const uint TERRAIN_SHADER_VERSION = 31u;
+static const uint TERRAIN_SHADER_VERSION = 32u;
 Texture2D atlas : register(t0);
 SamplerState atlasSampler : register(s0);
 Texture2D<uint> mapData : register(t1);
@@ -201,6 +201,15 @@ float4 ps(TerrainPixel i) : SV_Target {
 
     uint2 origin = uint2(id % uint(variants), id / uint(columns));
     float2 localUV = i.cellCoord - float2(cell);
+    uint material = origin.y;
+    // Treasure artwork only exists for metals (3..6) and gems, crystals and
+    // geodes (20..63); all other cells use an empty treasure frame.
+    bool hasTreasure = (material >= 3u && material <= 6u) || material >= 20u;
+
+    // Layer 2 only draws the jewel and its contact shadow above the cracks.
+    // Plain ground cells have no treasure pixels, so skip them before
+    // touching the light map or the treasure atlas.
+    if (layer == 2 && !hasTreasure) return 0;
 
     // One overlapping texel per side keeps the filtered depth continuous
     // across chunk boundaries. Both layers use the same smooth falloff.
@@ -209,18 +218,35 @@ float4 ps(TerrainPixel i) : SV_Target {
     float fade = 1.0 - distance01;
     float exposure = fade * fade * fade * fade * (1.0 + 4.0 * distance01);
     float ambient = lerp(ambientFloor, exposurePeak, exposure);
+
+    int edges = int((id % uint(columns)) / uint(variants));
+    // Corner facets only reach 0.22 cell from a vertex; measure the nearest
+    // vertex first so most interior pixels avoid the nine halo loads below.
+    float2 cornerNear = min(localUV, 1.0 - localUV);
+    bool nearCorner = cornerNear.x + cornerNear.y < 0.23;
+
+    // Deep rock with no exposed side and no reachable corner renders black:
+    // every remaining color term is scaled by ambient <= ~0.001, which
+    // quantizes to zero in the 8-bit target. Skip the atlas, treasure,
+    // edge-map and noise work for those pixels.
+    if (layer != 2 && edges == 0 && !nearCorner && exposure < 0.0008) {
+        return ApplyShaderVersionBadge(float4(0.0, 0.0, 0.0, 1.0), i.position.xy);
+    }
+
     float4 jewel = 0;
     if (layer != 1) {
-        uint2 slot = uint2(origin.y % uint(jewelColumns), origin.y / uint(jewelColumns));
-        float2 start = slot * jewelStride + jewelExtrude;
-        float3 pose = jewelTransforms[origin.x].xyz;
-        float lod = i.misc.w + pose.z;
-        jewel = treasures.SampleLevel(treasureSampler, JewelUV(localUV, start, pose.xy), lod);
-        jewel.rgb *= ambient;
-        // Contact shadow stays on the ground when the jewel lifts off.
-        float2 shadowUV = JewelUV(localUV - float2(1.5, 3) / 64.0, start, pose.xy);
-        float shadow = treasures.SampleLevel(treasureSampler, shadowUV, lod).a;
-        jewel.a += (1.0 - jewel.a) * shadow * 0.56;
+        if (hasTreasure) {
+            uint2 slot = uint2(origin.y % uint(jewelColumns), origin.y / uint(jewelColumns));
+            float2 start = slot * jewelStride + jewelExtrude;
+            float3 pose = jewelTransforms[origin.x].xyz;
+            float lod = i.misc.w + pose.z;
+            jewel = treasures.SampleLevel(treasureSampler, JewelUV(localUV, start, pose.xy), lod);
+            jewel.rgb *= ambient;
+            // Contact shadow stays on the ground when the jewel lifts off.
+            float2 shadowUV = JewelUV(localUV - float2(1.5, 3) / 64.0, start, pose.xy);
+            float shadow = treasures.SampleLevel(treasureSampler, shadowUV, lod).a;
+            jewel.a += (1.0 - jewel.a) * shadow * 0.56;
+        }
         if (layer == 2) return jewel;
     }
     uint2 worldCell = uint2(int2(i.originCell) + cell);
@@ -232,7 +258,6 @@ float4 ps(TerrainPixel i) : SV_Target {
     float3 baseRgb = atlas.SampleLevel(atlasSampler, uv, i.misc.x).rgb;
     if (origin.y == 1) baseRgb *= 0.5; // recessed cave floor
 
-    int edges = int((id % uint(columns)) / uint(variants));
     // Continuous 24-step coordinate: the noise stays smooth instead of
     // breaking into 1/24-cell blocks.
     float2 pix = (float2(worldCell) + localUV) * 24.0;
@@ -304,26 +329,30 @@ float4 ps(TerrainPixel i) : SV_Target {
     // even when the two tiles belong to different chunk textures.
     // The corner topology uses the halo's direct tile IDs. The current map is
     // still authoritative for the center tile and the material lookup.
-    uint centerId = edgeMap.Load(int3(cell + int2(1, 1), 0));
-    uint westTile = edgeMap.Load(int3(cell + int2(0, 1), 0));
-    uint eastTile = edgeMap.Load(int3(cell + int2(2, 1), 0));
-    uint northTile = edgeMap.Load(int3(cell + int2(1, 0), 0));
-    uint southTile = edgeMap.Load(int3(cell + int2(1, 2), 0));
-    uint nwTile = edgeMap.Load(int3(cell + int2(0, 0), 0));
-    uint neTile = edgeMap.Load(int3(cell + int2(2, 0), 0));
-    uint swTile = edgeMap.Load(int3(cell + int2(0, 2), 0));
-    uint seTile = edgeMap.Load(int3(cell + int2(2, 2), 0));
-    uint c = centerId, w = westTile, n = northTile, nw = nwTile;
-    uint e = eastTile, ne = neTile, s = southTile, sw = swTile, se = seTile;
+    // TurnCorner is zero outside 0.22 cell of a vertex, so only pixels near a
+    // corner pay for the nine halo loads.
     float2 turnVertex = float2(0, 0);
-    float turnTL = TurnCorner(localUV, float2(0, 0), nw, n, w, c);
-    float turnTR = TurnCorner(localUV, float2(1, 0), n, ne, c, e);
-    float turnBL = TurnCorner(localUV, float2(0, 1), w, c, sw, s);
-    float turnBR = TurnCorner(localUV, float2(1, 1), c, e, s, se);
-    turnLip = turnTL;
-    if (turnTR > turnLip) { turnLip = turnTR; turnVertex = float2(1, 0); }
-    if (turnBL > turnLip) { turnLip = turnBL; turnVertex = float2(0, 1); }
-    if (turnBR > turnLip) { turnLip = turnBR; turnVertex = float2(1, 1); }
+    if (nearCorner) {
+        uint centerId = edgeMap.Load(int3(cell + int2(1, 1), 0));
+        uint westTile = edgeMap.Load(int3(cell + int2(0, 1), 0));
+        uint eastTile = edgeMap.Load(int3(cell + int2(2, 1), 0));
+        uint northTile = edgeMap.Load(int3(cell + int2(1, 0), 0));
+        uint southTile = edgeMap.Load(int3(cell + int2(1, 2), 0));
+        uint nwTile = edgeMap.Load(int3(cell + int2(0, 0), 0));
+        uint neTile = edgeMap.Load(int3(cell + int2(2, 0), 0));
+        uint swTile = edgeMap.Load(int3(cell + int2(0, 2), 0));
+        uint seTile = edgeMap.Load(int3(cell + int2(2, 2), 0));
+        uint c = centerId, w = westTile, n = northTile, nw = nwTile;
+        uint e = eastTile, ne = neTile, s = southTile, sw = swTile, se = seTile;
+        float turnTL = TurnCorner(localUV, float2(0, 0), nw, n, w, c);
+        float turnTR = TurnCorner(localUV, float2(1, 0), n, ne, c, e);
+        float turnBL = TurnCorner(localUV, float2(0, 1), w, c, sw, s);
+        float turnBR = TurnCorner(localUV, float2(1, 1), c, e, s, se);
+        turnLip = turnTL;
+        if (turnTR > turnLip) { turnLip = turnTR; turnVertex = float2(1, 0); }
+        if (turnBL > turnLip) { turnLip = turnBL; turnVertex = float2(0, 1); }
+        if (turnBR > turnLip) { turnLip = turnBR; turnVertex = float2(1, 1); }
+    }
     // Broad, continuous variations leave fine detail to the painted texture.
     float3 grainColor = baseRgb * (0.88 + 0.24 * VNoise((worldCell + localUV) * 0.63));
 
@@ -331,10 +360,10 @@ float4 ps(TerrainPixel i) : SV_Target {
 
     // Dark shadow painted into chipped notches. The sawtooth silhouette is a
     // color treatment, never an alpha cut, so every cell stays fully opaque.
-    float3 notchColor = float3(0.008, 0.011, 0.026)
-                      * (0.72 + 0.56 * VNoise(pix * 0.41 + 19.0));
+    float3 notchColor = float3(0.008, 0.011, 0.026);
 
     if (edges) {
+        notchColor *= (0.72 + 0.56 * VNoise(pix * 0.41 + 19.0));
         // The lip follows the chipped sawtooth contour (minEdge), not the
         // rectangular cell boundary: every tooth carries its own bright rim,
         // while the cut-away notches outside minEdge are painted dark.

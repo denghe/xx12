@@ -29,6 +29,7 @@ struct Minimap {
     double lastBuild = -1e9;
     float cachedRadius{};
     bool hasCenter{};
+    bool hasUnexplored{}; // some visible texels still use animated fog noise
 
     float CellsPerTexel() const { return reduction / 48.f; }
 

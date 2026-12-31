@@ -10,6 +10,7 @@ void Minimap::Reset() {
     reduction = defaultReduction;
     independentReduction = defaultReduction;
     hasCenter = false;
+    hasUnexplored = false;
     exploredRevision = ~uint64_t{};
     lastBuild = -1e9;
 }
@@ -34,7 +35,9 @@ void Minimap::Update(Universe const& world, Ship const& ship,
     auto shipDelta = ship.position - center;
     bool moved = !hasCenter || std::abs(viewDelta.x) > .5 || std::abs(viewDelta.y) > .5;
     bool fogChanged = exploredRevision != world.exploredRevision;
-    bool animateFog = hasCenter && time - lastBuild >= .05;
+    // Unexplored fog drifts over time; once every visible texel is explored
+    // the cached map is static, so stop the 20 Hz rebuild while stationary.
+    bool animateFog = hasCenter && hasUnexplored && time - lastBuild >= .05;
     if (!force && !moved && !fogChanged && !animateFog) return;
     // Navigating the mini-map ignores the ship entirely and only throttles to
     // 20 Hz. In normal play refresh early if ghost speed would outrun the
@@ -48,44 +51,58 @@ void Minimap::Update(Universe const& world, Ship const& ship,
 
     constexpr int N = resolution;
     float cpt = CellsPerTexel();
+    float quarter = cpt * .25f;
     pixels.resize(size_t(N) * N);
     const xx::RGBA8 fogColor{3, 5, 10, 255};
     const xx::RGBA8 vacuumColor{6, 9, 20, 255};
     auto const& c = viewCenter;
+    auto const& explored = world.explored;
+    constexpr int fogW = Universe::fogPackedWidth;
+    bool anyUnexplored = false;
+    auto sample = [&](float wx, float wy, unsigned& r, unsigned& g, unsigned& b) {
+        int cx = int(std::floor(wx)), cy = int(std::floor(wy));
+        xx::RGBA8 color = fogColor;
+        if (cx >= 0 && cy >= 0 && cx < world.size.x && cy < world.size.y
+            && ((explored[size_t(cy >> 2) * fogW + ((cx >> 2) >> 3)] >> ((cx >> 2) & 7)) & 1)) {
+            Cell cell = vacuum;
+            auto& chunk = world.chunks[(cy >> 8) * Universe::cols + (cx >> 8)];
+            if (chunk.cells) cell = (*chunk.cells)[((cy & 255) << 8) | (cx & 255)];
+            if (cell == vacuum) color = vacuumColor;
+            else if (unsigned(cell) < terra::materialCount) color = palette[cell];
+        } else {
+            anyUnexplored = true;
+            // Unexplored space stays near black on the minimap. A
+            // faint world-anchored drift keeps it alive without
+            // competing with the explored terrain colors.
+            float n = std::sin(wx * .021f + wy * .013f + float(time) * .11f);
+            n += .55f * std::sin(wx * .047f - wy * .031f - float(time) * .07f);
+            n = std::clamp(.5f + .28f * n, 0.f, 1.f);
+            float violet = std::max(0.f, std::sin(wx * .009f + wy * .017f - float(time) * .035f));
+            color = {
+                uint8_t(1.f + 2.f * n + 1.f * violet),
+                uint8_t(2.f + 3.f * n + 1.f * violet),
+                uint8_t(4.f + 6.f * n + 2.f * violet),
+                255};
+        }
+        r += color.r; g += color.g; b += color.b;
+    };
     for (int py = 0; py < N; ++py) {
+        float oy = (py + .5f - N * .5f) * cpt;
+        float wy0 = float(c.y + oy - quarter);
+        float wy1 = float(c.y + oy + quarter);
         for (int px = 0; px < N; ++px) {
             float ox = (px + .5f - N * .5f) * cpt;
-            float oy = (py + .5f - N * .5f) * cpt;
+            float wx0 = float(c.x + ox - quarter);
+            float wx1 = float(c.x + ox + quarter);
             unsigned r{}, g{}, b{};
-            for (int j = -1; j <= 1; j += 2) for (int i = -1; i <= 1; i += 2) {
-                float wx = float(c.x + ox + i * cpt * .25);
-                float wy = float(c.y + oy + j * cpt * .25);
-                int cx = int(std::floor(wx)), cy = int(std::floor(wy));
-                xx::RGBA8 color = fogColor;
-                if (cx >= 0 && cy >= 0 && cx < world.size.x && cy < world.size.y
-                    && world.IsExplored(cx, cy)) {
-                    Cell cell = world.Get(cx, cy);
-                    if (cell == vacuum) color = vacuumColor;
-                    else if (unsigned(cell) < terra::materialCount) color = palette[cell];
-                } else {
-                    // Unexplored space stays near black on the minimap. A
-                    // faint world-anchored drift keeps it alive without
-                    // competing with the explored terrain colors.
-                    float n = std::sin(wx * .021f + wy * .013f + float(time) * .11f);
-                    n += .55f * std::sin(wx * .047f - wy * .031f - float(time) * .07f);
-                    n = std::clamp(.5f + .28f * n, 0.f, 1.f);
-                    float violet = std::max(0.f, std::sin(wx * .009f + wy * .017f - float(time) * .035f));
-                    color = {
-                        uint8_t(1.f + 2.f * n + 1.f * violet),
-                        uint8_t(2.f + 3.f * n + 1.f * violet),
-                        uint8_t(4.f + 6.f * n + 2.f * violet),
-                        255};
-                }
-                r += color.r; g += color.g; b += color.b;
-            }
+            sample(wx0, wy0, r, g, b);
+            sample(wx1, wy0, r, g, b);
+            sample(wx0, wy1, r, g, b);
+            sample(wx1, wy1, r, g, b);
             pixels[py * N + px] = {uint8_t(r / 4), uint8_t(g / 4), uint8_t(b / 4), 255};
         }
     }
+    hasUnexplored = anyUnexplored;
     if (!texture.texture) {
         texture = xx::LoadTexture(pixels.data(), N, N, xx::TextureFormat::RGBA8);
         texture.SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
@@ -98,7 +115,6 @@ void Minimap::Update(Universe const& world, Ship const& ship,
     lastBuild = time;
     hasCenter = true;
 }
-
 void Minimap::Draw(xx::Shader_Quad& q, xx::XY window, float uiScale, Ship const& ship,
                    bool navigationMode, float viewWidthCells, float viewHeightCells) {
     if (!texture.texture) return;
