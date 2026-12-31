@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "planet.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -37,7 +38,7 @@ struct Transaction {
         world.cargo = {};
         MDB_val data{};
         int rc = mdb_get(txn.get(), db, &cargoKey, &data);
-        if (rc == MDB_NOTFOUND) return; // older v2 world
+        if (rc == MDB_NOTFOUND) return; // an older world without cargo
         Check(rc);
         auto& counts = world.cargo.counts;
         if (data.mv_size != sizeof(counts)) throw std::runtime_error("Invalid cargo size");
@@ -160,7 +161,7 @@ struct Transaction {
     void Commit() { Check(mdb_txn_commit(txn.release())); }
 
     struct WorldInfo {
-        uint64_t version{2}, width{Universe::width}, side{Universe::side}, seed{}, bodies{};
+        uint64_t version{3}, libraryVersion{PlanetLibrary::version}, librarySignature{}, width{Universe::width}, side{Universe::side}, seed{}, bodies{};
         uint64_t fogBlock{Universe::fogBlock};
     };
 
@@ -173,7 +174,7 @@ struct Transaction {
     }
 
     // Absence of the Terra Star header is only valid in a completely empty DB.
-    bool Read(Universe& world, LoadProgress& progress) {
+    bool Read(Universe& world, LoadProgress& progress, std::shared_ptr<PlanetLibrary const> const& library) {
         MDB_val data{};
         int result = mdb_get(txn.get(), db, &header, &data);
         if (result == MDB_NOTFOUND) {
@@ -186,18 +187,26 @@ struct Transaction {
         WorldInfo info;
         if (data.mv_size < sizeof(info)) throw std::runtime_error("Missing star catalogue");
         std::memcpy(&info, data.mv_data, sizeof(info));
-        if (info.version != WorldInfo{}.version || info.width != Universe::width || info.side != Universe::side
+        if (info.version != WorldInfo{}.version || info.libraryVersion != PlanetLibrary::version
+            || info.width != Universe::width || info.side != Universe::side
             || info.fogBlock != Universe::fogBlock || !info.bodies || info.bodies > 1000000
             || data.mv_size != sizeof(info) + info.bodies * sizeof(Body))
             throw std::runtime_error("Incompatible Terra Star world");
         world.seed = info.seed;
+        world.planetLibrary = library;
         world.bodies.resize(info.bodies);
         std::memcpy(world.bodies.data(), static_cast<char*>(data.mv_data)+sizeof(info), info.bodies*sizeof(Body));
+        std::vector<uint32_t> assetIds;
+        assetIds.reserve(world.bodies.size());
         for (auto& b : world.bodies) {
             if (unsigned(b.x) >= info.width || unsigned(b.y) >= info.width || b.radius < 1
                 || b.radius > Universe::width || unsigned(b.type) >= std::size(Body::names))
                 throw std::runtime_error("Invalid body in star catalogue");
+            if (!library->Find(b.seed)) throw std::runtime_error("Missing planet library asset");
+            assetIds.push_back(b.seed);
         }
+        if (info.librarySignature != library->Signature(assetIds))
+            throw std::runtime_error("Planet library assets changed");
         world.IndexGiants();
         {
             MDB_val fogData{};
@@ -250,7 +259,9 @@ struct Transaction {
                 chunk.health = std::make_unique<Health>(decoded.health);
             }
         });
-        world.RestoreExploredChunks();
+        // Version 3 stores a complete baked map. Empty chunks are represented
+        // by the generated bit in the catalogue and need no cell allocation.
+        for (auto& chunk : world.chunks) chunk.generated = true;
         return true;
     }
 
@@ -307,6 +318,10 @@ struct Transaction {
 
     void CommitWorld(Universe const& world, LoadProgress& progress) {
         WorldInfo info;
+        std::vector<uint32_t> assetIds;
+        assetIds.reserve(world.bodies.size());
+        for (auto const& body : world.bodies) assetIds.push_back(body.seed);
+        info.librarySignature = world.planetLibrary ? world.planetLibrary->Signature(assetIds) : 0;
         info.seed = world.seed;
         info.bodies = world.bodies.size();
         std::vector<char> buf(sizeof(info) + info.bodies*sizeof(Body));
@@ -335,6 +350,7 @@ void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, L
     directory = fs::absolute(dir).lexically_normal();
     if (!directory.has_filename()) directory = directory.parent_path();
     fs::create_directories(directory);
+    library = PlanetLibrary::LoadOrBuild(directory.parent_path() / "planet-library.ts2l");
     MDB_env* handle{};
     Check(mdb_env_create(&handle));
     env.reset(handle);
@@ -342,12 +358,13 @@ void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, L
     auto path = directory.u8string();
     Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), 0, 0664));
     Transaction tx(handle);
-    if (!tx.Read(world, progress)) {
-        // Only the star catalogue is created up front. Terrain chunks appear
-        // lazily as the ship approaches them.
-        world.Plan(initialSeed);
+    if (!tx.Read(world, progress, library)) {
+        // Bake the complete map once. Future sessions restore the baked
+        // chunks and keep exploration as an independent fog bitmap.
+        world.Plan(initialSeed, library);
         tx.CommitWorld(world, progress);
-    }
+        for (auto& chunk : world.chunks) chunk.savedRevision = chunk.revision;
+    } else world.planetLibrary = library;
 }
 
 void Storage::Finish(Universe& world) {
@@ -416,10 +433,11 @@ void Storage::Save(Universe& world, bool wait) {
 void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress) {
     Finish(world);
     Universe replacement;
-    replacement.Plan(seed);
+    replacement.Plan(seed, library);
     Transaction tx(env.get());
     Check(mdb_drop(tx.txn.get(), tx.db, 0));
     tx.CommitWorld(replacement, progress);
+    for (auto& chunk : replacement.chunks) chunk.savedRevision = chunk.revision;
     world = std::move(replacement);
 }
 

@@ -38,8 +38,8 @@ float Noise(uint32_t seed, float x, float y) {
                        Smooth(x-i), Smooth(y-j));
 }
 
-// Cache only the lattice covering one planet/chunk intersection. The finest
-// spacing is 7 cells; allow for an unaligned start and the far interpolation tap.
+    // Cache only the lattice covering one planet/chunk intersection. The
+    // procedural path remains available for test rooms and legacy callers.
 struct NoiseGrid {
     static constexpr int stride = (S + 6) / 7 + 2;
     struct Axis { int index; float weight; } xs[S], ys[S];
@@ -316,12 +316,30 @@ Body const* Universe::GiantAt(int x, int y) const {
     return nullptr;
 }
 
-void Universe::Plan(uint64_t worldSeed) {
+namespace {
+
+Cell LibraryCell(Body const& body, int x, int y, PlanetLibrary const* library) {
+    if (!library) return vacuum;
+    auto asset = library->Find(body.seed);
+    if (!asset) return vacuum;
+    double scale = double(asset->recipe.radius) / std::max(1, body.radius);
+    int sx = int(std::floor(Universe::side * .5 + (x - body.x) * scale));
+    int sy = int(std::floor(Universe::side * .5 + (y - body.y) * scale));
+    if (sx < 0 || sy < 0 || sx >= Universe::side || sy >= Universe::side) return vacuum;
+    return asset->cells[Universe::Index(sx, sy)];
+}
+
+} // namespace
+
+void Universe::Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> library) {
     assert(!IsRoom());
     seed = worldSeed;
+    planetLibrary = library ? std::move(library) : PlanetLibrary::BuiltIn();
     bodies.clear();
     Layout layout(seed, bodies);
     layout.Plan();
+    for (uint32_t i = 0; i < bodies.size(); ++i)
+        bodies[i].seed = planetLibrary->Choose(seed, i, bodies[i].radius, bodies[i].type);
     IndexGiants();
     chunks.clear();
     chunks.resize(count);
@@ -330,11 +348,11 @@ void Universe::Plan(uint64_t worldSeed) {
     shipPose = {};
     viewState = {};
     cargo = {};
+    GenerateAll();
 }
 
 void Universe::RestoreExploredChunks() {
-    // v2 omits empty chunks. A single explored bit proves the entire chunk
-    // was generated, even when the last rock was mined before saving.
+    // Legacy import helper: v2 fog bits can still mark chunks as generated.
     constexpr int rows = side / fogBlock, bytes = rows / 8;
     for (int by = 0; by < fogSide; ++by) {
         auto row = explored.data() + size_t(by) * fogPackedWidth;
@@ -361,7 +379,8 @@ bool Universe::EnsureChunk(int id) {
         if (b.radius >= planetRadius) noise.Prepare(b, x0, y0, x1-x0, y1-y0);
         for (int y = y0; y < y1; ++y) {
             for (int x = x0; x < x1; ++x) {
-                auto cell = Mineral(b, x, y, noise, x-x0, y-y0);
+                auto cell = planetLibrary ? LibraryCell(b, x, y, planetLibrary.get())
+                                          : Mineral(b, x, y, noise, x-x0, y-y0);
                 if (cell == vacuum) continue;
                 scratch[Index(x, y)] = cell;
                 ++occupied;
@@ -442,16 +461,6 @@ bool Universe::IsExplored(int x, int y) const {
 
 int Universe::RevealCircle(double cx, double cy, double radius) {
     if (explored.empty() || radius <= 0) return 0;
-    // Allow for the full fog block and one tile of edge neighbors.
-    // Generate synchronously before publishing any new bits to the renderer.
-    constexpr int margin = 5 * fogBlock;
-    double reach = radius + margin;
-    auto chunkAt = [](double v) { return std::clamp(int(v / S), 0, cols - 1); };
-    int endX = chunkAt(cx + reach), endY = chunkAt(cy + reach);
-    for (int y = chunkAt(cy - reach); y <= endY; ++y)
-        for (int x = chunkAt(cx - reach); x <= endX; ++x)
-            EnsureChunk(y * cols + x);
-
     int bx0 = std::clamp(int(std::floor((cx - radius) / fogBlock)), 0, fogSide - 1);
     int by0 = std::clamp(int(std::floor((cy - radius) / fogBlock)), 0, fogSide - 1);
     int bx1 = std::clamp(int(std::floor((cx + radius) / fogBlock)), 0, fogSide - 1);
@@ -503,14 +512,6 @@ int Universe::RevealRect(double x0, double y0, double x1, double y1) {
     int bx1 = std::clamp(int(std::ceil(x1 / fogBlock)) - 1, 0, fogSide - 1);
     int by1 = std::clamp(int(std::ceil(y1 / fogBlock)) - 1, 0, fogSide - 1);
     if (bx0 > bx1 || by0 > by1) return 0;
-    // Match the vision circle's fog-edge margin so the revealed viewport has
-    // terrain ready a little beyond its border before new bits are published.
-    constexpr int margin = 5 * fogBlock;
-    auto chunkAt = [](double v) { return std::clamp(int(v / S), 0, cols - 1); };
-    int endX = chunkAt(x1 + margin), endY = chunkAt(y1 + margin);
-    for (int y = chunkAt(y0 - margin); y <= endY; ++y)
-        for (int x = chunkAt(x0 - margin); x <= endX; ++x)
-            EnsureChunk(y * cols + x);
     int revealed{};
     int firstByte = bx0 >> 3, lastByte = bx1 >> 3;
     for (int by = by0; by <= by1; ++by) {
@@ -561,7 +562,8 @@ bool Universe::GenerateAll() {
             if (x0 >= x1 || y0 >= y1) continue;
             if (b.radius >= planetRadius) noise.Prepare(b, x0, y0, x1 - x0, y1 - y0);
             for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
-                auto cell = Mineral(b, x, y, noise, x - x0, y - y0);
+                auto cell = planetLibrary ? LibraryCell(b, x, y, planetLibrary.get())
+                                          : Mineral(b, x, y, noise, x - x0, y - y0);
                 if (cell == vacuum) continue;
                 if (!chunk.cells) {
                     chunk.cells = std::make_unique<Cells>();

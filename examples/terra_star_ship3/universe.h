@@ -9,6 +9,8 @@ namespace terra_star {
 using terra::Cell;
 constexpr Cell vacuum = terra::Sky;
 
+class PlanetLibrary;
+
 struct DigCircle {
     static constexpr int maxRadius = 2560;
     int x, y, radius; // Center cell; radius zero digs just this cell.
@@ -28,6 +30,8 @@ struct BrokenTiles {
 // remaining terrain, including the exposed floor of a giant planet.
 struct Body {
     int x, y, radius, type;
+    // In v3 worlds this is a stable PlanetLibrary asset id. Procedural seeds
+    // remain accepted as a fallback when reading hand-built test bodies.
     uint32_t seed;
     static constexpr char const* names[]{"冰晶星", "熔岩星", "紫晶星", "翡翠星", "金砂星", "银辉星"};
     bool HasGround() const { return radius >= 1500; }
@@ -85,8 +89,8 @@ struct Universe {
         std::array<uint64_t, terra::materialCount> counts{};
         uint64_t total{}, savedTotal{};
     } cargo;
-    // Packed fog bits, empty means fully explored (hand-built test worlds and
-    // the test room). Plan() / storage load allocate the full map, all hidden.
+    // Packed fog bits. Plan() / storage load bake the full map, while these
+    // bits begin hidden and are changed only by exploration.
     FogBits explored;
     uint64_t exploredRevision{}, savedExploredRevision{};
     // Last saved ship position, heading and runtime scale (map-cell
@@ -128,8 +132,9 @@ struct Universe {
         return chunk.health ? (*chunk.health)[Index(x, y)] : MaxHealth(Get(x, y));
     }
     bool Damage(int x, int y, uint16_t amount, BrokenTiles* broken = nullptr);
-    // Create only the star catalogue. Camera movement never expands vision.
-    void Plan(uint64_t worldSeed);
+    // Create the catalogue and bake the complete terrain map. Camera movement
+    // and vision only change the exploration bitmap after planning.
+    void Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> library = {});
     void RestoreExploredChunks();
     bool EnsureChunk(int id);
     bool EnsureChunkAt(int x, int y);
@@ -140,12 +145,12 @@ struct Universe {
     bool InstallChunk(int id, Cells const& cells);
     bool IsExplored(int x, int y) const;
     bool IsExploredBlock(int bx, int by) const;
-    // Prepare terrain behind the fog, then reveal only blocks touching the
-    // vision circle. Return the number of newly revealed fog blocks.
+    // Reveal only blocks touching the vision circle. Return newly revealed
+    // fog blocks; terrain is already baked.
     int RevealCircle(double cx, double cy, double radius);
     // Explicit viewport reveal (minimap navigation + held left button):
-    // reveal fog blocks intersecting the cell rectangle and prepare chunks
-    // around it. Returns the number of newly revealed blocks.
+    // reveal fog blocks intersecting the cell rectangle. Returns newly
+    // revealed blocks.
     int RevealRect(double x0, double y0, double x1, double y1);
     // Mark every fog block as explored (minimap fog clear). Does not generate
     // chunks; returns true when any block changed.
@@ -159,6 +164,7 @@ struct Universe {
     void Dig(DigCircle brush, DigCircle const* previous = nullptr, BrokenTiles* broken = nullptr);
     void ClearLaunchArea();
     uint16_t TileIndex(int x, int y) const;
+    std::shared_ptr<PlanetLibrary const> planetLibrary;
 private:
     std::vector<int> giantsByX;
     void DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect = true);

@@ -528,10 +528,9 @@ void SceneMining::Giant() {
     if (room) {
         while (y < b.y && world.Get(b.x,y) == vacuum) ++y;
     } else {
-        // The giant may still be under fog of war. Generate its chunk on demand
-        // for the surface scan; viewing it later does not reveal terrain by itself.
+        // The giant is already baked. This scan only finds its exposed surface;
+        // viewing it does not reveal terrain by itself.
         while (y < b.y) {
-            world.EnsureChunkAt(b.x, y);
             if (world.Get(b.x,y) != vacuum) break;
             ++y;
         }
@@ -685,7 +684,6 @@ bool SceneMining::BeginFrame() {
     }
     if (enabled && !room && keys[GLFW_KEY_F].Once()) {
         world.ClearFog();
-        world.GenerateAll();
     }
     if (enabled && keys[GLFW_KEY_HOME].Once()) Home();
     else if (enabled && !room && keys[GLFW_KEY_G].Once()) Giant();

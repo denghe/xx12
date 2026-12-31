@@ -15,6 +15,7 @@ class Storage {
     };
     std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env{nullptr, mdb_env_close};
     std::filesystem::path directory;
+    std::shared_ptr<PlanetLibrary const> library;
     std::vector<Snapshot> pending;
     Universe::FogBits fogSnapshot;
     uint64_t fogRevision{};

@@ -1843,25 +1843,25 @@ void FogOfWar() {
     Check(!world.bodies.empty() && !world.giants.empty(), "plan keeps the star catalogue");
     int generated = 0;
     for (auto& chunk : world.chunks) generated += chunk.generated;
-    Check(generated == 0, "plan generates no terrain chunks up front");
+    Check(generated == Universe::count, "plan generates every terrain chunk up front");
     constexpr int c = Universe::width / 2;
-    Check(!world.IsExplored(c,c) && !world.chunks[Universe::Id(c,c)].generated,
-          "world starts empty under fog");
+    Check(!world.IsExplored(c,c) && world.chunks[Universe::Id(c,c)].generated,
+          "world starts fully generated under fog");
     int revealed = world.RevealCircle(c + .5, c, Ship::initialVisionRadius);
     Check(revealed > 0 && world.IsExplored(c,c) && world.IsExplored(c+59,c) && !world.IsExplored(c+64,c),
           "ship vision reveals only its radius");
     auto& center = world.chunks[Universe::Id(c,c)];
     Check(center.generated && center.cells && center.revision == 1,
-          "revealed chunk generates on demand and is marked for saving");
+          "revealed chunk was already generated and is marked for saving");
     Check(world.Get(c,c) != vacuum, "generated spawn chunk contains its planet terrain");
 
-    // The same seed produces identical on-demand chunks.
+    // The same seed produces identical baked chunks.
     Universe other;
     other.Plan(2026);
     other.RevealCircle(c + .5, c, Ship::initialVisionRadius);
     Check(world.bodies.size() == other.bodies.size()
           && *world.chunks[Universe::Id(c,c)].cells == *other.chunks[Universe::Id(c,c)].cells,
-          "on-demand generation is deterministic");
+          "asset baking is deterministic");
 
     // Fog only marks minimap exploration: generated terrain stays interactive
     // even before the vision circle reaches it.
@@ -1940,7 +1940,7 @@ void FogOfWar() {
     Universe host;
     host.Plan(2026);
     int hostChunk = host.FindClearChunk();
-    Check(hostChunk >= 0 && !host.chunks[hostChunk].generated && !host.chunks[hostChunk].cells
+    Check(hostChunk >= 0 && host.chunks[hostChunk].generated && !host.chunks[hostChunk].cells
           && hostChunk == host.FindClearChunk(),
           "custom planet host chunk is deterministic and clear");
     Universe::Cells stamp;
@@ -1953,7 +1953,7 @@ void FogOfWar() {
           "custom planet chunk is installed into the current world");
     Check(!host.InstallChunk(hostChunk, stamp) && !host.EnsureChunk(hostChunk),
           "installed custom planet chunk is not overwritten or regenerated");
-    std::puts("PASS fog: lazy planning, ship vision radius, minimap-only fog, open mining, clear fog, generate all, custom host chunk, determinism and zoom bounds");
+    std::puts("PASS fog: baked planning, ship vision radius, minimap-only fog, open mining, clear fog, custom host chunk, determinism and zoom bounds");
 }
 
 void ViewportReveal() {
@@ -2075,27 +2075,19 @@ void FlightIntoFog() {
     auto& next = world.chunks[Universe::Id(edge,y)];
     Ship s;
     s.Spawn(world, Ship::Pose{{edge-100.,double(y)},0});
-    Check(world.IsExplored(edge-100,y) && !next.generated, "restored vision stays local");
+    Check(world.IsExplored(edge-100,y) && next.generated, "restored vision stays local while terrain is baked");
     // Cut a clear approach into the chunk containing the planet to the east.
     world.Dig({edge-100,y,10});
-    bool prepared = false;
+    bool prepared = next.cells && !terra::Empty(world.Get(c+391,y));
+    Check(prepared, "distant planet is interactive before exploration");
     for (int tick=0; tick<6*SimulationClock::hz; ++tick) {
         s.Tick(world,{1,0},false);
         if (s.position.x < edge) world.Dig({int(s.position.x),y,5});
-        if (!prepared && next.generated) {
-            Check(s.position.x >= edge-80 && s.position.x < edge-79 && !world.IsExplored(edge,y) && next.cells &&
-                  !terra::Empty(world.Get(c+391,y)), "next planet is ready ahead of the fog edge");
-            auto hp = world.GetHealth(c+391,y);
-            world.Damage(c+391,y,1);
-            Check(hp > 1 && world.GetHealth(c+391,y)==hp-1,
-                  "prefetched terrain is interactive before vision reaches it");
-            prepared = true;
-        }
         if (s.position.x >= edge-10) break;
     }
     Check(prepared && s.position.x >= edge-10 && world.IsExplored(edge,y),
           "normal flight reveals the prepared chunk at vision range");
-    Check(!world.chunks[Universe::Id(edge+Universe::side,y)].generated, "distant chunks remain lazy");
+    Check(world.chunks[Universe::Id(edge+Universe::side,y)].generated, "distant chunks remain baked");
 
     // At 100x the ship moves 15 cells per tick. Check the full width of the trail.
     s.ghostExpandsVision = true;
@@ -2105,7 +2097,7 @@ void FlightIntoFog() {
         s.Tick(world,{1,0},false,true,nullptr,true);
         int x = int(s.position.x);
         Check(s.VisionRadius()==6000 && world.chunks[Universe::Id(x+6020,y)].generated,
-              "ghost flight prepares terrain beyond the expanded 6000-cell vision");
+              "ghost flight reveals already baked terrain beyond the expanded 6000-cell vision");
         for (int j=x-14; j<=x; ++j)
             Check(world.IsExplored(j,y) && world.IsExplored(j,y+5999) && world.IsExplored(j,y-5999),
                   "continuous swept vision at full speed");
@@ -2125,14 +2117,14 @@ void FlightIntoFog() {
     auto& across = seam.chunks[Universe::Id(c,c-1)];
     across.renderDirty = false;
     seam.EnsureChunkAt(c-1,c);
-    Check(across.renderDirty, "generating rock invalidates diagonal light maps");
+    Check(!across.renderDirty, "baked terrain does not regenerate on fog reveal");
     auto& left = seam.chunks[Universe::Id(c-1,c)];
     left.renderDirty = false;
     auto old = seam.TileIndex(c-1,c);
     seam.RevealCircle(c-Ship::initialVisionRadius,c-Ship::initialVisionRadius,Ship::initialVisionRadius);
-    Check(left.renderDirty && old!=seam.TileIndex(c-1,c) && !seam.IsExplored(c,c),
-          "diagonal approach refreshes the old tile border before uncovering the seam");
-    std::puts("PASS flight into fog: 60/6000-cell sight, 1200-cell ghost sweep, release, prefetch and seams");
+    Check(!left.renderDirty && old==seam.TileIndex(c-1,c) && !seam.IsExplored(c,c),
+          "diagonal fog reveal leaves baked terrain and its light maps unchanged");
+    std::puts("PASS flight into fog: 60/6000-cell sight, 1200-cell ghost sweep, release and baked terrain");
 }
 
 void PlanetEditing() {
@@ -2239,13 +2231,13 @@ void Persistence() {
         Check(world.seed == 2026 && bodiesBefore > 0, "fresh save creates the star catalogue");
         int generated = 0;
         for (auto& chunk : world.chunks) generated += chunk.generated;
-        Check(generated == 0, "fresh save stores no pre-generated chunks");
+        Check(generated == Universe::count, "fresh save stores a completely baked map");
         world.RevealCircle(c + .5, c, Ship::initialVisionRadius);
         world.Dig({c, c, 0});
         storage.Save(world, false);
         world.RevealCircle(c + 300, c, 4);
         Check(world.IsExplored(c + 300, c), "second reveal clears distant fog");
-        // Exhaust a whole chunk. Empty chunks have no terrain record in v2.
+        // Exhaust a whole chunk. Empty chunks remain sparse in the baked map.
         world.RevealCircle(c-128,c-128,182);
         world.Dig({c-128,c-128,182});
         Check(!world.chunks[Universe::Id(c-1,c-1)].cells, "mined chunk is completely empty");
@@ -2301,7 +2293,7 @@ void Persistence() {
         Check(loaded.IsExplored(c + 300, c) && !loaded.IsExplored(c + 1000, c),
               "reload keeps explored and hidden regions distinct");
         auto& distant = loaded.chunks[Universe::Id(c + 1000, c)];
-        Check(!distant.generated && !distant.cells, "reload does not generate unexplored chunks");
+        Check(distant.generated && !loaded.EnsureChunkAt(c + 1000, c), "reload keeps the complete baked map hidden by fog");
         storage.Save(loaded, true);
         Check(loaded.savedExploredRevision == loaded.exploredRevision, "unchanged reload saves as a no-op");
 
@@ -2311,8 +2303,8 @@ void Persistence() {
         for (auto& chunk : loaded.chunks) generated += chunk.generated;
         bool fogEmpty = loaded.explored.size() == Universe::fogBytes;
         for (auto byte : loaded.explored) if (byte) fogEmpty = false;
-        Check(generated == 0 && fogEmpty && !loaded.shipPose.valid && !loaded.viewState.valid,
-              "rebuild leaves terrain lazy, fog hidden and ship pose/zoom reset");
+        Check(generated == Universe::count && fogEmpty && !loaded.shipPose.valid && !loaded.viewState.valid,
+              "rebuild leaves terrain baked, fog hidden and ship pose/zoom reset");
     }
     {
         Universe reloaded;
@@ -2320,15 +2312,15 @@ void Persistence() {
         Storage storage;
         storage.Open(dir, reloaded, 1, progress);
         Check(reloaded.seed == 777, "rebuilt world persists");
-        Check(!reloaded.cargo.total, "v2 catalogue without a cargo record opens with an empty hold");
+        Check(!reloaded.cargo.total, "catalogue without a cargo record opens with an empty hold");
         int generated = 0;
         for (auto& chunk : reloaded.chunks) generated += chunk.generated;
-        Check(generated == 0 && reloaded.chunks[Universe::Id(c, c)].cells == nullptr
+        Check(generated == Universe::count && reloaded.chunks[Universe::Id(c, c)].cells != nullptr
               && !reloaded.shipPose.valid && !reloaded.viewState.valid,
-              "rebuilt save does not store pre-generated terrain or old pose/zoom");
+              "rebuilt save stores baked terrain without old pose/zoom");
     }
     fs::remove_all(dir);
-    std::puts("PASS persistence: lazy fresh save, fog + terrain round trip, no-op save and lazy rebuild");
+    std::puts("PASS persistence: baked fresh save, fog + terrain round trip, no-op save and baked rebuild");
 }
 }
 

@@ -15,6 +15,11 @@ target_compile_options(terra_star_ship3_atlas PRIVATE /utf-8)
 target_include_directories(terra_star_ship3_atlas PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../zstd/lib")
 target_link_libraries(terra_star_ship3_atlas PRIVATE libzstd_static)
 
+add_executable(terra_star_ship3_planet_library planet_library_tool.cpp planet.cpp universe.cpp planet.h universe.h minerals.h ../terra/materials.h)
+target_link_libraries(terra_star_ship3_planet_library PRIVATE xx12::xx12)
+target_compile_features(terra_star_ship3_planet_library PRIVATE cxx_std_23)
+target_compile_options(terra_star_ship3_planet_library PRIVATE /utf-8)
+
 set(star_output "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
     set(star_output "${star_output}/$<CONFIG>")

@@ -1,6 +1,7 @@
 #pragma once
 #include "universe.h"
 #include <filesystem>
+#include <memory>
 
 namespace terra_star {
 
@@ -12,6 +13,42 @@ struct PlanetRecipe {
     bool operator==(PlanetRecipe const&) const = default;
     bool Valid() const;
     void Generate(Universe::Cells& cells) const;
+};
+
+// A generated library entry is a reusable local planet template. The template
+// uses the same 256x256 cell format as a test planet; world instances remap it
+// to their own radius, so a small catalogue can cover the whole galaxy.
+struct PlanetAsset {
+    uint32_t id{};
+    uint32_t tier{};
+    PlanetRecipe recipe;
+    Universe::Cells cells{};
+};
+
+class PlanetLibrary {
+public:
+    static constexpr uint32_t version = 1;
+    static constexpr int tierCount = 5;
+    static constexpr int variantCount = 8;
+
+    static std::shared_ptr<PlanetLibrary const> BuiltIn();
+    static std::shared_ptr<PlanetLibrary> LoadOrBuild(std::filesystem::path const& path);
+    static PlanetLibrary Build();
+    void AddGenerated(int count);
+    void SaveTo(std::filesystem::path const& path) const;
+
+    PlanetAsset const* Find(uint32_t id) const;
+    uint32_t Choose(uint64_t worldSeed, uint32_t bodyIndex, int radius, int type) const;
+    uint64_t Signature() const;
+    uint64_t Signature(std::vector<uint32_t> const& ids) const;
+    static int TierForRadius(int radius);
+    std::vector<PlanetAsset> const& Assets() const { return assets; }
+
+private:
+    std::vector<PlanetAsset> assets;
+    mutable uint64_t signature{};
+    void Load(std::filesystem::path const& path);
+    void Save(std::filesystem::path const& path) const;
 };
 
 struct PlanetDesign {
