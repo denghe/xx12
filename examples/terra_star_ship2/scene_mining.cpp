@@ -150,6 +150,17 @@ void SceneMining::Init() {
         mapLabel.Init(10, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("小地图独立缩放");
         minimapZoomToggle = &mapToggle;
         pointer->overlayControls3 = xx::WeakFromThis(minimapZoomToggle);
+        auto& centerToggle = *ui->Make<HudToggle>();
+        centerToggle.checked = game.minimapShipCentered;
+        centerToggle.onToggle = [this](bool value) {
+            game.minimapShipCentered = value;
+            minimap.hasCenter = false;
+        };
+        centerToggle.Init(11, {0,0}, {0,0}, {210, 40});
+        auto& centerLabel = *centerToggle.Make<xx::Label>();
+        centerLabel.Init(12, {44, 20}, {0,.5f}, 16, Theme::text, 1.55f).SetText("小地图飞船居中");
+        minimapCenterToggle = &centerToggle;
+        pointer->overlayControls4 = xx::WeakFromThis(minimapCenterToggle);
     }
     BuildFracturePanel();
     pointer->panelControls = xx::WeakFromThis(fracturePanel);
@@ -347,6 +358,7 @@ void SceneMining::Layout() {
     if (collisionToggle) collisionToggle->position = {24, 24-pointer->size.y};
     if (ghostVisionToggle) ghostVisionToggle->position = {24, 70-pointer->size.y};
     if (minimapZoomToggle) minimapZoomToggle->position = {24, 116-pointer->size.y};
+    if (minimapCenterToggle) minimapCenterToggle->position = {24, 162-pointer->size.y};
     if (fracturePanel) fracturePanel->position = {pointer->size.x*.5f, -pointer->size.y*.5f};
     if (room) {
         float left = collisionToggle->position.x + collisionToggle->size.x + 8;
@@ -581,6 +593,7 @@ bool SceneMining::BeginFrame() {
         || (collisionToggle && collisionToggle->PosInArea(game.mousePos))
         || (ghostVisionToggle && ghostVisionToggle->PosInArea(game.mousePos))
         || (minimapZoomToggle && minimapZoomToggle->PosInArea(game.mousePos))
+        || (minimapCenterToggle && minimapCenterToggle->PosInArea(game.mousePos))
         || (fracturePanelOpen && fracturePanel && fracturePanel->PosInArea(game.mousePos));
     bool pan = enabled && !controls && game.mouse[GLFW_MOUSE_BUTTON_RIGHT];
     float uiScale = Theme::Scale(game.windowSize);
@@ -749,7 +762,8 @@ void SceneMining::PrepareFrame(double fraction) {
                 minimap.hasCenter = false;
             }
         }
-        xx::XYd viewCenter = fitChart ? xx::XYd{ship.position}
+        bool shipCentered = fitChart || (game.minimapShipCentered && !minimapDrag);
+        xx::XYd viewCenter = shipCentered ? xx::XYd{ship.position}
             : xx::XYd{double(camera.original.x) / T, double(camera.original.y) / T};
         minimap.Update(world, ship, view.overviewColors, game.time, viewCenter, minimapDrag);
     }

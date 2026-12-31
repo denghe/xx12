@@ -20,6 +20,7 @@ struct Game final : xx::GameBaseEx {
     bool shipLabReturnToMining{};
     bool ghostExpandsVision = false; // HUD switch (default off), kept for the session
     bool minimapIndependentZoom = false; // HUD switch (default off = linked to main view)
+    bool minimapShipCentered = true; // HUD switch (default on = map centre follows ship)
 
     void Init() override;
     void GfxInit() override;
