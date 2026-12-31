@@ -1,4 +1,4 @@
-set(hello_ui_assets ooo.png ui/orbit.png ui/alpine.png ui/arcade.png
+set(hello_ui_assets ui/orbit.png ui/alpine.png ui/arcade.png
     ui/bloom.png ui/forge.png ui/tide.png
     ui/realm.png ui/vector.png ui/loot.png
     ui/icons.png ui/game-skins.png ui/game-canvas.png ui/pixel.png

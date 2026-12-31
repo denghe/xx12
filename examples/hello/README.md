@@ -29,9 +29,7 @@
 - **Tiled**：每格用两个 8 位数分别表示单行图集索引和亮度。
 - **TiledEx**：`SceneShaderTiledEx` 把 [Alpine](ui/alpine.png) 按 40 × 31 像素划成 22 列、16 行。`LoadTiledTextureEx` 为每格保存一个 16 位索引。按行编号的 0～351 还原山景，65535 超出这张图的范围，露出下层的 [Orbit](ui/orbit.png) 星空。移动鼠标查看格子坐标和当前索引，按住空格暂停切换，松开继续。
 
-- **CRT in-game pipeline**：`SceneCRTGame` 演示 320×240 画面叠加 CRT 扫描线的完整合成流程。内嵌的源图 [ooo.png](ooo.png)（2560×1920，即 320×240 的 8 倍图，资源名 `CRTSOURCE`）先用最近邻缩回 320×240 源表面，再依次经过 `FillGap().Draw`（`u_gap = 震动偏移 / 320×240`）、`ShockWave().Draw`（`u_resolution = 320×240`，点击画面触发大冲击波并演示震动裁边），最后在 `isFilter` 为真时用 `CRT().Draw` 按整数倍输出。进入该场景时 hello 窗口切到源图的尺寸 2560×1920（`scale = min(window_h / 240, window_w / 320) = 8`，4:3 画面铺满窗口，`u_resolution = 2560×1920`），离开场景时恢复进入前的窗口尺寸；在其它尺寸的窗口里仍按窗口内最大整数倍居中绘制并带背景与紫色边框。空格切换 `isFilter`。CRT 扫描线周期为 π 像素（uv 先映射到 -1～1 再乘表面像素高度），R/B 与 G 相位相差 90°，幅度 20%。
-
-![CRT in-game pipeline 场景：源图经 320×240、FillGap、ShockWave、x8 放大后由 CRT 扫描线输出到 2560×1920 窗口](crt-game.png)
+- **CRT in-game pipeline**：`SceneCRTGame` 用 hello 现成的 [Arcade](ui/arcade.png)（资源 `ARCADE`，880×496）作为源图演示 CRT 合成管线。源图按比例居中铺入窗口大小的离屏表面，再依次经过 `FillGap().Draw`（`u_gap = 震动偏移 / 表面尺寸`）、`ShockWave().Draw`（`u_resolution = 表面尺寸`，点击画面触发大冲击波并演示震动裁边），最后在 `isFilter` 为真时用 `CRT().Draw(finalSurface.pointer)` 铺满窗口输出，`u_resolution = 窗口像素尺寸`，扫描线周期为 π 像素（uv 先映射到 -1～1 再乘表面像素高度），R/B 与 G 相位相差 90°，幅度 20%；`isFilter` 为假时直接用 `Quad` 输出。空格切换 `isFilter`。场景不改变窗口尺寸，窗口缩放后会按新尺寸重建离屏表面。
 
 ## Windows · RPG 背包与装备
 
@@ -70,7 +68,7 @@
 | 分层角色、稀有度、穿脱属性差值 | [scene_ui_window.cpp](scene_ui_window.cpp) 的 `ShowEquipment` 和 `ShowDetails` | `Frame`、`Image`、`Tint` |
 | 音量与静音、滑动开关、左右切换选项 | [scene_ui_settings.cpp](scene_ui_settings.cpp) 的 `Level`、`Toggle` 和 `Choice` | `Slider::SetValueEx`、`CheckBox::onValueChanged`、`Button::onClicked` |
 | 画面滤镜、受击预览和弹窗 | [scene_ui_settings.cpp](scene_ui_settings.cpp) 的 `MakePreview`、`RefreshPreview`、`Update` 和 `Show` | `Image`、`FillTransRecursive`、`Background`、`PushUIModal` |
-| 整数缩放 + CRT 合成管线（FillGap / ShockWave / 边框 / CRT） | [scene_shaders.cpp](scene_shaders.cpp) 的 `SceneCRTGame` | `FillGap().Draw`、`ShockWave().Draw`、`CRT().Draw` |
+| CRT 合成管线（FillGap / ShockWave / CRT） | [scene_shaders.cpp](scene_shaders.cpp) 的 `SceneCRTGame` | `FillGap().Draw`、`ShockWave().Draw`、`CRT().Draw` |
 
 [inventory.png](ui/inventory.png) 上半部按每行 8 格、每格 32 × 32 排列。0 至 17 是装备，18 至 23 是补给，24 和 25 是金币、背包，26 至 31 是空装备栏剪影。下方的白色光芒由稀有度着色。[adventurer.png](ui/adventurer.png) 每行 7 格，每格 96 × 112。前 9 帧按主题顺序存放背景，第 10 帧是基础角色，之后每个装备图层的帧号为 `10 + 物品 ID`，从 0 开始计数。
 

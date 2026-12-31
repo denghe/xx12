@@ -698,7 +698,7 @@ void SceneShaderTiledEx::Draw() {
 }
 
 // -----------------------------------------------------------------------------
-// 16. Shader_CRT in-game pipeline (320x240 -> FillGap -> ShockWave -> integer scale -> CRT)
+// 16. Shader_CRT in-game pipeline (FillGap -> ShockWave -> CRT)
 // -----------------------------------------------------------------------------
 namespace {
 
@@ -750,33 +750,21 @@ void SceneCRTGame::ShockState::Reset() {
 
 void SceneCRTGame::Init() {
 	SetupShaderHud(ui, "Shader_CRT · In-Game Pipeline",
-		"8x source -> 320x240 -> FillGap -> ShockWave -> integer scale + Shader_CRT (isFilter)  |  Space: toggle  |  Click: shockwave");
+		"FillGap -> ShockWave -> Shader_CRT (isFilter)  |  Space: toggle  |  Click: shockwave");
 	status = ui->Make<xx::Label>();
 	status->screenAnchor = xx::ScreenAnchor::BottomRight;
 	status->Init(10, { -24, -28 }, { 1, 0 }, 16, xx::RGBA8{ 255, 224, 130, 255 }).SetText("");
 	fb.Init();
-	// Embedded source image (2560x1920 = 320x240 at 8x).
-	auto frame = gallery::Resource(L"CRTSOURCE", xx::TextureFilter::Nearest);
+	// Existing hello illustration as the pipeline source; the window size is left unchanged.
+	auto frame = gallery::Resource(L"ARCADE", xx::TextureFilter::Nearest);
 	sourceTexture = frame.tex;
-	// Entering the scene switches the window to the source image size (320*8 x 240*8).
-	// The previous window size is restored by the destructor when leaving the scene.
-	restoreSize = gg.windowSize;
-	if (sourceTexture && sourceTexture->size.x >= 320.f && sourceTexture->size.y >= 240.f) {
-		gg.SetWindowMode(sourceTexture->size);
-	}
 }
 
-SceneCRTGame::~SceneCRTGame() {
-	if (gg.running && restoreSize.x > 0.f && restoreSize.y > 0.f) {
-		gg.SetWindowMode(restoreSize);
-	}
-}
-
-void SceneCRTGame::EnsureSurfaces() {
-	if (appSurface) return;
-	auto make = [] {
+void SceneCRTGame::EnsureSurfaces(XY size) {
+	if (appSurface && appSurface->size.x == size.x && appSurface->size.y == size.y) return;
+	auto make = [&] {
 		auto t = xx::MakeShared<xx::Texture>();
-		t->Make({ 320.f, 240.f }, false);
+		t->Make(size, false);
 		return t;
 	};
 	appSurface = make();
@@ -784,50 +772,32 @@ void SceneCRTGame::EnsureSurfaces() {
 	finalSurface = make();
 }
 
-void SceneCRTGame::PlayAreaRect(int32_t& scale, int32_t& xx, int32_t& yy) const {
-	int32_t wsx = std::max(1, int32_t(gg.windowSize.x + 0.5f));
-	int32_t wsy = std::max(1, int32_t(gg.windowSize.y + 0.5f));
-	// Fullscreen scaling: scale = display height div 240.
-	// Also fit the width so the play area stays inside a narrow hello window.
-	scale = std::max(1, std::min(wsy / 240, wsx / 320));
-	xx = wsx / 2 - (320 * scale) / 2;
-	yy = wsy / 2 - (240 * scale) / 2;
-}
-
-void SceneCRTGame::RefreshStatus(int32_t scale) {
+void SceneCRTGame::RefreshStatus() {
 	int32_t w = int32_t(gg.windowSize.x + 0.5f), h = int32_t(gg.windowSize.y + 0.5f);
-	if (statusShown && filter == shownFilter && scale == shownScale && w == shownW && h == shownH) return;
+	if (statusShown && filter == shownFilter && w == shownW && h == shownH) return;
 	statusShown = true;
 	shownFilter = filter;
-	shownScale = scale;
 	shownW = w;
 	shownH = h;
-	status->SetText(std::format("isFilter = {}  |  u_resolution = {} x {}  |  scale x{}",
-		filter ? "true" : "false", 320 * scale, 240 * scale, scale));
+	status->SetText(std::format("isFilter = {}  |  u_resolution = {} x {}", filter ? "true" : "false", w, h));
 }
 
 void SceneCRTGame::Update() {
 	float dt = std::min(gg.delta, 0.1f);
-	t += dt;
 	++frameNo;
-	EnsureSurfaces();
+	XY ws{ float(std::max(1, int32_t(gg.windowSize.x + 0.5f))), float(std::max(1, int32_t(gg.windowSize.y + 0.5f))) };
+	EnsureSurfaces(ws);
 
 	// Space toggles the isFilter CRT pass.
 	bool space = bool(gg.keyboard[GLFW_KEY_SPACE]);
 	if (space && !spaceWasDown) filter = !filter;
 	spaceWasDown = space;
 
-	int32_t scale{}, xx{}, yy{};
-	PlayAreaRect(scale, xx, yy);
-
-	// Click inside the 4:3 play area: large shockwave at the normalized hit position + camera shake.
+	// Click inside the window: large shockwave at the normalized hit position + camera shake.
 	bool click = gg.mouseInWindow && gg.mouse[GLFW_MOUSE_BUTTON_LEFT] && !gg.GameInputBlocked();
-	if (click && !clickWasDown) {
-		float mx = gg.mousePos.x, my = gg.mousePos.y;
-		if (mx >= float(xx) && mx < float(xx + 320 * scale) && my >= float(yy) && my < float(yy + 240 * scale)) {
-			shock.Trigger((mx - float(xx)) / float(320 * scale), (my - float(yy)) / float(240 * scale), 10.f / 60.f, 2.f, 0.02f, 1.5f, 0.1f);
-			shakeAmp = std::max(shakeAmp, 10.f);
-		}
+	if (click && !clickWasDown && gg.mousePos.x >= 0.f && gg.mousePos.y >= 0.f && gg.mousePos.x < ws.x && gg.mousePos.y < ws.y) {
+		shock.Trigger(gg.mousePos.x / ws.x, gg.mousePos.y / ws.y, 10.f / 60.f, 2.f, 0.02f, 1.5f, 0.1f);
+		shakeAmp = std::max(shakeAmp, 10.f);
 	}
 	clickWasDown = click;
 
@@ -845,25 +815,24 @@ void SceneCRTGame::Update() {
 		shakeX = shakeY = 0.f;
 	}
 
-	RefreshStatus(scale);
+	RefreshStatus();
 }
 
 void SceneCRTGame::Draw() {
-	// 1) 320x240 source surface.
-	fb.DrawTo(appSurface, xx::RGBA8{ 11, 9, 30, 255 }, [&] { DrawRoom(); });
-	// 2) FillGap pass: u_gap = shake / 320x240.
+	XY ws = appSurface->size;
+	// 1) Window-sized source surface: source image fitted and centred.
+	fb.DrawTo(appSurface, xx::RGBA8{ 10, 9, 23, 255 }, [&] { DrawSource(); });
+	// 2) FillGap pass: u_gap = shake / surface size.
 	fb.DrawTo(gapSurface, std::nullopt, [&] {
-		gg.FillGap().Draw(appSurface.pointer, { 320.f, 240.f }, { shakeX / 320.f, shakeY / 240.f });
+		gg.FillGap().Draw(appSurface.pointer, ws, { shakeX / ws.x, shakeY / ws.y });
 	});
-	// 3) ShockWave pass: u_resolution = 320x240.
+	// 3) ShockWave pass: u_resolution = surface size.
 	fb.DrawTo(finalSurface, std::nullopt, [&] {
-		gg.ShockWave().Draw(gapSurface.pointer, { 320.f, 240.f }, { shock.posX, shock.posY }, shock.amount, shock.spread, shock.width);
+		gg.ShockWave().Draw(gapSurface.pointer, ws, { shock.posX, shock.posY }, shock.amount, shock.spread, shock.width);
 	});
-	// 4) Present: border/frame (outside CRT) then the 4:3 play area at integer scale.
-	int32_t scale{}, xx{}, yy{};
-	PlayAreaRect(scale, xx, yy);
-	Present(scale, xx, yy);
-	// Dark backing panels keep the gallery labels readable over the decorative border.
+	// 4) Present: full-window CRT (standard pi-pixel period) or raw output.
+	Present();
+	// Dark backing panels keep the gallery labels readable over the picture.
 	auto& q = gg.Quad();
 	float s = gg.scale;
 	q.DrawRoundRect({ 382.f * s, 49.f * s }, { 740.f * s, 78.f * s }, 8.f * s, xx::RGBA8{ 10, 9, 23, 216 }, 0.f, {}, { 0.5f, 0.5f });
@@ -871,55 +840,19 @@ void SceneCRTGame::Draw() {
 	SceneBase::Draw();
 }
 
-void SceneCRTGame::Present(int32_t scale, int32_t xx, int32_t yy) {
-	auto& q = gg.Quad();
-	float wsx = float(int32_t(gg.windowSize.x + 0.5f));
-	float wsy = float(int32_t(gg.windowSize.y + 0.5f));
-
-	// Tiled border background: dark fill + bunny-eye icons.
-	q.Draw(gg.whiteTex.tex.pointer, gg.whiteTex.uvRect, { 0.f, 0.f }, { 0.f, 0.f }, { wsx, wsy }, 0.f, 1.f, xx::RGBA8{ 10, 9, 23, 255 });
-	float cell = 34.f * float(scale);
-	int32_t cols = int32_t(wsx / cell) + 2;
-	int32_t rows = int32_t(wsy / cell) + 2;
-	xx::RGBA8 eyeColor{ 20, 12, 71, 255 };
-	float fx = float(xx), fy = float(yy), fw = float(320 * scale), fh = float(240 * scale);
-	for (int32_t gy = 0; gy <= rows; ++gy) {
-		for (int32_t gx = 0; gx <= cols; ++gx) {
-			float ex = float(gx) * cell + ((gy & 1) ? cell * 0.5f : 0.f) + cell * 0.25f;
-			float ey = float(gy) * cell + cell * 0.5f;
-			float margin = 8.f * float(scale);
-			if (ex + margin > fx && ex - margin < fx + fw && ey + margin > fy && ey - margin < fy + fh) continue;
-			q.DrawRing({ ex, ey }, 5.4f * float(scale), 0.60f, eyeColor, 0.02f, 0.f, 0.5f, 0.f, 1.f);
-			float er = 1.9f * float(scale);
-			q.DrawRoundRect({ ex - 3.4f * scale, ey - 5.2f * scale }, { er * 2.f, er * 2.f }, er, eyeColor, 0.f, {}, { 0.5f, 0.5f });
-			q.DrawRoundRect({ ex + 3.4f * scale, ey - 5.2f * scale }, { er * 2.f, er * 2.f }, er, eyeColor, 0.f, {}, { 0.5f, 0.5f });
-		}
-	}
-
-	// 3*scale purple frame around the play area.
-	float frame = 3.f * float(scale);
-	xx::RGBA8 frameColor{ 42, 32, 121, 255 };
-	auto bar = [&](float x, float y, float w, float h) {
-		q.Draw(gg.whiteTex.tex.pointer, gg.whiteTex.uvRect, { x, y }, { 0.f, 0.f }, { w, h }, 0.f, 1.f, frameColor);
-	};
-	bar(fx - frame, fy - frame, fw + 2.f * frame, frame);
-	bar(fx - frame, fy + fh, fw + 2.f * frame, frame);
-	bar(fx - frame, fy, frame, fh);
-	bar(fx + fw, fy, frame, fh);
-
-	// Play area at integer scale, wrapped by Shader_CRT when isFilter is on.
+void SceneCRTGame::Present() {
 	if (filter) {
 		gg.CRT().Draw(finalSurface.pointer);
 	}
 	else {
-		q.Draw(finalSurface.pointer, finalSurface->Rect(), { fx, fy }, { 0.f, 0.f }, { float(scale), float(scale) }, 0.f, 1.f, xx::RGBA8_White);
+		gg.Quad().Draw(finalSurface.pointer, finalSurface->Rect(), {}, { 0.f, 0.f }, { 1.f, 1.f }, 0.f, 1.f, xx::RGBA8_White);
 	}
 }
 
-void SceneCRTGame::DrawRoom() {
-	// Source image is 2560x1920 (320x240 at 8x). Drawing it with nearest filtering at
-	// 0.125 into the 320x240 source surface samples the centre of each 8x8 block.
+void SceneCRTGame::DrawSource() {
+	// Fit the illustration into the window-sized surface while preserving aspect ratio.
 	auto& q = gg.Quad();
-	XY sc{ 320.f / sourceTexture->size.x, 240.f / sourceTexture->size.y };
-	q.Draw(sourceTexture.pointer, sourceTexture->Rect(), {}, { 0.f, 0.f }, sc, 0.f, 1.f, xx::RGBA8_White);
+	float wsx = appSurface->size.x, wsy = appSurface->size.y;
+	float sc = std::min(wsx / sourceTexture->size.x, wsy / sourceTexture->size.y);
+	q.Draw(sourceTexture.pointer, sourceTexture->Rect(), { wsx * 0.5f, wsy * 0.5f }, 0.5f, sc, 0.f, 1.f, xx::RGBA8_White);
 }

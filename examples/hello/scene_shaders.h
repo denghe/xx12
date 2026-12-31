@@ -129,9 +129,9 @@ struct SceneShaderQuadSDF : xx::SceneBase {
 	void Draw() override;
 };
 
-// 320x240 in-game pipeline: a 320x240 surface goes through FillGap -> ShockWave,
-// is drawn at an integer scale inside tiled border/frame sprites, and is wrapped by
-// Shader_CRT when isFilter is on, with u_resolution = (320 * scale, 240 * scale).
+// In-game CRT pipeline: a window-sized surface holding the fitted source image goes
+// through FillGap -> ShockWave and is then wrapped by Shader_CRT (full window,
+// u_resolution = window pixel size) when isFilter is on.
 struct SceneCRTGame : xx::SceneBase {
 	// Shockwave state; durations are in seconds.
 	struct ShockState {
@@ -146,27 +146,23 @@ struct SceneCRTGame : xx::SceneBase {
 	};
 	xx::FrameBuffer fb;
 	xx::Shared<xx::Texture> sourceTexture;
-	XY restoreSize{};
 	xx::Shared<xx::Texture> appSurface;
 	xx::Shared<xx::Texture> gapSurface;
 	xx::Shared<xx::Texture> finalSurface;
 	xx::Shared<xx::Label> status;
 	ShockState shock;
-	float t{};
 	int32_t frameNo{};
 	float shakeAmp{}, shakeX{}, shakeY{};
 	bool filter{ true };
 	bool spaceWasDown{}, clickWasDown{};
 	bool statusShown{};
 	bool shownFilter{ true };
-	int32_t shownScale{}, shownW{}, shownH{};
-	~SceneCRTGame() override;
+	int32_t shownW{}, shownH{};
 	void Init();
 	void Update() override;
 	void Draw() override;
-	void EnsureSurfaces();
-	void DrawRoom();
-	void Present(int32_t scale, int32_t xx, int32_t yy);
-	void PlayAreaRect(int32_t& scale, int32_t& xx, int32_t& yy) const;
-	void RefreshStatus(int32_t scale);
+	void EnsureSurfaces(XY size);
+	void DrawSource();
+	void Present();
+	void RefreshStatus();
 };
