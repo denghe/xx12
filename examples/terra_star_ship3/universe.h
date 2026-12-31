@@ -1,0 +1,167 @@
+#pragma once
+#include "minerals.h"
+#include "progress.h"
+#include <memory>
+#include <vector>
+
+namespace terra_star {
+
+using terra::Cell;
+constexpr Cell vacuum = terra::Sky;
+
+struct DigCircle {
+    static constexpr int maxRadius = 2560;
+    int x, y, radius; // Center cell; radius zero digs just this cell.
+};
+
+// One simulation step. A swept brush can erase millions of cells; only
+// keep a bounded sample of the original atlas tiles for the visual effect.
+struct BrokenTiles {
+    struct Tile { int x, y; uint16_t sprite; };
+    std::array<Tile, 32> tiles;
+    int count{};
+    std::array<Tile, 128> treasures;
+    int treasureCount{};
+};
+
+// The catalogue describes the original positions. Cells store the actual
+// remaining terrain, including the exposed floor of a giant planet.
+struct Body {
+    int x, y, radius, type;
+    uint32_t seed;
+    static constexpr char const* names[]{"冰晶星", "熔岩星", "紫晶星", "翡翠星", "金砂星", "银辉星"};
+    bool HasGround() const { return radius >= 1500; }
+    Cell Interior() const { return HasGround() ? terra::Cave : vacuum; }
+};
+
+struct Universe {
+    static constexpr int width = 65536, side = 256, cols = width / side, count = cols * cols;
+    static constexpr int tile = 16;
+    // Distance field, two cells of smoothing and one shared texel per edge.
+    static constexpr int lightRadius = 10;
+    static constexpr int lightBorder = lightRadius + 2 + 1;
+    static_assert(width % side == 0);
+    // Fog of war: one bit per fogBlock x fogBlock cells, packed 8 blocks per
+    // byte along X. That byte layout is uploaded directly as an R8 texture
+    // (fogPackedWidth x fogSide), so revealing blocks needs no CPU expansion.
+    // Chunk boundaries are multiples of fogBlock, so a fog block never
+    // straddles two chunks.
+    static constexpr int fogBlock = 4;
+    static constexpr int fogSide = width / fogBlock;
+    static constexpr int fogPackedWidth = fogSide / 8;
+    static constexpr size_t fogBytes = size_t(fogPackedWidth) * fogSide;
+    static_assert(side % (8 * fogBlock) == 0); // each packed byte belongs to one chunk
+    using Cells = std::array<Cell, side * side>;
+    using Health = std::array<uint16_t, side * side>;
+    using FogBits = std::vector<uint8_t>;
+    struct ChunkData {
+        Cells cells;
+        Health health;
+    };
+    struct Chunk {
+        std::unique_ptr<Cells> cells;
+        std::unique_ptr<Health> health; // absent until the first nonlethal hit
+        uint32_t occupied{}; // includes exposed ground, excludes vacuum
+        uint64_t revision{}, savedRevision{};
+        bool renderDirty{true}, overviewDirty{true};
+        bool generated{}; // cells may still be null when the generated chunk is all vacuum
+    };
+
+    // The saved universe uses the full grid. A temporary test room fits in
+    // the first chunk and has its own collision and brush bounds.
+    struct Size { int x, y; };
+    Size size{width,width};
+    Universe();
+    explicit Universe(Size room);
+    bool IsRoom() const { return size.x != width; }
+    void FillRoom(Cell material);
+    void FillTreasureRoom();
+
+    uint64_t seed{};
+    std::vector<Body> bodies;
+    std::vector<int> giants;
+    std::vector<Chunk> chunks;
+    struct Cargo {
+        std::array<uint64_t, terra::materialCount> counts{};
+        uint64_t total{}, savedTotal{};
+    } cargo;
+    // Packed fog bits, empty means fully explored (hand-built test worlds and
+    // the test room). Plan() / storage load allocate the full map, all hidden.
+    FogBits explored;
+    uint64_t exploredRevision{}, savedExploredRevision{};
+    // Last saved ship position, heading and runtime scale (map-cell
+    // coordinates). Valid after the ship spawns or a world with a stored ship
+    // pose is loaded.
+    struct ShipPose {
+        double x{}, y{}, heading{};
+        double scale{1.};
+        bool valid{};
+        uint64_t revision{}, savedRevision{};
+    };
+    ShipPose shipPose;
+    // Last saved normal-view camera zoom (camera.logicScale). The whole-map
+    // star chart does not overwrite it.
+    struct ViewState {
+        double zoom{};
+        double minimapReduction{1000.0};
+        bool valid{};
+        uint64_t revision{}, savedRevision{};
+    };
+    ViewState viewState;
+
+    static constexpr int Id(int x, int y) { return y / side * cols + x / side; }
+    static constexpr int Index(int x, int y) { return y % side * side + x % side; }
+    static constexpr uint16_t MaxHealth(Cell cell) {
+        if (terra::Empty(cell)) return 0;
+        if (cell < terra::firstRock) return 10;
+        if (cell < terra::firstMetal) return 20;
+        if (cell < terra::firstGem) return 30;
+        if (cell < terra::firstCrystal) return 40;
+        return 50;
+    }
+    Cell Get(int x, int y) const {
+        auto& cells = chunks[Id(x, y)].cells;
+        return cells ? (*cells)[Index(x, y)] : vacuum;
+    }
+    uint16_t GetHealth(int x, int y) const {
+        auto& chunk = chunks[Id(x, y)];
+        return chunk.health ? (*chunk.health)[Index(x, y)] : MaxHealth(Get(x, y));
+    }
+    bool Damage(int x, int y, uint16_t amount, BrokenTiles* broken = nullptr);
+    // Create only the star catalogue. Camera movement never expands vision.
+    void Plan(uint64_t worldSeed);
+    void RestoreExploredChunks();
+    bool EnsureChunk(int id);
+    bool EnsureChunkAt(int x, int y);
+    // Find the nearest chunk to home whose cell rectangle is clear of every
+    // body's reserved extent (used to host the player's custom planet).
+    int FindClearChunk() const;
+    // Install authored chunk cells without overwriting an existing chunk.
+    bool InstallChunk(int id, Cells const& cells);
+    bool IsExplored(int x, int y) const;
+    bool IsExploredBlock(int bx, int by) const;
+    // Prepare terrain behind the fog, then reveal only blocks touching the
+    // vision circle. Return the number of newly revealed fog blocks.
+    int RevealCircle(double cx, double cy, double radius);
+    // Explicit viewport reveal (minimap navigation + held left button):
+    // reveal fog blocks intersecting the cell rectangle and prepare chunks
+    // around it. Returns the number of newly revealed blocks.
+    int RevealRect(double x0, double y0, double x1, double y1);
+    // Mark every fog block as explored (minimap fog clear). Does not generate
+    // chunks; returns true when any block changed.
+    bool ClearFog();
+    // Generate every chunk in the map up front (body-only chunks and vacuum
+    // chunks alike), preserving already generated/edited chunks. Returns true
+    // when at least one chunk was newly generated.
+    bool GenerateAll();
+    void IndexGiants();
+    Body const* GiantAt(int x, int y) const;
+    void Dig(DigCircle brush, DigCircle const* previous = nullptr, BrokenTiles* broken = nullptr);
+    void ClearLaunchArea();
+    uint16_t TileIndex(int x, int y) const;
+private:
+    std::vector<int> giantsByX;
+    void DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect = true);
+};
+
+} // namespace terra_star

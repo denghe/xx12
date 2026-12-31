@@ -473,6 +473,58 @@ int Universe::RevealRect(double x0, double y0, double x1, double y1) {
     return revealed;
 }
 
+bool Universe::ClearFog() {
+    if (explored.empty()) return false;
+    bool changed = false;
+    for (auto& byte : explored) {
+        if (byte == 0xFF) continue;
+        byte = 0xFF;
+        changed = true;
+    }
+    if (changed) ++exploredRevision;
+    return changed;
+}
+
+bool Universe::GenerateAll() {
+    if (IsRoom()) return false;
+    PlanetNoise noise;
+    for (auto const& b : bodies) {
+        int e = Extent(b.radius);
+        int cx0 = std::max(0, (b.x - e) / S), cx1 = std::min(cols - 1, (b.x + e) / S);
+        int cy0 = std::max(0, (b.y - e) / S), cy1 = std::min(cols - 1, (b.y + e) / S);
+        for (int cy = cy0; cy <= cy1; ++cy) for (int cx = cx0; cx <= cx1; ++cx) {
+            auto& chunk = chunks[cy * cols + cx];
+            if (chunk.generated) continue;
+            int ox = cx * S, oy = cy * S;
+            int x0 = std::max(ox, b.x - e), x1 = std::min(ox + S, b.x + e + 1);
+            int y0 = std::max(oy, b.y - e), y1 = std::min(oy + S, b.y + e + 1);
+            if (x0 >= x1 || y0 >= y1) continue;
+            if (b.radius >= planetRadius) noise.Prepare(b, x0, y0, x1 - x0, y1 - y0);
+            for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+                auto cell = Mineral(b, x, y, noise, x - x0, y - y0);
+                if (cell == vacuum) continue;
+                if (!chunk.cells) {
+                    chunk.cells = std::make_unique<Cells>();
+                    chunk.cells->fill(vacuum);
+                }
+                (*chunk.cells)[Index(x, y)] = cell;
+                ++chunk.occupied;
+                chunk.revision = 1;
+            }
+        }
+    }
+    bool any = false;
+    for (auto& chunk : chunks) {
+        if (chunk.generated) continue;
+        chunk.generated = true;
+        any = true;
+    }
+    if (any) {
+        for (auto& chunk : chunks) chunk.renderDirty = chunk.overviewDirty = true;
+    }
+    return any;
+}
+
 void Universe::ClearLaunchArea() {
     for (int y = size.y/2-2; y < size.y/2+2; ++y)
         DigRow(y, size.x/2-2, size.x/2+2, nullptr, false);

@@ -619,7 +619,7 @@ bool SceneMining::BeginFrame() {
         bool mouseMoved = game.mousePos != previousMouse;
         bool resume = pan || mouseMoved || game.mouse[GLFW_MOUSE_BUTTON_LEFT]
             || keys[GLFW_KEY_SPACE] || keys[GLFW_KEY_HOME] || keys[GLFW_KEY_M] || keys[GLFW_KEY_G]
-            || keys[GLFW_KEY_DELETE] || keys[GLFW_KEY_F5]
+            || keys[GLFW_KEY_DELETE] || keys[GLFW_KEY_F5] || keys[GLFW_KEY_F]
             || game.joy.btns[GLFW_GAMEPAD_BUTTON_A];
         if (!resume) {
             auto input = Ship::DriveInput(game, std::nullopt);
@@ -631,6 +631,10 @@ bool SceneMining::BeginFrame() {
         game.shipLabReturnToMining = true;
         SwitchTo<SceneShipLab>();
         return false;
+    }
+    if (enabled && !room && keys[GLFW_KEY_F].Once()) {
+        world.ClearFog();
+        world.GenerateAll();
     }
     if (enabled && keys[GLFW_KEY_HOME].Once()) Home();
     else if (enabled && !room && keys[GLFW_KEY_G].Once()) Giant();

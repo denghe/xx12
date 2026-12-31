@@ -142,6 +142,13 @@ struct Universe {
     // reveal fog blocks intersecting the cell rectangle and prepare chunks
     // around it. Returns the number of newly revealed blocks.
     int RevealRect(double x0, double y0, double x1, double y1);
+    // Mark every fog block as explored (minimap fog clear). Does not generate
+    // chunks; returns true when any block changed.
+    bool ClearFog();
+    // Generate every chunk in the map up front (body-only chunks and vacuum
+    // chunks alike), preserving already generated/edited chunks. Returns true
+    // when at least one chunk was newly generated.
+    bool GenerateAll();
     void IndexGiants();
     Body const* GiantAt(int x, int y) const;
     void Dig(DigCircle brush, DigCircle const* previous = nullptr, BrokenTiles* broken = nullptr);

@@ -1895,7 +1895,46 @@ void FogOfWar() {
           std::abs(Ship::visualHeight * maxZoom / 720.f - Ship::maxScreenFraction) < 1e-5f
           && std::abs(Ship::visualHeight * minZoom / 720.f - Ship::minScreenFraction) < 1e-5f,
           "camera zoom limits match ship screen-size fractions");
-    std::puts("PASS fog: lazy planning, ship vision radius, minimap-only fog, open mining, determinism and zoom bounds");
+
+    Universe allFog;
+    allFog.Plan(2026);
+    allFog.RevealCircle(c + .5, c, 4);
+    auto beforeClear = allFog.exploredRevision;
+    Check(!allFog.IsExplored(c + 1000, c) && allFog.ClearFog() && allFog.IsExplored(c + 1000, c)
+          && allFog.IsExplored(Universe::width - 1, Universe::width - 1)
+          && allFog.exploredRevision == beforeClear + 1,
+          "clear fog marks the whole map explored");
+    Check(!allFog.ClearFog() && allFog.exploredRevision == beforeClear + 1,
+          "clearing already explored fog is a no-op");
+
+    Universe bulk, single;
+    Body probeBody{12345, 23456, 180, 2, 12345};
+    for (auto* w : {&bulk, &single}) {
+        w->chunks.clear();
+        w->chunks.resize(Universe::count);
+        w->bodies = {probeBody};
+        w->IndexGiants();
+    }
+    Check(bulk.GenerateAll(), "generate all fills missing chunks");
+    bool allGenerated = true;
+    for (auto const& chunk : bulk.chunks) allGenerated &= chunk.generated;
+    Check(allGenerated && !bulk.chunks[0].cells && bulk.chunks[0].occupied == 0,
+          "generate all marks every chunk generated including empty space");
+    bool sameChunks = true;
+    for (int cy = (probeBody.y - 220) / Universe::side; cy <= (probeBody.y + 220) / Universe::side; ++cy)
+        for (int cx = (probeBody.x - 220) / Universe::side; cx <= (probeBody.x + 220) / Universe::side; ++cx) {
+            int id = cy * Universe::cols + cx;
+            single.EnsureChunk(id);
+            auto& a = bulk.chunks[id];
+            auto& b = single.chunks[id];
+            sameChunks &= a.generated == b.generated && a.occupied == b.occupied
+                       && bool(a.cells) == bool(b.cells) && a.revision == b.revision
+                       && (!a.cells || *a.cells == *b.cells);
+        }
+    Check(sameChunks, "generate all matches on-demand chunk generation");
+    Check(!bulk.GenerateAll() && !bulk.EnsureChunk(0) && !bulk.EnsureChunk(Universe::count - 1),
+          "generate all and EnsureChunk are no-ops once the map is generated");
+    std::puts("PASS fog: lazy planning, ship vision radius, minimap-only fog, open mining, clear fog, generate all, determinism and zoom bounds");
 }
 
 void ViewportReveal() {
