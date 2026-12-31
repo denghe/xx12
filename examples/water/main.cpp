@@ -24,7 +24,7 @@ struct Demo final : xx::GameBase {
         designSize = windowSize = {1280, 720};
         clearColor = {14, 45, 52, 255};
         hiddenWindow = selfTest || !captures.empty();
-        outputConfig.vsync = !hiddenWindow;
+        outputConfig.vsync = false;
         outputConfig.mode = xx::DX12OutputMode::SDR;
         if (!captures.empty()) std::filesystem::create_directories(captures);
     }
