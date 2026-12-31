@@ -21,7 +21,7 @@ cbuffer TerrainParams : register(b0) {
 // Increment this whenever terrain.hlsl changes. It is rendered as a small
 // V## badge in the upper-left of the terrain pass so captures identify the
 // shader binary that produced them.
-static const uint TERRAIN_SHADER_VERSION = 23u;
+static const uint TERRAIN_SHADER_VERSION = 31u;
 Texture2D atlas : register(t0);
 SamplerState atlasSampler : register(s0);
 Texture2D<uint> mapData : register(t1);
@@ -78,50 +78,27 @@ float VNoise(float2 p) {
     return lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
 }
 
-// Stepped chip depth (in cell fractions, 24 steps per cell) for one exposed
-// edge. Each patch shares a coarse wear amount, neighbouring steps differ like
-// TerraEx's chipped rock lips, and corner steps get extra end-grain nicks.
+// Serrated chip depth (in cell fractions) for one exposed edge. Node depths
+// are random and interpolated linearly along the side, so the contour is a
+// continuous ragged sawtooth instead of rectangular stair steps. The chips
+// stay shallow (at most about 1/20 cell): the dark notches are only a jagged
+// fringe, so the visible rim stays on the real cell boundary and the player
+// can still judge attack reach by eye.
+float CutNode(int edgeId, int node, uint2 cellWorld, float jagged) {
+    uint2 seed = cellWorld * uint2(7u, 11u)
+               + uint2(uint(edgeId) * 29u + uint(node) * 17u,
+                       uint(edgeId) * 43u + uint(node) * 31u + 5u);
+    float h = HashU(seed);
+    return lerp(0.006, 0.050, h * h) * jagged;
+}
+
 float EdgeCut(int edgeId, float along, uint2 cellWorld, float jagged) {
-    int step = clamp(int(floor(along * 24.0)), 0, 23);
-    int patch = step / 4;
-    uint2 seed = cellWorld * uint2(7u, 11u);
-    float coarse = HashU(seed + uint2(patch * 13u + edgeId * 29u, patch * 5u + edgeId * 17u + 3u));
-    float fine = HashU(seed + uint2(step * 17u + edgeId * 37u, step * 3u + edgeId * 23u + 5u));
-    float depthSteps = 0.9 + 1.5 * coarse + 1.0 * fine;
-    if (coarse > 0.74) depthSteps += 1.25;
-    if (step == 0 || step == 23) depthSteps += 0.8;
-    depthSteps = min(depthSteps, 4.4);
-    return depthSteps / 24.0 * jagged;
-}
-
-// A continuous, segmented color fissure for one exposed edge. The target
-// depth is interpolated between neighboring segment values, so the crack
-// wanders along the rim without turning into independent square pixels.
-float CrackNode(int edgeId, int node, uint2 cellWorld, float jagged) {
-    uint2 seed = cellWorld * uint2(37u, 53u)
-               + uint2(uint(edgeId) * 97u + uint(node) * 17u,
-                       uint(edgeId) * 43u + uint(node) * 29u + 11u);
-    return lerp(0.018, 0.092, HashU(seed)) * (0.72 + 0.28 * jagged);
-}
-
-float EdgeCrack(int edgeId, float along, float rawDistance, uint2 cellWorld, float jagged) {
-    float segmentPos = along * 8.0;
-    int segment = clamp(int(floor(segmentPos)), 0, 7);
-    float segmentT = smoothstep(0.08, 0.92, frac(segmentPos));
-    float targetA = CrackNode(edgeId, segment, cellWorld, jagged);
-    float targetB = CrackNode(edgeId, segment + 1, cellWorld, jagged);
-    float target = lerp(targetA, targetB, segmentT);
-    uint2 seed = cellWorld * uint2(37u, 53u)
-               + uint2(uint(edgeId) * 97u + uint(segment) * 17u,
-                       uint(edgeId) * 43u + uint(segment) * 29u + 11u);
-    float width = lerp(0.012, 0.028, HashU(seed + uint2(71u, 113u)));
-    float groove = 1.0 - smoothstep(width * 0.35, width * 1.45,
-                                    abs(rawDistance - target));
-    float branchTarget = target + lerp(0.028, 0.070,
-                                       HashU(seed + uint2(131u, 19u)));
-    float branch = 1.0 - smoothstep(width * 0.28, width * 1.25,
-                                    abs(rawDistance - branchTarget));
-    return max(groove, branch * 0.34) * saturate(jagged + 0.25);
+    float pos = along * 24.0;
+    int node = clamp(int(floor(pos)), 0, 23);
+    float t = frac(pos);
+    float a = CutNode(edgeId, node, cellWorld, jagged);
+    float b = CutNode(edgeId, node + 1, cellWorld, jagged);
+    return lerp(a, b, t);
 }
 
 // A cell with one exposed side still needs a visible diagonal facet at the
@@ -129,17 +106,18 @@ float EdgeCrack(int edgeId, float along, float rawDistance, uint2 cellWorld, flo
 // waiting for a two-bit TileIndex leaves outside corners completely plain.
 float EndpointFacet(float along, float distance) {
     float fromEnd = min(along, 1.0 - along);
-    float endMask = 1.0 - smoothstep(0.008, 0.12, fromEnd);
-    float edgeMask = 1.0 - smoothstep(-0.008, 0.11, distance);
+    float endMask = 1.0 - smoothstep(0.008, 0.16, fromEnd);
+    float edgeMask = 1.0 - smoothstep(-0.008, 0.15, distance);
     float diagonal = distance + fromEnd * 0.66;
-    return endMask * edgeMask * (1.0 - smoothstep(0.008, 0.10, diagonal));
+    return endMask * edgeMask * (1.0 - smoothstep(0.008, 0.13, diagonal));
 }
 
 // A real corner plane spans the two exposed sides. Its diagonal distance is
-// the sum of the two inward rectangular distances, so the whole triangular
-// turn is visible inside the cell instead of being reduced to a thin edge.
+// the sum of the two inward rectangular distances. Keep the chamfer close to
+// the straight rim width (0.16 cell) so the junction does not turn into a
+// thick white blob.
 float CornerLip(float a, float b) {
-    return 1.0 - smoothstep(0.02, 0.78, max(a, 0.0) + max(b, 0.0));
+    return 1.0 - smoothstep(0.02, 0.26, max(a, 0.0) + max(b, 0.0));
 }
 
 bool SolidTile(uint id) {
@@ -156,8 +134,9 @@ float TurnCorner(float2 localUV, float2 vertex, uint a, uint b, uint c, uint d) 
     if (count != 1u && count != 3u) return 0.0;
     float2 delta = abs(localUV - vertex);
     // Manhattan distance from the vertex forms a triangular facet. max()
-    // would make the old square patch visible again.
-    return 1.0 - smoothstep(0.015, 0.42, delta.x + delta.y);
+    // would make the old square patch visible again. Radius matches CornerLip
+    // so the corner highlight stays as thin as the straight rim.
+    return 1.0 - smoothstep(0.015, 0.22, delta.x + delta.y);
 }
 
 uint VersionGlyphRow(uint glyph, uint row) {
@@ -254,9 +233,9 @@ float4 ps(TerrainPixel i) : SV_Target {
     if (origin.y == 1) baseRgb *= 0.5; // recessed cave floor
 
     int edges = int((id % uint(columns)) / uint(variants));
-    // Keep the original 24-step scale for chipped edges only.
-    int2 localPix = clamp(int2(floor(localUV * 24.0)), int2(0, 0), int2(23, 23));
-    uint2 npix = worldCell * 24u + uint2(localPix);
+    // Continuous 24-step coordinate: the noise stays smooth instead of
+    // breaking into 1/24-cell blocks.
+    float2 pix = (float2(worldCell) + localUV) * 24.0;
 
     // Chipped jagged silhouette and distance to the carved lip.
     float jagged = saturate(i.misc.z);
@@ -284,25 +263,12 @@ float4 ps(TerrainPixel i) : SV_Target {
     const float alpha = 1.0;
     // Keep the visual lip at a stable screen width as the camera zooms. The
     // cell remains a full opaque quad; this value only controls RGB blending.
-    const float bevelWidth = 0.12;
-    float rawMinEdge = 10.0;
+    const float bevelWidth = 0.16;
     float topRaw = 10.0, bottomRaw = 10.0, leftRaw = 10.0, rightRaw = 10.0;
-    if (edges & 1) {
-        topRaw = localUV.y;
-        rawMinEdge = min(rawMinEdge, topRaw);
-    }
-    if (edges & 2) {
-        bottomRaw = 1.0 - localUV.y;
-        rawMinEdge = min(rawMinEdge, bottomRaw);
-    }
-    if (edges & 4) {
-        leftRaw = localUV.x;
-        rawMinEdge = min(rawMinEdge, leftRaw);
-    }
-    if (edges & 8) {
-        rightRaw = 1.0 - localUV.x;
-        rawMinEdge = min(rawMinEdge, rightRaw);
-    }
+    if (edges & 1) topRaw = localUV.y;
+    if (edges & 2) bottomRaw = 1.0 - localUV.y;
+    if (edges & 4) leftRaw = localUV.x;
+    if (edges & 8) rightRaw = 1.0 - localUV.x;
     float cornerLip = 0.0;
     float turnLip = 0.0;
     float endpointLip = 0.0;
@@ -363,18 +329,24 @@ float4 ps(TerrainPixel i) : SV_Target {
 
     float3 color = grainColor * ambient * float3(1.03, 1.00, 0.95);
 
+    // Dark shadow painted into chipped notches. The sawtooth silhouette is a
+    // color treatment, never an alpha cut, so every cell stays fully opaque.
+    float3 notchColor = float3(0.008, 0.011, 0.026)
+                      * (0.72 + 0.56 * VNoise(pix * 0.41 + 19.0));
+
     if (edges) {
-        // The lip width follows the rectangular cell boundary. EdgeCut is
-        // reserved for the dark crack's wandering depth and cannot spread a
-        // bright color block across the whole exposed cell.
-        float depth = saturate(rawMinEdge / bevelWidth);
+        // The lip follows the chipped sawtooth contour (minEdge), not the
+        // rectangular cell boundary: every tooth carries its own bright rim,
+        // while the cut-away notches outside minEdge are painted dark.
+        float depth = saturate(minEdge / bevelWidth);
         float lip = 1.0 - depth;
 
-        // Stepped facet relief quantized into bright lip bands.
-        float face = VNoise((float2(npix) + 0.5) * 0.32 + 11.0);
+        // Facet relief: a smooth gradient from the ragged contour inward, so
+        // the lip reads as a lit bevel rather than stacked bands.
+        float face = VNoise(pix * 0.32 + 11.0);
         float facet = smoothstep(0.28, 0.72, face);
         float relief = lip * (0.40 + 0.60 * lip) * (0.52 + 0.48 * facet);
-        float band = floor(relief * 8.0 + 0.5) / 8.0;
+        float band = saturate(relief * 1.25);
 
         // Bright exposed rim: derive the light from the actual material so
         // the fracture reads as a colored bevel instead of a white opening.
@@ -382,48 +354,57 @@ float4 ps(TerrainPixel i) : SV_Target {
         float3 highlight = saturate(lerp(rimBase * (1.34 + 0.40 * exposure),
                                          float3(1.0, 0.97, 0.88), 0.86)
                                     + float3(0.025, 0.025, 0.025));
+        // Every 1/24-cell tooth along the exposed side gets its own
+        // brightness and warm/cool cast, so neighbouring chips clash hard.
+        float alongStep = (minEdge == topD || minEdge == bottomD) ? localUV.x : localUV.y;
+        int tooth = clamp(int(floor(alongStep * 24.0)), 0, 23);
+        uint2 toothSeed = worldCell * uint2(13u, 29u)
+                        + uint2(uint(tooth) * 37u + uint(edges) * 11u, 7u);
+        float toothTone = HashU(toothSeed);
+        float3 toothTint = lerp(float3(1.14, 1.06, 0.90), float3(0.86, 0.96, 1.18),
+                                HashU(toothSeed + uint2(53u, 17u)));
+        highlight = saturate(highlight * toothTint);
         float3 bevel = lerp(rimBase * (0.68 + 0.18 * band),
-                            highlight * (0.92 + 0.24 * band), band * 0.62);
-        float edgeCrack = 0.0;
-        if (edges & 1) edgeCrack = max(edgeCrack,
-            EdgeCrack(0, localUV.x, topRaw, worldCell, jagged));
-        if (edges & 2) edgeCrack = max(edgeCrack,
-            EdgeCrack(1, localUV.x, bottomRaw, worldCell, jagged));
-        if (edges & 4) edgeCrack = max(edgeCrack,
-            EdgeCrack(2, localUV.y, leftRaw, worldCell, jagged));
-        if (edges & 8) edgeCrack = max(edgeCrack,
-            EdgeCrack(3, localUV.y, rightRaw, worldCell, jagged));
-        float3 crackColor = saturate(rimBase * 0.025 + float3(0.004, 0.005, 0.008));
-        bevel = lerp(bevel, crackColor, edgeCrack * 0.98);
+                            highlight * (0.92 + 0.24 * band),
+                            band * lerp(0.44, 0.92, toothTone));
+
+        // Chipped crumbs: organic dark pits nibbled out of the bright lip,
+        // giving the rim a ragged, broken edge instead of a clean stripe.
+        float wear = VNoise(pix * 0.16 + 31.0);
+        float crumbNoise = VNoise(pix * 0.72 + 79.0) + 0.16 * smoothstep(0.24, 0.78, wear);
+        float crumb = smoothstep(0.68, 0.80, crumbNoise);
+        bevel = lerp(bevel, notchColor, crumb * (1.0 - smoothstep(0.02, 0.10, depth)));
 
         // The corner is a single diagonal plane. It deliberately overrides
         // both straight-edge strips in this triangular area, which removes the
         // square overlap and produces the sloped transition at a turn.
+        // Both ends of the gradient stay rock-derived and bright: no dark
+        // stripe may be drawn along the corner seams.
         if (cornerLip > 0.0 || turnLip > 0.0) {
-            float cornerNoise = VNoise(float2(npix) * 0.24 + 47.0);
+            float cornerNoise = VNoise(pix * 0.24 + 47.0);
             float cornerLight = smoothstep(0.18, 0.82, cornerNoise);
-            float3 cornerDark = crackColor * (0.78 + 0.16 * cornerLight);
+            float3 cornerShade = rimBase * (0.94 + 0.16 * cornerLight);
             float3 cornerBright = highlight * (0.98 + 0.24 * cornerLight);
-            float3 cornerBevel = lerp(cornerDark, cornerBright,
-                                      0.20 + 0.64 * cornerSlope);
+            float3 cornerBevel = lerp(cornerShade, cornerBright,
+                                      0.44 + 0.44 * cornerSlope);
             bevel = lerp(bevel, cornerBevel, max(cornerLip, turnLip));
         }
 
         if (endpointLip > 0.0) {
             float endpointNoise = smoothstep(0.16, 0.84,
-                                             VNoise(float2(npix) * 0.27 + 83.0));
-            float3 endpointBevel = lerp(crackColor * 0.72,
+                                             VNoise(pix * 0.27 + 83.0));
+            float3 endpointBevel = lerp(rimBase * 0.94,
                                         highlight * (0.92 + 0.22 * endpointNoise),
-                                        0.38 + 0.38 * endpointNoise);
+                                        0.46 + 0.34 * endpointNoise);
             bevel = lerp(bevel, endpointBevel, endpointLip * 0.92);
         }
 
         // Directional edge light from the upper-left, softened so top-facing
         // lips are brightest and bottom-facing lips still read as bevels.
-        float wTop = (edges & 1) ? saturate(1.0 - topRaw / bevelWidth) : 0.0;
-        float wLeft = (edges & 4) ? saturate(1.0 - leftRaw / bevelWidth) : 0.0;
-        float wRight = (edges & 8) ? saturate(1.0 - rightRaw / bevelWidth) : 0.0;
-        float wBottom = (edges & 2) ? saturate(1.0 - bottomRaw / bevelWidth) : 0.0;
+        float wTop = (edges & 1) ? saturate(1.0 - topD / bevelWidth) : 0.0;
+        float wLeft = (edges & 4) ? saturate(1.0 - leftD / bevelWidth) : 0.0;
+        float wRight = (edges & 8) ? saturate(1.0 - rightD / bevelWidth) : 0.0;
+        float wBottom = (edges & 2) ? saturate(1.0 - bottomD / bevelWidth) : 0.0;
         float dir = max(max(wTop, wLeft * 0.78), max(wRight * 0.58, wBottom * 0.46));
         bevel *= lerp(0.62, 1.20, dir) * lerp(0.84, 1.04, exposure);
         float rimBlend = max(1.0 - smoothstep(0.02, 0.98, depth),
@@ -438,24 +419,27 @@ float4 ps(TerrainPixel i) : SV_Target {
         float2 turnDelta = abs(localUV - turnVertex);
         float turnDistance = turnDelta.x + turnDelta.y;
         float turnNoise = smoothstep(0.16, 0.84,
-                                     VNoise(float2(npix) * 0.23 + 139.0));
+                                     VNoise(pix * 0.23 + 139.0));
         float3 turnBase = grainColor * ambient;
         float3 turnHighlight = saturate(lerp(turnBase * (1.28 + 0.32 * exposure),
                                              float3(1.0, 0.97, 0.90), 0.88)
                                         + float3(0.02, 0.02, 0.025));
-        float3 turnDark = saturate(turnBase * 0.035 + float3(0.004, 0.005, 0.008));
-        float innerLight = saturate(1.0 - turnDistance / 0.46);
-        float3 turnPlane = lerp(turnBase * 0.22, turnHighlight,
-                                0.22 + 0.42 * turnNoise + 0.28 * innerLight);
-        float rimPosition = 0.35 + (turnNoise - 0.5) * 0.045;
-        float brightRim = 1.0 - smoothstep(0.008, 0.030,
-                                           abs(turnDistance - rimPosition));
-        float crackPosition = 0.20 + (1.0 - turnNoise) * 0.045;
-        float fissure = 1.0 - smoothstep(0.008, 0.026,
-                                         abs(turnDistance - crackPosition));
-        turnPlane = lerp(turnPlane, turnHighlight, brightRim * 0.96);
-        turnPlane = lerp(turnPlane, turnDark, fissure * 0.94);
+        float innerLight = saturate(1.0 - turnDistance / 0.24);
+        // A smooth chamfer from the rock tone to the lit facet: the old dark
+        // fissure and bright rim lines are gone, so no seam runs across the
+        // corner.
+        float3 turnPlane = lerp(turnBase * 0.88, turnHighlight,
+                                0.36 + 0.30 * turnNoise + 0.34 * innerLight);
         color = lerp(color, turnPlane, turnLip * 0.94);
+    }
+
+    // The chipped-away notches are painted as deep shadow instead of being
+    // cut out with alpha: the silhouette reads as a ragged sawtooth, with a
+    // hard dark/bright contrast against the lip, while the cell stays opaque.
+    if (edges) {
+        float aa = 1.0 / max(i.misc.y, 1.0);
+        float notch = 1.0 - smoothstep(-aa, aa, minEdge);
+        color = lerp(color, notchColor, notch);
     }
 
     float4 result = jewel + (1.0 - jewel.a) * float4(color * alpha, alpha);
