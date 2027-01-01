@@ -1,8 +1,10 @@
 #include "planet.h"
 #include <algorithm>
 #include <cassert>
+#include <charconv>
 #include <format>
 #include <fstream>
+#include <system_error>
 
 namespace terra_star {
 
@@ -17,11 +19,123 @@ uint32_t MixLibrary(uint32_t v) {
 }
 
 constexpr char libraryMagic[] = "TS2LIB 1 ";
+constexpr char planetMagic[] = "TS2PLANET 1 ";
+
+bool ReadRecipe(std::filesystem::path const& path, PlanetRecipe& recipe) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    char magic[sizeof(planetMagic) - 1]{};
+    if (!in.read(magic, sizeof(magic)) || std::string_view(magic, sizeof(magic)) != planetMagic) return false;
+    if (!(in >> recipe.type >> recipe.radius >> recipe.seed >> recipe.veins >> recipe.caves) || !recipe.Valid()
+        || in.get() != '\n') return false;
+    return true;
+}
 
 } // namespace
 
-std::filesystem::path PlanetBlueprintPath(std::filesystem::path const& worldDirectory, int slot) {
-    return worldDirectory.parent_path() / "planets" / std::format("planet-{}.ts2", slot + 1);
+constexpr int PlanetRepository::tierRadii[tierCount];
+constexpr int PlanetRepository::tierMin[tierCount];
+constexpr int PlanetRepository::tierMax[tierCount];
+
+std::filesystem::path PlanetRepository::Directory(std::filesystem::path const& worldDirectory) {
+    return worldDirectory.parent_path() / "planets";
+}
+
+std::filesystem::path PlanetRepository::FilePath(std::filesystem::path const& worldDirectory, int id) {
+    return Directory(worldDirectory) / std::format("planet-{}.ts2", id);
+}
+
+int PlanetRepository::ParseId(std::string_view filename) {
+    constexpr std::string_view prefix = "planet-", suffix = ".ts2";
+    if (!filename.starts_with(prefix) || !filename.ends_with(suffix)) return 0;
+    filename.remove_prefix(prefix.size());
+    filename.remove_suffix(suffix.size());
+    if (filename.empty() || (filename.size() > 1 && filename.front() == '0')) return 0;
+    int value{};
+    auto [ptr, ec] = std::from_chars(filename.data(), filename.data() + filename.size(), value);
+    if (ec != std::errc{} || ptr != filename.data() + filename.size() || value <= 0) return 0;
+    return value;
+}
+
+int PlanetRepository::TierForRadius(int radius) {
+    for (int tier = 0; tier < tierCount; ++tier)
+        if (radius <= tierMax[tier]) return tier;
+    return tierCount - 1;
+}
+
+std::string PlanetRepository::Name(PlanetRecipe const& recipe, int id) {
+    auto type = unsigned(recipe.type) < std::size(Body::names) ? recipe.type : 0;
+    return std::format("{}  #{:03d}", Body::names[type], id);
+}
+
+std::string PlanetRepository::TierTitle(int tier) {
+    tier = std::clamp(tier, 0, tierCount - 1);
+    return std::format("尺寸等级 {}  ·  半径 {}-{} 格", tier + 1, tierMin[tier], tierMax[tier]);
+}
+
+void PlanetRepository::SeedPlaceholders(std::filesystem::path const& worldDirectory) {
+    auto dir = Directory(worldDirectory);
+    std::filesystem::create_directories(dir);
+    auto marker = dir / ".placeholders-v1";
+    if (std::filesystem::exists(marker)) return;
+    auto library = PlanetLibrary::BuiltIn();
+    int id = NextId(worldDirectory);
+    std::vector<std::filesystem::path> written;
+    try {
+        for (auto const& asset : library->Assets()) {
+            PlanetDesign design;
+            design.recipe = asset.recipe;
+            auto path = FilePath(worldDirectory, id++);
+            design.Save(path);
+            written.push_back(path);
+        }
+        std::ofstream out(marker, std::ios::binary | std::ios::trunc);
+        out << "1\n";
+        out.close();
+        if (!out) throw std::runtime_error("Cannot write planet repository marker");
+    } catch (...) {
+        std::error_code ec;
+        for (auto const& path : written) std::filesystem::remove(path, ec);
+        throw;
+    }
+}
+
+std::vector<PlanetEntry> PlanetRepository::List(std::filesystem::path const& worldDirectory) {
+    std::vector<PlanetEntry> result;
+    auto dir = Directory(worldDirectory);
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return result;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code entryEc;
+        if (!it->is_regular_file(entryEc)) continue;
+        int id = ParseId(it->path().filename().string());
+        if (id <= 0) continue;
+        PlanetRecipe recipe;
+        if (!ReadRecipe(it->path(), recipe)) continue;
+        result.push_back({id, recipe});
+    }
+    std::sort(result.begin(), result.end(), [](PlanetEntry const& a, PlanetEntry const& b) { return a.id < b.id; });
+    return result;
+}
+
+int PlanetRepository::NextId(std::filesystem::path const& worldDirectory) {
+    int maxId{};
+    auto dir = Directory(worldDirectory);
+    std::error_code ec;
+    if (std::filesystem::is_directory(dir, ec)) {
+        for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code entryEc;
+            if (!it->is_regular_file(entryEc)) continue;
+            maxId = std::max(maxId, ParseId(it->path().filename().string()));
+        }
+    }
+    return maxId + 1;
+}
+
+bool PlanetRepository::Remove(std::filesystem::path const& worldDirectory, int id) {
+    std::error_code ec;
+    bool removed = std::filesystem::remove(FilePath(worldDirectory, id), ec);
+    return removed && !ec;
 }
 
 bool PlanetRecipe::Valid() const {

@@ -2717,6 +2717,85 @@ void Cracks() {
     std::puts("PASS cracks: complete Voronoi-like network, staged lines, matching debris pieces");
 }
 
+void PlanetRepositoryStore() {
+    namespace fs = std::filesystem;
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto root = fs::temp_directory_path() / ("terra_star_ship3_repo_" + std::to_string(stamp));
+    auto worldDir = root / "world";
+    fs::remove_all(root);
+    fs::create_directories(worldDir);
+    auto const& assets = PlanetLibrary::BuiltIn()->Assets();
+    Check(assets.size() == 240, "built-in catalogue has 240 placeholder planets");
+    for (int i = 0; i < PlanetRepository::tierCount; ++i) {
+        Check(PlanetRepository::TierForRadius(PlanetRepository::tierRadii[i]) == i, "tier radius maps to its tier");
+        Check(PlanetRepository::TierForRadius(PlanetRepository::tierMin[i]) == i
+              && PlanetRepository::TierForRadius(PlanetRepository::tierMax[i]) == i, "tier boundaries stay inclusive");
+    }
+    Check(PlanetRepository::TierForRadius(45) == 0 && PlanetRepository::TierForRadius(46) == 1
+          && PlanetRepository::TierForRadius(116) == 4, "tier boundaries change at the documented radii");
+    Check(PlanetRepository::ParseId("planet-12.ts2") == 12 && PlanetRepository::ParseId("planet-0.ts2") == 0
+          && PlanetRepository::ParseId("planet-01.ts2") == 0 && PlanetRepository::ParseId("planet-12.ts2.tmp") == 0
+          && PlanetRepository::ParseId("other.ts2") == 0, "repository parses only canonical planet-N.ts2 names");
+    PlanetRecipe custom{1, 88, 321, 120, 60};
+    PlanetDesign customDesign;
+    customDesign.recipe = custom;
+    customDesign.Save(PlanetRepository::FilePath(worldDir, 2));
+    PlanetRepository::SeedPlaceholders(worldDir);
+    Check(fs::exists(PlanetRepository::Directory(worldDir) / ".placeholders-v1"), "seeding writes the marker");
+    Check(fs::exists(PlanetRepository::FilePath(worldDir, 2))
+          && PlanetDesign::Load(PlanetRepository::FilePath(worldDir, 2)).recipe == custom,
+          "seeding preserves an existing planet file");
+    auto entries = PlanetRepository::List(worldDir);
+    Check(entries.size() == assets.size() + 1, "seeding materializes every placeholder as its own file");
+    std::array<int, PlanetRepository::tierCount> counts{};
+    bool customKept = false, firstPlaceholder = false, lastPlaceholder = false;
+    for (auto const& entry : entries) {
+        ++counts[PlanetRepository::TierForRadius(entry.recipe.radius)];
+        if (entry.id == 2) customKept = entry.recipe == custom;
+        if (entry.id == 3) firstPlaceholder = entry.recipe == assets.front().recipe;
+        if (entry.id == 242) lastPlaceholder = entry.recipe == assets.back().recipe;
+    }
+    Check(customKept && firstPlaceholder && lastPlaceholder, "catalogue recipes and custom file round trip");
+    Check((counts == std::array<int, 5>{48, 48, 49, 48, 48}), "repository groups placeholders by the five size tiers");
+    Check(PlanetRepository::NextId(worldDir) == 243, "next id follows the largest existing file");
+    auto design = PlanetDesign::Load(PlanetRepository::FilePath(worldDir, 3));
+    Check(design.recipe == assets.front().recipe && design.paint == PlanetDesign{}.paint,
+          "placeholders start as generated recipes with the natural paint layer");
+    Check(PlanetRepository::Name({0, 60, 1, 100, 100}, 7) == "冰晶星  #007"
+          && PlanetRepository::TierTitle(0).find("尺寸等级 1") != std::string::npos,
+          "names and tier titles are readable");
+    Check(PlanetRepository::Remove(worldDir, 3), "removing a planet deletes its file");
+    Check(!fs::exists(PlanetRepository::FilePath(worldDir, 3)) && PlanetRepository::List(worldDir).size() == assets.size(),
+          "deleted planet disappears from the listing");
+    PlanetRepository::SeedPlaceholders(worldDir);
+    Check(!fs::exists(PlanetRepository::FilePath(worldDir, 3)), "the seeded marker prevents placeholders from returning");
+    std::ofstream(PlanetRepository::FilePath(worldDir, 500)) << "broken";
+    Check(PlanetRepository::List(worldDir).size() == assets.size(), "corrupt files are skipped when listing");
+    PlanetDesign fresh;
+    fresh.recipe = {4, PlanetRepository::tierRadii[4], 999, 50, 70};
+    int id = PlanetRepository::NextId(worldDir);
+    Check(id == 501, "next id skips corrupt reserved numbers");
+    fresh.Save(PlanetRepository::FilePath(worldDir, id));
+    entries = PlanetRepository::List(worldDir);
+    Check(entries.size() == assets.size() + 1 && entries.back().id == id && entries.back().recipe == fresh.recipe,
+          "new planets join the repository as independent files");
+    Check(!PlanetRepository::Remove(worldDir, id + 10), "removing a missing planet fails cleanly");
+    fs::remove_all(root);
+
+    auto freshRoot = fs::temp_directory_path() / ("terra_star_ship3_repo_fresh_" + std::to_string(stamp));
+    auto freshWorld = freshRoot / "world";
+    fs::remove_all(freshRoot);
+    PlanetRepository::SeedPlaceholders(freshWorld);
+    entries = PlanetRepository::List(freshWorld);
+    std::array<int, PlanetRepository::tierCount> freshCounts{};
+    for (auto const& entry : entries) ++freshCounts[PlanetRepository::TierForRadius(entry.recipe.radius)];
+    Check(entries.size() == 240 && entries.front().id == 1 && entries.back().id == 240
+          && (freshCounts == std::array<int, 5>{48, 48, 48, 48, 48}),
+          "fresh repositories seed ids 1-240 evenly across tiers");
+    fs::remove_all(freshRoot);
+    std::puts("PASS planet repository: placeholder seeding, tier grouping, names, removal, corrupt files and new files");
+}
+
 int main() {
     Universe world;
     Steering(world);
@@ -2761,6 +2840,7 @@ int main() {
     MinimapDrag();
     FlightIntoFog();
     PlanetEditing();
+    PlanetRepositoryStore();
     Persistence();
     std::puts("PASS steering, speed, rotation, damage, contact, sliding, spawn and terrain health");
 }

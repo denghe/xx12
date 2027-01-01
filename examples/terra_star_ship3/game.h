@@ -5,6 +5,7 @@
 #include "world_session.h"
 #include "xx_scenebase.h"
 #include "xx_framebuffer.h"
+#include <unordered_map>
 
 namespace terra_star {
 
@@ -16,10 +17,16 @@ struct PlanetEditorState {
     bool hasFile{};
 };
 
+struct PlanetThumbnail {
+    std::filesystem::file_time_type modified{};
+    xx::Shared<xx::Texture> texture;
+};
+
 struct Game final : xx::GameBaseEx {
     WorldSession session;
     std::optional<PlanetEditorState> planetEditor;
-    int planetSlot{};
+    int planetId{};
+    std::unordered_map<int, PlanetThumbnail> planetThumbnails;
     Theme theme;
     xx::Shared<xx::Texture> shipAtlas;
     ShipSettings saved;
@@ -66,6 +73,7 @@ struct GameScene : xx::SceneBase {
     virtual void PrepareFrame(double fraction) {}
     virtual void Layout() = 0;
     virtual void DrawContent() = 0;
+    virtual void DrawOverlay() {}
 
 private:
     SimulationClock clock;

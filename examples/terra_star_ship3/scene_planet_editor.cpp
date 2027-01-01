@@ -1,7 +1,7 @@
 #include "scene_planet_editor.h"
 
-#include "scene_menu.h"
 #include "scene_mining.h"
+#include "scene_planet_repository.h"
 #include "xx_time.h"
 
 namespace terra_star {
@@ -88,43 +88,42 @@ void ScenePlanetEditor::Init() {
     Theme::Label(*preview, {0,673}, "左键绘制   右键擦除   Alt + 左键取样   滚轮缩放   中键平移",
                  16, Theme::muted, .5f);
     Layout();
-    if (first) Open(game.planetSlot);
+    if (first) {
+        if (game.planetId <= 0) {
+            auto entries = PlanetRepository::List(game.session.directory);
+            game.planetId = entries.empty() ? PlanetRepository::NextId(game.session.directory) : entries.front().id;
+        }
+        Open(game.planetId);
+    }
     Sync();
     ResetClock();
 }
 
-std::filesystem::path ScenePlanetEditor::Path(int slot) const {
-    return PlanetBlueprintPath(game.session.directory, slot);
+std::filesystem::path ScenePlanetEditor::Path() const {
+    return PlanetRepository::FilePath(game.session.directory, game.planetId);
 }
 
-void ScenePlanetEditor::Open(int slot) {
+void ScenePlanetEditor::Open(int id) {
     try {
-        auto path = Path(slot);
+        auto path = PlanetRepository::FilePath(game.session.directory, id);
         bool exists = std::filesystem::exists(path);
         Document().Load(path);
         State().hasFile = exists;
-        game.planetSlot = slot;
+        game.planetId = id;
         ResetView();
         Sync();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
-        dialog.Show(game.theme, "读取失败", "图纸损坏或无法读取。当前编辑内容已保留。");
+        dialog.Show(game.theme, "读取失败", "星球文件损坏或无法读取。当前编辑内容已保留。");
     }
-}
-
-void ScenePlanetEditor::SelectSlot(int slot) {
-    if (slot == game.planetSlot) return;
-    if (Document().Dirty()) {
-        dialog.Show(game.theme, "切换图纸？", "这张图纸尚未保存，切换后将丢弃改动。", "仍然切换",
-                    [this,slot] { Open(slot); });
-    } else Open(slot);
 }
 
 void ScenePlanetEditor::Save() {
     Release();
     try {
-        Document().Save(Path(game.planetSlot));
+        Document().Save(Path());
         State().hasFile = true;
+        game.planetThumbnails.erase(game.planetId);
         Sync();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
@@ -135,11 +134,11 @@ void ScenePlanetEditor::Save() {
 void ScenePlanetEditor::OnEscape() {
     Release();
     auto back = [this] {
-        SwitchTo<SceneMenu>();
+        SwitchTo<ScenePlanetRepository>();
         game.planetEditor.reset();
     };
     if (Document().Dirty())
-        dialog.Show(game.theme, "放弃修改？", "这张图纸尚未保存，返回主菜单将丢弃改动。", "放弃并返回", back);
+        dialog.Show(game.theme, "放弃修改？", "这颗星球尚未保存，返回总览将丢弃改动。", "放弃并返回", back);
     else back();
 }
 
@@ -149,10 +148,7 @@ void ScenePlanetEditor::BuildPanel() {
     auto& form = panel.Make<xx::Node>()->Init(2, {28,0});
     Theme::Label(form, {0,36}, "星球编辑器", 26);
     status = Theme::Label(form, {396,36}, "", 16, Theme::muted, {1,.5f});
-    for (int i = 0; i < slots.size(); ++i) {
-        slots[i] = &theme.Button(form, {62.f+136*i,85}, {124,38}, std::format("图纸  {}", i+1), false, 17);
-        slots[i]->onClicked = [this,i] { SelectSlot(i); };
-    }
+    nameLabel = Theme::Label(form, {0,85}, "", 18, Theme::cyan);
     Theme::Label(form, {0,139}, "基础地形", 19, Theme::cyan);
     theme.Button(form, {338,139}, {116,32}, "随机种子", false, 16).onClicked = [this] {
         auto recipe = Document().Current().recipe;
@@ -213,7 +209,7 @@ void ScenePlanetEditor::BuildPanel() {
         Release();
         SwitchTo<ScenePlanetTrial>();
     };
-    theme.Button(form, {334,650}, {124,44}, "返回菜单").onClicked = [this] { OnEscape(); };
+    theme.Button(form, {334,650}, {124,44}, "返回总览").onClicked = [this] { OnEscape(); };
 }
 
 void ScenePlanetEditor::SelectMaterial(uint8_t id) {
@@ -238,8 +234,8 @@ void ScenePlanetEditor::Sync() {
         }
     };
     mark(types,p.type);
-    mark(slots,game.planetSlot);
     SelectMaterial(State().material);
+    nameLabel->SetText(PlanetRepository::Name(Document().Current().recipe, game.planetId));
     refresh = true;
 }
 
@@ -272,6 +268,7 @@ void ScenePlanetEditor::Rebuild() {
         texture = xx::LoadTexture(pixels.data(),side,side,xx::TextureFormat::RGBA8);
         texture.SetParm(xx::TextureFilter::Nearest,xx::TextureWrap::Clamp);
     } else texture.texture.Upload(pixels.data(),side*sizeof(xx::RGBA8));
+    nameLabel->SetText(PlanetRepository::Name(plan.recipe, game.planetId));
     title->SetText(Body::names[plan.recipe.type]);
     stats->SetText(std::format("{} 格    /    珍宝 {} 格",solid,treasure));
     bool dirty = doc.Dirty();

@@ -109,6 +109,7 @@ void GameScene::Update() {
 void GameScene::Draw() {
     DrawContent();
     xx::SceneBase::Draw();
+    DrawOverlay();
     if (dialog) dialog.Draw();
 }
 

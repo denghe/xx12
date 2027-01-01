@@ -45,6 +45,7 @@ add_executable(terra_star_ship3 WIN32
     main.cpp game.h game.cpp simulation_clock.h
     scene_menu.h scene_menu.cpp scene_ship_lab.h scene_ship_lab.cpp scene_mining.h scene_mining.cpp scene_test_room.cpp
     planet.h planet.cpp scene_planet_editor.h scene_planet_editor.cpp
+    scene_planet_repository.h scene_planet_repository.cpp
     mining_shake.h mining_pointer.h mining_camera.h tile_debris.h tile_debris.cpp
     tile_fracture.h tile_fracture.cpp
     ui_theme.h ui_theme.cpp ui_slider_row.h ui_dialog.h ui_dialog.cpp settings.h settings.cpp

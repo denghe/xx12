@@ -1,7 +1,6 @@
 #include "scene_menu.h"
 #include "scene_mining.h"
-#include "scene_planet_editor.h"
-#include "scene_ship_lab.h"
+#include "scene_planet_repository.h"
 
 namespace terra_star {
 
@@ -17,20 +16,16 @@ void SceneMenu::Init() {
                          : "terra_star_ship3.bc7 素材缺失或损坏", 18, Theme::gold, .5f);
     } else {
         game.theme.Button(*ui, {0,26}, {352,52}, "开始采矿", true, 22).onClicked = [this] { SwitchTo<SceneMining>(); };
-        game.theme.Button(*ui, {0,89}, {352,52}, "星球编辑器", false, 20).onClicked = [this] { SwitchTo<ScenePlanetEditor>(); };
+        game.theme.Button(*ui, {0,89}, {352,52}, "星球编辑器", false, 20).onClicked = [this] { SwitchTo<ScenePlanetRepository>(); };
         game.theme.Button(*ui, {0,152}, {352,52}, "测试房", false, 20).onClicked = [this] { SwitchTo<SceneTestRoom>(); };
-        game.theme.Button(*ui, {0,215}, {352,52}, "钻头与尾焰调节", false, 20).onClicked = [this] {
-            game.shipLabReturnToMining = false;
-            SwitchTo<SceneShipLab>();
-        };
-        game.theme.Button(*ui, {0,278}, {352,52}, "删除存档并重建", false, 20).onClicked = [this] {
+        game.theme.Button(*ui, {0,215}, {352,52}, "删除存档并重建", false, 20).onClicked = [this] {
             dialog.Show(game.theme, "删除存档并重建", "将删除当前存档并生成新的星域，此操作不可撤销", "继续", [this] {
                 game.rebuildWorld = true;
                 SwitchTo<SceneMining>();
             });
         };
     }
-    Theme::Label(*ui, {0,332}, "Esc   退出", 17, Theme::muted, .5f);
+    Theme::Label(*ui, {0,269}, "Esc   退出", 17, Theme::muted, .5f);
     ResetClock();
 }
 

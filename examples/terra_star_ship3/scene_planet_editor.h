@@ -21,8 +21,7 @@ private:
     Canvas* canvas{};
     xx::Scissor clip;
     xx::Node* preview{};
-    xx::Shared<xx::Label> status, title, stats, brushLabel, info;
-    std::array<xx::LabelButton*,3> slots{};
+    xx::Shared<xx::Label> status, title, stats, brushLabel, info, nameLabel;
     std::array<xx::LabelButton*,std::size(Body::names)> types{};
     std::array<Swatch*,terra::materialCount> palette{};
     xx::LabelButton *undo{}, *redo{};
@@ -39,9 +38,8 @@ private:
 
     PlanetEditorState& State() { return *game.planetEditor; }
     PlanetDocument& Document() { return State().document; }
-    std::filesystem::path Path(int slot) const;
-    void Open(int slot);
-    void SelectSlot(int slot);
+    std::filesystem::path Path() const;
+    void Open(int id);
     void Save();
     void BuildPanel();
     void Sync();

@@ -491,28 +491,29 @@ void SceneMining::Home() {
 }
 
 void SceneMining::LocateCustomPlanet() {
-    int slot = std::clamp(game.planetSlot, 0, planetSlotCount - 1);
-    auto path = PlanetBlueprintPath(game.session.directory, slot);
-    if (!std::filesystem::exists(path)) {
-        int fallback = -1;
-        for (int i = 0; i < planetSlotCount; ++i) {
-            auto candidate = PlanetBlueprintPath(game.session.directory, i);
-            if (std::filesystem::exists(candidate)) { fallback = i; break; }
-        }
-        if (fallback < 0) {
-            dialog.Show(game.theme, "没有自制星球",
-                "请先在主菜单进入「星球编辑器」，绘制并保存一张星球图纸。");
+    try {
+        PlanetRepository::SeedPlaceholders(game.session.directory);
+    } catch (std::exception const& e) {
+        game.CoutN(e.what());
+    }
+    int id = game.planetId;
+    auto path = id > 0 ? PlanetRepository::FilePath(game.session.directory, id) : std::filesystem::path{};
+    if (id <= 0 || !std::filesystem::exists(path)) {
+        auto entries = PlanetRepository::List(game.session.directory);
+        if (entries.empty()) {
+            dialog.Show(game.theme, "没有星球",
+                "请先在主菜单进入「星球编辑器」，在星球仓库中新建一颗星球。");
             return;
         }
-        slot = fallback;
-        path = PlanetBlueprintPath(game.session.directory, slot);
+        id = entries.front().id;
+        path = PlanetRepository::FilePath(game.session.directory, id);
     }
     PlanetDesign design;
     try {
         design = PlanetDesign::Load(path);
     } catch (std::exception const& e) {
         game.CoutN(e.what());
-        dialog.Show(game.theme, "读取失败", "自制星球图纸损坏或无法读取。");
+        dialog.Show(game.theme, "读取失败", "星球文件损坏或无法读取。");
         return;
     }
     int chunk = world.FindClearChunk();
@@ -528,7 +529,7 @@ void SceneMining::LocateCustomPlanet() {
     int ox = chunk % Universe::cols * Universe::side;
     int oy = chunk / Universe::cols * Universe::side;
     SetView({float(ox + Universe::side * .5f) * T, float(oy + Universe::side * .5f) * T}, 2.f / T);
-    game.planetSlot = slot;
+    game.planetId = id;
     UpdateLabel();
 }
 
