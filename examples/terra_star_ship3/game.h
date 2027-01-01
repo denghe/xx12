@@ -1,4 +1,5 @@
 #pragma once
+#include "map_repository.h"
 #include "planet.h"
 #include "ship.h"
 #include "ui_dialog.h"
@@ -13,14 +14,17 @@ struct PlanetEditorState {
     uint8_t material = terra::Gold;
     float brushRadius = 3, zoom = 1;
     xx::XY center{Universe::side*.5f, Universe::side*.5f};
+    int sizeTier = 2;
     bool hasFile{};
 };
 
 struct Game final : xx::GameBaseEx {
+    MapRepository mapRepository;
     PlanetRepository planetRepository;
     WorldSession session;
+    std::filesystem::path dataRoot, overrideWorldDirectory;
     std::optional<PlanetEditorState> planetEditor;
-    int planetId{};
+    int planetId{}, mapId{};
     std::optional<float> planetRepositoryScroll;
     Theme theme;
     xx::Shared<xx::Texture> shipAtlas;
@@ -29,7 +33,6 @@ struct Game final : xx::GameBaseEx {
     std::filesystem::path settingsPath, fractureSettingsPath;
     float runSeconds{};
     bool failed{};
-    bool rebuildWorld{};
     bool trackingMouseLeave{};
     bool shipLabReturnToMining{};
     bool ghostExpandsVision = false; // HUD switch (default off), kept for the session
@@ -46,6 +49,9 @@ struct Game final : xx::GameBaseEx {
     void OnFocus(bool focused) override;
     void OnMouseWheel(double x, double y) override;
     void OnExit() override;
+    // Makes the WorldSession point at the currently focused map directory/seed.
+    // Returns true when the session had to be unloaded for a different map.
+    bool EnsureActiveMapSession();
 };
 
 struct GameScene : xx::SceneBase {

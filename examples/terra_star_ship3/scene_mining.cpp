@@ -112,6 +112,10 @@ void BrushSize::Update(int dir, double now) {
 }
 
 void SceneMining::Init() {
+    if (!room) {
+        try { game.EnsureActiveMapSession(); }
+        catch (std::exception const& e) { game.CoutN(e.what()); }
+    }
     ship.atlas = game.shipAtlas;
     ship.tuning = game.saved;
     ui.Emplace()->InitRoot();
@@ -186,9 +190,6 @@ void SceneMining::Init() {
     } else if (!ship.atlas) {
         started = game.time;
         Layout();
-    } else if (game.rebuildWorld) {
-        game.rebuildWorld = false;
-        Load(true);
     } else if (session.ready) StartFlight();
     else Load(false);
 }

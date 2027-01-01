@@ -10,6 +10,7 @@ class PlanetRepository;
 struct WorldSession {
     PlanetRepository* repository{};
     std::filesystem::path directory;
+    uint64_t seed{2026};
     Universe world;
     View view;
     LoadProgress progress;
@@ -20,6 +21,8 @@ struct WorldSession {
     void Start(bool rebuild);
     bool Finish(bool wait);
     void Save(bool wait);
+    void Unload();
+    void Discard();
 
 private:
     Storage storage;

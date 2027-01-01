@@ -48,6 +48,37 @@ bool PickKey(Game const& game) {
     return game.keyboard[GLFW_KEY_LEFT_ALT] || game.keyboard[GLFW_KEY_RIGHT_ALT];
 }
 
+// The slider shows the measured tier radius band (34/63/94/115/126 and the
+// previous tier's maximum + 1) while PlanetRecipe keeps its generation radius.
+struct RadiusBand {
+    int recipeMin, recipeMax, displayMin, displayMax;
+};
+
+RadiusBand MakeRadiusBand(int tier) {
+    tier = std::clamp(tier, 0, PlanetRepository::tierCount - 1);
+    RadiusBand band{};
+    band.recipeMin = tier == 0 ? PlanetRecipe::minRadius : PlanetRepository::tierRadii[tier - 1] + 1;
+    band.recipeMax = PlanetRepository::tierRadii[tier];
+    band.displayMin = tier == 0 ? PlanetRecipe::minRadius : PlanetRepository::TierRadiusMax(tier - 1) + 1;
+    band.displayMax = PlanetRepository::TierRadiusMax(tier);
+    return band;
+}
+
+float DisplayRadiusForRecipe(int recipeRadius, RadiusBand const& band) {
+    recipeRadius = std::clamp(recipeRadius, band.recipeMin, band.recipeMax);
+    float span = float(band.recipeMax - band.recipeMin);
+    float t = span > 0.f ? float(recipeRadius - band.recipeMin) / span : 0.f;
+    return std::round(float(band.displayMin) + t * float(band.displayMax - band.displayMin));
+}
+
+int RecipeRadiusForDisplay(int displayRadius, RadiusBand const& band) {
+    displayRadius = std::clamp(displayRadius, band.displayMin, band.displayMax);
+    float span = float(band.displayMax - band.displayMin);
+    float t = span > 0.f ? float(displayRadius - band.displayMin) / span : 0.f;
+    return std::clamp(int(std::lround(float(band.recipeMin) + t * float(band.recipeMax - band.recipeMin))),
+                      band.recipeMin, band.recipeMax);
+}
+
 } // namespace
 
 struct ScenePlanetEditor::Canvas final : xx::MouseEventHandlerNode {
@@ -125,6 +156,21 @@ void ScenePlanetEditor::Open(int id) {
             State().hasFile = false;
         }
         game.planetId = id > 0 ? id : 1;
+        auto const& recipe = Document().Current().recipe;
+        int tier = -1;
+        if (hasMemo && memo.maxRadius > 0) {
+            for (int i = 0; i < PlanetRepository::tierCount; ++i)
+                if (int(memo.maxRadius) == PlanetRepository::TierRadiusMax(i)
+                    || int(memo.maxRadius) == PlanetRepository::tierRadii[i]) tier = i;
+        }
+        if (tier < 0) tier = PlanetRepository::TierForRadius(recipe.radius);
+        auto band = MakeRadiusBand(tier);
+        if (recipe.radius < band.recipeMin || recipe.radius > band.recipeMax) {
+            tier = PlanetRepository::TierForRadius(recipe.radius);
+            band = MakeRadiusBand(tier);
+        }
+        State().sizeTier = tier;
+        rows[0].SetRange({float(band.displayMin), float(band.displayMax), 1});
         if (hasMemo) {
             State().zoom = memo.zoom;
             State().center = {memo.centerX, memo.centerY};
@@ -157,6 +203,7 @@ PlanetEditorMemo ScenePlanetEditor::CurrentMemo() const {
     memo.brushRadius = state.brushRadius;
     memo.material = state.material;
     memo.erasing = erasing;
+    memo.maxRadius = uint8_t(PlanetRepository::TierRadiusMax(state.sizeTier));
     return memo;
 }
 
@@ -212,9 +259,8 @@ void ScenePlanetEditor::BuildPanel() {
     auto& panelNode = theme.Panel(*ui, {12 + panelWidth*.5f, 360}, {panelWidth, 696});
     panel = &panelNode;
     auto& form = panelNode.Make<xx::Node>()->Init(2, {28, 0});
-    Theme::Label(form, {0,34}, "星球编辑器", 26);
+    nameLabel = Theme::Label(form, {0,34}, "", 26);
     status = Theme::Label(form, {396,34}, "", 16, Theme::muted, {1,.5f});
-    nameLabel = Theme::Label(form, {0,76}, "", 18, Theme::cyan);
     theme.Button(form, {351,76}, {90,30}, "全览", false, 15).onClicked = [this] { ResetView(); };
     title = Theme::Label(form, {0,114}, "", 24);
     stats = Theme::Label(form, {396,116}, "", 15, Theme::muted, {1,.5f});
@@ -238,11 +284,20 @@ void ScenePlanetEditor::BuildPanel() {
     }
     auto changed = [this] {
         auto type = Document().Current().recipe.type;
-        Document().SetRecipe({type, int(radius), int(seed), int(veins), int(caves)});
+        auto band = MakeRadiusBand(State().sizeTier);
+        int recipeRadius = RecipeRadiusForDisplay(int(std::lround(radius)), band);
+        Document().SetRecipe({type, recipeRadius, int(seed), int(veins), int(caves)});
+        float shown = DisplayRadiusForRecipe(Document().Current().recipe.radius, band);
+        if (radius != shown) {
+            radius = shown;
+            rows[0].Sync();
+        }
         refresh = true;
     };
     auto& slider = game.uiDefaults.slider;
-    rows[0].Init(form, 238, "星球半径", radius, {PlanetRecipe::minRadius,PlanetRecipe::maxRadius,1}, slider, changed, " 格");
+    auto initialBand = MakeRadiusBand(State().sizeTier);
+    rows[0].Init(form, 238, "星球半径", radius, {float(initialBand.displayMin), float(initialBand.displayMax), 1},
+                 slider, changed, " 格");
     rows[1].Init(form, 272, "地形种子", seed, {1,PlanetRecipe::maxSeed,1}, slider, changed);
     rows[2].Init(form, 306, "矿脉丰度", veins, {0,200,1}, slider, changed, "%");
     rows[3].Init(form, 340, "洞穴密度", caves, {0,200,1}, slider, changed, "%");
@@ -489,7 +544,7 @@ void ScenePlanetEditor::DrawRulers() {
 
 void ScenePlanetEditor::Sync() {
     auto& p = Document().Current().recipe;
-    radius = float(p.radius);
+    radius = DisplayRadiusForRecipe(p.radius, MakeRadiusBand(State().sizeTier));
     seed = float(p.seed);
     veins = float(p.veins);
     caves = float(p.caves);
@@ -555,7 +610,7 @@ void ScenePlanetEditor::Layout() {
     scale = Theme::Scale(game.windowSize);
     float pageW = game.windowSize.x / scale;
     float pageH = game.windowSize.y / scale;
-    constexpr float margin = 12, gap = 12, canvasMargin = 24;
+    constexpr float margin = 12, gap = 12;
     if (panel) {
         panel->position = {margin + panelWidth * .5f, pageH * .5f};
         panel->visible = panelVisible;
@@ -563,13 +618,13 @@ void ScenePlanetEditor::Layout() {
     float left{}, width{};
     if (panelVisible) {
         left = margin + panelWidth + gap + rulerThickness;
-        width = std::max(64.f, pageW - left - canvasMargin);
+        width = std::max(64.f, pageW - left);
     } else {
-        left = canvasMargin;
-        width = std::max(64.f, pageW - canvasMargin * 2);
+        left = rulerThickness;
+        width = std::max(64.f, pageW - left);
     }
     float top = optionsHeight + rulerThickness;
-    float height = std::max(64.f, pageH - top - canvasMargin);
+    float height = std::max(64.f, pageH - top);
     canvas->position = {left + width * .5f, top + height * .5f};
     canvas->size = {width, height};
     if (optionsBar) {

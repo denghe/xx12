@@ -32,14 +32,27 @@ void Game::GfxInit() {
     InitDefaultCursors();
     session.repository = &planetRepository;
     try {
+        if (dataRoot.empty()) {
+            dataRoot = session.directory.empty() ? std::filesystem::current_path()
+                                                 : session.directory.parent_path();
+        }
+        mapRepository.Open(dataRoot);
+        if (!overrideWorldDirectory.empty()) {
+            session.directory = overrideWorldDirectory;
+            session.seed = 2026;
+        } else {
+            auto map = mapRepository.Active();
+            session.directory = map.directory;
+            session.seed = map.seed;
+        }
         // Warm an existing baked world in the background while assets load,
         // so entering mining from the menu is immediate.
         if (std::filesystem::exists(session.directory / "data.mdb")) session.Start(false);
         session.view.LoadAssets();
         shipAtlas = Ship::LoadAtlas();
-        settingsPath = session.directory.parent_path() / "exhaust-settings.txt";
+        settingsPath = dataRoot / "exhaust-settings.txt";
         saved = ShipSettings::Load(settingsPath);
-        fractureSettingsPath = session.directory.parent_path() / "fracture-settings.txt";
+        fractureSettingsPath = dataRoot / "fracture-settings.txt";
         fracture = FractureSettings::Load(fractureSettingsPath);
     } catch (std::exception const& e) {
         CoutN(e.what());
@@ -68,6 +81,16 @@ void Game::Draw() {
 }
 void Game::OnFocus(bool focused) { if (scene) scene->OnFocus(focused); }
 void Game::OnMouseWheel(double x, double y) { if (scene) scene->OnMouseWheel(x,y); }
+
+bool Game::EnsureActiveMapSession() {
+    if (!mapRepository.Ready() || !overrideWorldDirectory.empty()) return false;
+    auto map = mapRepository.Active();
+    if (session.directory == map.directory && session.seed == map.seed) return false;
+    session.Unload();
+    session.directory = map.directory;
+    session.seed = map.seed;
+    return true;
+}
 
 void Game::OnExit() {
     wnd->SetNativeMessageHook({});

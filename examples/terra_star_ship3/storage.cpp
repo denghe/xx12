@@ -461,6 +461,22 @@ void Storage::Save(Universe& world, bool wait) {
     if (wait) Finish(world);
 }
 
+void Storage::Close() {
+    if (writer.valid()) {
+        try { writer.get(); }
+        catch (...) {
+            env.reset();
+            writer = {};
+            throw;
+        }
+        writer = {};
+    }
+    env.reset();
+    library.reset();
+    pending.clear();
+    directory.clear();
+}
+
 void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress, PlanetRepository* repository) {
     Finish(world);
     Universe replacement;

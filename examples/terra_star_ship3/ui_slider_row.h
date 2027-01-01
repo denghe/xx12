@@ -29,6 +29,12 @@ struct SliderRow {
         Sync();
     }
 
+    void SetRange(SliderRange range) {
+        limits = range;
+        displayed = std::numeric_limits<float>::quiet_NaN();
+        Sync();
+    }
+
     void Sync() {
         float value = *binding;
         // A click inside the current step can still move the native thumb.

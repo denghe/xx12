@@ -450,6 +450,7 @@ std::array<uint8_t, 24> PlanetEditorMemo::Encode() const {
     put(16, brushRadius);
     bytes[20] = material;
     bytes[21] = erasing ? 1 : 0;
+    bytes[22] = maxRadius;
     return bytes;
 }
 
@@ -466,12 +467,17 @@ PlanetEditorMemo PlanetEditorMemo::Decode(std::span<uint8_t const> bytes) {
     get(16, memo.brushRadius);
     memo.material = bytes[20];
     memo.erasing = bytes[21] != 0;
+    memo.maxRadius = bytes[22];
+    bool validCap = memo.maxRadius == 0;
+    for (int i = 0; i < PlanetRepository::tierCount && !validCap; ++i)
+        if (int(memo.maxRadius) == PlanetRepository::TierRadiusMax(i)
+            || int(memo.maxRadius) == PlanetRepository::tierRadii[i]) validCap = true;
     if (!std::isfinite(memo.zoom) || memo.zoom < 1.f || memo.zoom > 24.f
         || !std::isfinite(memo.centerX) || memo.centerX < 0.f || memo.centerX > float(PlanetDesign::side)
         || !std::isfinite(memo.centerY) || memo.centerY < 0.f || memo.centerY > float(PlanetDesign::side)
         || !std::isfinite(memo.brushRadius) || memo.brushRadius < 0.f || memo.brushRadius > 20.f
         || !(memo.material == PlanetDesign::natural || memo.material < terra::materialCount)
-        || bytes[21] > 1 || bytes[22] != 0 || bytes[23] != 0)
+        || bytes[21] > 1 || bytes[23] != 0 || !validCap)
         throw std::runtime_error("Invalid editor state");
     return memo;
 }

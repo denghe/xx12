@@ -5,6 +5,7 @@
 #include "minimap.h"
 #include "tile_debris.h"
 #include "tile_fracture.h"
+#include "map_repository.h"
 #include "storage.h"
 #include <chrono>
 #include <cmath>
@@ -2406,6 +2407,83 @@ void PlanetEditing() {
     Check(steps == PlanetDocument::historyLimit, "planet history remains bounded");
     std::puts("PASS planet editor: generation, sphere-clipped paint, undo/redo, blueprint validation and isolated mining");
 }
+void MapRepositoryStore() {
+    namespace fs = std::filesystem;
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto root = fs::temp_directory_path() / ("terra_star_ship3_maps_" + std::to_string(stamp));
+    fs::remove_all(root);
+    fs::create_directories(root / "world-65536-v4");
+    {
+        std::ofstream(root / "world-65536-v4" / "data.mdb") << "existing";
+    }
+    {
+        MapRepository maps;
+        maps.Open(root);
+        auto list = maps.List();
+        Check(list.size() == 1 && list[0].id == 1 && list[0].folder == "world-65536-v4"
+              && list[0].seed == 2026 && list[0].generated && maps.ActiveId() == 1
+              && maps.Active().id == 1 && fs::exists(root / "maps.txt"),
+              "map repository imports the existing default world as the first map");
+        Check(MapRepository::Name(2) == "地图 #002", "map names derive from ids");
+        auto created = maps.Create(4242);
+        Check(created.id == 2 && created.folder == "map-2" && created.seed == 4242
+              && created.name == "地图 #002" && !created.generated
+              && maps.ActiveId() == 2 && maps.List().size() == 2,
+              "creating a map registers and focuses a new map");
+        Check(maps.Rename(2, "  矿区 B  ") && maps.Find(2)->name == "矿区 B",
+              "maps can be renamed with trimmed names");
+        Check(maps.Rename(2, "   ") && maps.Find(2)->name == "地图 #002",
+              "blank map rename restores its default name");
+        maps.Rename(2, "持久地图");
+        Check(maps.SetActive(1) && maps.ActiveId() == 1 && maps.Active().generated,
+              "clicking a map updates the active default");
+        Check(!maps.SetActive(99) && !maps.Find(99), "missing maps are rejected");
+        maps.Open(root);
+        auto reloaded = maps.List();
+        Check(reloaded.size() == 2 && reloaded[0].id == 1 && reloaded[0].generated
+              && reloaded[0].name == "地图 #001"
+              && reloaded[1].id == 2 && reloaded[1].folder == "map-2"
+              && reloaded[1].seed == 4242 && reloaded[1].name == "持久地图"
+              && !reloaded[1].generated && maps.ActiveId() == 1,
+              "map registry persists maps, names, seeds and the focused default across reopen");
+        Check(maps.SetActive(2) && maps.Remove(2) && maps.List().size() == 1
+              && maps.ActiveId() == 1 && maps.Active().id == 1,
+              "removing the default map picks the first remaining map");
+        Check(!maps.Remove(1), "the last remaining map cannot be removed");
+    }
+    auto freshRoot = fs::temp_directory_path() / ("terra_star_ship3_maps_fresh_" + std::to_string(stamp));
+    fs::remove_all(freshRoot);
+    {
+        MapRepository maps;
+        maps.Open(freshRoot);
+        Check(maps.List().size() == 1 && maps.ActiveId() == 1
+              && maps.Active().folder == "world-65536-v4" && !maps.Active().generated,
+              "an empty data root starts with one ungenerated default map");
+    }
+    {
+        Universe room({26, 12});
+        room.FillRoom(terra::Dirt);
+        uint32_t before = room.chunks[0].occupied;
+        int painted = room.PaintDisk(13, 6, 2, terra::Gold);
+        Check(painted > 0 && room.Get(13, 6) == terra::Gold && room.Get(15, 6) == terra::Gold
+              && room.Get(11, 6) == terra::Gold && room.Get(13, 8) == terra::Gold
+              && room.Get(13, 9) == terra::Dirt && room.chunks[0].occupied == before
+              && room.GetHealth(13, 6) == Universe::MaxHealth(terra::Gold),
+              "map editing brush paints a disk and keeps chunk occupancy and health consistent");
+        int erased = room.PaintDisk(13, 6, 2, vacuum);
+        Check(erased == painted && room.Get(13, 6) == vacuum
+              && room.chunks[0].occupied == before - uint32_t(erased)
+              && room.GetHealth(13, 6) == 0,
+              "map editing brush erases back to vacuum");
+        Check(room.PaintDisk(25, 11, 2, terra::Gold) > 0 && room.Get(25, 11) == terra::Gold
+              && room.Get(26, 11) == vacuum && room.Get(25, 12) == vacuum,
+              "map brush clips at room edges without touching outside cells");
+    }
+    fs::remove_all(root);
+    fs::remove_all(freshRoot);
+    std::puts("PASS map repository: registry, names/rename, remove fallback, create, focus/default, seeds and reopen");
+}
+
 void Persistence() {
     namespace fs = std::filesystem;
     constexpr int c = Universe::width / 2;
@@ -2825,13 +2903,18 @@ void PlanetRepositoryStore() {
     sample.recipe = {1, 88, 321, 120, 60};
     sample.paint[100] = terra::Gold;
     Check(PlanetDesign::Decode(sample.Encode()) == sample, "TS2PLANET byte encoding round trips");
-    PlanetEditorMemo sampleMemo{2.5f, 140.25f, 111.5f, 7.f, terra::Silver, true};
+    PlanetEditorMemo sampleMemo{2.5f, 140.25f, 111.5f, 7.f, terra::Silver, true, 94};
     Check(PlanetEditorMemo::Decode(sampleMemo.Encode()) == sampleMemo, "editor memo encoding round trips");
     bool badMemoRejected{};
     auto badMemoBytes = sampleMemo.Encode();
     badMemoBytes[0] = 'X';
     try { PlanetEditorMemo::Decode(badMemoBytes); } catch (std::exception const&) { badMemoRejected = true; }
     Check(badMemoRejected, "corrupt editor memo is rejected");
+    auto badCapBytes = sampleMemo.Encode();
+    badCapBytes[22] = 200;
+    badMemoRejected = false;
+    try { PlanetEditorMemo::Decode(badCapBytes); } catch (std::exception const&) { badMemoRejected = true; }
+    Check(badMemoRejected, "invalid radius cap is rejected");
     {
         PlanetRepository repo;
         Check(!repo.Ready(), "repository starts closed");
@@ -2886,7 +2969,7 @@ void PlanetRepositoryStore() {
         sample.recipe.seed = 777;
         repo.Save(2, sample);
         Check(repo.Load(2) == sample, "saving updates the compressed value");
-        PlanetEditorMemo savedMemo{2.5f, 140.25f, 111.5f, 7.f, terra::Silver, true};
+        PlanetEditorMemo savedMemo{2.5f, 140.25f, 111.5f, 7.f, terra::Silver, true, 94};
         repo.Save(2, sample, savedMemo);
         Check(repo.Load(2) == sample && repo.LoadEditorMemo(2, loadedMemo) && loadedMemo == savedMemo,
               "saving an edited planet stores its editor state");
@@ -2978,6 +3061,7 @@ int main() {
     FlightIntoFog();
     PlanetEditing();
     PlanetRepositoryStore();
+    MapRepositoryStore();
     Persistence();
     std::puts("PASS steering, speed, rotation, damage, contact, sliding, spawn and terrain health");
 }

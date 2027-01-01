@@ -15,7 +15,7 @@ namespace terra_star {
 // A blueprint is a generated base and a separate hand-painted layer. Vacuum
 // is an explicit cut, while 'natural' keeps following the generator.
 struct PlanetRecipe {
-    static constexpr int minRadius = 24, maxRadius = 120, maxSeed = 9999;
+    static constexpr int minRadius = 1, maxRadius = 120, maxSeed = 9999;
     // Same outer radius multiplier used by the generator: beyond this distance
     // the planet is always vacuum, so hand-painted cells are limited to it.
     static constexpr float sphereLimit = 1.05f;
@@ -87,6 +87,7 @@ struct PlanetEditorMemo {
     float brushRadius{3.f};
     uint8_t material{terra::Gold};
     bool erasing{};
+    uint8_t maxRadius{}; // 0 derives the cap from the current recipe radius
     bool operator==(PlanetEditorMemo const&) const = default;
     std::array<uint8_t, 24> Encode() const;
     static PlanetEditorMemo Decode(std::span<uint8_t const> bytes);

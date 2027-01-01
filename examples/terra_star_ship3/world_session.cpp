@@ -22,14 +22,15 @@ void WorldSession::Start(bool rebuild) {
     view.Reset();
     progress.Begin(rebuild ? LoadProgress::Waiting : LoadProgress::Opening);
     started = std::chrono::steady_clock::now();
-    loader = std::async(std::launch::async, [this, rebuild, opened] {
+    uint64_t initialSeed = seed;
+    loader = std::async(std::launch::async, [this, rebuild, opened, initialSeed] {
         if (rebuild) {
             // Rebuild assumes an open storage. A preloaded or already-ready
             // session keeps its environment; otherwise initialize it first.
-            if (!opened) storage.Open(directory, world, 2026, progress, repository);
+            if (!opened) storage.Open(directory, world, initialSeed, progress, repository);
             storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress, repository);
         }
-        else storage.Open(directory, world, 2026, progress, repository);
+        else storage.Open(directory, world, initialSeed, progress, repository);
         // Star-chart pages are refreshed lazily when the chart is opened; the
         // map starts empty, so there is nothing to prebuild during loading.
         progress.Begin(LoadProgress::Complete);
@@ -47,6 +48,33 @@ bool WorldSession::Finish(bool wait) {
 
 void WorldSession::Save(bool wait) {
     if (ready) storage.Save(world, wait);
+}
+
+void WorldSession::Unload() {
+    if (loader.valid()) {
+        try { loader.get(); } catch (...) {}
+        loader = {};
+    }
+    if (ready) {
+        storage.Save(world, true);
+        ready = false;
+    }
+    storage.Close();
+    world = Universe{};
+    view.Reset();
+    rebuilding = false;
+}
+
+void WorldSession::Discard() {
+    if (loader.valid()) {
+        try { loader.get(); } catch (...) {}
+        loader = {};
+    }
+    ready = false;
+    storage.Close();
+    world = Universe{};
+    view.Reset();
+    rebuilding = false;
 }
 
 } // namespace terra_star

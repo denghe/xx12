@@ -386,7 +386,7 @@ void ScenePlanetRepository::OpenNewDialog() {
             MarkNewChoices();
         };
     }
-    AddText(form, 3, {0, 272}, "等级越高星球半径越大，进入编辑器后仍可微调", 14, Theme::muted);
+    AddText(form, 3, {0, 272}, "等级越高星球半径越大，进入编辑器后可在该等级上限内微调", 14, Theme::muted);
 
     auto changed = [] {};
     auto& slider = game.uiDefaults.slider;

@@ -39,6 +39,7 @@ public:
               PlanetRepository* repository = nullptr);
     void Save(Universe& world, bool wait);
     void Rebuild(Universe& world, uint64_t seed, LoadProgress& progress, PlanetRepository* repository = nullptr);
+    void Close();
 };
 
 } // namespace terra_star

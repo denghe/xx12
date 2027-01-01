@@ -193,6 +193,9 @@ struct Universe {
     void IndexGiants();
     Body const* GiantAt(int x, int y) const;
     void Dig(DigCircle brush, DigCircle const* previous = nullptr, BrokenTiles* broken = nullptr);
+    // Map editor brush: paint/erase a disk directly, maintaining chunk occupancy,
+    // health, revisions and render/overview dirty flags.
+    int PaintDisk(int cx, int cy, int radius, Cell material);
     void ClearLaunchArea();
     uint16_t TileIndex(int x, int y) const;
     std::shared_ptr<PlanetLibrary const> planetLibrary;

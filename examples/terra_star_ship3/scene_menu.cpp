@@ -1,10 +1,19 @@
 #include "scene_menu.h"
+#include "scene_map_manager.h"
 #include "scene_mining.h"
 #include "scene_planet_repository.h"
 
 namespace terra_star {
 
 void SceneMenu::Init() {
+    try {
+        game.EnsureActiveMapSession();
+        if (!game.session.ready && !game.session.Loading()
+            && std::filesystem::exists(game.session.directory / "data.mdb"))
+            game.session.Start(false);
+    } catch (std::exception const& e) {
+        game.CoutN(e.what());
+    }
     ui.Emplace()->InitRoot();
     Layout();
     ship.atlas = game.shipAtlas;
@@ -18,12 +27,7 @@ void SceneMenu::Init() {
         game.theme.Button(*ui, {0,26}, {352,52}, "开始采矿", true, 22).onClicked = [this] { SwitchTo<SceneMining>(); };
         game.theme.Button(*ui, {0,89}, {352,52}, "星球编辑器", false, 20).onClicked = [this] { SwitchTo<ScenePlanetRepository>(); };
         game.theme.Button(*ui, {0,152}, {352,52}, "测试房", false, 20).onClicked = [this] { SwitchTo<SceneTestRoom>(); };
-        game.theme.Button(*ui, {0,215}, {352,52}, "删除存档并重建", false, 20).onClicked = [this] {
-            dialog.Show(game.theme, "删除存档并重建", "将删除当前存档并生成新的星域，此操作不可撤销", "继续", [this] {
-                game.rebuildWorld = true;
-                SwitchTo<SceneMining>();
-            });
-        };
+        game.theme.Button(*ui, {0,215}, {352,52}, "地图管理", false, 20).onClicked = [this] { SwitchTo<SceneMapManager>(); };
     }
     Theme::Label(*ui, {0,269}, "Esc   退出", 17, Theme::muted, .5f);
     ResetClock();

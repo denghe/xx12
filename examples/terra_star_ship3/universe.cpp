@@ -243,11 +243,19 @@ void InvalidateTerrain(Universe& world, int x0, int y0, int x1, int y1) {
 void PlanetRecipe::Generate(Universe::Cells& cells) const {
     assert(Valid());
     Body body{S/2, S/2, radius, type, uint32_t(seed)};
+    float limit = float(radius) * PlanetRecipe::sphereLimit;
+    float center = S * .5f - .5f;
+    int x0 = std::max(0, int(std::floor(center - limit)) - 1);
+    int x1 = std::min(S, int(std::ceil(center + limit)) + 2);
+    int y0 = std::max(0, int(std::floor(center - limit)) - 1);
+    int y1 = std::min(S, int(std::ceil(center + limit)) + 2);
+    cells.fill(vacuum);
+    if (x0 >= x1 || y0 >= y1) return;
     PlanetNoise noise;
-    noise.Prepare(body, 0, 0, S, S);
-    for (int y = 0; y < S; ++y)
-        for (int x = 0; x < S; ++x)
-            cells[Universe::Index(x,y)] = Mineral(body, x, y, noise, x, y, this);
+    noise.Prepare(body, x0, y0, x1 - x0, y1 - y0);
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x)
+            cells[Universe::Index(x,y)] = Mineral(body, x, y, noise, x - x0, y - y0, this);
 }
 
 Universe::Universe() : chunks(count) {}
@@ -571,6 +579,60 @@ bool Universe::GenerateAll() {
         for (auto& chunk : chunks) chunk.renderDirty = chunk.overviewDirty = true;
     }
     return any;
+}
+
+int Universe::PaintDisk(int cx, int cy, int radius, Cell material) {
+    radius = std::max(0, radius);
+    int changed = 0;
+    for (int dy = -radius; dy <= radius; ++dy) {
+        int y = cy + dy;
+        if (y < 0 || y >= size.y) continue;
+        int half = int(std::sqrt(double(radius * radius - dy * dy)));
+        int x0 = std::max(0, cx - half), x1 = std::min(size.x - 1, cx + half);
+        for (int x = x0; x <= x1; ++x) {
+            auto& chunk = chunks[Id(x, y)];
+            int idx = Index(x, y);
+            if (material == vacuum) {
+                if (!chunk.cells) continue;
+                Cell old = (*chunk.cells)[idx];
+                if (old == vacuum) continue;
+                (*chunk.cells)[idx] = vacuum;
+                if (chunk.health) (*chunk.health)[idx] = 0;
+                --chunk.occupied;
+                ++chunk.revision;
+                ++changed;
+            } else {
+                if (!chunk.cells) {
+                    chunk.cells = std::make_unique<Cells>();
+                    chunk.cells->fill(vacuum);
+                    chunk.occupied = 0;
+                    chunk.generated = true;
+                    chunk.renderDirty = chunk.overviewDirty = true;
+                }
+                Cell old = (*chunk.cells)[idx];
+                if (old == material) continue;
+                (*chunk.cells)[idx] = material;
+                if (old == vacuum) ++chunk.occupied;
+                if (chunk.health) (*chunk.health)[idx] = MaxHealth(material);
+                ++chunk.revision;
+                ++changed;
+            }
+        }
+    }
+    if (changed) {
+        int bx0 = std::max(0, cx - radius), bx1 = std::min(size.x - 1, cx + radius);
+        int by0 = std::max(0, cy - radius), by1 = std::min(size.y - 1, cy + radius);
+        for (int cyi = by0 / S; cyi <= by1 / S; ++cyi)
+            for (int cxi = bx0 / S; cxi <= bx1 / S; ++cxi) {
+                auto& chunk = chunks[cyi * cols + cxi];
+                if (chunk.cells && chunk.occupied == 0) {
+                    chunk.cells = nullptr;
+                    chunk.health.reset();
+                }
+            }
+        InvalidateTerrain(*this, bx0, by0, bx1, by1);
+    }
+    return changed;
 }
 
 void Universe::ClearLaunchArea() {
