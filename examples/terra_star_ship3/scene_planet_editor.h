@@ -20,7 +20,7 @@ private:
     struct Swatch;
     Canvas* canvas{};
     xx::Scissor clip;
-    xx::Node* preview{};
+    xx::Node* panel{};
     xx::Shared<xx::Label> status, title, stats, brushLabel, info, nameLabel;
     std::array<xx::LabelButton*,std::size(Body::names)> types{};
     std::array<Swatch*,terra::materialCount> palette{};
@@ -33,17 +33,20 @@ private:
     xx::XY origin{}, extent{}, launch{}, brushPos{}, lastMouse{};
     float pitch{}, brushPixels{}, inner{}, scale{};
     int activeButton = -1, shownMaterial = -1, shownCell = -2;
-    bool refresh = true, showBrush{};
+    bool refresh = true, showBrush{}, panelVisible{};
     std::optional<DigCircle> lastPoint;
+    std::vector<std::array<float,4>> limitEdges;
+    float limitRadius{-1};
 
     PlanetEditorState& State() { return *game.planetEditor; }
     PlanetDocument& Document() { return State().document; }
-    std::filesystem::path Path() const;
     void Open(int id);
-    void Save();
+    bool Save();
     void BuildPanel();
+    void TogglePanel();
     void Sync();
     void Rebuild();
+    void UpdateLimitRing();
     void ResetView();
     void PlaceView();
     void SelectMaterial(uint8_t id);

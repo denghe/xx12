@@ -6,6 +6,8 @@
 
 namespace terra_star {
 
+class PlanetRepository;
+
 class Storage {
     struct Snapshot {
         uint32_t id;
@@ -30,12 +32,13 @@ class Storage {
     bool hasCargo{};
     std::future<void> writer;
     void Finish(Universe& world);
-    void EnsureLibrary();
+    void EnsureLibrary(PlanetRepository* repository);
 
 public:
-    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress);
+    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress,
+              PlanetRepository* repository = nullptr);
     void Save(Universe& world, bool wait);
-    void Rebuild(Universe& world, uint64_t seed, LoadProgress& progress);
+    void Rebuild(Universe& world, uint64_t seed, LoadProgress& progress, PlanetRepository* repository = nullptr);
 };
 
 } // namespace terra_star

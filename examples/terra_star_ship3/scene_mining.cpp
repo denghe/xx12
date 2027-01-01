@@ -490,48 +490,7 @@ void SceneMining::Home() {
     UpdateLabel();
 }
 
-void SceneMining::LocateCustomPlanet() {
-    try {
-        PlanetRepository::SeedPlaceholders(game.session.directory);
-    } catch (std::exception const& e) {
-        game.CoutN(e.what());
-    }
-    int id = game.planetId;
-    auto path = id > 0 ? PlanetRepository::FilePath(game.session.directory, id) : std::filesystem::path{};
-    if (id <= 0 || !std::filesystem::exists(path)) {
-        auto entries = PlanetRepository::List(game.session.directory);
-        if (entries.empty()) {
-            dialog.Show(game.theme, "没有星球",
-                "请先在主菜单进入「星球编辑器」，在星球仓库中新建一颗星球。");
-            return;
-        }
-        id = entries.front().id;
-        path = PlanetRepository::FilePath(game.session.directory, id);
-    }
-    PlanetDesign design;
-    try {
-        design = PlanetDesign::Load(path);
-    } catch (std::exception const& e) {
-        game.CoutN(e.what());
-        dialog.Show(game.theme, "读取失败", "星球文件损坏或无法读取。");
-        return;
-    }
-    int chunk = world.FindClearChunk();
-    if (chunk < 0) {
-        dialog.Show(game.theme, "无法放置自制星球", "当前星域没有足够大的空闲区块。");
-        return;
-    }
-    if (!world.chunks[chunk].cells) {
-        Universe::Cells cells;
-        design.Render(cells);
-        world.InstallChunk(chunk, cells);
-    }
-    int ox = chunk % Universe::cols * Universe::side;
-    int oy = chunk / Universe::cols * Universe::side;
-    SetView({float(ox + Universe::side * .5f) * T, float(oy + Universe::side * .5f) * T}, 2.f / T);
-    game.planetId = id;
-    UpdateLabel();
-}
+
 
 void SceneMining::Giant() {
     if (world.giants.empty()) return;
@@ -690,10 +649,6 @@ bool SceneMining::BeginFrame() {
     if (!room && enabled && keys[GLFW_KEY_GRAVE_ACCENT].Once()) {
         game.shipLabReturnToMining = true;
         SwitchTo<SceneShipLab>();
-        return false;
-    }
-    if (!room && enabled && keys[GLFW_KEY_C].Once()) {
-        LocateCustomPlanet();
         return false;
     }
     if (enabled && !room && keys[GLFW_KEY_F].Once()) {

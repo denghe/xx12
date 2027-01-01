@@ -1,7 +1,11 @@
 #pragma once
 #include "universe.h"
 #include <filesystem>
+#include <functional>
+#include <lmdb.h>
 #include <memory>
+#include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -11,9 +15,13 @@ namespace terra_star {
 // is an explicit cut, while 'natural' keeps following the generator.
 struct PlanetRecipe {
     static constexpr int minRadius = 24, maxRadius = 120, maxSeed = 9999;
+    // Same outer radius multiplier used by the generator: beyond this distance
+    // the planet is always vacuum, so hand-painted cells are limited to it.
+    static constexpr float sphereLimit = 1.05f;
     int type = 0, radius = 100, seed = 2026, veins = 100, caves = 100;
     bool operator==(PlanetRecipe const&) const = default;
     bool Valid() const;
+    bool ContainsCell(int x, int y) const;
     void Generate(Universe::Cells& cells) const;
 };
 
@@ -29,15 +37,13 @@ struct PlanetAsset {
 
 class PlanetLibrary {
 public:
-    static constexpr uint32_t version = 1;
     static constexpr int tierCount = 5;
     static constexpr int variantCount = 8;
 
     static std::shared_ptr<PlanetLibrary const> BuiltIn();
-    static std::shared_ptr<PlanetLibrary> LoadOrBuild(std::filesystem::path const& path);
     static PlanetLibrary Build();
-    void AddGenerated(int count);
-    void SaveTo(std::filesystem::path const& path) const;
+    // Assets must be appended in ascending id order (Find uses binary search).
+    void AddAsset(PlanetAsset asset) { assets.push_back(std::move(asset)); }
 
     PlanetAsset const* Find(uint32_t id) const;
     uint32_t Choose(uint64_t worldSeed, uint32_t bodyIndex, int radius, int type) const;
@@ -46,8 +52,6 @@ public:
 
 private:
     std::vector<PlanetAsset> assets;
-    void Load(std::filesystem::path const& path);
-    void Save(std::filesystem::path const& path) const;
 };
 
 struct PlanetDesign {
@@ -57,39 +61,72 @@ struct PlanetDesign {
     PlanetRecipe recipe;
     std::vector<uint8_t> paint = std::vector<uint8_t>(side * side, natural);
     bool operator==(PlanetDesign const&) const = default;
+    // Recipe plus hand-painted layer, without clearing the 4x4 launch area.
+    void RenderTemplate(Universe::Cells& cells) const;
+    // Full render used by the editor preview and planet trial.
     void Render(Universe::Cells& cells) const;
     void Fill(Universe& room) const;
-    static PlanetDesign Load(std::filesystem::path const& path);
-    void Save(std::filesystem::path const& path) const;
+    // Canonical TS2PLANET 1 bytes: header line + 256x256 paint layer.
+    std::vector<uint8_t> Encode() const;
+    static PlanetDesign Decode(std::span<const uint8_t> bytes);
 };
 
-// Every editable planet lives in its own file: <world parent>/planets/planet-N.ts2.
-// Built-in catalogue entries are materialized once as ordinary files so they can
-// be edited or deleted like any hand-made planet.
+// Every editable planet is stored in <world parent>/planets/planets.mdb as an
+// LMDB entry. Keys are big-endian 32-bit ids; values are zstd-compressed
+// TS2PLANET 1 byte streams.
 struct PlanetEntry {
     int id{};
     PlanetRecipe recipe{};
+    std::string name{};
 };
 
 class PlanetRepository {
 public:
     // Display groups follow the five catalogue size tiers.
     static constexpr int tierCount = PlanetLibrary::tierCount;
+    // Creation radii for the five size tiers.
     static constexpr int tierRadii[tierCount]{32, 60, 90, 110, 120};
-    static constexpr int tierMin[tierCount]{24, 46, 76, 101, 116};
-    static constexpr int tierMax[tierCount]{45, 75, 100, 115, 120};
+
+    PlanetRepository() = default;
+    ~PlanetRepository();
+    PlanetRepository(PlanetRepository const&) = delete;
+    PlanetRepository& operator=(PlanetRepository const&) = delete;
 
     static std::filesystem::path Directory(std::filesystem::path const& worldDirectory);
-    static std::filesystem::path FilePath(std::filesystem::path const& worldDirectory, int id);
-    static int ParseId(std::string_view filename);
+    static std::filesystem::path MdbPath(std::filesystem::path const& worldDirectory);
+    // Actual cell extent of the editable jagged ring for a recipe radius,
+    // and the measured maximum for each tier (uses ContainsCell's mask).
+    static int MeasuredRadius(int recipeRadius);
+    static int TierRadiusMax(int tier);
     static int TierForRadius(int radius);
     static std::string Name(PlanetRecipe const& recipe, int id);
     static std::string TierTitle(int tier);
-    // Write the batch-generated placeholders once, without touching existing files.
-    static void SeedPlaceholders(std::filesystem::path const& worldDirectory);
-    static std::vector<PlanetEntry> List(std::filesystem::path const& worldDirectory);
-    static int NextId(std::filesystem::path const& worldDirectory);
-    static bool Remove(std::filesystem::path const& worldDirectory, int id);
+
+    // Opens/creates planets/planets.mdb. A fresh database is seeded with the
+    // built-in placeholder planets.
+    void Open(std::filesystem::path const& worldDirectory);
+    void Close();
+    bool Ready() const { return env != nullptr; }
+    std::vector<PlanetEntry> List() const;
+    bool Contains(int id) const;
+    PlanetDesign Load(int id) const;
+    std::string DisplayName(int id, PlanetRecipe const& recipe) const;
+    void Rename(int id, std::string_view name) const;
+    int NextId() const;
+    int Create(PlanetDesign const& design);
+    void Save(int id, PlanetDesign const& design) const;
+    bool Remove(int id);
+
+private:
+    std::mutex mutex;
+    std::filesystem::path root;
+    MDB_env* env{};
+    MDB_dbi metaDb{}, planetsDb{}, namesDb{};
+
+    void CloseImpl();
+    void PutPlanet(MDB_txn* txn, int id, PlanetDesign const& design) const;
+    PlanetDesign GetPlanet(MDB_txn* txn, int id) const;
+    int MaxId(MDB_txn* txn) const;
 };
 
 // One history entry per drag, including slider drags. Keep the document
@@ -101,8 +138,8 @@ struct PlanetDocument {
     bool Dirty() const { return Current() != saved; }
     bool CanUndo() const { return cursor > 0; }
     bool CanRedo() const { return cursor + 1 < history.size(); }
-    void Load(std::filesystem::path const& path);
-    void Save(std::filesystem::path const& path);
+    void LoadDesign(PlanetDesign design);
+    void SaveWith(std::function<void(PlanetDesign const&)> const& writer);
     void SetRecipe(PlanetRecipe recipe);
     void Paint(DigCircle brush, uint8_t material, DigCircle const* previous = nullptr);
     void ClearPaint(bool blank);

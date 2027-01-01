@@ -38,7 +38,7 @@ struct Transaction {
         world.cargo = {};
         MDB_val data{};
         int rc = mdb_get(txn.get(), db, &cargoKey, &data);
-        if (rc == MDB_NOTFOUND) return; // an older world without cargo
+        if (rc == MDB_NOTFOUND) return; // a new or not-yet-saved world has an empty hold
         Check(rc);
         auto& counts = world.cargo.counts;
         if (data.mv_size != sizeof(counts)) throw std::runtime_error("Invalid cargo size");
@@ -61,17 +61,9 @@ struct Transaction {
         double x, y, heading, scale;
         uint64_t valid;
     };
-    struct LegacyShipData {
-        double x, y, heading;
-        uint64_t valid;
-    };
     struct ViewData {
         double zoom;
         double minimapReduction;
-        uint64_t valid;
-    };
-    struct LegacyViewData {
-        double zoom;
         uint64_t valid;
     };
 
@@ -93,15 +85,8 @@ struct Transaction {
         if (rc == MDB_NOTFOUND) return;
         Check(rc);
         ViewData saved{};
-        if (data.mv_size == sizeof(ViewData)) {
-            std::memcpy(&saved, data.mv_data, sizeof(saved));
-        } else if (data.mv_size == sizeof(LegacyViewData)) {
-            LegacyViewData legacy{};
-            std::memcpy(&legacy, data.mv_data, sizeof(legacy));
-            saved = {legacy.zoom, 1000.0, legacy.valid};
-        } else {
-            throw std::runtime_error("Invalid view zoom");
-        }
+        if (data.mv_size != sizeof(ViewData)) throw std::runtime_error("Invalid view zoom");
+        std::memcpy(&saved, data.mv_data, sizeof(saved));
         if (!saved.valid) return;
         if (!std::isfinite(saved.zoom) || saved.zoom <= 0 || saved.zoom > 1e6
             || !std::isfinite(saved.minimapReduction))
@@ -130,15 +115,8 @@ struct Transaction {
         if (rc == MDB_NOTFOUND) return;
         Check(rc);
         ShipData saved{};
-        if (data.mv_size == sizeof(ShipData)) {
-            std::memcpy(&saved, data.mv_data, sizeof(saved));
-        } else if (data.mv_size == sizeof(LegacyShipData)) {
-            LegacyShipData legacy{};
-            std::memcpy(&legacy, data.mv_data, sizeof(legacy));
-            saved = {legacy.x, legacy.y, legacy.heading, 1.0, legacy.valid};
-        } else {
-            throw std::runtime_error("Invalid ship pose");
-        }
+        if (data.mv_size != sizeof(ShipData)) throw std::runtime_error("Invalid ship pose");
+        std::memcpy(&saved, data.mv_data, sizeof(saved));
         if (!saved.valid) return;
         if (!std::isfinite(saved.x) || !std::isfinite(saved.y) || !std::isfinite(saved.heading)
             || !std::isfinite(saved.scale) || saved.scale < 1.0 || saved.scale > 200.0
@@ -375,11 +353,30 @@ struct Transaction {
 
 } // namespace
 
-void Storage::EnsureLibrary() {
-    library = PlanetLibrary::LoadOrBuild(directory.parent_path() / "planet-library.ts2l");
+void Storage::EnsureLibrary(PlanetRepository* repository) {
+    std::unique_ptr<PlanetRepository> owned;
+    if (!repository) {
+        owned = std::make_unique<PlanetRepository>();
+        repository = owned.get();
+    }
+    repository->Open(directory);
+    auto result = std::make_shared<PlanetLibrary>();
+    for (auto const& entry : repository->List()) {
+        PlanetDesign design = repository->Load(entry.id);
+        PlanetAsset asset;
+        asset.id = uint32_t(entry.id);
+        asset.tier = uint32_t(PlanetRepository::TierForRadius(design.recipe.radius));
+        asset.recipe = design.recipe;
+        design.RenderTemplate(asset.cells);
+        result->AddAsset(std::move(asset));
+    }
+    if (result->Assets().empty())
+        result = std::make_shared<PlanetLibrary>(PlanetLibrary::Build());
+    library = result;
 }
 
-void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress) {
+void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress,
+                   PlanetRepository* repository) {
     directory = fs::absolute(dir).lexically_normal();
     if (!directory.has_filename()) directory = directory.parent_path();
     fs::create_directories(directory);
@@ -391,10 +388,10 @@ void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, L
     Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), 0, 0664));
     Transaction tx(handle);
     if (!tx.Read(world, progress)) {
-        // Creating a new world reads the current planet library and snapshots
-        // its assets into the baked map. Opening an existing save never reads
-        // or validates the library.
-        EnsureLibrary();
+        // Creating a new world reads the current planets.mdb repository and
+        // snapshots its rendered designs into the baked map. Opening an
+        // existing save never reads or validates the repository.
+        EnsureLibrary(repository);
         world.Plan(initialSeed, library);
         tx.CommitWorld(world, progress);
         for (auto& chunk : world.chunks) chunk.savedRevision = chunk.revision;
@@ -464,11 +461,11 @@ void Storage::Save(Universe& world, bool wait) {
     if (wait) Finish(world);
 }
 
-void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress) {
+void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress, PlanetRepository* repository) {
     Finish(world);
     Universe replacement;
-    // Rebuild always snapshots the current library file (including updates).
-    EnsureLibrary();
+    // Rebuild always snapshots the current planets.mdb repository.
+    EnsureLibrary(repository);
     replacement.Plan(seed, library);
     Transaction tx(env.get());
     Check(mdb_drop(tx.txn.get(), tx.db, 0));

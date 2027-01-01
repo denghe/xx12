@@ -59,6 +59,17 @@ xx::Shared<xx::Label> AddText(xx::Node& parent, int64_t z, xx::XY pos, std::stri
 
 } // namespace
 
+struct RenameInput final : xx::TextInput {
+    std::function<void()> onEscape;
+    int32_t OnKey(int32_t key, int32_t action, int32_t mods) override {
+        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
+            if (onEscape) onEscape();
+            return 1;
+        }
+        return xx::TextInput::OnKey(key, action, mods);
+    }
+};
+
 struct ScenePlanetRepository::Tile final : xx::ButtonBase {
     ScenePlanetRepository* scene{};
     int id{};
@@ -91,17 +102,23 @@ void ScenePlanetRepository::Init() {
     game.planetEditor.reset();
     selectedId = game.planetId;
     try {
-        PlanetRepository::SeedPlaceholders(game.session.directory);
+        game.planetRepository.Open(game.session.directory);
+        ReloadEntries();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
+        entries.clear();
     }
-    ReloadEntries();
     Layout();
+    if (game.planetRepositoryScroll) {
+        if (scroll && !scroll->children.Empty())
+            scroll->UpdateContentPosition({0, *game.planetRepositoryScroll});
+        game.planetRepositoryScroll.reset();
+    }
     ResetClock();
 }
 
 void ScenePlanetRepository::ReloadEntries() {
-    entries = PlanetRepository::List(game.session.directory);
+    entries = game.planetRepository.List();
 }
 
 void ScenePlanetRepository::OnEscape() {
@@ -141,10 +158,7 @@ void ScenePlanetRepository::BuildPage() {
     AddText(bar, 3, {28, 37}, "星球仓库", 27, Theme::cyan);
     countLabel = AddText(bar, 3, {166, 39}, std::format("共 {} 颗星球  ·  按尺寸等级分类", entries.size()),
                          15, Theme::muted);
-    game.theme.Button(bar, {barW - 200, 36}, {112, 40}, "新建", true, 18).onClicked = [this] { pendingNew = true; };
-    game.theme.Button(bar, {barW - 76, 36}, {112, 40}, "返回菜单", false, 17).onClicked = [this] {
-        SwitchTo<SceneMenu>();
-    };
+    game.theme.Button(bar, {barW - 76, 36}, {112, 40}, "新建", true, 18).onClicked = [this] { pendingNew = true; };
 
     float scrollTop = barTop + barH + 14;
     float viewW = pageW - margin * 2;
@@ -214,7 +228,7 @@ void ScenePlanetRepository::BuildPage() {
                 tiles[entry.id] = &tile;
                 auto label = tile.Make<xx::Label>();
                 label->Init(14, {tileW * .5f, 104}, {.5f, .5f}, 15, Theme::text, 1.45f)
-                    .SetText(PlanetRepository::Name(entry.recipe, entry.id));
+                    .SetText(entry.name);
             }
             y += groupRows[tier] * (tileH + gapY) + 6;
         }
@@ -236,28 +250,25 @@ void ScenePlanetRepository::SelectTile(int id) {
 }
 
 xx::Shared<xx::Texture> ScenePlanetRepository::Thumbnail(PlanetEntry const& entry) {
-    auto path = PlanetRepository::FilePath(game.session.directory, entry.id);
-    std::error_code ec;
-    auto modified = std::filesystem::last_write_time(path, ec);
-    auto it = game.planetThumbnails.find(entry.id);
-    if (it != game.planetThumbnails.end() && it->second.texture && !ec && it->second.modified == modified)
-        return it->second.texture;
+    auto it = thumbnails.find(entry.id);
+    if (it != thumbnails.end()) return it->second;
     try {
-        auto design = PlanetDesign::Load(path);
+        auto design = game.planetRepository.Load(entry.id);
         auto texture = RenderThumbnail(design);
-        game.planetThumbnails[entry.id] = {modified, texture};
+        thumbnails[entry.id] = texture;
         return texture;
     } catch (std::exception const& e) {
         game.CoutN(e.what());
-        game.planetThumbnails.erase(entry.id);
         return {};
     }
 }
 
 void ScenePlanetRepository::CloseOverlay() {
+    xx::GameBase::instance->SetUIKeyboardHandler({});
     if (overlay) xx::GameBase::instance->RemoveUIModal(overlay.pointer);
     overlay.Reset();
     overlayPanel = nullptr;
+    renameInput = nullptr;
     overlayKind = OverlayKind::None;
     for (auto& b : newTypeButtons) b = nullptr;
     for (auto& b : newTierButtons) b = nullptr;
@@ -274,7 +285,7 @@ void ScenePlanetRepository::OpenTileMenu(int id) {
     backdrop.onClicked = [this] {
         if (!overlayPanel || !overlayPanel->PosInArea(game.mousePos)) pendingCloseOverlay = true;
     };
-    constexpr float menuW = 176, menuH = 128;
+    constexpr float menuW = 176, menuH = 164;
     auto centerPx = game.windowSize * .5f;
     auto toLocal = [&](xx::XY p) { return (p - centerPx) / scale; };
     auto minL = toLocal(menuAnchorMin), maxL = toLocal(menuAnchorMax);
@@ -282,15 +293,59 @@ void ScenePlanetRepository::OpenTileMenu(int id) {
     float top = std::clamp(maxL.y + 4.f, -pageH * .5f + 8.f, pageH * .5f - 8.f - menuH);
     auto& panel = game.theme.Panel(*overlay, {left + menuW * .5f, top + menuH * .5f}, {menuW, menuH});
     overlayPanel = &panel;
-    AddText(panel, 3, {16, 26}, PlanetRepository::Name(it->recipe, id), 15, Theme::muted);
-    game.theme.Button(panel, {menuW * .5f, 64}, {144, 34}, "编辑", true, 17).onClicked = [this, id] {
+    AddText(panel, 3, {16, 24}, it->name, 15, Theme::muted);
+    game.theme.Button(panel, {menuW * .5f, 58}, {144, 34}, "编辑", true, 17).onClicked = [this, id] {
         pendingEditId = id;
     };
-    game.theme.Button(panel, {menuW * .5f, 102}, {144, 34}, "删除", false, 17).onClicked = [this, id] {
+    game.theme.Button(panel, {menuW * .5f, 96}, {144, 34}, "改名", false, 17).onClicked = [this, id] {
+        pendingRenameId = id;
+    };
+    game.theme.Button(panel, {menuW * .5f, 134}, {144, 34}, "删除", false, 17).onClicked = [this, id] {
         pendingDeleteId = id;
     };
     overlayKind = OverlayKind::Menu;
     xx::GameBase::instance->PushUIModal(overlay);
+}
+
+void ScenePlanetRepository::OpenRenameDialog(int id) {
+    auto it = std::find_if(entries.begin(), entries.end(), [id](PlanetEntry const& e) { return e.id == id; });
+    if (it == entries.end()) return;
+    CloseOverlay();
+    renameTargetId = id;
+    renameText = it->name;
+    overlay.Emplace()->InitRoot(scale);
+    overlay->Resize(game.windowSize * .5f, scale);
+    auto& backdrop = *overlay->Make<xx::ButtonBase>();
+    backdrop.Init(1, {}, .5f, {pageW, pageH});
+    backdrop.onClicked = [this] {
+        if (!overlayPanel || !overlayPanel->PosInArea(game.mousePos)) pendingCloseOverlay = true;
+    };
+    auto& panel = game.theme.Panel(*overlay, {}, {480, 246});
+    overlayPanel = &panel;
+    AddText(panel, 3, {30, 34}, "改名", 24, Theme::cyan);
+    AddText(panel, 3, {450, 36}, std::format("星球 #{:03d}", id), 15, Theme::muted, {1, .5f});
+    auto input = panel.Make<RenameInput>();
+    renameInput = input.pointer;
+    input->Init(4, {30, 82}, 0, {420, 42}, 18, game.uiDefaults.textInput);
+    input->SetMaxLength(24);
+    input->SetPlaceholder("输入星球名称");
+    input->SetText(renameText);
+    input->onChanged = [this](std::string const& value) { renameText = value; };
+    input->onSubmit = [this](std::string const&) { pendingRenameConfirm = true; };
+    input->onEscape = [this] { pendingCloseOverlay = true; };
+    AddText(panel, 3, {30, 140}, "留空则恢复默认名称（类型 #编号），最长 24 个字", 14, Theme::muted);
+    game.theme.Button(panel, {148, 198}, {164, 44}, "取消", false, 18).onClicked = [this] {
+        pendingCloseOverlay = true;
+    };
+    game.theme.Button(panel, {332, 198}, {164, 44}, "确认", true, 18).onClicked = [this] {
+        pendingRenameConfirm = true;
+    };
+    overlayKind = OverlayKind::Rename;
+    xx::GameBase::instance->PushUIModal(overlay);
+    if (renameInput) {
+        renameInput->SetFocus();
+        renameInput->SelectAll();
+    }
 }
 
 void ScenePlanetRepository::OpenNewDialog() {
@@ -324,7 +379,7 @@ void ScenePlanetRepository::OpenNewDialog() {
     AddText(form, 3, {0, 190}, "尺寸等级", 19, Theme::cyan);
     for (int i = 0; i < int(newTierButtons.size()); ++i) {
         newTierButtons[i] = &game.theme.Button(form, {42.f + 78 * i, 234}, {72, 36},
-            std::format("{} · {}格", i + 1, PlanetRepository::tierRadii[i]), false, 14);
+            std::format("{} · {}格", i + 1, PlanetRepository::TierRadiusMax(i)), false, 14);
         newTierButtons[i]->onClicked = [this, i] {
             newTier = i;
             MarkNewChoices();
@@ -378,6 +433,12 @@ bool ScenePlanetRepository::BeginFrame() {
         pendingNew = false;
         OpenNewDialog();
     }
+    if (pendingRenameId) {
+        int id = pendingRenameId;
+        pendingRenameId = 0;
+        CloseOverlay();
+        OpenRenameDialog(id);
+    }
     if (pendingEditId) {
         int id = pendingEditId;
         pendingEditId = 0;
@@ -397,6 +458,20 @@ bool ScenePlanetRepository::BeginFrame() {
         CreateNewPlanet();
         return false;
     }
+    if (pendingRenameConfirm) {
+        pendingRenameConfirm = false;
+        int id = renameTargetId;
+        std::string name = renameInput ? renameInput->GetText() : renameText;
+        CloseOverlay();
+        try {
+            game.planetRepository.Rename(id, name);
+            ReloadEntries();
+            BuildPage();
+        } catch (std::exception const& e) {
+            game.CoutN(e.what());
+            dialog.Show(game.theme, "改名失败", "无法写入星球仓库，请检查磁盘和目录权限");
+        }
+    }
     if (needsRefresh) {
         needsRefresh = false;
         ReloadEntries();
@@ -406,26 +481,30 @@ bool ScenePlanetRepository::BeginFrame() {
 }
 
 void ScenePlanetRepository::OpenEditor(int id) {
+    if (scroll && !scroll->children.Empty())
+        game.planetRepositoryScroll = scroll->children[0]->position.y;
     game.planetId = id;
     game.planetEditor.reset();
     SwitchTo<ScenePlanetEditor>();
 }
 
 void ScenePlanetRepository::CreateNewPlanet() {
-    int id = PlanetRepository::NextId(game.session.directory);
     PlanetDesign design;
     design.recipe.type = std::clamp(newType, 0, int(std::size(Body::names)) - 1);
     design.recipe.radius = PlanetRepository::tierRadii[std::clamp(newTier, 0, PlanetRepository::tierCount - 1)];
     design.recipe.seed = std::clamp(int(std::lround(newSeed)), 1, PlanetRecipe::maxSeed);
     design.recipe.veins = std::clamp(int(std::lround(newVeins)), 0, 200);
     design.recipe.caves = std::clamp(int(std::lround(newCaves)), 0, 200);
+    int id{};
     try {
-        design.Save(PlanetRepository::FilePath(game.session.directory, id));
+        id = game.planetRepository.Create(design);
     } catch (std::exception const& e) {
         game.CoutN(e.what());
-        dialog.Show(game.theme, "新建失败", "无法写入星球文件，请检查磁盘和目录权限");
+        dialog.Show(game.theme, "新建失败", "无法写入星球仓库，请检查磁盘和目录权限");
         return;
     }
+    if (scroll && !scroll->children.Empty())
+        game.planetRepositoryScroll = scroll->children[0]->position.y;
     game.planetId = id;
     game.planetEditor.reset();
     SwitchTo<ScenePlanetEditor>();
@@ -434,20 +513,23 @@ void ScenePlanetRepository::CreateNewPlanet() {
 void ScenePlanetRepository::ShowDeleteDialog(int id) {
     auto it = std::find_if(entries.begin(), entries.end(), [id](PlanetEntry const& e) { return e.id == id; });
     if (it == entries.end()) return;
-    auto name = PlanetRepository::Name(it->recipe, id);
+    auto name = it->name;
     dialog.Show(game.theme, "删除星球？", std::format("将删除星球 {}，此操作不可撤销", name), "删除",
                 [this, id] { DeletePlanet(id); });
 }
 
 void ScenePlanetRepository::DeletePlanet(int id) {
-    std::error_code ec;
-    bool removed = std::filesystem::remove(PlanetRepository::FilePath(game.session.directory, id), ec);
-    if (!removed || ec) {
-        game.CoutN(ec ? ec.message().c_str() : "planet file missing");
-        dialog.Show(game.theme, "删除失败", "无法删除星球文件，请检查磁盘和目录权限");
+    try {
+        if (!game.planetRepository.Remove(id)) {
+            dialog.Show(game.theme, "删除失败", "找不到要删除的星球。");
+            return;
+        }
+    } catch (std::exception const& e) {
+        game.CoutN(e.what());
+        dialog.Show(game.theme, "删除失败", "无法删除星球，请检查磁盘和目录权限");
         return;
     }
-    game.planetThumbnails.erase(id);
+    thumbnails.erase(id);
     if (game.planetId == id) game.planetId = 0;
     if (selectedId == id) selectedId = 0;
     needsRefresh = true;
@@ -460,7 +542,8 @@ void ScenePlanetRepository::DrawContent() {
 void ScenePlanetRepository::DrawOverlay() {
     if (!overlay) return;
     auto& g = *xx::GameBase::instance;
-    g.Quad().DrawRoundRect({}, g.windowSize, 0, {0, 0, 0, overlayKind == OverlayKind::New ? uint8_t(168) : uint8_t(72)}, 0, {}, 0);
+    bool strong = overlayKind == OverlayKind::New || overlayKind == OverlayKind::Rename;
+    g.Quad().DrawRoundRect({}, g.windowSize, 0, {0, 0, 0, strong ? uint8_t(168) : uint8_t(72)}, 0, {}, 0);
     g.DrawNode(overlay);
 }
 

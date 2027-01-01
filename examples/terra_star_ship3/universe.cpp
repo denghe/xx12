@@ -38,8 +38,7 @@ float Noise(uint32_t seed, float x, float y) {
                        Smooth(x-i), Smooth(y-j));
 }
 
-    // Cache only the lattice covering one planet/chunk intersection. The
-    // procedural path remains available for test rooms and legacy callers.
+    // Cache only the lattice covering one planet template.
 struct NoiseGrid {
     static constexpr int stride = (S + 6) / 7 + 2;
     struct Axis { int index; float weight; } xs[S], ys[S];
@@ -189,7 +188,7 @@ Cell Mineral(Body const& b, int x, int y, PlanetNoise const& noise, int i, int j
     float dx = x - b.x + .5f, dy = y - b.y + .5f, r = float(b.radius);
     float d = std::sqrt(dx*dx + dy*dy) / r;
     bool rock = !recipe && b.radius < planetRadius;
-    if (d > (rock ? 1.32f : 1.05f)) return vacuum;
+    if (d > (rock ? 1.32f : PlanetRecipe::sphereLimit)) return vacuum;
     float folds = rock ? Noise(b.seed, 4 + dx*3/r, 4 + dy*3/r) : noise.folds.At(i,j);
     float grain = rock ? Noise(b.seed+1, x/8.f, y/7.f) : noise.grain.At(i,j);
     float depth = 1 - d + (rock ? .25f : .027f)*folds + (rock ? .07f : .009f)*grain;
@@ -318,9 +317,7 @@ Body const* Universe::GiantAt(int x, int y) const {
 
 namespace {
 
-Cell LibraryCell(Body const& body, int x, int y, PlanetLibrary const* library) {
-    if (!library) return vacuum;
-    auto asset = library->Find(body.seed);
+Cell LibraryCell(Body const& body, PlanetAsset const* asset, int x, int y) {
     if (!asset) return vacuum;
     double scale = double(asset->recipe.radius) / std::max(1, body.radius);
     int sx = int(std::floor(Universe::side * .5 + (x - body.x) * scale));
@@ -352,16 +349,6 @@ void Universe::Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> lib
     GenerateAll();
 }
 
-void Universe::RestoreExploredChunks() {
-    // Legacy import helper: v2 fog bits can still mark chunks as generated.
-    constexpr int rows = side / fogBlock, bytes = rows / 8;
-    for (int by = 0; by < fogSide; ++by) {
-        auto row = explored.data() + size_t(by) * fogPackedWidth;
-        for (int i = 0; i < fogPackedWidth; ++i)
-            if (row[i]) chunks[by / rows * cols + i / bytes].generated = true;
-    }
-}
-
 bool Universe::EnsureChunk(int id) {
     if (IsRoom() || id < 0 || id >= count) return false;
     auto& chunk = chunks[id];
@@ -369,19 +356,17 @@ bool Universe::EnsureChunk(int id) {
     int ox = id % cols * S, oy = id / cols * S;
     Cells scratch;
     scratch.fill(vacuum);
-    PlanetNoise noise;
     uint32_t occupied{};
     for (int n = 0; n < int(bodies.size()); ++n) {
         auto& b = bodies[n];
         int e = Extent(b.radius);
+        auto asset = planetLibrary ? planetLibrary->Find(b.seed) : nullptr;
         int x0 = std::max(ox, b.x-e), x1 = std::min(ox+S, b.x+e+1);
         int y0 = std::max(oy, b.y-e), y1 = std::min(oy+S, b.y+e+1);
         if (x0 >= x1 || y0 >= y1) continue;
-        if (b.radius >= planetRadius) noise.Prepare(b, x0, y0, x1-x0, y1-y0);
         for (int y = y0; y < y1; ++y) {
             for (int x = x0; x < x1; ++x) {
-                auto cell = planetLibrary ? LibraryCell(b, x, y, planetLibrary.get())
-                                          : Mineral(b, x, y, noise, x-x0, y-y0);
+                auto cell = LibraryCell(b, asset, x, y);
                 if (cell == vacuum) continue;
                 scratch[Index(x, y)] = cell;
                 ++occupied;
@@ -549,9 +534,9 @@ bool Universe::GenerateAll() {
     // every body for every chunk. Layout reserves disjoint extents, so the
     // resulting cells match EnsureChunk exactly while staying linear in the
     // amount of generated terrain.
-    PlanetNoise noise;
     for (auto const& b : bodies) {
         int e = Extent(b.radius);
+        auto asset = planetLibrary ? planetLibrary->Find(b.seed) : nullptr;
         int cx0 = std::max(0, (b.x - e) / S), cx1 = std::min(cols - 1, (b.x + e) / S);
         int cy0 = std::max(0, (b.y - e) / S), cy1 = std::min(cols - 1, (b.y + e) / S);
         for (int cy = cy0; cy <= cy1; ++cy) for (int cx = cx0; cx <= cx1; ++cx) {
@@ -561,10 +546,8 @@ bool Universe::GenerateAll() {
             int x0 = std::max(ox, b.x - e), x1 = std::min(ox + S, b.x + e + 1);
             int y0 = std::max(oy, b.y - e), y1 = std::min(oy + S, b.y + e + 1);
             if (x0 >= x1 || y0 >= y1) continue;
-            if (b.radius >= planetRadius) noise.Prepare(b, x0, y0, x1 - x0, y1 - y0);
             for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
-                auto cell = planetLibrary ? LibraryCell(b, x, y, planetLibrary.get())
-                                          : Mineral(b, x, y, noise, x - x0, y - y0);
+                auto cell = LibraryCell(b, asset, x, y);
                 if (cell == vacuum) continue;
                 if (!chunk.cells) {
                     chunk.cells = std::make_unique<Cells>();
@@ -721,8 +704,10 @@ void Universe::Dig(DigCircle brush, DigCircle const* previous, BrokenTiles* brok
 
 void PlanetDocument::Paint(DigCircle brush, uint8_t material, DigCircle const* previous) {
     assert(material == PlanetDesign::natural || (material < terra::materialCount && material != terra::Cave));
+    auto recipe = Current().recipe;
     SweepRows(S, brush, previous, [&](int y, int x0, int x1) {
         for (int x = std::max(0,x0); x < std::min(S,x1); ++x) {
+            if (!recipe.ContainsCell(x,y)) continue;
             if (x >= S/2-2 && x < S/2+2 && y >= S/2-2 && y < S/2+2) continue;
             int i = Universe::Index(x,y);
             if (Current().paint[i] != material) Edit().paint[i] = material;

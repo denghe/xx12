@@ -8,7 +8,7 @@ namespace terra_star {
 namespace {
 
 constexpr int side = PlanetDesign::side;
-constexpr float panelWidth = 452, canvasHeight = 536;
+constexpr float panelWidth = 452;
 constexpr uint8_t natural = PlanetDesign::natural;
 
 // Reuse the palette from the mineral catalogue, with stronger highlights
@@ -78,20 +78,18 @@ void ScenePlanetEditor::Init() {
     if (first) game.planetEditor.emplace();
     ui.Emplace()->InitRoot();
     BuildPanel();
-    preview = &ui->Make<xx::Node>()->Init();
-    title = Theme::Label(*preview, {-242,45}, "", 24);
-    stats = Theme::Label(*preview, {-120,46}, "", 16, Theme::muted);
-    game.theme.Button(*preview, {201,45}, {86,36}, "全览", false, 16).onClicked = [this] { ResetView(); };
-    canvas = &ui->Make<Canvas>()->InitDerived<Canvas>(2, {}, .5f, 1, {500,canvasHeight});
+    canvas = &ui->Make<Canvas>()->InitDerived<Canvas>(2, {}, .5f, 1, {500, 500});
     canvas->editor = this;
-    info = Theme::Label(*preview, {0,637}, "", 17, Theme::cyan, .5f);
-    Theme::Label(*preview, {0,673}, "左键绘制   右键擦除   Alt + 左键取样   滚轮缩放   中键平移",
-                 16, Theme::muted, .5f);
     Layout();
     if (first) {
+        try {
+            game.planetRepository.Open(game.session.directory);
+        } catch (std::exception const& e) {
+            game.CoutN(e.what());
+        }
         if (game.planetId <= 0) {
-            auto entries = PlanetRepository::List(game.session.directory);
-            game.planetId = entries.empty() ? PlanetRepository::NextId(game.session.directory) : entries.front().id;
+            auto entries = game.planetRepository.List();
+            game.planetId = entries.empty() ? 1 : entries.front().id;
         }
         Open(game.planetId);
     }
@@ -99,35 +97,37 @@ void ScenePlanetEditor::Init() {
     ResetClock();
 }
 
-std::filesystem::path ScenePlanetEditor::Path() const {
-    return PlanetRepository::FilePath(game.session.directory, game.planetId);
-}
-
 void ScenePlanetEditor::Open(int id) {
     try {
-        auto path = PlanetRepository::FilePath(game.session.directory, id);
-        bool exists = std::filesystem::exists(path);
-        Document().Load(path);
-        State().hasFile = exists;
-        game.planetId = id;
+        if (id > 0 && game.planetRepository.Contains(id)) {
+            Document().LoadDesign(game.planetRepository.Load(id));
+            State().hasFile = true;
+        } else {
+            Document().LoadDesign(PlanetDesign{});
+            State().hasFile = false;
+        }
+        game.planetId = id > 0 ? id : 1;
         ResetView();
         Sync();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
-        dialog.Show(game.theme, "读取失败", "星球文件损坏或无法读取。当前编辑内容已保留。");
+        dialog.Show(game.theme, "读取失败", "星球数据损坏或无法读取。当前编辑内容已保留。");
     }
 }
 
-void ScenePlanetEditor::Save() {
+bool ScenePlanetEditor::Save() {
     Release();
     try {
-        Document().Save(Path());
+        Document().SaveWith([this](PlanetDesign const& design) {
+            game.planetRepository.Save(game.planetId, design);
+        });
         State().hasFile = true;
-        game.planetThumbnails.erase(game.planetId);
         Sync();
+        return true;
     } catch (std::exception const& e) {
         game.CoutN(e.what());
         dialog.Show(game.theme, "保存失败", "请检查磁盘和目录权限，编辑内容已保留。");
+        return false;
     }
 }
 
@@ -137,20 +137,31 @@ void ScenePlanetEditor::OnEscape() {
         SwitchTo<ScenePlanetRepository>();
         game.planetEditor.reset();
     };
-    if (Document().Dirty())
-        dialog.Show(game.theme, "放弃修改？", "这颗星球尚未保存，返回总览将丢弃改动。", "放弃并返回", back);
-    else back();
+    if (!Document().Dirty()) {
+        back();
+        return;
+    }
+    dialog.ShowChoices(game.theme, "未保存的修改", "这颗星球有未保存的修改，是否存盘？",
+                       "存盘", [this, back] {
+                           if (Save()) back();
+                       },
+                       "放弃存盘", back,
+                       "取消退出");
 }
 
 void ScenePlanetEditor::BuildPanel() {
     auto& theme = game.theme;
-    auto& panel = theme.Panel(*ui, {panelWidth*.5f,360}, {panelWidth,696});
-    auto& form = panel.Make<xx::Node>()->Init(2, {28,0});
-    Theme::Label(form, {0,36}, "星球编辑器", 26);
-    status = Theme::Label(form, {396,36}, "", 16, Theme::muted, {1,.5f});
-    nameLabel = Theme::Label(form, {0,85}, "", 18, Theme::cyan);
-    Theme::Label(form, {0,139}, "基础地形", 19, Theme::cyan);
-    theme.Button(form, {338,139}, {116,32}, "随机种子", false, 16).onClicked = [this] {
+    auto& panelNode = theme.Panel(*ui, {12 + panelWidth*.5f, 360}, {panelWidth, 696});
+    panel = &panelNode;
+    auto& form = panelNode.Make<xx::Node>()->Init(2, {28, 0});
+    Theme::Label(form, {0,34}, "星球编辑器", 26);
+    status = Theme::Label(form, {396,34}, "", 16, Theme::muted, {1,.5f});
+    nameLabel = Theme::Label(form, {0,76}, "", 18, Theme::cyan);
+    theme.Button(form, {351,76}, {90,30}, "全览", false, 15).onClicked = [this] { ResetView(); };
+    title = Theme::Label(form, {0,114}, "", 24);
+    stats = Theme::Label(form, {396,116}, "", 15, Theme::muted, {1,.5f});
+    Theme::Label(form, {0,154}, "基础地形", 19, Theme::cyan);
+    theme.Button(form, {338,154}, {116,32}, "随机种子", false, 16).onClicked = [this] {
         auto recipe = Document().Current().recipe;
         recipe.seed = 1 + int((recipe.seed + uint64_t(xx::NowEpoch10m()) % (PlanetRecipe::maxSeed-1)) % PlanetRecipe::maxSeed);
         Document().SetRecipe(recipe);
@@ -158,7 +169,7 @@ void ScenePlanetEditor::BuildPanel() {
         Sync();
     };
     for (int i = 0; i < types.size(); ++i) {
-        types[i] = &theme.Button(form, {30.5f+67*i,184}, {61,35}, Body::names[i], false, 15);
+        types[i] = &theme.Button(form, {30.5f+67*i,194}, {61,35}, Body::names[i], false, 15);
         types[i]->onClicked = [this,i] {
             auto recipe = Document().Current().recipe;
             recipe.type = i;
@@ -173,13 +184,13 @@ void ScenePlanetEditor::BuildPanel() {
         refresh = true;
     };
     auto& slider = game.uiDefaults.slider;
-    rows[0].Init(form, 232, "星球半径", radius, {PlanetRecipe::minRadius,PlanetRecipe::maxRadius,1}, slider, changed, " 格");
-    rows[1].Init(form, 268, "地形种子", seed, {1,PlanetRecipe::maxSeed,1}, slider, changed);
-    rows[2].Init(form, 304, "矿脉丰度", veins, {0,200,1}, slider, changed, "%");
+    rows[0].Init(form, 238, "星球半径", radius, {PlanetRecipe::minRadius,PlanetRecipe::maxRadius,1}, slider, changed, " 格");
+    rows[1].Init(form, 272, "地形种子", seed, {1,PlanetRecipe::maxSeed,1}, slider, changed);
+    rows[2].Init(form, 306, "矿脉丰度", veins, {0,200,1}, slider, changed, "%");
     rows[3].Init(form, 340, "洞穴密度", caves, {0,200,1}, slider, changed, "%");
 
-    Theme::Label(form, {0,386}, "手绘材质", 19, Theme::gold);
-    brushLabel = Theme::Label(form, {396,386}, "", 16, Theme::text, {1,.5f});
+    Theme::Label(form, {0,378}, "手绘材质", 19, Theme::gold);
+    brushLabel = Theme::Label(form, {396,378}, "", 16, Theme::text, {1,.5f});
     static_assert(terra::materialCount == 64);
     for (int i = 0; i < palette.size(); ++i) {
         auto& swatch = *form.Make<Swatch>();
@@ -187,35 +198,60 @@ void ScenePlanetEditor::BuildPanel() {
         uint8_t id = i == terra::Cave ? natural : uint8_t(i);
         swatch.material = id;
         swatch.tint = i < terra::Surface ? xx::RGBA8{37,62,85,255} : Color(Cell(i));
-        swatch.Init(4, {10.5f+25*(i%16),425.f+25*(i/16)}, .5f, {25,25});
+        swatch.Init(4, {10.5f+25*(i%16),414.f+25*(i/16)}, .5f, {25,25});
         swatch.onClicked = [this,id] { SelectMaterial(id); };
         palette[i] = &swatch;
     }
-    rows[4].Init(form, 540, "画笔半径", State().brushRadius, {0,20,1}, theme.drill, {}, " 格");
-    undo = &theme.Button(form, {41,588}, {82,36}, "撤销", false, 16);
+    rows[4].Init(form, 530, "画笔半径", State().brushRadius, {0,20,1}, theme.drill, {}, " 格");
+    undo = &theme.Button(form, {41,570}, {82,36}, "撤销", false, 16);
     undo->onClicked = [this] { Document().Undo(); Sync(); };
-    redo = &theme.Button(form, {133,588}, {82,36}, "重做", false, 16);
+    redo = &theme.Button(form, {133,570}, {82,36}, "重做", false, 16);
     redo->onClicked = [this] { Document().Redo(); Sync(); };
-    theme.Button(form, {242,588}, {116,36}, "还原地形", false, 16).onClicked = [this] {
+    theme.Button(form, {242,570}, {116,36}, "还原地形", false, 16).onClicked = [this] {
         Document().ClearPaint(false);
         Sync();
     };
-    theme.Button(form, {353,588}, {86,36}, "清空", false, 16).onClicked = [this] {
+    theme.Button(form, {353,570}, {86,36}, "清空", false, 16).onClicked = [this] {
         Document().ClearPaint(true);
         Sync();
     };
-    theme.Button(form, {62,650}, {124,44}, "保存图纸", true).onClicked = [this] { Save(); };
-    theme.Button(form, {198,650}, {124,44}, "进入试采").onClicked = [this] {
+    info = Theme::Label(form, {198,606}, "", 15, Theme::cyan, {.5f,.5f});
+    Theme::Label(form, {198,630}, "左键绘制  右键擦除  Alt+左键取样  滚轮缩放  中键平移",
+                 14, Theme::muted, {.5f,.5f});
+    theme.Button(form, {62,664}, {124,44}, "保存图纸", true).onClicked = [this] { Save(); };
+    theme.Button(form, {198,664}, {124,44}, "进入试采").onClicked = [this] {
         Release();
         SwitchTo<ScenePlanetTrial>();
     };
-    theme.Button(form, {334,650}, {124,44}, "返回总览").onClicked = [this] { OnEscape(); };
+    theme.Button(form, {334,664}, {124,44}, "返回总览").onClicked = [this] { OnEscape(); };
 }
 
 void ScenePlanetEditor::SelectMaterial(uint8_t id) {
     State().material = id;
     for (auto swatch : palette) swatch->selected = swatch->material == id;
     shownMaterial = -1;
+}
+
+void ScenePlanetEditor::UpdateLimitRing() {
+    auto recipe = Document().Current().recipe;
+    if (recipe.radius == limitRadius) return;
+    limitRadius = recipe.radius;
+    limitEdges.clear();
+    std::vector<uint8_t> mask(size_t(side) * side, 0);
+    auto inside = [&](int x, int y) {
+        return x >= 0 && y >= 0 && x < side && y < side && mask[size_t(y) * side + x];
+    };
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x)
+            if (recipe.ContainsCell(x, y)) mask[size_t(y) * side + x] = 1;
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+            if (!mask[size_t(y) * side + x]) continue;
+            if (!inside(x, y - 1)) limitEdges.push_back({float(x), float(y), float(x + 1), float(y)});
+            if (!inside(x + 1, y)) limitEdges.push_back({float(x + 1), float(y), float(x + 1), float(y + 1)});
+            if (!inside(x, y + 1)) limitEdges.push_back({float(x), float(y + 1), float(x + 1), float(y + 1)});
+            if (!inside(x - 1, y)) limitEdges.push_back({float(x), float(y), float(x), float(y + 1)});
+        }
 }
 
 void ScenePlanetEditor::Sync() {
@@ -235,7 +271,7 @@ void ScenePlanetEditor::Sync() {
     };
     mark(types,p.type);
     SelectMaterial(State().material);
-    nameLabel->SetText(PlanetRepository::Name(Document().Current().recipe, game.planetId));
+    nameLabel->SetText(game.planetRepository.DisplayName(game.planetId, Document().Current().recipe));
     refresh = true;
 }
 
@@ -268,7 +304,8 @@ void ScenePlanetEditor::Rebuild() {
         texture = xx::LoadTexture(pixels.data(),side,side,xx::TextureFormat::RGBA8);
         texture.SetParm(xx::TextureFilter::Nearest,xx::TextureWrap::Clamp);
     } else texture.texture.Upload(pixels.data(),side*sizeof(xx::RGBA8));
-    nameLabel->SetText(PlanetRepository::Name(plan.recipe, game.planetId));
+    UpdateLimitRing();
+    nameLabel->SetText(game.planetRepository.DisplayName(game.planetId, plan.recipe));
     title->SetText(Body::names[plan.recipe.type]);
     stats->SetText(std::format("{} 格    /    珍宝 {} 格",solid,treasure));
     bool dirty = doc.Dirty();
@@ -283,13 +320,36 @@ void ScenePlanetEditor::Rebuild() {
 
 void ScenePlanetEditor::Layout() {
     scale = Theme::Scale(game.windowSize);
-    float width = game.windowSize.x/scale - panelWidth - 32;
-    preview->position = {panelWidth + width*.5f + 8, 0};
-    canvas->position = {preview->position.x, 346};
-    canvas->size = {width-16, canvasHeight};
-    ui->Resize({16*scale, (game.windowSize.y-720*scale)*.5f}, scale);
+    float pageW = game.windowSize.x / scale;
+    float pageH = game.windowSize.y / scale;
+    constexpr float margin = 12, gap = 12, canvasMargin = 24;
+    if (panel) {
+        panel->position = {margin + panelWidth * .5f, pageH * .5f};
+        panel->visible = panelVisible;
+    }
+    xx::XY center, size;
+    if (panelVisible) {
+        float left = margin + panelWidth + gap;
+        float width = std::max(64.f, pageW - left - canvasMargin);
+        float height = std::max(64.f, pageH - canvasMargin * 2);
+        center = {left + width * .5f, pageH * .5f};
+        size = {width, height};
+    } else {
+        float width = std::max(64.f, pageW - canvasMargin * 2);
+        float height = std::max(64.f, pageH - canvasMargin * 2);
+        center = {pageW * .5f, pageH * .5f};
+        size = {width, height};
+    }
+    canvas->position = center;
+    canvas->size = size;
+    ui->Resize({}, scale);
     game.session.view.PrepareBackdrop(game.windowSize);
     PlaceView();
+}
+
+void ScenePlanetEditor::TogglePanel() {
+    panelVisible = !panelVisible;
+    Layout();
 }
 
 void ScenePlanetEditor::ResetView() {
@@ -389,6 +449,7 @@ bool ScenePlanetEditor::BeginFrame() {
         if (ctrl && keys[GLFW_KEY_Z].Once()) { Document().Undo(); Sync(); }
         if (ctrl && keys[GLFW_KEY_Y].Once()) { Document().Redo(); Sync(); }
         if (keys[GLFW_KEY_HOME].Once()) ResetView();
+        if (keys[GLFW_KEY_TAB].Once()) TogglePanel();
     }
     return true;
 }
@@ -396,7 +457,7 @@ bool ScenePlanetEditor::BeginFrame() {
 void ScenePlanetEditor::PrepareFrame(double) {
     if (refresh) Rebuild();
     int material = State().material;
-    for (auto swatch : palette) if (swatch->MousePosInArea()) {
+    if (panelVisible) for (auto swatch : palette) if (swatch->MousePosInArea()) {
         material = swatch->material;
         break;
     }
@@ -405,7 +466,17 @@ void ScenePlanetEditor::PrepareFrame(double) {
         brushLabel->SetText(std::format("{}   {}", material == State().material ? "当前" : "选取", Describe(uint8_t(material))));
     }
     int i = CellAt(game.mousePos);
-    showBrush = i >= 0 && activeButton != GLFW_MOUSE_BUTTON_MIDDLE && !dialog;
+    bool inSphere{}, brushTouches{};
+    if (i >= 0) {
+        auto recipe = Document().Current().recipe;
+        int x = i % side, y = i / side;
+        inSphere = recipe.ContainsCell(x, y);
+        float dx = float(x) - side * .5f + .5f;
+        float dy = float(y) - side * .5f + .5f;
+        float limit = float(recipe.radius) * PlanetRecipe::sphereLimit + State().brushRadius + .5f;
+        brushTouches = dx * dx + dy * dy <= limit * limit;
+    }
+    showBrush = i >= 0 && brushTouches && activeButton != GLFW_MOUSE_BUTTON_MIDDLE && !dialog;
     if (showBrush) {
         brushPos = origin + xx::XY{i%side+.5f,i/side+.5f}*pitch;
         brushPixels = std::max(3*scale,(State().brushRadius+.5f)*pitch);
@@ -418,7 +489,8 @@ void ScenePlanetEditor::PrepareFrame(double) {
         else {
             bool pad = i%side >= side/2-2 && i%side < side/2+2 && i/side >= side/2-2 && i/side < side/2+2;
             caption += std::format("X {}   Y {}    ·    {}", i%side, i/side,
-                                   pad ? "起飞区（保留）" : cells[i] == vacuum ? "真空" : Describe(cells[i]));
+                                   pad ? "起飞区（保留）" : !inSphere ? "球体外（不可绘制）"
+                                   : cells[i] == vacuum ? "真空" : Describe(cells[i]));
         }
         info->SetText(caption);
     }
@@ -435,6 +507,19 @@ void ScenePlanetEditor::DrawContent() {
             for (int i = 1; i < side; ++i) {
                 q.DrawRoundRect(origin.AddX(i*pitch),{scale,extent.y},0,{0,0,0,55},0,{},0);
                 q.DrawRoundRect(origin.AddY(i*pitch),{extent.x,scale},0,{0,0,0,55},0,{},0);
+            }
+        }
+        if (pitch >= 0 && !limitEdges.empty()) {
+            float edge = std::clamp(pitch * .25f, 1.5f * scale, 3.f * scale);
+            for (auto const& e : limitEdges) {
+                xx::XY a = origin + xx::XY{e[0], e[1]} * pitch;
+                xx::XY b = origin + xx::XY{e[2], e[3]} * pitch;
+                auto mid = (a + b) * .5f;
+                bool horizontal = e[1] == e[3];
+                if (horizontal)
+                    q.DrawRoundRect(mid, {std::abs(b.x - a.x) + edge, edge}, 0, {91, 222, 250, 160});
+                else
+                    q.DrawRoundRect(mid, {edge, std::abs(b.y - a.y) + edge}, 0, {91, 222, 250, 160});
             }
         }
         q.DrawRoundRect(launch,4*pitch,scale,{0,20,29,100},1.5f*scale,Theme::cyan);

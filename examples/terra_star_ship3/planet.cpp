@@ -1,10 +1,13 @@
 #include "planet.h"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <charconv>
+#include <cstring>
 #include <format>
-#include <fstream>
+#include <stdexcept>
 #include <system_error>
+#include <zstd.h>
 
 namespace terra_star {
 
@@ -18,48 +21,166 @@ uint32_t MixLibrary(uint32_t v) {
     return v ^ (v >> 16);
 }
 
-constexpr char libraryMagic[] = "TS2LIB 1 ";
-constexpr char planetMagic[] = "TS2PLANET 1 ";
+constexpr size_t planetBytesMax = 128 * 1024;
+constexpr size_t repositoryMapSize = size_t(256) << 20;
 
-bool ReadRecipe(std::filesystem::path const& path, PlanetRecipe& recipe) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
-    char magic[sizeof(planetMagic) - 1]{};
-    if (!in.read(magic, sizeof(magic)) || std::string_view(magic, sizeof(magic)) != planetMagic) return false;
-    if (!(in >> recipe.type >> recipe.radius >> recipe.seed >> recipe.veins >> recipe.caves) || !recipe.Valid()
-        || in.get() != '\n') return false;
+void Check(int result) {
+    if (result != MDB_SUCCESS) throw std::runtime_error(mdb_strerror(result));
+}
+
+struct Transaction {
+    MDB_txn* txn{};
+    explicit Transaction(MDB_env* env, unsigned flags = 0) {
+        Check(mdb_txn_begin(env, nullptr, flags, &txn));
+    }
+    ~Transaction() {
+        if (txn) mdb_txn_abort(txn);
+    }
+    Transaction(Transaction const&) = delete;
+    Transaction& operator=(Transaction const&) = delete;
+    void Commit() {
+        Check(mdb_txn_commit(txn));
+        txn = nullptr;
+    }
+};
+
+struct Cursor {
+    MDB_cursor* cursor{};
+    Cursor(MDB_txn* txn, MDB_dbi db) { Check(mdb_cursor_open(txn, db, &cursor)); }
+    ~Cursor() {
+        if (cursor) mdb_cursor_close(cursor);
+    }
+    Cursor(Cursor const&) = delete;
+    Cursor& operator=(Cursor const&) = delete;
+};
+
+std::array<uint8_t, 4> KeyBytes(int id) {
+    uint32_t value = uint32_t(id);
+    return {uint8_t(value >> 24), uint8_t(value >> 16), uint8_t(value >> 8), uint8_t(value)};
+}
+
+int KeyId(MDB_val const& key) {
+    if (key.mv_size != 4) return 0;
+    auto p = static_cast<uint8_t const*>(key.mv_data);
+    return int((uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3]);
+}
+
+std::string StoredName(MDB_txn* txn, MDB_dbi namesDb, int id, PlanetRecipe const& recipe) {
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
+    int rc = mdb_get(txn, namesDb, &key, &value);
+    if (rc == MDB_SUCCESS && value.mv_size > 0)
+        return std::string(static_cast<char const*>(value.mv_data), value.mv_size);
+    if (rc != MDB_NOTFOUND) Check(rc);
+    return PlanetRepository::Name(recipe, id);
+}
+
+std::string CleanName(std::string_view input) {
+    auto isSpace = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    size_t begin = 0, end = input.size();
+    while (begin < end && isSpace(uint8_t(input[begin]))) ++begin;
+    while (end > begin && isSpace(uint8_t(input[end - 1]))) --end;
+    std::string out;
+    size_t codepoints = 0;
+    for (size_t i = begin; i < end && codepoints < 24;) {
+        unsigned char c = uint8_t(input[i]);
+        size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
+        if (i + len > end) break;
+        bool valid = true;
+        if (len > 1) {
+            for (size_t k = 1; k < len; ++k)
+                if ((uint8_t(input[i + k]) & 0xC0) != 0x80) { valid = false; break; }
+        }
+        if (!valid) { ++i; continue; }
+        if (len == 1 && (c < 0x20 || c == 0x7F)) { ++i; continue; }
+        out.append(input.substr(i, len));
+        i += len;
+        ++codepoints;
+    }
+    return out;
+}
+
+bool MetaGet(MDB_txn* txn, MDB_dbi db, std::string_view name, MDB_val& out) {
+    MDB_val key{name.size(), const_cast<char*>(name.data())};
+    int rc = mdb_get(txn, db, &key, &out);
+    if (rc == MDB_NOTFOUND) return false;
+    Check(rc);
     return true;
+}
+
+void MetaPut(MDB_txn* txn, MDB_dbi db, std::string_view name, void const* data, size_t size) {
+    MDB_val key{name.size(), const_cast<char*>(name.data())};
+    MDB_val value{size, const_cast<void*>(data)};
+    Check(mdb_put(txn, db, &key, &value, 0));
+}
+
+std::vector<uint8_t> Compress(std::span<uint8_t const> input) {
+    std::vector<uint8_t> output(ZSTD_compressBound(input.size()));
+    auto size = ZSTD_compress(output.data(), output.size(), input.data(), input.size(), 1);
+    if (ZSTD_isError(size)) throw std::runtime_error(ZSTD_getErrorName(size));
+    output.resize(size);
+    return output;
+}
+
+std::vector<uint8_t> Decompress(MDB_val const& value) {
+    auto size = ZSTD_getFrameContentSize(value.mv_data, value.mv_size);
+    if (size == ZSTD_CONTENTSIZE_ERROR || size == ZSTD_CONTENTSIZE_UNKNOWN
+        || size == 0 || size > planetBytesMax)
+        throw std::runtime_error("Invalid compressed planet");
+    std::vector<uint8_t> output(static_cast<size_t>(size));
+    auto n = ZSTD_decompress(output.data(), output.size(), value.mv_data, value.mv_size);
+    if (ZSTD_isError(n) || n != output.size()) throw std::runtime_error("Invalid compressed planet");
+    return output;
 }
 
 } // namespace
 
 constexpr int PlanetRepository::tierRadii[tierCount];
-constexpr int PlanetRepository::tierMin[tierCount];
-constexpr int PlanetRepository::tierMax[tierCount];
 
 std::filesystem::path PlanetRepository::Directory(std::filesystem::path const& worldDirectory) {
     return worldDirectory.parent_path() / "planets";
 }
 
-std::filesystem::path PlanetRepository::FilePath(std::filesystem::path const& worldDirectory, int id) {
-    return Directory(worldDirectory) / std::format("planet-{}.ts2", id);
+std::filesystem::path PlanetRepository::MdbPath(std::filesystem::path const& worldDirectory) {
+    return Directory(worldDirectory) / "planets.mdb";
 }
 
-int PlanetRepository::ParseId(std::string_view filename) {
-    constexpr std::string_view prefix = "planet-", suffix = ".ts2";
-    if (!filename.starts_with(prefix) || !filename.ends_with(suffix)) return 0;
-    filename.remove_prefix(prefix.size());
-    filename.remove_suffix(suffix.size());
-    if (filename.empty() || (filename.size() > 1 && filename.front() == '0')) return 0;
-    int value{};
-    auto [ptr, ec] = std::from_chars(filename.data(), filename.data() + filename.size(), value);
-    if (ec != std::errc{} || ptr != filename.data() + filename.size() || value <= 0) return 0;
-    return value;
+int PlanetRepository::MeasuredRadius(int recipeRadius) {
+    recipeRadius = std::clamp(recipeRadius, PlanetRecipe::minRadius, PlanetRecipe::maxRadius);
+    static const std::array<int, PlanetRecipe::maxRadius + 1> cache = [] {
+        std::array<int, PlanetRecipe::maxRadius + 1> values{};
+        for (int r = PlanetRecipe::minRadius; r <= PlanetRecipe::maxRadius; ++r) {
+            PlanetRecipe recipe;
+            recipe.radius = r;
+            int extent = 0;
+            for (int y = 0; y < Universe::side; ++y)
+                for (int x = 0; x < Universe::side; ++x)
+                    if (recipe.ContainsCell(x, y))
+                        extent = std::max({extent, x + 1 - Universe::side / 2,
+                                           Universe::side / 2 - x,
+                                           y + 1 - Universe::side / 2,
+                                           Universe::side / 2 - y});
+            values[r] = extent;
+        }
+        return values;
+    }();
+    return cache[recipeRadius];
+}
+
+int PlanetRepository::TierRadiusMax(int tier) {
+    tier = std::clamp(tier, 0, tierCount - 1);
+    static const std::array<int, tierCount> values = [] {
+        std::array<int, tierCount> result{};
+        for (int i = 0; i < tierCount; ++i) result[i] = MeasuredRadius(tierRadii[i]);
+        return result;
+    }();
+    return values[tier];
 }
 
 int PlanetRepository::TierForRadius(int radius) {
+    int measured = MeasuredRadius(radius);
     for (int tier = 0; tier < tierCount; ++tier)
-        if (radius <= tierMax[tier]) return tier;
+        if (measured <= TierRadiusMax(tier)) return tier;
     return tierCount - 1;
 }
 
@@ -70,77 +191,213 @@ std::string PlanetRepository::Name(PlanetRecipe const& recipe, int id) {
 
 std::string PlanetRepository::TierTitle(int tier) {
     tier = std::clamp(tier, 0, tierCount - 1);
-    return std::format("尺寸等级 {}  ·  半径 {}-{} 格", tier + 1, tierMin[tier], tierMax[tier]);
+    return std::format("尺寸等级 {}  ·  最大半径 {} 格", tier + 1, TierRadiusMax(tier));
 }
 
-void PlanetRepository::SeedPlaceholders(std::filesystem::path const& worldDirectory) {
-    auto dir = Directory(worldDirectory);
+PlanetRepository::~PlanetRepository() {
+    Close();
+}
+
+void PlanetRepository::CloseImpl() {
+    if (env) {
+        mdb_env_close(env);
+        env = nullptr;
+    }
+    metaDb = planetsDb = namesDb = 0;
+    root.clear();
+}
+
+void PlanetRepository::Close() {
+    std::lock_guard lock(mutex);
+    CloseImpl();
+}
+
+void PlanetRepository::PutPlanet(MDB_txn* txn, int id, PlanetDesign const& design) const {
+    auto bytes = design.Encode();
+    auto compressed = Compress(bytes);
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()};
+    MDB_val value{compressed.size(), compressed.data()};
+    Check(mdb_put(txn, planetsDb, &key, &value, 0));
+}
+
+PlanetDesign PlanetRepository::GetPlanet(MDB_txn* txn, int id) const {
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
+    int rc = mdb_get(txn, planetsDb, &key, &value);
+    if (rc == MDB_NOTFOUND) throw std::runtime_error("Planet not found");
+    Check(rc);
+    auto bytes = Decompress(value);
+    return PlanetDesign::Decode(bytes);
+}
+
+int PlanetRepository::MaxId(MDB_txn* txn) const {
+    Cursor cursor(txn, planetsDb);
+    MDB_val key{}, value{};
+    int rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_LAST);
+    if (rc == MDB_NOTFOUND) return 0;
+    Check(rc);
+    int id = KeyId(key);
+    if (id <= 0) throw std::runtime_error("Invalid planet id");
+    return id;
+}
+
+void PlanetRepository::Open(std::filesystem::path const& worldDirectory) {
+    std::lock_guard lock(mutex);
+    auto normalized = std::filesystem::absolute(worldDirectory).lexically_normal();
+    if (env && normalized == root) return;
+    CloseImpl();
+    auto dir = Directory(normalized);
     std::filesystem::create_directories(dir);
-    auto marker = dir / ".placeholders-v1";
-    if (std::filesystem::exists(marker)) return;
-    auto library = PlanetLibrary::BuiltIn();
-    int id = NextId(worldDirectory);
-    std::vector<std::filesystem::path> written;
+    MDB_env* handle{};
+    Check(mdb_env_create(&handle));
     try {
-        for (auto const& asset : library->Assets()) {
-            PlanetDesign design;
-            design.recipe = asset.recipe;
-            auto path = FilePath(worldDirectory, id++);
-            design.Save(path);
-            written.push_back(path);
-        }
-        std::ofstream out(marker, std::ios::binary | std::ios::trunc);
-        out << "1\n";
-        out.close();
-        if (!out) throw std::runtime_error("Cannot write planet repository marker");
+        Check(mdb_env_set_maxdbs(handle, 3));
+        Check(mdb_env_set_mapsize(handle, repositoryMapSize));
+        auto path = MdbPath(normalized).u8string();
+        Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), MDB_NOSUBDIR, 0664));
     } catch (...) {
-        std::error_code ec;
-        for (auto const& path : written) std::filesystem::remove(path, ec);
+        mdb_env_close(handle);
+        throw;
+    }
+    env = handle;
+    root = normalized;
+    try {
+        Transaction tx(env, 0);
+        Check(mdb_dbi_open(tx.txn, "meta", MDB_CREATE, &metaDb));
+        Check(mdb_dbi_open(tx.txn, "planets", MDB_CREATE, &planetsDb));
+        Check(mdb_dbi_open(tx.txn, "names", MDB_CREATE, &namesDb));
+        MDB_val schema{};
+        if (!MetaGet(tx.txn, metaDb, "schema", schema)) {
+            int next = 1;
+            for (auto const& asset : PlanetLibrary::BuiltIn()->Assets()) {
+                PlanetDesign design;
+                design.recipe = asset.recipe;
+                PutPlanet(tx.txn, next++, design);
+            }
+            uint32_t version = 1;
+            MetaPut(tx.txn, metaDb, "schema", &version, sizeof(version));
+        }
+        tx.Commit();
+    } catch (...) {
+        CloseImpl();
         throw;
     }
 }
 
-std::vector<PlanetEntry> PlanetRepository::List(std::filesystem::path const& worldDirectory) {
+std::vector<PlanetEntry> PlanetRepository::List() const {
     std::vector<PlanetEntry> result;
-    auto dir = Directory(worldDirectory);
-    std::error_code ec;
-    if (!std::filesystem::is_directory(dir, ec)) return result;
-    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        std::error_code entryEc;
-        if (!it->is_regular_file(entryEc)) continue;
-        int id = ParseId(it->path().filename().string());
-        if (id <= 0) continue;
-        PlanetRecipe recipe;
-        if (!ReadRecipe(it->path(), recipe)) continue;
-        result.push_back({id, recipe});
+    if (!env) return result;
+    Transaction tx(env, MDB_RDONLY);
+    Cursor cursor(tx.txn, planetsDb);
+    MDB_val key{}, value{};
+    int rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_FIRST);
+    while (rc == MDB_SUCCESS) {
+        int id = KeyId(key);
+        if (id > 0) {
+            try {
+                auto bytes = Decompress(value);
+                auto design = PlanetDesign::Decode(bytes);
+                result.push_back({id, design.recipe, StoredName(tx.txn, namesDb, id, design.recipe)});
+            } catch (std::exception const&) {
+                // Skip malformed entries, matching the old corrupt-file behavior.
+            }
+        }
+        rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_NEXT);
     }
-    std::sort(result.begin(), result.end(), [](PlanetEntry const& a, PlanetEntry const& b) { return a.id < b.id; });
+    if (rc != MDB_NOTFOUND) Check(rc);
     return result;
 }
 
-int PlanetRepository::NextId(std::filesystem::path const& worldDirectory) {
-    int maxId{};
-    auto dir = Directory(worldDirectory);
-    std::error_code ec;
-    if (std::filesystem::is_directory(dir, ec)) {
-        for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-            std::error_code entryEc;
-            if (!it->is_regular_file(entryEc)) continue;
-            maxId = std::max(maxId, ParseId(it->path().filename().string()));
-        }
-    }
-    return maxId + 1;
+bool PlanetRepository::Contains(int id) const {
+    if (!env || id <= 0) return false;
+    Transaction tx(env, MDB_RDONLY);
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
+    int rc = mdb_get(tx.txn, planetsDb, &key, &value);
+    if (rc == MDB_NOTFOUND) return false;
+    Check(rc);
+    return true;
 }
 
-bool PlanetRepository::Remove(std::filesystem::path const& worldDirectory, int id) {
-    std::error_code ec;
-    bool removed = std::filesystem::remove(FilePath(worldDirectory, id), ec);
-    return removed && !ec;
+PlanetDesign PlanetRepository::Load(int id) const {
+    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (id <= 0) throw std::runtime_error("Invalid planet id");
+    Transaction tx(env, MDB_RDONLY);
+    return GetPlanet(tx.txn, id);
+}
+
+std::string PlanetRepository::DisplayName(int id, PlanetRecipe const& recipe) const {
+    if (!env || id <= 0) return Name(recipe, id);
+    Transaction tx(env, MDB_RDONLY);
+    return StoredName(tx.txn, namesDb, id, recipe);
+}
+
+void PlanetRepository::Rename(int id, std::string_view name) const {
+    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (id <= 0) throw std::runtime_error("Invalid planet id");
+    auto cleaned = CleanName(name);
+    Transaction tx(env, 0);
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
+    int rc = mdb_get(tx.txn, planetsDb, &key, &value);
+    if (rc == MDB_NOTFOUND) throw std::runtime_error("Planet not found");
+    Check(rc);
+    if (cleaned.empty()) {
+        rc = mdb_del(tx.txn, namesDb, &key, nullptr);
+        if (rc != MDB_NOTFOUND) Check(rc);
+    } else {
+        MDB_val val{cleaned.size(), cleaned.data()};
+        Check(mdb_put(tx.txn, namesDb, &key, &val, 0));
+    }
+    tx.Commit();
+}
+
+int PlanetRepository::NextId() const {
+    if (!env) return 1;
+    Transaction tx(env, MDB_RDONLY);
+    return MaxId(tx.txn) + 1;
+}
+
+int PlanetRepository::Create(PlanetDesign const& design) {
+    if (!env) throw std::runtime_error("Planet repository is not open");
+    Transaction tx(env, 0);
+    int id = MaxId(tx.txn) + 1;
+    PutPlanet(tx.txn, id, design);
+    tx.Commit();
+    return id;
+}
+
+void PlanetRepository::Save(int id, PlanetDesign const& design) const {
+    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (id <= 0) throw std::runtime_error("Invalid planet id");
+    Transaction tx(env, 0);
+    PutPlanet(tx.txn, id, design);
+    tx.Commit();
+}
+
+bool PlanetRepository::Remove(int id) {
+    if (!env || id <= 0) return false;
+    Transaction tx(env, 0);
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()};
+    int rc = mdb_del(tx.txn, planetsDb, &key, nullptr);
+    if (rc == MDB_NOTFOUND) return false;
+    Check(rc);
+    tx.Commit();
+    return true;
 }
 
 bool PlanetRecipe::Valid() const {
     return unsigned(type) < std::size(Body::names) && radius >= minRadius && radius <= maxRadius
         && seed >= 1 && seed <= maxSeed && veins >= 0 && veins <= 200 && caves >= 0 && caves <= 200;
+}
+
+bool PlanetRecipe::ContainsCell(int x, int y) const {
+    float dx = float(x) - Universe::side * .5f + .5f;
+    float dy = float(y) - Universe::side * .5f + .5f;
+    float limit = float(radius) * sphereLimit;
+    return dx * dx + dy * dy <= limit * limit;
 }
 
 int PlanetLibrary::TierForRadius(int radius) {
@@ -177,28 +434,6 @@ PlanetLibrary PlanetLibrary::Build() {
     return result;
 }
 
-void PlanetLibrary::AddGenerated(int count) {
-    constexpr int radii[tierCount]{32, 60, 90, 110, 120};
-    if (count <= 0) return;
-    uint32_t id = uint32_t(assets.size()) + 1;
-    for (int i = 0; i < count; ++i, ++id) {
-        int tier = i % tierCount;
-        int type = (i / tierCount) % int(std::size(Body::names));
-        PlanetAsset asset;
-        asset.id = id;
-        asset.tier = tier;
-        asset.recipe = {
-            type,
-            radii[tier],
-            1 + int((id * 7919u + tier * 997u + type * 131u) % PlanetRecipe::maxSeed),
-            20 + int((id * 37u + type * 11u) % 181),
-            20 + int((id * 53u + tier * 19u) % 181)
-        };
-        asset.recipe.Generate(asset.cells);
-        assets.push_back(std::move(asset));
-    }
-}
-
 std::shared_ptr<PlanetLibrary const> PlanetLibrary::BuiltIn() {
     static std::shared_ptr<PlanetLibrary const> result =
         std::make_shared<PlanetLibrary const>(PlanetLibrary::Build());
@@ -206,8 +441,9 @@ std::shared_ptr<PlanetLibrary const> PlanetLibrary::BuiltIn() {
 }
 
 PlanetAsset const* PlanetLibrary::Find(uint32_t id) const {
-    if (!id || id > assets.size() || assets[id - 1].id != id) return nullptr;
-    return &assets[id - 1];
+    auto it = std::lower_bound(assets.begin(), assets.end(), id,
+        [](PlanetAsset const& asset, uint32_t value) { return asset.id < value; });
+    return it != assets.end() && it->id == id ? &*it : nullptr;
 }
 
 uint32_t PlanetLibrary::Choose(uint64_t worldSeed, uint32_t bodyIndex, int radius, int type) const {
@@ -222,67 +458,17 @@ uint32_t PlanetLibrary::Choose(uint64_t worldSeed, uint32_t bodyIndex, int radiu
     return candidates[hash % candidates.size()];
 }
 
-void PlanetLibrary::Save(std::filesystem::path const& path) const {
-    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-    auto temp = path;
-    temp += ".tmp";
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    uint32_t count = uint32_t(assets.size());
-    out.write(libraryMagic, sizeof(libraryMagic) - 1);
-    out.write(reinterpret_cast<char const*>(&count), sizeof(count));
-    for (auto const& asset : assets) {
-        out.write(reinterpret_cast<char const*>(&asset.id), sizeof(asset.id));
-        out.write(reinterpret_cast<char const*>(&asset.tier), sizeof(asset.tier));
-        out.write(reinterpret_cast<char const*>(&asset.recipe), sizeof(asset.recipe));
-        out.write(reinterpret_cast<char const*>(asset.cells.data()), asset.cells.size());
-    }
-    out.close();
-    if (!out) throw std::runtime_error("Cannot write planet library");
-    std::filesystem::rename(temp, path);
-}
-
-void PlanetLibrary::SaveTo(std::filesystem::path const& path) const {
-    Save(path);
-}
-
-void PlanetLibrary::Load(std::filesystem::path const& path) {
-    std::ifstream in(path, std::ios::binary);
-    char magic[sizeof(libraryMagic) - 1]{};
-    uint32_t count{};
-    if (!in.read(magic, sizeof(magic)) || std::string_view(magic, sizeof(magic)) != libraryMagic
-        || !in.read(reinterpret_cast<char*>(&count), sizeof(count))
-        || count < tierCount * variantCount * std::size(Body::names))
-        throw std::runtime_error("Invalid planet library header");
-    assets.clear();
-    assets.reserve(count);
-    for (uint32_t i = 0; i < count; ++i) {
-        PlanetAsset asset;
-        if (!in.read(reinterpret_cast<char*>(&asset.id), sizeof(asset.id))
-            || !in.read(reinterpret_cast<char*>(&asset.tier), sizeof(asset.tier))
-            || !in.read(reinterpret_cast<char*>(&asset.recipe), sizeof(asset.recipe))
-            || !in.read(reinterpret_cast<char*>(asset.cells.data()), asset.cells.size())
-            || asset.id != i + 1 || asset.tier >= tierCount || !asset.recipe.Valid())
-            throw std::runtime_error("Invalid planet library asset");
-        assets.push_back(std::move(asset));
-    }
-    if (in.peek() != EOF) throw std::runtime_error("Unexpected data after planet library");
-}
-
-std::shared_ptr<PlanetLibrary> PlanetLibrary::LoadOrBuild(std::filesystem::path const& path) {
-    auto result = std::make_shared<PlanetLibrary>();
-    if (std::filesystem::exists(path)) {
-        result->Load(path);
-    } else {
-        *result = Build();
-        result->Save(path);
-    }
-    return result;
+void PlanetDesign::RenderTemplate(Universe::Cells& cells) const {
+    recipe.Generate(cells);
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+            int i = Universe::Index(x, y);
+            if (paint[i] != natural && recipe.ContainsCell(x, y)) cells[i] = Cell(paint[i]);
+        }
 }
 
 void PlanetDesign::Render(Universe::Cells& cells) const {
-    recipe.Generate(cells);
-    for (size_t i = 0; i < cells.size(); ++i)
-        if (paint[i] != natural) cells[i] = Cell(paint[i]);
+    RenderTemplate(cells);
     // Ship::Spawn reserves this same 4x4 launch area. Show it in the editor too.
     for (int y = side/2-2; y < side/2+2; ++y)
         std::fill_n(cells.begin() + Universe::Index(side/2-2, y), 4, vacuum);
@@ -300,44 +486,72 @@ void PlanetDesign::Fill(Universe& room) const {
     if (!chunk.occupied) chunk.cells.reset();
 }
 
-PlanetDesign PlanetDesign::Load(std::filesystem::path const& path) {
-    std::ifstream in(path, std::ios::binary);
+std::vector<uint8_t> PlanetDesign::Encode() const {
+    if (!recipe.Valid()) throw std::runtime_error("Invalid planet recipe");
+    auto header = std::format("TS2PLANET 1 {} {} {} {} {}\n",
+                              recipe.type, recipe.radius, recipe.seed, recipe.veins, recipe.caves);
+    std::vector<uint8_t> bytes;
+    bytes.reserve(header.size() + paint.size());
+    bytes.insert(bytes.end(), header.begin(), header.end());
+    bytes.insert(bytes.end(), paint.begin(), paint.end());
+    return bytes;
+}
+
+PlanetDesign PlanetDesign::Decode(std::span<const uint8_t> bytes) {
+    constexpr std::string_view magic = "TS2PLANET 1 ";
+    if (bytes.size() < magic.size() + 2
+        || std::string_view(reinterpret_cast<char const*>(bytes.data()), magic.size()) != magic)
+        throw std::runtime_error("Invalid planet blueprint");
     PlanetDesign result;
-    auto& p = result.recipe;
-    char magic[12]{};
-    if (!in.read(magic, sizeof(magic)) || std::string_view(magic, sizeof(magic)) != "TS2PLANET 1 "
-        || !(in >> p.type >> p.radius >> p.seed >> p.veins >> p.caves) || !p.Valid() || in.get() != '\n'
-        || !in.read(reinterpret_cast<char*>(result.paint.data()), result.paint.size())
-        || in.peek() != EOF || !std::all_of(result.paint.begin(), result.paint.end(), [](uint8_t id) {
+    size_t pos = magic.size();
+    int* fields[]{&result.recipe.type, &result.recipe.radius, &result.recipe.seed,
+                  &result.recipe.veins, &result.recipe.caves};
+    for (int i = 0; i < int(std::size(fields)); ++i) {
+        if (pos >= bytes.size()) throw std::runtime_error("Invalid planet blueprint");
+        auto begin = reinterpret_cast<char const*>(bytes.data()) + pos;
+        auto end = reinterpret_cast<char const*>(bytes.data()) + bytes.size();
+        auto [ptr, ec] = std::from_chars(begin, end, *fields[i]);
+        if (ec != std::errc{} || ptr == begin) throw std::runtime_error("Invalid planet blueprint");
+        pos = size_t(ptr - reinterpret_cast<char const*>(bytes.data()));
+        if (i + 1 < int(std::size(fields))) {
+            size_t before = pos;
+            while (pos < bytes.size() && (bytes[pos] == ' ' || bytes[pos] == '\t')) ++pos;
+            if (pos == before) throw std::runtime_error("Invalid planet blueprint");
+        }
+    }
+    if (pos >= bytes.size() || bytes[pos] != '\n') throw std::runtime_error("Invalid planet blueprint");
+    ++pos;
+    if (!result.recipe.Valid() || bytes.size() - pos != result.paint.size())
+        throw std::runtime_error("Invalid planet blueprint");
+    std::memcpy(result.paint.data(), bytes.data() + pos, result.paint.size());
+    if (!std::all_of(result.paint.begin(), result.paint.end(), [](uint8_t id) {
             return id == natural || (id < terra::materialCount && id != terra::Cave);
         })) throw std::runtime_error("Invalid planet blueprint");
     return result;
 }
 
-void PlanetDesign::Save(std::filesystem::path const& path) const {
-    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-    auto tmp = path;
-    tmp += ".tmp";
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    out << "TS2PLANET 1 " << recipe.type << ' ' << recipe.radius << ' ' << recipe.seed
-        << ' ' << recipe.veins << ' ' << recipe.caves << '\n';
-    out.write(reinterpret_cast<char const*>(paint.data()), paint.size());
-    out.close();
-    if (!out) throw std::runtime_error("Cannot write planet blueprint");
-    std::filesystem::rename(tmp, path);
+namespace {
+void ClipPaintToSphere(PlanetDesign& design) {
+    for (int y = 0; y < PlanetDesign::side; ++y)
+        for (int x = 0; x < PlanetDesign::side; ++x) {
+            int i = Universe::Index(x, y);
+            if (design.paint[i] != PlanetDesign::natural && !design.recipe.ContainsCell(x, y))
+                design.paint[i] = PlanetDesign::natural;
+        }
 }
+} // namespace
 
-void PlanetDocument::Load(std::filesystem::path const& path) {
-    // Validate the whole file before replacing a possibly unsaved draft.
-    saved = std::filesystem::exists(path) ? PlanetDesign::Load(path) : PlanetDesign{};
+void PlanetDocument::LoadDesign(PlanetDesign design) {
+    ClipPaintToSphere(design);
+    saved = std::move(design);
     history.assign(1, saved);
     cursor = 0;
     EndGesture();
 }
 
-void PlanetDocument::Save(std::filesystem::path const& path) {
+void PlanetDocument::SaveWith(std::function<void(PlanetDesign const&)> const& writer) {
     EndGesture();
-    Current().Save(path);
+    writer(Current());
     saved = Current();
 }
 
@@ -353,14 +567,37 @@ PlanetDesign& PlanetDocument::Edit() {
 }
 
 void PlanetDocument::SetRecipe(PlanetRecipe recipe) {
-    if (recipe.Valid() && recipe != Current().recipe) Edit().recipe = recipe;
+    if (!recipe.Valid() || recipe == Current().recipe) return;
+    auto& design = Edit();
+    design.recipe = recipe;
+    if (design.recipe.radius != saved.recipe.radius) ClipPaintToSphere(design);
 }
 
 void PlanetDocument::ClearPaint(bool blank) {
     EndGesture();
-    auto value = blank ? uint8_t(vacuum) : PlanetDesign::natural;
-    if (!std::all_of(Current().paint.begin(), Current().paint.end(), [=](auto v) { return v == value; }))
-        std::fill_n(Edit().paint.begin(), Universe::side * Universe::side, value);
+    if (!blank) {
+        if (!std::all_of(Current().paint.begin(), Current().paint.end(),
+                         [](auto v) { return v == PlanetDesign::natural; }))
+            std::fill_n(Edit().paint.begin(), Universe::side * Universe::side, PlanetDesign::natural);
+    } else {
+        auto recipe = Current().recipe;
+        bool differs{};
+        for (int y = 0; y < Universe::side && !differs; ++y)
+            for (int x = 0; x < Universe::side; ++x) {
+                uint8_t want = recipe.ContainsCell(x, y) ? uint8_t(vacuum) : PlanetDesign::natural;
+                if (Current().paint[Universe::Index(x, y)] != want) {
+                    differs = true;
+                    break;
+                }
+            }
+        if (differs) {
+            auto& paint = Edit().paint;
+            for (int y = 0; y < Universe::side; ++y)
+                for (int x = 0; x < Universe::side; ++x)
+                    paint[Universe::Index(x, y)] = recipe.ContainsCell(x, y)
+                        ? uint8_t(vacuum) : PlanetDesign::natural;
+        }
+    }
     EndGesture();
 }
 

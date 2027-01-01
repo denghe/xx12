@@ -29,6 +29,7 @@ void Game::GfxInit() {
     });
     theme.Init(*this);
     crtFb.Init();
+    session.repository = &planetRepository;
     try {
         // Warm an existing baked world in the background while assets load,
         // so entering mining from the menu is immediate.

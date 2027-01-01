@@ -2259,72 +2259,99 @@ void PlanetEditing() {
     }
     doc.Undo();
     Check(!doc.Dirty() && !doc.CanUndo() && doc.CanRedo(), "one slider drag is one history entry");
-    DigCircle first{0,0,0}, last{s-1,0,0};
+    auto baseRecipe = doc.Current().recipe;
+    doc.Paint({2,2,0},terra::Gold);
+    doc.EndGesture();
+    Check(doc.Current().paint[Universe::Index(2,2)] == PlanetDesign::natural && !doc.CanUndo(),
+          "painting outside the sphere is rejected without creating history");
+    int row = c - 50;
+    int insideCount = 0;
+    for (int x = 0; x < s; ++x) insideCount += baseRecipe.ContainsCell(x, row);
+    Check(insideCount > 0 && insideCount < s, "sphere clips the stroke horizontally");
+    DigCircle first{0,row,0}, last{s-1,row,0};
     doc.Paint(first,terra::Gold);
     doc.Paint(last,terra::Gold,&first);
-    doc.EndGesture();
     doc.Paint({c,c,1},terra::Gold);
     doc.EndGesture();
     doc.Current().Render(cells);
-    Check(std::count(cells.begin(),cells.begin()+s,terra::Gold) == s
-          && cells[Universe::Index(c,c)] == vacuum && !doc.CanRedo(), "continuous paint, protected spawn and branching");
+    int goldCount = 0;
+    bool outsideClean = true;
+    for (int x = 0; x < s; ++x) {
+        auto kind = cells[Universe::Index(x,row)];
+        if (kind == terra::Gold) ++goldCount;
+        if (!baseRecipe.ContainsCell(x,row) && kind != vacuum) outsideClean = false;
+    }
+    Check(goldCount == insideCount && outsideClean && cells[Universe::Index(c,c)] == vacuum && !doc.CanRedo(),
+          "continuous paint clips to the sphere and keeps the protected spawn clear");
     doc.Undo();
     Check(!doc.Dirty(), "a blocked stroke does not create history");
     doc.Redo();
-    doc.Paint({s-1,s-1,5},terra::Silver);
-    doc.EndGesture();
     doc.Paint({c+4,c,1},vacuum);
     doc.EndGesture();
     doc.SetRecipe({4,110,99,200,0});
-    doc.Current().Render(cells);
-    Check(cells.back() == terra::Silver && cells[0] == terra::Gold && cells[Universe::Index(c+4,c)] == vacuum,
-          "paint, edge clipping and hand-cut tunnels survive regeneration");
     doc.EndGesture();
+    doc.Current().Render(cells);
+    Check(cells[Universe::Index(c-20,row)] == terra::Gold
+          && cells[Universe::Index(c+4,c)] == vacuum
+          && cells.back() == vacuum && doc.Current().paint[Universe::Index(2,2)] == PlanetDesign::natural,
+          "paint and tunnels inside the new sphere survive regeneration; outside paint stays clipped");
     doc.Paint({c+4,c,1},PlanetDesign::natural);
     doc.Current().Fill(room);
     Check(!terra::Empty(room.Get(c+4,c)), "restore brush reveals generated rock");
     Ship ship;
     ship.Spawn(room);
-    room.Dig({0,0,0});
-    Check(room.cargo.total == 1 && room.Get(0,0) == vacuum, "trial uses real mining and cargo");
+    DigCircle goldCell{c-20,row,0};
+    Check(room.Get(goldCell.x,goldCell.y) == terra::Gold, "trial renders painted gold inside the sphere");
+    room.Dig(goldCell);
+    Check(room.cargo.total == 1 && room.Get(goldCell.x,goldCell.y) == vacuum, "trial uses real mining and cargo");
     doc.Current().Fill(room);
-    Check(room.Get(0,0) == terra::Gold && !room.cargo.total, "trial reset leaves draft intact");
+    Check(room.Get(goldCell.x,goldCell.y) == terra::Gold && !room.cargo.total, "trial reset leaves draft intact");
     doc.ClearPaint(true);
     doc.Current().Fill(room);
     Check(!room.chunks.front().cells && !room.chunks.front().occupied, "blank planet contains no stale tiles");
     doc.Undo();
-
-    namespace fs = std::filesystem;
-    auto path = fs::temp_directory_path() / std::format("ts2-{}.planet", std::chrono::steady_clock::now().time_since_epoch().count());
-    doc.Save(path);
-    doc.Paint({5,5,2},terra::Iron);
-    doc.Save(path);
+    {
+        PlanetDocument shrink;
+        shrink.SetRecipe({0,120,7,100,100});
+        shrink.Paint({10,c,0},terra::Silver);
+        shrink.Paint({c+10,c,0},terra::Silver);
+        shrink.EndGesture();
+        Check(shrink.Current().paint[Universe::Index(10,c)] == terra::Silver
+              && shrink.Current().paint[Universe::Index(c+10,c)] == terra::Silver,
+              "paint inside a large sphere is accepted near its rim");
+        shrink.SetRecipe({0,32,7,100,100});
+        shrink.EndGesture();
+        Check(shrink.Current().paint[Universe::Index(10,c)] == PlanetDesign::natural
+              && shrink.Current().paint[Universe::Index(c+10,c)] == terra::Silver,
+              "shrinking the radius clips out-of-range paint");
+        shrink.Current().Render(cells);
+        Check(cells[Universe::Index(10,c)] == vacuum, "clipped paint no longer renders outside the sphere");
+    }
+    std::vector<uint8_t> savedBytes;
+    doc.SaveWith([&](PlanetDesign const& design) { savedBytes = design.Encode(); });
+    doc.Paint({c+10,c+10,2},terra::Iron);
+    doc.EndGesture();
+    doc.SaveWith([&](PlanetDesign const& design) { savedBytes = design.Encode(); });
     PlanetDocument loaded;
-    loaded.Load(path);
-    Check(!loaded.Dirty() && !doc.Dirty() && loaded.Current() == doc.Current(), "blueprint overwrite and round trip");
+    loaded.LoadDesign(PlanetDesign::Decode(savedBytes));
+    Check(!loaded.Dirty() && !doc.Dirty() && loaded.Current() == doc.Current(), "blueprint encode/decode and document save round trip");
     for (int i = 0; i < 3; ++i) {
-        doc.Save(path);
-        if (i == 0) fs::resize_file(path, 40);
-        else {
-            std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
-            file.seekp(i == 1 ? 12 : 50);
-            file.put(i == 1 ? '9' : char(254));
-        }
+        auto bad = savedBytes;
+        if (i == 0) bad.resize(40);
+        else bad[i == 1 ? 12 : 50] = i == 1 ? uint8_t('9') : uint8_t(254);
         bool rejected = false;
-        try { loaded.Load(path); } catch (std::exception const&) { rejected = true; }
+        try { loaded.LoadDesign(PlanetDesign::Decode(bad)); } catch (std::exception const&) { rejected = true; }
         Check(rejected && loaded.Current() == doc.Current(), "corrupt blueprint rejected without losing current work");
     }
-    fs::remove(path);
     for (int i = 0; i < 45; ++i) {
-        doc.Paint({i,8,0},terra::Silver);
+        doc.Paint({c-20+i,c+10,0},terra::Silver);
         doc.EndGesture();
     }
     int steps = 0;
     while (doc.CanUndo()) { doc.Undo(); ++steps; }
     Check(steps == PlanetDocument::historyLimit, "planet history remains bounded");
-    std::puts("PASS planet editor: generation, painted layers, undo/redo, blueprint validation and isolated mining");
+    std::puts("PASS planet editor: generation, sphere-clipped paint, undo/redo, blueprint validation and isolated mining");
 }
-
 void Persistence() {
     namespace fs = std::filesystem;
     constexpr int c = Universe::width / 2;
@@ -2444,7 +2471,8 @@ void Persistence() {
         {
             Universe world; LoadProgress progress; Storage storage;
             storage.Open(worldDir, world, 2026, progress);
-            Check(fs::exists(root / "planet-library.ts2l"), "new world builds the planet library");
+            Check(fs::exists(root / "planets" / "planets.mdb") && !fs::exists(root / "planet-library.ts2l"),
+                  "new world reads planets.mdb instead of building planet-library.ts2l");
             savedSeed = world.seed;
             savedBodies = world.bodies.size();
             int sampleChunk = -1;
@@ -2454,15 +2482,15 @@ void Persistence() {
             sample = *world.chunks[sampleChunk].cells;
             storage.Save(world, true);
         }
-        fs::remove(root / "planet-library.ts2l");
+        fs::remove_all(root / "planets");
         {
             Universe world; LoadProgress progress; Storage storage;
             storage.Open(worldDir, world, 999, progress);
             Check(world.seed == savedSeed && world.bodies.size() == savedBodies,
                   "existing save loads without the planet library");
             Check(world.planetLibrary == nullptr, "loaded world keeps no runtime planet library");
-            Check(!fs::exists(root / "planet-library.ts2l"),
-                  "loading does not recreate a deleted planet library");
+            Check(!fs::exists(root / "planets" / "planets.mdb"),
+                  "loading does not recreate a deleted planet repository");
             int sampleChunk = -1;
             for (uint32_t i = 0; i < Universe::count; ++i)
                 if (world.chunks[i].cells) { sampleChunk = int(i); break; }
@@ -2728,74 +2756,110 @@ void PlanetRepositoryStore() {
     Check(assets.size() == 240, "built-in catalogue has 240 placeholder planets");
     for (int i = 0; i < PlanetRepository::tierCount; ++i) {
         Check(PlanetRepository::TierForRadius(PlanetRepository::tierRadii[i]) == i, "tier radius maps to its tier");
-        Check(PlanetRepository::TierForRadius(PlanetRepository::tierMin[i]) == i
-              && PlanetRepository::TierForRadius(PlanetRepository::tierMax[i]) == i, "tier boundaries stay inclusive");
+        Check(PlanetRepository::MeasuredRadius(PlanetRepository::tierRadii[i]) == PlanetRepository::TierRadiusMax(i),
+              "tier maximum is measured from the jagged ring mask");
     }
-    Check(PlanetRepository::TierForRadius(45) == 0 && PlanetRepository::TierForRadius(46) == 1
-          && PlanetRepository::TierForRadius(116) == 4, "tier boundaries change at the documented radii");
-    Check(PlanetRepository::ParseId("planet-12.ts2") == 12 && PlanetRepository::ParseId("planet-0.ts2") == 0
-          && PlanetRepository::ParseId("planet-01.ts2") == 0 && PlanetRepository::ParseId("planet-12.ts2.tmp") == 0
-          && PlanetRepository::ParseId("other.ts2") == 0, "repository parses only canonical planet-N.ts2 names");
-    PlanetRecipe custom{1, 88, 321, 120, 60};
-    PlanetDesign customDesign;
-    customDesign.recipe = custom;
-    customDesign.Save(PlanetRepository::FilePath(worldDir, 2));
-    PlanetRepository::SeedPlaceholders(worldDir);
-    Check(fs::exists(PlanetRepository::Directory(worldDir) / ".placeholders-v1"), "seeding writes the marker");
-    Check(fs::exists(PlanetRepository::FilePath(worldDir, 2))
-          && PlanetDesign::Load(PlanetRepository::FilePath(worldDir, 2)).recipe == custom,
-          "seeding preserves an existing planet file");
-    auto entries = PlanetRepository::List(worldDir);
-    Check(entries.size() == assets.size() + 1, "seeding materializes every placeholder as its own file");
-    std::array<int, PlanetRepository::tierCount> counts{};
-    bool customKept = false, firstPlaceholder = false, lastPlaceholder = false;
-    for (auto const& entry : entries) {
-        ++counts[PlanetRepository::TierForRadius(entry.recipe.radius)];
-        if (entry.id == 2) customKept = entry.recipe == custom;
-        if (entry.id == 3) firstPlaceholder = entry.recipe == assets.front().recipe;
-        if (entry.id == 242) lastPlaceholder = entry.recipe == assets.back().recipe;
+    Check(PlanetRepository::TierRadiusMax(0) == 34 && PlanetRepository::TierRadiusMax(1) == 63
+          && PlanetRepository::TierRadiusMax(2) == 94 && PlanetRepository::TierRadiusMax(3) == 115
+          && PlanetRepository::TierRadiusMax(4) == 126, "measured tier maxima cover the drawn rings");
+    Check(PlanetRepository::TierForRadius(32) == 0 && PlanetRepository::TierForRadius(33) == 1
+          && PlanetRepository::TierForRadius(60) == 1 && PlanetRepository::TierForRadius(61) == 2
+          && PlanetRepository::TierForRadius(90) == 2 && PlanetRepository::TierForRadius(91) == 3
+          && PlanetRepository::TierForRadius(110) == 3 && PlanetRepository::TierForRadius(111) == 4
+          && PlanetRepository::TierForRadius(120) == 4, "tier boundaries use measured ring radii");
+    PlanetDesign sample;
+    sample.recipe = {1, 88, 321, 120, 60};
+    sample.paint[100] = terra::Gold;
+    Check(PlanetDesign::Decode(sample.Encode()) == sample, "TS2PLANET byte encoding round trips");
+    {
+        PlanetRepository repo;
+        Check(!repo.Ready(), "repository starts closed");
+        repo.Open(worldDir);
+        Check(repo.Ready() && fs::exists(PlanetRepository::MdbPath(worldDir)),
+              "repository creates planets/planets.mdb");
+        auto entries = repo.List();
+        std::array<int, PlanetRepository::tierCount> counts{};
+        for (auto const& entry : entries) ++counts[PlanetRepository::TierForRadius(entry.recipe.radius)];
+        bool mapped = entries.size() == assets.size() && entries.front().id == 1 && entries.back().id == 240;
+        for (size_t i = 0; i < assets.size() && i < entries.size(); ++i)
+            if (entries[i].id != int(i + 1) || entries[i].recipe != assets[i].recipe) mapped = false;
+        Check(mapped && (counts == std::array<int, 5>{48, 48, 48, 48, 48}),
+              "fresh repositories seed built-in placeholders evenly across tiers");
+        Check(entries.front().name == PlanetRepository::Name(assets.front().recipe, 1),
+              "entries default to their derived catalogue name");
+        bool loose{};
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(PlanetRepository::Directory(worldDir), ec), end;
+             !ec && it != end; it.increment(ec))
+            if (it->path().filename().string().starts_with("planet-")) loose = true;
+        Check(!loose, "repository stores planets only in planets.mdb");
+        Check(fs::file_size(PlanetRepository::MdbPath(worldDir)) < 2 * 1024 * 1024,
+              "zstd-compressed placeholder values keep planets.mdb small");
+        auto design = repo.Load(1);
+        Check(design.recipe == assets.front().recipe && design.paint == PlanetDesign{}.paint,
+              "placeholders start as generated recipes with the natural paint layer");
+        Check(repo.NextId() == 241, "next id follows the largest stored planet");
+        Check(PlanetRepository::Name({0, 60, 1, 100, 100}, 7) == "冰晶星  #007"
+              && PlanetRepository::TierTitle(0).find("尺寸等级 1") != std::string::npos,
+              "names and tier titles are readable");
+        Check(repo.Contains(1) && !repo.Contains(9999), "contains distinguishes stored planets");
+        repo.Rename(1, "  测试星球  ");
+        Check(repo.DisplayName(1, assets.front().recipe) == "测试星球" && repo.List().front().name == "测试星球",
+              "rename stores a trimmed custom name");
+        repo.Rename(1, "   ");
+        Check(repo.DisplayName(1, assets.front().recipe) == PlanetRepository::Name(assets.front().recipe, 1),
+              "blank rename restores the derived name");
+        repo.Rename(2, "持久名称");
+        Check(repo.Remove(1) && !repo.Contains(1) && repo.List().size() == assets.size() - 1,
+              "removing a planet deletes its LMDB entry");
+        Check(!repo.Remove(1), "removing a missing planet returns false");
+        int id = repo.Create(sample);
+        Check(id == 241 && repo.Contains(id) && repo.Load(id) == sample, "new planets join the LMDB repository");
+        sample.recipe.seed = 777;
+        repo.Save(2, sample);
+        Check(repo.Load(2) == sample, "saving updates the compressed value");
+        repo.Close();
+        Check(!repo.Ready(), "closing releases the LMDB environment");
+        repo.Open(worldDir);
+        Check(!repo.Contains(1) && repo.Contains(241) && repo.Load(2) == sample
+              && repo.DisplayName(2, sample.recipe) == "持久名称",
+              "reopening keeps edits, custom names and does not reseed deleted placeholders");
+        Check(repo.List().size() == assets.size(), "reopened repository keeps the same entry count");
+        Check(!repo.Remove(9999), "removing a missing planet fails cleanly");
+        repo.Close();
     }
-    Check(customKept && firstPlaceholder && lastPlaceholder, "catalogue recipes and custom file round trip");
-    Check((counts == std::array<int, 5>{48, 48, 49, 48, 48}), "repository groups placeholders by the five size tiers");
-    Check(PlanetRepository::NextId(worldDir) == 243, "next id follows the largest existing file");
-    auto design = PlanetDesign::Load(PlanetRepository::FilePath(worldDir, 3));
-    Check(design.recipe == assets.front().recipe && design.paint == PlanetDesign{}.paint,
-          "placeholders start as generated recipes with the natural paint layer");
-    Check(PlanetRepository::Name({0, 60, 1, 100, 100}, 7) == "冰晶星  #007"
-          && PlanetRepository::TierTitle(0).find("尺寸等级 1") != std::string::npos,
-          "names and tier titles are readable");
-    Check(PlanetRepository::Remove(worldDir, 3), "removing a planet deletes its file");
-    Check(!fs::exists(PlanetRepository::FilePath(worldDir, 3)) && PlanetRepository::List(worldDir).size() == assets.size(),
-          "deleted planet disappears from the listing");
-    PlanetRepository::SeedPlaceholders(worldDir);
-    Check(!fs::exists(PlanetRepository::FilePath(worldDir, 3)), "the seeded marker prevents placeholders from returning");
-    std::ofstream(PlanetRepository::FilePath(worldDir, 500)) << "broken";
-    Check(PlanetRepository::List(worldDir).size() == assets.size(), "corrupt files are skipped when listing");
-    PlanetDesign fresh;
-    fresh.recipe = {4, PlanetRepository::tierRadii[4], 999, 50, 70};
-    int id = PlanetRepository::NextId(worldDir);
-    Check(id == 501, "next id skips corrupt reserved numbers");
-    fresh.Save(PlanetRepository::FilePath(worldDir, id));
-    entries = PlanetRepository::List(worldDir);
-    Check(entries.size() == assets.size() + 1 && entries.back().id == id && entries.back().recipe == fresh.recipe,
-          "new planets join the repository as independent files");
-    Check(!PlanetRepository::Remove(worldDir, id + 10), "removing a missing planet fails cleanly");
     fs::remove_all(root);
 
-    auto freshRoot = fs::temp_directory_path() / ("terra_star_ship3_repo_fresh_" + std::to_string(stamp));
-    auto freshWorld = freshRoot / "world";
-    fs::remove_all(freshRoot);
-    PlanetRepository::SeedPlaceholders(freshWorld);
-    entries = PlanetRepository::List(freshWorld);
-    std::array<int, PlanetRepository::tierCount> freshCounts{};
-    for (auto const& entry : entries) ++freshCounts[PlanetRepository::TierForRadius(entry.recipe.radius)];
-    Check(entries.size() == 240 && entries.front().id == 1 && entries.back().id == 240
-          && (freshCounts == std::array<int, 5>{48, 48, 48, 48, 48}),
-          "fresh repositories seed ids 1-240 evenly across tiers");
-    fs::remove_all(freshRoot);
-    std::puts("PASS planet repository: placeholder seeding, tier grouping, names, removal, corrupt files and new files");
+    auto worldRoot = fs::temp_directory_path() / ("terra_star_ship3_world_repo_" + std::to_string(stamp));
+    auto repoWorldDir = worldRoot / "world";
+    fs::remove_all(worldRoot);
+    {
+        PlanetRepository repo;
+        repo.Open(repoWorldDir);
+        Check(repo.Remove(1), "prepare repository with a missing low id");
+        Universe world;
+        LoadProgress progress;
+        {
+            Storage storage;
+            storage.Open(repoWorldDir, world, 2026, progress, &repo);
+            Check(!fs::exists(worldRoot / "planet-library.ts2l"),
+                  "world creation no longer writes planet-library.ts2l");
+            Check(world.planetLibrary && world.planetLibrary->Assets().size() == 239
+                  && !world.planetLibrary->Find(1) && world.planetLibrary->Find(2)
+                  && world.planetLibrary->Find(240),
+                  "world generation builds its library from planets.mdb entries");
+            storage.Save(world, true);
+            storage.Rebuild(world, 777, progress, &repo);
+            Check(world.seed == 777 && world.planetLibrary
+                  && world.planetLibrary->Assets().size() == 239,
+                  "world rebuild also reads planets.mdb entries");
+            storage.Save(world, true);
+        }
+        repo.Close();
+    }
+    fs::remove_all(worldRoot);
+    std::puts("PASS planet repository: LMDB storage, zstd values, tier grouping, removal, names and world generation");
 }
-
 int main() {
     Universe world;
     Steering(world);

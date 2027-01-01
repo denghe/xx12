@@ -167,7 +167,6 @@ struct Universe {
     // Create the catalogue and bake the complete terrain map. Camera movement
     // and vision only change the exploration bitmap after planning.
     void Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> library = {});
-    void RestoreExploredChunks();
     bool EnsureChunk(int id);
     bool EnsureChunkAt(int x, int y);
     // Find the nearest chunk to home whose cell rectangle is clear of every

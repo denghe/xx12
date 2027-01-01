@@ -4,8 +4,11 @@
 
 namespace terra_star {
 
+class PlanetRepository;
+
 // Owned by Game. Leaving the mining scene never cancels or restarts a load.
 struct WorldSession {
+    PlanetRepository* repository{};
     std::filesystem::path directory;
     Universe world;
     View view;

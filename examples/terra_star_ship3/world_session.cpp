@@ -26,10 +26,10 @@ void WorldSession::Start(bool rebuild) {
         if (rebuild) {
             // Rebuild assumes an open storage. A preloaded or already-ready
             // session keeps its environment; otherwise initialize it first.
-            if (!opened) storage.Open(directory, world, 2026, progress);
-            storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress);
+            if (!opened) storage.Open(directory, world, 2026, progress, repository);
+            storage.Rebuild(world, uint64_t(xx::NowEpoch10m()), progress, repository);
         }
-        else storage.Open(directory, world, 2026, progress);
+        else storage.Open(directory, world, 2026, progress, repository);
         // Star-chart pages are refreshed lazily when the chart is opened; the
         // map starts empty, so there is nothing to prebuild during loading.
         progress.Begin(LoadProgress::Complete);

@@ -118,7 +118,6 @@ private:
     void ShowMap();
     void Home();
     void Giant();
-    void LocateCustomPlanet();
     void SyncShipPose();
     void SyncViewState();
     void BuildFracturePanel();

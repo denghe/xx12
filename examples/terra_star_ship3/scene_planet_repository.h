@@ -2,6 +2,8 @@
 #include "game.h"
 #include "ui_slider_row.h"
 #include "xx_ui_scrollview.h"
+#include "xx_ui_textinput.h"
+#include <unordered_map>
 
 namespace terra_star {
 
@@ -18,11 +20,12 @@ struct ScenePlanetRepository final : GameScene {
     bool BeginFrame() override;
 
 private:
-    enum class OverlayKind : uint8_t { None, Menu, New };
+    enum class OverlayKind : uint8_t { None, Menu, New, Rename };
     struct Tile;
 
     std::vector<PlanetEntry> entries;
     std::unordered_map<int, xx::Node*> tiles;
+    std::unordered_map<int, xx::Shared<xx::Texture>> thumbnails;
     xx::Shared<xx::Node> overlay;
     xx::Node* overlayPanel{};
     xx::ScrollView* scroll{};
@@ -32,10 +35,15 @@ private:
     int pendingMenuId{};
     int pendingEditId{};
     int pendingDeleteId{};
+    int pendingRenameId{};
+    int renameTargetId{};
     bool pendingNew{};
     bool pendingCloseOverlay{};
     bool pendingConfirmNew{};
+    bool pendingRenameConfirm{};
     bool needsRefresh{};
+    std::string renameText;
+    xx::TextInput* renameInput{};
     xx::XY menuAnchorMin{}, menuAnchorMax{};
     float scale{1}, pageW{}, pageH{};
     // New-planet panel state.
@@ -49,6 +57,7 @@ private:
     void ReloadEntries();
     void SelectTile(int id);
     void OpenTileMenu(int id);
+    void OpenRenameDialog(int id);
     void OpenNewDialog();
     void MarkNewChoices();
     void CloseOverlay();
