@@ -31,12 +31,10 @@ struct RenameInput final : xx::TextInput {
 };
 
 struct SceneMapManager::Tile final : xx::ButtonBase {
-    SceneMapManager* scene{};
     int id{};
     uint64_t seed{};
-    bool generated{};
     bool active{};
-    xx::Shared<xx::Label> nameLabel, statusLabel;
+    xx::Shared<xx::Label> statusLabel;
 
     void Draw() override {
         auto& q = xx::GameBase::instance->Quad();
@@ -160,21 +158,17 @@ void SceneMapManager::BuildPage() {
             float top = 12.f + row * (tileH + gapY);
             auto const& entry = entries[i];
             auto& tile = *content.Make<Tile>();
-            tile.scene = this;
             tile.id = entry.id;
             tile.seed = entry.seed;
-            tile.generated = entry.generated;
             tile.active = entry.id == activeId;
             tile.selected = entry.id == selectedId;
             tile.Init(13, {left + tileW * .5f, top + tileH * .5f}, .5f, {tileW, tileH});
             tile.onClicked = [this, id = entry.id] { SelectTile(id); };
             tiles[entry.id] = &tile;
-            auto name = tile.Make<xx::Label>();
-            name->Init(14, {tileW * .5f, 101}, {.5f, .5f}, 16, Theme::text, 1.45f)
+            tile.Make<xx::Label>()->Init(14, {tileW * .5f, 101}, {.5f, .5f}, 16, Theme::text, 1.45f)
                 .SetText(entry.name);
-            tile.nameLabel = name;
             auto status = tile.Make<xx::Label>();
-            auto text = tile.active ? std::string("默认地图") : (entry.generated ? "已生成" : "未生成");
+            auto text = tile.active ? std::string("默认地图") : std::string();
             status->Init(14, {tileW * .5f, 124}, {.5f, .5f}, 13, tile.active ? Theme::gold : Theme::muted, 1.4f)
                 .SetText(text);
             tile.statusLabel = status;
@@ -191,7 +185,7 @@ void SceneMapManager::RefreshTiles() {
         tile->active = tileId == activeId;
         tile->selected = tileId == selectedId;
         if (tile->statusLabel) {
-            tile->statusLabel->SetText(tile->active ? "默认地图" : (tile->generated ? "已生成" : "未生成"))
+            tile->statusLabel->SetText(tile->active ? "默认地图" : "")
                               .SetColor(tile->active ? Theme::gold : Theme::muted);
         }
     }

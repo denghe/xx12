@@ -10,13 +10,25 @@ namespace terra_star {
 namespace {
 
 constexpr float optionsHeight = 28.f;
-constexpr float panelWidth = 452.f, panelHeight = 430.f;
+constexpr float panelWidth = 452.f, panelHeight = 640.f;
 constexpr float panelMargin = 12.f;
 constexpr float mmMapSize = 260.f, mmPad = 12.f, mmTitle = 34.f;
 constexpr float mmPanelW = mmMapSize + mmPad * 2;
 constexpr float mmPanelH = mmTitle + mmMapSize + 12.f;
 constexpr float maxBrushRadius = 20.f;
 constexpr int mmSize = 256;
+
+constexpr std::array<std::string_view, 9> fillHomeTipText{
+    "母星系开关",
+    "开启：自动填充时在地图正中心固定生成 5 颗起始星体：",
+    "中心半径 174 的冰晶星，外围半径 78/66/36/28 的四颗",
+    "星体，并在中心周围生成环带。",
+    "关闭：跳过这 5 颗固定星体和中心环带，中心区域保持",
+    "为空；其余星体、碎带仍按当前参数生成。",
+    "位置与半径随「总 size」同比缩放；星体所在档位",
+    "入选比例为 0% 时会跳过该星体。",
+    "只影响下次点击「自动填充」，不会立刻修改地图。",
+};
 
 xx::RGBA8 MaterialColor(Cell cell, float light = 1.f) {
     if (cell == vacuum) return {};
@@ -29,9 +41,22 @@ xx::RGBA8 MaterialColor(Cell cell, float light = 1.f) {
     return {channel(16), channel(8), channel(0), 255};
 }
 
+std::array<xx::RGBA8, terra::materialCount> const& CellPalette() {
+    static auto const palette = [] {
+        std::array<xx::RGBA8, terra::materialCount> result{};
+        for (int id = 0; id < terra::materialCount; ++id)
+            result[id] = MaterialColor(Cell(id));
+        return result;
+    }();
+    return palette;
+}
+
 std::string Describe(uint8_t id) {
     if (id == vacuum) return "真空";
-    if (id < terra::materialCount) return std::format("{}   {} HP", terra::materials[id].name, Universe::MaxHealth(Cell(id)));
+    if (id < terra::materialCount) {
+        if (terra::Empty(Cell(id))) return terra::materials[id].name;
+        return std::format("{}   {} HP", terra::materials[id].name, Universe::MaxHealth(Cell(id)));
+    }
     return "未知";
 }
 
@@ -52,7 +77,6 @@ struct SceneMapEditor::Swatch final : xx::ButtonBase {
         if (selected || focused)
             q.DrawRoundRect(center, worldSize, 5 * s, {}, 2 * s, selected ? Theme::gold : Theme::text);
         q.DrawRoundRect(center, chip, 3 * s, tint);
-        if (material == vacuum) q.DrawRoundRect(center, {15 * s, 2 * s}, s, Theme::text, 0, {}, .5f, -.785f);
     }
 };
 
@@ -75,7 +99,10 @@ struct SceneMapEditor::Canvas final : xx::MouseEventHandlerNode {
 SceneMapEditor::~SceneMapEditor() {
     try {
         if (editSession.ready) {
-            if (dirty) editSession.Save(true);
+            if (dirty) {
+                if (topologyDirty) editSession.SaveFull();
+                else editSession.Save(true);
+            }
             editSession.Discard();
         } else if (editSession.Loading()) {
             editSession.Discard();
@@ -85,7 +112,6 @@ SceneMapEditor::~SceneMapEditor() {
 }
 
 void SceneMapEditor::Init() {
-    editSession.repository = &game.planetRepository;
     auto entry = game.mapRepository.Find(game.mapId);
     if (!entry) entry = game.mapRepository.Find(game.mapRepository.ActiveId());
     if (!entry) {
@@ -101,7 +127,7 @@ void SceneMapEditor::Init() {
         // The main session may already have this map open; release its LMDB
         // environment before the editor opens its own.
         if (game.session.directory == editSession.directory) game.session.Unload();
-        editSession.Start(false);
+        editSession.Start();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
         loadFailed = true;
@@ -172,8 +198,13 @@ void SceneMapEditor::OnMapReady() {
     RebuildMinimap();
     minimapBuilt = game.time;
     dirty = false;
+    topologyDirty = false;
+    fillHomeHoverSince = -1.0;
+    fillHomeTip = false;
+    fillHomeTipDirty = true;
     hoverX = hoverY = -1;
     hoverValid = false;
+    UpdateFillInfo();
 }
 
 void SceneMapEditor::BuildUI() {
@@ -209,7 +240,7 @@ void SceneMapEditor::BuildOptionsBar() {
     };
     optionsRadiusLabel = Theme::Label(*optionsBar, {324, 14}, "3 格", 14, Theme::text);
     optionsStateLabel = Theme::Label(*optionsBar, {374, 14}, "", 13, Theme::cyan);
-    optionsHint = Theme::Label(*optionsBar, {700, 14}, "滚轮缩放  右键 / 空格+左键 拖动  B/E 切换", 12, Theme::muted, {1, .5f});
+    optionsHint = Theme::Label(*optionsBar, {700, 14}, "滚轮缩放  右键 / 空格+左键 拖动  Alt+B 恢复  B/E 切换", 12, Theme::muted, {1, .5f});
     optionsShownMode = -1;
     optionsShownMaterial = -1;
     optionsShownRadius = -1.f;
@@ -222,32 +253,151 @@ void SceneMapEditor::BuildPanel() {
     auto& form = panelNode.Make<xx::Node>()->Init(2, {28, 0});
     nameLabel = Theme::Label(form, {0, 34}, mapEntry.name, 26);
     statusLabel = Theme::Label(form, {396, 34}, "", 16, Theme::muted, {1, .5f});
-    seedLabel = Theme::Label(form, {0, 74}, std::format("种子 {}  ·  {}×{}", mapEntry.seed, Universe::width, Universe::width),
-                             14, Theme::muted);
+    Theme::Label(form, {0, 74}, std::format("种子 {}  ·  {}×{}", mapEntry.seed, Universe::width, Universe::width),
+                 14, Theme::muted);
     theme.Button(form, {351, 74}, {90, 30}, "初始视图", false, 15).onClicked = [this] {
         ResetView();
     };
-    Theme::Label(form, {0, 114}, "编辑材质", 19, Theme::gold);
-    brushLabel = Theme::Label(form, {396, 114}, "", 16, Theme::text, {1, .5f});
-    for (int i = 0; i < int(palette.size()); ++i) {
+    Theme::Label(form, {0, 106}, "地图生成", 19, Theme::gold);
+    fillInfoLabel = Theme::Label(form, {396, 106}, "", 13, Theme::muted, {1, .5f});
+    theme.Button(form, {93, 140}, {186, 34}, "自动填充", true, 17).onClicked = [this] { RequestAutoFill(); };
+    fillHomeButton = &theme.Button(form, {303, 140}, {186, 34}, "", false, 15);
+    fillHomeButton->onClicked = [this] {
+        fillHome = !fillHome;
+        SyncHomeButton();
+        fillHomeTip = false;
+        fillHomeHoverSince = game.time;
+    };
+    SyncHomeButton();
+    auto& slider = game.uiDefaults.slider;
+    fillDensityRow.Init(form, 178, "密度", fillDensity, {0, 200, 10}, slider, {}, "%");
+    fillSizeRow.Init(form, 212, "总 size", fillSize, {50, 200, 5}, slider, {}, "%");
+    Theme::Label(form, {0, 248}, "每档 planets 入选比例", 15, Theme::muted);
+    constexpr float colW = 72.f, colGap = 9.f;
+    for (int i = 0; i < 5; ++i) {
+        float left = float(i) * (colW + colGap);
+        Theme::Label(form, {left, 276}, std::format("{} 档", i + 1), 13, Theme::muted);
+        tierReadouts[i] = Theme::Label(form, {left + colW, 276}, "", 13, Theme::cyan, {1, .5f});
+        auto& tierSlider = *form.Make<xx::Slider>();
+        tierSliders[i] = &tierSlider;
+        tierSlider.BeginInit(3, {left + colW * .5f, 304}, {0, .5f}, {colW, 18},
+                             double(fillTierRatio[i]) / 100.0).SetDefaults(slider);
+        tierSlider.insetLeft = tierSlider.insetRight = 6;
+        tierSlider.RefThumb().size = {10, 14};
+        tierSlider.Commit();
+        tierSlider.callbackWhenBlockMoving = true;
+        tierSlider.onChanged = [this, i](double t) {
+            float next = std::round(std::clamp(float(t), 0.f, 1.f) * 100.f);
+            if (fillTierRatio[i] == next) return;
+            fillTierRatio[i] = next;
+            if (tierReadouts[i]) tierReadouts[i]->SetText(std::format("{:.0f}%", next));
+        };
+    }
+    Theme::Label(form, {0, 326}, "密度 / 总 size 按倍率缩放；0% 跳过该档", 12, Theme::muted);
+    Theme::Label(form, {0, 356}, "编辑材质", 19, Theme::gold);
+    brushLabel = Theme::Label(form, {396, 356}, "", 16, Theme::text, {1, .5f});
+    for (int id = terra::Cave; id < terra::materialCount; ++id) {
         auto& swatch = *form.Make<Swatch>();
-        swatch.material = uint8_t(i);
-        swatch.tint = i < terra::Surface ? xx::RGBA8{37, 62, 85, 255} : MaterialColor(Cell(i));
-        swatch.Init(4, {10.5f + 25 * (i % 16), 154.f + 25 * (i / 16)}, .5f, {25, 25});
-        swatch.onClicked = [this, id = uint8_t(i)] {
+        int i = id - terra::Cave;
+        swatch.material = uint8_t(id);
+        swatch.tint = MaterialColor(Cell(id));
+        swatch.Init(4, {10.5f + 25 * (i % 16), 386.f + 25 * (i / 16)}, .5f, {25, 25});
+        swatch.onClicked = [this, id = uint8_t(id)] {
             erasing = false;
             SelectMaterial(id);
         };
-        palette[i] = &swatch;
+        palette[id] = &swatch;
     }
-    brushRow.Init(form, 276, "画笔半径", brushRadius, {0, maxBrushRadius, 1}, theme.drill,
+    brushRow.Init(form, 496, "画笔半径", brushRadius, {0, maxBrushRadius, 1}, theme.drill,
                   [this] { optionsShownRadius = -1.f; }, " 格");
-    infoLabel = Theme::Label(form, {198, 318}, "", 15, Theme::cyan, {.5f, .5f});
-    Theme::Label(form, {198, 342}, "B 绘制  E 擦除  滚轮缩放  右键 / 空格+左键 拖动", 13, Theme::muted, {.5f, .5f});
-    theme.Button(form, {112, 390}, {168, 44}, "保存地图", true).onClicked = [this] { SaveMap(); };
-    theme.Button(form, {288, 390}, {168, 44}, "返回地图管理").onClicked = [this] { OnEscape(); };
+    infoLabel = Theme::Label(form, {198, 532}, "", 15, Theme::cyan, {.5f, .5f});
+    Theme::Label(form, {198, 554}, "B 绘制  E 擦除  Alt+B 恢复存档  滚轮缩放  右键 / 空格拖动", 13, Theme::muted, {.5f, .5f});
+    theme.Button(form, {112, 602}, {168, 44}, "保存地图", true).onClicked = [this] { SaveMap(); };
+    theme.Button(form, {288, 602}, {168, 44}, "返回地图管理").onClicked = [this] { OnEscape(); };
+    SyncFillReadouts();
     UpdateStatus();
     SelectMaterial(material);
+}
+
+void SceneMapEditor::UpdateFillInfo() {
+    if (fillInfoLabel)
+        fillInfoLabel->SetText(std::format("天体 {} 个", world.bodies.size()));
+}
+
+void SceneMapEditor::SyncFillReadouts() {
+    for (int i = 0; i < 5; ++i) {
+        if (tierSliders[i]) {
+            double t = double(std::clamp(fillTierRatio[i], 0.f, 100.f)) / 100.0;
+            if (tierSliders[i]->value != t) tierSliders[i]->SetValue(t);
+        }
+        if (tierReadouts[i]) tierReadouts[i]->SetText(std::format("{:.0f}%", fillTierRatio[i]));
+    }
+    fillDensityRow.Sync();
+    fillSizeRow.Sync();
+}
+
+void SceneMapEditor::SyncHomeButton() {
+    if (!fillHomeButton) return;
+    fillHomeButton->RefText().SetText(fillHome ? "母星系 开" : "母星系 关");
+    fillHomeButton->selected = fillHome;
+    fillHomeButton->SetDefaults(fillHome ? game.theme.primary : game.uiDefaults.labelButton).Commit();
+}
+
+bool SceneMapEditor::WorldHasContent() const {
+    if (!world.bodies.empty()) return true;
+    for (auto const& chunk : world.chunks)
+        if (chunk.cells || chunk.occupied) return true;
+    return false;
+}
+
+void SceneMapEditor::RequestAutoFill() {
+    if (!mapReady || !editSession.ready) return;
+    bool anyTier = false;
+    for (float ratio : fillTierRatio) anyTier |= ratio > 0.f;
+    if (!anyTier) {
+        dialog.Show(game.theme, "自动填充", "至少需要一档入选比例大于 0%。");
+        return;
+    }
+    auto fill = [this] { PerformAutoFill(); };
+    if (dirty || WorldHasContent())
+        dialog.Show(game.theme, "自动填充", "将用自动生成的星域覆盖当前地图内容，是否继续？", "覆盖填充", fill);
+    else
+        fill();
+}
+
+void SceneMapEditor::PerformAutoFill() {
+    if (!mapReady || !editSession.ready) return;
+    try {
+        auto source = PlanetLibrary::FromRepository(game.planetRepository, mapEntry.directory);
+        WorldFillParams params;
+        params.density = std::clamp(fillDensity, 0.f, 200.f) / 100.f;
+        params.size = std::clamp(fillSize, 50.f, 200.f) / 100.f;
+        params.homeSystem = fillHome;
+        for (int i = 0; i < 5; ++i)
+            params.tierRatio[i] = std::clamp(fillTierRatio[i], 0.f, 100.f) / 100.f;
+        Universe replacement;
+        replacement.Fill(mapEntry.seed, std::move(source), params);
+        if (replacement.bodies.empty()) {
+            dialog.Show(game.theme, "自动填充", "当前参数没有可生成的星球，请检查入选比例。");
+            return;
+        }
+        world = std::move(replacement);
+        for (auto& chunk : world.chunks) {
+            chunk.revision = 1;
+            chunk.savedRevision = 0;
+        }
+        savedChunks.clear();
+        topologyDirty = true;
+        dirty = true;
+        UpdateStatus();
+        UpdateFillInfo();
+        canvasDirty = true;
+        minimapDirty = true;
+        minimapBuilt = -1e9;
+    } catch (std::exception const& e) {
+        game.CoutN(e.what());
+        dialog.Show(game.theme, "自动填充失败", "无法生成星域，请检查星球仓库和目录权限。");
+    }
 }
 
 void SceneMapEditor::UpdateStatus() {
@@ -257,7 +407,7 @@ void SceneMapEditor::UpdateStatus() {
 }
 
 void SceneMapEditor::SelectMaterial(uint8_t id) {
-    material = id < terra::materialCount ? id : uint8_t(terra::Dirt);
+    material = id < terra::Cave || id >= terra::materialCount ? uint8_t(terra::Dirt) : id;
     for (int i = 0; i < int(palette.size()); ++i)
         if (palette[i]) palette[i]->selected = uint8_t(i) == material;
     optionsShownMaterial = -1;
@@ -332,6 +482,7 @@ void SceneMapEditor::Layout() {
     cellPixels = std::clamp(cellPixels, MinCellPixels(), MaxCellPixels());
     ClampView();
     canvasDirty = true;
+    fillHomeTipDirty = true;
 }
 
 bool SceneMapEditor::OverUI() const {
@@ -344,43 +495,66 @@ bool SceneMapEditor::OverUI() const {
 void SceneMapEditor::RebuildCanvas() {
     if (!mapReady) return;
     canvasDirty = false;
+    auto const& palette = CellPalette();
     float halfW = game.windowSize.x * .5f, halfH = game.windowSize.y * .5f;
+    int const texel = draggingMinimap ? PreviewDownscale() : 1;
+    int marginScreenPx{};
     int w{}, h{};
-    if (cellPixels >= 1.f) {
-        int x0 = std::clamp(int(std::floor(viewX - halfW / cellPixels)), 0, world.size.x - 1);
-        int x1 = std::clamp(int(std::ceil(viewX + halfW / cellPixels)) + 1, 0, world.size.x);
-        int y0 = std::clamp(int(std::floor(viewY - halfH / cellPixels)), 0, world.size.y - 1);
-        int y1 = std::clamp(int(std::ceil(viewY + halfH / cellPixels)) + 1, 0, world.size.y);
+    if (texel == 1 && cellPixels >= 1.f) {
+        int const marginPx = std::max(1, int(std::ceil(128.f * scale)));
+        marginScreenPx = marginPx;
+        int marginCells = int(std::ceil(float(marginPx) / cellPixels));
+        int x0 = std::clamp(int(std::floor(viewX - halfW / cellPixels)) - marginCells, 0, world.size.x - 1);
+        int x1 = std::clamp(int(std::ceil(viewX + halfW / cellPixels)) + 1 + marginCells, 0, world.size.x);
+        int y0 = std::clamp(int(std::floor(viewY - halfH / cellPixels)) - marginCells, 0, world.size.y - 1);
+        int y1 = std::clamp(int(std::ceil(viewY + halfH / cellPixels)) + 1 + marginCells, 0, world.size.y);
         w = std::max(1, x1 - x0);
         h = std::max(1, y1 - y0);
         canvasPixels.resize(size_t(w) * h);
         for (int y = 0; y < h; ++y) {
             int gy = y0 + y;
-            for (int x = 0; x < w; ++x) {
-                Cell cell = world.Get(x0 + x, gy);
-                canvasPixels[size_t(y) * w + x] = cell == vacuum ? xx::RGBA8{} : MaterialColor(cell);
-            }
+            auto* out = canvasPixels.data() + size_t(y) * w;
+            for (int x = 0; x < w; ++x)
+                out[x] = palette[static_cast<size_t>(world.Get(x0 + x, gy))];
         }
         canvasOrigin = {(float(x0) - float(viewX)) * cellPixels + halfW,
                         (float(y0) - float(viewY)) * cellPixels + halfH};
         canvasScale = cellPixels;
     } else {
-        w = std::max(1, int(std::ceil(game.windowSize.x)));
-        h = std::max(1, int(std::ceil(game.windowSize.y)));
+        int const marginTex = std::max(1, int(std::ceil(128.f * scale / float(texel))));
+        marginScreenPx = marginTex * texel;
+        w = std::max(1, int(std::ceil(game.windowSize.x / float(texel)))) + 2 * marginTex;
+        h = std::max(1, int(std::ceil(game.windowSize.y / float(texel)))) + 2 * marginTex;
         canvasPixels.resize(size_t(w) * h);
+        canvasSampleX.resize(w);
+        double const step = 1.0 / double(cellPixels);
+        for (int x = 0; x < w; ++x) {
+            double screenX = (double(x - marginTex) + .5) * texel;
+            canvasSampleX[x] = int(std::floor(viewX + (screenX - halfW) * step));
+        }
         for (int y = 0; y < h; ++y) {
-            double wy = viewY + (y + .5 - halfH) / cellPixels;
-            int gy = int(std::floor(wy));
+            auto* out = canvasPixels.data() + size_t(y) * w;
+            double screenY = (double(y - marginTex) + .5) * texel;
+            int gy = int(std::floor(viewY + (screenY - halfH) * step));
+            if (gy < 0 || gy >= world.size.y) {
+                std::fill_n(out, w, xx::RGBA8{});
+                continue;
+            }
+            int const rowBase = (gy / Universe::side) * Universe::cols;
+            int const cellRow = (gy % Universe::side) * Universe::side;
             for (int x = 0; x < w; ++x) {
-                double wx = viewX + (x + .5 - halfW) / cellPixels;
-                int gx = int(std::floor(wx));
-                Cell cell = gx >= 0 && gy >= 0 && gx < world.size.x && gy < world.size.y
-                    ? world.Get(gx, gy) : vacuum;
-                canvasPixels[size_t(y) * w + x] = cell == vacuum ? xx::RGBA8{} : MaterialColor(cell);
+                int gx = canvasSampleX[x];
+                if (gx < 0 || gx >= world.size.x) {
+                    out[x] = {};
+                    continue;
+                }
+                auto const& chunk = world.chunks[rowBase + gx / Universe::side];
+                Cell cell = chunk.cells ? (*chunk.cells)[cellRow + gx % Universe::side] : vacuum;
+                out[x] = palette[static_cast<size_t>(cell)];
             }
         }
-        canvasOrigin = {0.f, 0.f};
-        canvasScale = 1.f;
+        canvasOrigin = {-float(marginScreenPx), -float(marginScreenPx)};
+        canvasScale = float(texel);
     }
     if (!canvasTexture.texture || canvasTexW != w || canvasTexH != h) {
         canvasTexture = xx::LoadTexture(canvasPixels.data(), w, h, xx::TextureFormat::RGBA8);
@@ -390,11 +564,67 @@ void SceneMapEditor::RebuildCanvas() {
     } else {
         canvasTexture.texture.Upload(canvasPixels.data(), w * sizeof(xx::RGBA8));
     }
+    canvasViewX = viewX;
+    canvasViewY = viewY;
+    canvasCellPixels = cellPixels;
+    canvasMarginPx = marginScreenPx;
+}
+
+int SceneMapEditor::PreviewDownscale() const {
+    double pixels = double(game.windowSize.x) * double(game.windowSize.y);
+    if (pixels >= 6000000.0) return 3;
+    if (pixels >= 2600000.0) return 2;
+    return 1;
+}
+
+void SceneMapEditor::CanvasViewChanged() {
+    if (!canvasTexture.texture || cellPixels != canvasCellPixels) {
+        canvasDirty = true;
+        return;
+    }
+    float shiftX = float((canvasViewX - viewX) * cellPixels);
+    float shiftY = float((canvasViewY - viewY) * cellPixels);
+    float limit = float(canvasMarginPx) * .75f;
+    if (std::abs(shiftX) > limit || std::abs(shiftY) > limit) canvasDirty = true;
+}
+
+void SceneMapEditor::SnapshotChunks(int cx, int cy, int radius) {
+    int bx0 = std::max(0, cx - radius), bx1 = std::min(world.size.x - 1, cx + radius);
+    int by0 = std::max(0, cy - radius), by1 = std::min(world.size.y - 1, cy + radius);
+    if (bx0 > bx1 || by0 > by1) return;
+    for (int cyi = by0 / Universe::side; cyi <= by1 / Universe::side; ++cyi)
+        for (int cxi = bx0 / Universe::side; cxi <= bx1 / Universe::side; ++cxi) {
+            int id = cyi * Universe::cols + cxi;
+            if (savedChunks.contains(id)) continue;
+            auto& chunk = world.chunks[id];
+            SavedChunk saved;
+            if (chunk.cells) {
+                saved.existed = true;
+                saved.cells = std::make_unique<Universe::Cells>(*chunk.cells);
+            }
+            savedChunks.emplace(id, std::move(saved));
+        }
+}
+
+Cell SceneMapEditor::SavedCellAt(int x, int y) const {
+    int id = Universe::Id(x, y);
+    auto it = savedChunks.find(id);
+    if (it == savedChunks.end()) return world.Get(x, y);
+    if (!it->second.existed) return vacuum;
+    return (*it->second.cells)[Universe::Index(x, y)];
 }
 
 void SceneMapEditor::PaintAt(int cx, int cy) {
-    Cell target = erasing ? vacuum : Cell(material);
-    if (world.PaintDisk(cx, cy, int(std::lround(brushRadius)), target)) {
+    int radius = int(std::lround(brushRadius));
+    int changed = 0;
+    if (restoringBrush) {
+        changed = world.PaintDiskCells(cx, cy, radius, [this](int x, int y) { return SavedCellAt(x, y); });
+    } else {
+        SnapshotChunks(cx, cy, radius);
+        Cell target = erasing ? vacuum : Cell(material);
+        changed = world.PaintDisk(cx, cy, radius, target);
+    }
+    if (changed) {
         dirty = true;
         minimapDirty = true;
         canvasDirty = true;
@@ -417,13 +647,14 @@ void SceneMapEditor::RebuildMinimap() {
     if (!mapReady) return;
     if (minimapPixels.size() != size_t(mmSize) * mmSize) minimapPixels.resize(size_t(mmSize) * mmSize);
     int step = Universe::width / mmSize;
+    auto const& palette = CellPalette();
     for (int y = 0; y < mmSize; ++y) {
         for (int x = 0; x < mmSize; ++x) {
             int gx = x * step + step / 2, gy = y * step + step / 2;
             Cell cell = world.Get(gx, gy);
             if (cell == vacuum) minimapPixels[size_t(y) * mmSize + x] = {5, 13, 28, 255};
             else {
-                auto c = MaterialColor(cell, 1.f);
+                auto c = palette[static_cast<size_t>(cell)];
                 c.a = 255;
                 minimapPixels[size_t(y) * mmSize + x] = c;
             }
@@ -446,10 +677,15 @@ void SceneMapEditor::JumpMinimap(xx::XY mouse) {
     float size = mmMapSize * s;
     float nx = std::clamp((mouse.x - origin.x) / size, 0.f, 1.f);
     float ny = std::clamp((mouse.y - origin.y) / size, 0.f, 1.f);
+    double oldX = viewX, oldY = viewY;
     viewX = double(nx) * world.size.x;
     viewY = double(ny) * world.size.y;
     ClampView();
-    canvasDirty = true;
+    if (draggingMinimap) {
+        if (viewX != oldX || viewY != oldY) canvasDirty = true;
+    } else {
+        CanvasViewChanged();
+    }
 }
 
 void SceneMapEditor::Press(int button) {
@@ -474,18 +710,9 @@ void SceneMapEditor::Press(int button) {
     if (button == GLFW_MOUSE_BUTTON_LEFT) {
         int cx, cy; bool valid;
         CellUnderMouse(cx, cy, valid);
-        if (game.keyboard[GLFW_KEY_LEFT_ALT] || game.keyboard[GLFW_KEY_RIGHT_ALT]) {
-            if (valid) {
-                Cell sampled = world.Get(cx, cy);
-                if (sampled < terra::materialCount) {
-                    erasing = false;
-                    SelectMaterial(sampled);
-                }
-            }
-            return;
-        }
         activeButton = button;
         painting = true;
+        restoringBrush = !erasing && (game.keyboard[GLFW_KEY_LEFT_ALT] || game.keyboard[GLFW_KEY_RIGHT_ALT]);
         lastMouse = game.mousePos;
         lastPaintCell.reset();
         if (valid) {
@@ -503,11 +730,13 @@ void SceneMapEditor::Move() {
     }
     if (draggingMap) {
         auto delta = game.mousePos - lastMouse;
+        if (delta.x == 0 && delta.y == 0) return;
+        double oldViewX = viewX, oldViewY = viewY;
         viewX -= double(delta.x) / cellPixels;
         viewY -= double(delta.y) / cellPixels;
         ClampView();
         lastMouse = game.mousePos;
-        canvasDirty = true;
+        if (viewX != oldViewX || viewY != oldViewY) CanvasViewChanged();
         return;
     }
     if (painting) {
@@ -527,8 +756,11 @@ void SceneMapEditor::Move() {
 void SceneMapEditor::Release() {
     if (canvas) canvas->SetToUIHandler(false);
     activeButton = -1;
-    draggingMap = draggingMinimap = painting = false;
+    bool wasDraggingMap = draggingMap;
+    bool wasDraggingMinimap = draggingMinimap;
+    draggingMap = draggingMinimap = painting = restoringBrush = false;
     lastPaintCell.reset();
+    if (wasDraggingMap || wasDraggingMinimap) canvasDirty = true;
     if (minimapDirty && game.time - minimapBuilt >= .1f) RebuildMinimap();
 }
 
@@ -594,6 +826,18 @@ void SceneMapEditor::PrepareFrame(double) {
         }
         if (!mapReady) return;
     }
+    bool homeHovered = panelVisible && fillHomeButton && !dialog
+        && !(game.console && game.console->visible) && fillHomeButton->PosInArea(game.mousePos);
+    if (!homeHovered) {
+        fillHomeHoverSince = -1.0;
+        fillHomeTip = false;
+    } else {
+        if (fillHomeHoverSince < 0.0) fillHomeHoverSince = game.time;
+        if (!fillHomeTip && game.time - fillHomeHoverSince >= 1.0) {
+            fillHomeTip = true;
+            fillHomeTipDirty = true;
+        }
+    }
     bool panHeld = game.keyboard[GLFW_KEY_SPACE];
     if (panHeld || draggingMap || draggingMinimap) game.uiCursor = game.uiCursor_hand;
     if (minimapDirty && game.time - minimapBuilt >= .15) RebuildMinimap();
@@ -619,8 +863,12 @@ void SceneMapEditor::DrawContent() {
     }
     game.session.view.DrawBackdrop();
     auto& q = game.Quad();
-    if (canvasTexture.texture)
-        q.Draw(&canvasTexture, canvasTexture.Rect(), canvasOrigin, xx::XY{0, 0}, xx::XY{canvasScale, canvasScale});
+    if (canvasTexture.texture) {
+        float shiftX = float((canvasViewX - viewX) * canvasCellPixels);
+        float shiftY = float((canvasViewY - viewY) * canvasCellPixels);
+        q.Draw(&canvasTexture, canvasTexture.Rect(), canvasOrigin + xx::XY{shiftX, shiftY},
+               xx::XY{0, 0}, xx::XY{canvasScale, canvasScale});
+    }
     if (cellPixels >= 8.f) {
         float halfW = game.windowSize.x * .5f, halfH = game.windowSize.y * .5f;
         int x0 = std::max(0, int(std::floor(viewX - halfW / cellPixels)));
@@ -697,34 +945,68 @@ void SceneMapEditor::DrawContent() {
 }
 
 void SceneMapEditor::DrawOverlay() {
-    if (!mapReady || !minimapPanel || !minimapTexture.texture) return;
+    if (!mapReady) return;
     auto& q = game.Quad();
-    float s = minimapPanel->worldScale.x;
-    auto origin = minimapPanel->worldMinXY + xx::XY{mmPad * s, mmTitle * s};
-    float size = mmMapSize * s;
-    auto center = origin + xx::XY{size * .5f, size * .5f};
-    q.Draw(&minimapTexture, minimapTexture.Rect(), center, .5f, size / float(mmSize));
-    float worldW = float(world.size.x), worldH = float(world.size.y);
-    float halfW = game.windowSize.x * .5f / cellPixels;
-    float halfH = game.windowSize.y * .5f / cellPixels;
-    float x0 = std::clamp(float(viewX - halfW) / worldW, 0.f, 1.f);
-    float y0 = std::clamp(float(viewY - halfH) / worldH, 0.f, 1.f);
-    float x1 = std::clamp(float(viewX + halfW) / worldW, 0.f, 1.f);
-    float y1 = std::clamp(float(viewY + halfH) / worldH, 0.f, 1.f);
-    xx::XY boxMin{origin.x + x0 * size, origin.y + y0 * size};
-    xx::XY boxMax{origin.x + x1 * size, origin.y + y1 * size};
-    xx::XY boxSize{std::max(6.f * s, boxMax.x - boxMin.x), std::max(4.f * s, boxMax.y - boxMin.y)};
-    if (boxMin.x + boxSize.x > origin.x + size) boxMin.x = origin.x + size - boxSize.x;
-    if (boxMin.y + boxSize.y > origin.y + size) boxMin.y = origin.y + size - boxSize.y;
-    boxMin.x = std::max(origin.x, boxMin.x);
-    boxMin.y = std::max(origin.y, boxMin.y);
-    q.DrawRoundRect(boxMin + boxSize * .5f, boxSize, 0, {}, 1.5f * s, Theme::cyan);
+    if (minimapPanel && minimapTexture.texture) {
+        float s = minimapPanel->worldScale.x;
+        auto origin = minimapPanel->worldMinXY + xx::XY{mmPad * s, mmTitle * s};
+        float size = mmMapSize * s;
+        auto center = origin + xx::XY{size * .5f, size * .5f};
+        q.Draw(&minimapTexture, minimapTexture.Rect(), center, .5f, size / float(mmSize));
+        float worldW = float(world.size.x), worldH = float(world.size.y);
+        float halfW = game.windowSize.x * .5f / cellPixels;
+        float halfH = game.windowSize.y * .5f / cellPixels;
+        float x0 = std::clamp(float(viewX - halfW) / worldW, 0.f, 1.f);
+        float y0 = std::clamp(float(viewY - halfH) / worldH, 0.f, 1.f);
+        float x1 = std::clamp(float(viewX + halfW) / worldW, 0.f, 1.f);
+        float y1 = std::clamp(float(viewY + halfH) / worldH, 0.f, 1.f);
+        xx::XY boxMin{origin.x + x0 * size, origin.y + y0 * size};
+        xx::XY boxMax{origin.x + x1 * size, origin.y + y1 * size};
+        xx::XY boxSize{std::max(6.f * s, boxMax.x - boxMin.x), std::max(4.f * s, boxMax.y - boxMin.y)};
+        if (boxMin.x + boxSize.x > origin.x + size) boxMin.x = origin.x + size - boxSize.x;
+        if (boxMin.y + boxSize.y > origin.y + size) boxMin.y = origin.y + size - boxSize.y;
+        boxMin.x = std::max(origin.x, boxMin.x);
+        boxMin.y = std::max(origin.y, boxMin.y);
+        q.DrawRoundRect(boxMin + boxSize * .5f, boxSize, 0, {}, 1.5f * s, Theme::cyan);
+    }
+    if (fillHomeTip && !dialog && panelVisible && panel && fillHomeButton)
+        DrawFillHomeTip(q);
+}
+
+void SceneMapEditor::DrawFillHomeTip(xx::Shader_Quad& q) {
+    float s = fillHomeButton->worldScale.x;
+    constexpr float pad = 14.f, width = 430.f, gap = 4.f;
+    constexpr float titleSize = 16.f, titleLine = 24.f;
+    constexpr float bodySize = 14.f, bodyLine = 20.f;
+    constexpr int bodyLines = int(fillHomeTipText.size()) - 1;
+    float boxW = width * s;
+    float boxH = (pad * 2.f + titleLine + gap + bodyLine * bodyLines) * s;
+    float panelRight = panel->worldMinXY.x + panel->worldSize.x;
+    xx::XY boxMin{panelRight + 12.f * s, fillHomeButton->worldMinXY.y};
+    boxMin.x = std::clamp(boxMin.x, 8.f * s, std::max(8.f * s, game.windowSize.x - 8.f * s - boxW));
+    boxMin.y = std::clamp(boxMin.y, 8.f * s, std::max(8.f * s, game.windowSize.y - 8.f * s - boxH));
+    q.DrawRoundRect(boxMin, {boxW, boxH}, 8.f * s, {7, 16, 30, 246}, 1.5f * s, {86, 150, 190, 230}, {0, 0});
+    if (fillHomeTipDirty) {
+        fillHomeTipDirty = false;
+        float x = boxMin.x + pad * s;
+        fillHomeTipDisplay[0].SetEx(game.uiDefaults.font, fillHomeTipText[0],
+                                    {x, boxMin.y + (pad + titleLine * .5f) * s},
+                                    titleSize * s, Theme::gold, {0, .5f});
+        float y = boxMin.y + (pad + titleLine + gap + bodyLine * .5f) * s;
+        for (int i = 1; i < int(fillHomeTipDisplay.size()); ++i, y += bodyLine * s)
+            fillHomeTipDisplay[i].SetEx(game.uiDefaults.font, fillHomeTipText[i],
+                                        {x, y}, bodySize * s, Theme::text, {0, .5f});
+    }
+    for (auto const& line : fillHomeTipDisplay) line.DrawCached();
 }
 
 bool SceneMapEditor::SaveMap() {
     if (!mapReady || !editSession.ready) return false;
     try {
-        editSession.Save(true);
+        if (topologyDirty) editSession.SaveFull();
+        else editSession.Save(true);
+        savedChunks.clear();
+        topologyDirty = false;
         dirty = false;
         UpdateStatus();
         return true;

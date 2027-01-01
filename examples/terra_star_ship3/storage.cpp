@@ -1,5 +1,4 @@
 #include "storage.h"
-#include "planet.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -168,7 +167,7 @@ struct Transaction {
         std::memcpy(&info, data.mv_data, sizeof(info));
         if (info.version != WorldInfo{}.version
             || info.width != Universe::width || info.side != Universe::side
-            || info.fogBlock != Universe::fogBlock || !info.bodies || info.bodies > 1000000
+            || info.fogBlock != Universe::fogBlock || info.bodies > 1000000
             || data.mv_size != sizeof(info) + info.bodies * sizeof(Body))
             throw std::runtime_error("Incompatible Terra Star world");
         world.seed = info.seed;
@@ -176,7 +175,7 @@ struct Transaction {
         // validates the planet library again.
         world.planetLibrary.reset();
         world.bodies.resize(info.bodies);
-        std::memcpy(world.bodies.data(), static_cast<char*>(data.mv_data)+sizeof(info), info.bodies*sizeof(Body));
+        if (info.bodies) std::memcpy(world.bodies.data(), static_cast<char*>(data.mv_data)+sizeof(info), info.bodies*sizeof(Body));
         for (auto& b : world.bodies) {
             if (unsigned(b.x) >= info.width || unsigned(b.y) >= info.width || b.radius < 1
                 || b.radius > Universe::width || unsigned(b.type) >= std::size(Body::names))
@@ -353,30 +352,8 @@ struct Transaction {
 
 } // namespace
 
-void Storage::EnsureLibrary(PlanetRepository* repository) {
-    std::unique_ptr<PlanetRepository> owned;
-    if (!repository) {
-        owned = std::make_unique<PlanetRepository>();
-        repository = owned.get();
-    }
-    repository->Open(directory);
-    auto result = std::make_shared<PlanetLibrary>();
-    for (auto const& entry : repository->List()) {
-        PlanetDesign design = repository->Load(entry.id);
-        PlanetAsset asset;
-        asset.id = uint32_t(entry.id);
-        asset.tier = uint32_t(PlanetRepository::TierForRadius(design.recipe.radius));
-        asset.recipe = design.recipe;
-        design.Render(asset.cells);
-        result->AddAsset(std::move(asset));
-    }
-    if (result->Assets().empty())
-        result = std::make_shared<PlanetLibrary>(PlanetLibrary::Build());
-    library = result;
-}
 
-void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress,
-                   PlanetRepository* repository) {
+void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress) {
     directory = fs::absolute(dir).lexically_normal();
     if (!directory.has_filename()) directory = directory.parent_path();
     fs::create_directories(directory);
@@ -388,11 +365,9 @@ void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, L
     Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), 0, 0664));
     Transaction tx(handle);
     if (!tx.Read(world, progress)) {
-        // Creating a new world reads the current planets.mdb repository and
-        // snapshots its rendered designs into the baked map. Opening an
-        // existing save never reads or validates the repository.
-        EnsureLibrary(repository);
-        world.Plan(initialSeed, library);
+        // A fresh map is blank until the editor's auto-fill creates a star
+        // catalogue and terrain.
+        world.ResetEmpty(initialSeed);
         tx.CommitWorld(world, progress);
         for (auto& chunk : world.chunks) chunk.savedRevision = chunk.revision;
     }
@@ -410,6 +385,21 @@ void Storage::Finish(Universe& world) {
     hasFog = false;
     hasPose = false;
     hasView = false;
+}
+
+void Storage::WriteWorld(Universe& world, LoadProgress& progress) {
+    Finish(world);
+    pending.clear();
+    hasFog = hasPose = hasView = hasCargo = false;
+    Transaction tx(env.get());
+    Check(mdb_drop(tx.txn.get(), tx.db, 0));
+    tx.CommitWorld(world, progress);
+    for (auto& chunk : world.chunks) chunk.savedRevision = chunk.revision;
+    world.exploredRevision = world.savedExploredRevision = 0;
+    world.shipPose = {};
+    world.viewState = {};
+    world.cargo = {};
+    progress.Begin(LoadProgress::Complete);
 }
 
 void Storage::Save(Universe& world, bool wait) {
@@ -472,22 +462,10 @@ void Storage::Close() {
         writer = {};
     }
     env.reset();
-    library.reset();
+
     pending.clear();
     directory.clear();
 }
 
-void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress, PlanetRepository* repository) {
-    Finish(world);
-    Universe replacement;
-    // Rebuild always snapshots the current planets.mdb repository.
-    EnsureLibrary(repository);
-    replacement.Plan(seed, library);
-    Transaction tx(env.get());
-    Check(mdb_drop(tx.txn.get(), tx.db, 0));
-    tx.CommitWorld(replacement, progress);
-    for (auto& chunk : replacement.chunks) chunk.savedRevision = chunk.revision;
-    world = std::move(replacement);
-}
 
 } // namespace terra_star

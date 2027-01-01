@@ -91,7 +91,7 @@ void MapRepository::LoadOrCreate() {
                 if (std::any_of(entries.begin(), entries.end(), [id](MapEntry const& e) { return e.id == id; }))
                     throw std::runtime_error("Invalid maps.txt");
                 if (name.empty()) name = Name(id);
-                entries.push_back(MapEntry{id, folder, seed, root / folder, false, std::move(name)});
+                entries.push_back(MapEntry{id, folder, seed, root / folder, std::move(name)});
             } else {
                 throw std::runtime_error("Invalid maps.txt");
             }
@@ -102,7 +102,7 @@ void MapRepository::LoadOrCreate() {
         if (!Find(activeId)) activeId = entries.front().id;
         return;
     }
-    entries.push_back(MapEntry{1, defaultFolder, defaultSeed, root / defaultFolder, false, Name(1)});
+    entries.push_back(MapEntry{1, defaultFolder, defaultSeed, root / defaultFolder, Name(1)});
     activeId = 1;
     std::filesystem::create_directories(root);
     Save();
@@ -110,7 +110,6 @@ void MapRepository::LoadOrCreate() {
 
 MapEntry MapRepository::Resolve(MapEntry entry) const {
     entry.directory = root / entry.folder;
-    entry.generated = std::filesystem::exists(entry.directory / "data.mdb");
     if (entry.name.empty()) entry.name = Name(entry.id);
     return entry;
 }
@@ -160,7 +159,7 @@ MapEntry MapRepository::Create(uint64_t seed) {
         seed = uint64_t(now) ^ (uint64_t(nextId) * 0x9e3779b97f4a7c15ull);
         if (seed == 0) seed = 1;
     }
-    MapEntry entry{nextId, folder, seed, root / folder, false, Name(nextId)};
+    MapEntry entry{nextId, folder, seed, root / folder, Name(nextId)};
     entries.push_back(entry);
     std::sort(entries.begin(), entries.end(), [](MapEntry const& a, MapEntry const& b) { return a.id < b.id; });
     activeId = nextId;

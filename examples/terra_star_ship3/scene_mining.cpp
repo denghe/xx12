@@ -55,8 +55,8 @@ void LoadingBar::Layout(Game& game) {
     unit = std::min({window.x / 720.f, window.y / 240.f, std::max(1.f, window.y / 720.f)});
     track = xx::XY{600, 24} * unit;
     left = center - xx::XY{296 * unit, 0};
-    accent = game.session.rebuilding ? Theme::gold : Theme::cyan;
-    heading.SetEx(game.uiDefaults.font, game.session.rebuilding ? "正在重建星域" : "正在加载星域",
+    accent = Theme::cyan;
+    heading.SetEx(game.uiDefaults.font, "正在加载星域",
                   center - xx::XY{300, 50} * unit, 34 * unit, Theme::text, {0,.5f});
     seconds = -1;
     shown.percent = -1;
@@ -191,19 +191,17 @@ void SceneMining::Init() {
         started = game.time;
         Layout();
     } else if (session.ready) StartFlight();
-    else Load(false);
+    else Load();
 }
 
-void SceneMining::Load(bool rebuild) {
+void SceneMining::Load() {
     game.failed = dragging = showBrush = outside = fly = minimapDrag = viewLocked = viewportRevealed = false;
     minimap.Reset();
     pointer->CancelStroke();
-    nextGiant = 0;
     hovered = vacuum;
     hoveredGiant = -1;
     try {
-        // A rebuild must replace even a finished or in-flight startup preload.
-        if (rebuild || !session.Loading()) session.Start(rebuild);
+        if (!session.Loading()) session.Start();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
         game.failed = true;
@@ -243,7 +241,8 @@ void SceneMining::StartFlight() {
     pointer->CancelStroke();
     brushSize.Update(0, 0);
     if (room && !room->planet) {
-        ShowMap();
+        fitChart = true;
+        ApplyView(xx::XY(world.size) * (T*.5f), LimitZoom(0), false);
     } else {
         // Restore the last mouse-wheel zoom (clamped again in SetView for the
         // current viewport) or start at the default near view.
@@ -363,8 +362,7 @@ void SceneMining::Layout() {
     }
     if (Ready()) {
         if (fitChart) {
-            if (room) ApplyView(xx::XY(world.size) * (T*.5f), LimitZoom(0), false);
-            else ApplyView(xx::XY(world.size) * (T*.5f), ChartZoom(), false);
+            ApplyView(xx::XY(world.size) * (T*.5f), LimitZoom(0), false);
         } else {
             SetView(camera.original, camera.logicScale, followShip);
         }
@@ -396,7 +394,6 @@ void SceneMining::UpdateLabel() {
     std::string text;
     if (!view.stars.texture) text = "terra_star_ship3.bc7 素材缺失或损坏";
     else if (!ship.atlas) text = "miner07-blender.png 素材缺失或损坏";
-    else if (!room && session.rebuilding) text = "重建星域失败";
     else if (!room && game.failed) text = session.ready ? "保存失败 / 请检查磁盘和目录" : "无法打开星域 / 请检查存档和版本";
     else {
         auto material = outside ? "域外虚空" : hovered == vacuum ? "真空"
@@ -437,9 +434,6 @@ float SceneMining::LimitZoom(float zoom) const {
     return std::clamp(zoom, minZoom, maxZoom);
 }
 
-float SceneMining::ChartZoom() const {
-    return .9f * std::min(game.size.x, game.size.y) / (Universe::width*T);
-}
 
 void SceneMining::ApplyView(xx::XY center, float zoom, bool follow) {
     camera.Init(game.scale, zoom);
@@ -468,8 +462,7 @@ void SceneMining::SetView(xx::XY center, float zoom, bool follow) {
 void SceneMining::SyncViewState() {
     if (room || !Ready()) return;
     auto& state = world.viewState;
-    double zoom = state.valid ? state.zoom : double(48.f / T);
-    if (!fitChart) zoom = camera.logicScale;
+    double zoom = camera.logicScale;
     double reduction = double(minimap.independentReduction);
     if (state.valid && state.zoom == zoom && state.minimapReduction == reduction) return;
     state.valid = true;
@@ -478,41 +471,19 @@ void SceneMining::SyncViewState() {
     ++state.revision;
 }
 
-void SceneMining::ShowMap() {
-    fitChart = true;
-    if (room) ApplyView(xx::XY(world.size) * (T*.5f), LimitZoom(0), false);
-    else ApplyView(xx::XY(world.size) * (T*.5f), ChartZoom(), false);
-}
 
 void SceneMining::Home() {
     pointer->following = tracking = false;
     pointer->CancelStroke();
-    SetView(ship.FollowPosition() * T, (!room || room->planet) && fitChart ? 48.f/T : camera.logicScale, true);
+    SetView(ship.FollowPosition() * T, camera.logicScale, true);
     UpdateLabel();
 }
 
 
 
-void SceneMining::Giant() {
-    if (world.giants.empty()) return;
-    auto& b = world.bodies[world.giants[nextGiant]];
-    nextGiant = (nextGiant + 1) % int(world.giants.size());
-    int y = std::max(0,b.y-b.radius-b.radius/16);
-    if (room) {
-        while (y < b.y && world.Get(b.x,y) == vacuum) ++y;
-    } else {
-        // The giant is already baked. This scan only finds its exposed surface;
-        // viewing it does not reveal terrain by itself.
-        while (y < b.y) {
-            if (world.Get(b.x,y) != vacuum) break;
-            ++y;
-        }
-    }
-    SetView({float(b.x*T),float((y+16)*T)}, 8.f/T);
-}
 
 void SceneMining::RevealScreenFog() {
-    if (room || fitChart || !minimapDrag || !game.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
+    if (room || !minimapDrag || !game.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
         viewportRevealed = false;
         return;
     }
@@ -602,12 +573,6 @@ bool SceneMining::BeginFrame() {
         return false;
     }
     bool enabled = !inputBlocked && !fracturePanelOpen;
-    if (!room && enabled && keys[GLFW_KEY_DELETE].Once()) {
-        dragging = showBrush = false;
-        pointer->CancelStroke();
-        dialog.Show(game.theme, "重建星域？", "将替换当前星域的全部进度。此操作不可撤销。", "重建", [this] { Load(true); });
-        return false;
-    }
     bool controls = (room && room->UsingControls(game.mousePos))
         || (collisionToggle && collisionToggle->PosInArea(game.mousePos))
         || (ghostVisionToggle && ghostVisionToggle->PosInArea(game.mousePos))
@@ -638,8 +603,8 @@ bool SceneMining::BeginFrame() {
     if (viewLocked) {
         bool mouseMoved = game.mousePos != previousMouse;
         bool resume = pan || mouseMoved || game.mouse[GLFW_MOUSE_BUTTON_LEFT]
-            || keys[GLFW_KEY_SPACE] || keys[GLFW_KEY_HOME] || keys[GLFW_KEY_M] || keys[GLFW_KEY_G]
-            || keys[GLFW_KEY_DELETE] || keys[GLFW_KEY_F5] || keys[GLFW_KEY_F]
+            || keys[GLFW_KEY_SPACE] || keys[GLFW_KEY_HOME]
+            || keys[GLFW_KEY_F5]
             || game.joy.btns[GLFW_GAMEPAD_BUTTON_A];
         if (!resume) {
             auto input = Ship::DriveInput(game, std::nullopt);
@@ -652,12 +617,7 @@ bool SceneMining::BeginFrame() {
         SwitchTo<SceneShipLab>();
         return false;
     }
-    if (enabled && !room && keys[GLFW_KEY_F].Once()) {
-        world.ClearFog();
-    }
     if (enabled && keys[GLFW_KEY_HOME].Once()) Home();
-    else if (enabled && !room && keys[GLFW_KEY_G].Once()) Giant();
-    else if (enabled && keys[GLFW_KEY_M].Once()) ShowMap();
     else if (pan && dragging) {
         auto delta = game.mousePos - previousMouse;
         if (minimapDrag) {
@@ -688,7 +648,7 @@ bool SceneMining::BeginFrame() {
 
 void SceneMining::Tick() {
     ++miningTicks;
-    auto target = usePointer && (room || !fitChart) ? pointer->Target(camera) : std::nullopt;
+    auto target = usePointer ? pointer->Target(camera) : std::nullopt;
     auto drive = fly ? Ship::DriveInput(game,target) : Ship::Input{};
     if (tracking != drive.target.has_value()) {
         tracking = drive.target.has_value();

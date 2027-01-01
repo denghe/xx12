@@ -94,9 +94,29 @@ struct Layout {
     xx::Rnd rnd;
     std::vector<Body>& bodies;
     std::vector<std::vector<int>> bins;
+    WorldFillParams options;
+    std::array<bool, 5> available{};
 
-    Layout(uint64_t seed, std::vector<Body>& out) : bodies(out), bins(Universe::count) {
+    Layout(uint64_t seed, std::vector<Body>& out, WorldFillParams opts, std::array<bool, 5> tiers)
+        : bodies(out), bins(Universe::count), options(opts), available(tiers) {
         rnd.SetSeed(seed);
+    }
+
+    int ScaleRadius(int r) const {
+        return std::clamp(int(std::lround(float(r) * options.size)), 1, largestPlanet);
+    }
+
+    int ScaleLength(float v) const {
+        return int(std::lround(v * options.size));
+    }
+
+    int ScaleCount(int count) const {
+        return std::max(0, int(std::lround(float(count) * options.density)));
+    }
+
+    bool CanPlace(int radius) const {
+        int tier = PlanetLibrary::TierForRadius(radius);
+        return tier >= 0 && tier < int(available.size()) && available[tier];
     }
 
     bool Place(int x, int y, int r, int type, int gap = 0) {
@@ -121,29 +141,49 @@ struct Layout {
     }
 
     void Ring(Body b, int distance, int spread, int attempts) {
+        attempts = ScaleCount(attempts);
+        float baseDistance = float(distance) / std::max(options.size, .001f);
         for (int i = 0; i < attempts; ++i) {
             float a = rnd.Next(tau);
             float d = distance + spread * (rnd.Next(-.7f,.7f) + .26f * std::sin(a*5));
-            int r = 2 + int(std::pow(rnd.Next<float>(), 3.f) * std::min(34.f, distance * .045f));
+            int r = ScaleRadius(2 + int(std::pow(rnd.Next<float>(), 3.f) * std::min(34.f, baseDistance * .045f)));
+            if (!CanPlace(r)) continue;
             Place(b.x + int(std::cos(a) * d), b.y + int(std::sin(a) * d), r, rnd.Next(6));
         }
     }
 
     void Plan() {
-        // A small, legible system at Home. Leave clear space for the local belt.
-        Place(C, C, 174, 0);
-        Place(C-374, C-103, 78, 1);
-        Place(C+391, C+64, 66, 2);
-        Place(C-329, C+172, 36, 4);
-        Place(C+315, C-185, 28, 3);
+        float size = options.size;
+        int homeAnchor = -1;
+        if (options.homeSystem) {
+            struct HomeBody { int dx, dy, radius, type; };
+            static constexpr HomeBody home[]{
+                {0, 0, 174, 0},
+                {-374, -103, 78, 1},
+                {391, 64, 66, 2},
+                {-329, 172, 36, 4},
+                {315, -185, 28, 3},
+            };
+            for (auto const& h : home) {
+                int r = ScaleRadius(h.radius);
+                if (!CanPlace(r)) continue;
+                int x = C + int(std::lround(float(h.dx) * size));
+                int y = C + int(std::lround(float(h.dy) * size));
+                if (Place(x, y, r, h.type) && homeAnchor < 0 && h.dx == 0 && h.dy == 0)
+                    homeAnchor = int(bodies.size()) - 1;
+            }
+        }
         int homeCount = int(bodies.size());
         auto scatter = [&](int count, int lo, int hi, int gap) {
+            count = ScaleCount(count);
+            int scaledGap = std::max(0, ScaleLength(float(gap)));
             for (int n = 0; n < count; ++n) {
-                int r = rnd.Next(lo, hi);
+                int r = ScaleRadius(rnd.Next(lo, hi));
+                if (!CanPlace(r)) continue;
                 for (int tries = 0; tries < 100; ++tries) {
                     int x = rnd.Next(W), y = rnd.Next(W);
                     if (std::abs(x-C) < 570 + r && std::abs(y-C) < 340 + r) continue;
-                    if (Place(x, y, r, rnd.Next(6), gap)) break;
+                    if (Place(x, y, r, rnd.Next(6), scaledGap)) break;
                 }
             }
         };
@@ -151,7 +191,8 @@ struct Layout {
         scatter(28, 810, 1320, 460);
         scatter(104, 300, 720, 180);
         scatter(440, 80, 265, 50);
-        Ring(bodies[0], 241, 35, 360);
+        if (homeAnchor >= 0)
+            Ring(bodies[homeAnchor], std::max(1, ScaleLength(241.f)), std::max(1, ScaleLength(35.f)), 360);
         int ringLimit = std::min(homeCount + 80, int(bodies.size()));
         for (int i = homeCount; i < ringLimit; i += 3) {
             auto b = bodies[i];
@@ -159,15 +200,17 @@ struct Layout {
         }
         scatter(1100, 26, 80, 18);
         // Meandering debris streams with clumps, gaps and varying widths.
-        for (int n = 0; n < 24; ++n) {
+        int streams = ScaleCount(24);
+        for (int n = 0; n < streams; ++n) {
             float x = float(rnd.Next(3000, W-3000)), y = float(rnd.Next(3000, W-3000));
             float a = rnd.Next(tau), dx = std::cos(a), dy = std::sin(a);
             for (int i = 0; i < 900; ++i) {
                 float t = rnd.Next(-1.f, 1.f);
                 float s = 3800*t + rnd.Next(-80.f,80.f);
                 float v = 430*std::sin(4*t) + rnd.Next(-1.f,1.f) * (180 + 120*std::cos(17*t));
-                int r = 3 + int(std::pow(rnd.Next<float>(), 4.f) * 46);
-                Place(int(x + dx*s - dy*v), int(y + dy*s + dx*v), r, rnd.Next(6));
+                int r = ScaleRadius(3 + int(std::pow(rnd.Next<float>(), 4.f) * 46));
+                if (!CanPlace(r)) continue;
+                Place(int(x + dx*s*size - dy*v*size), int(y + dy*s*size + dx*v*size), r, rnd.Next(6));
             }
         }
     }
@@ -336,13 +379,41 @@ Cell LibraryCell(Body const& body, PlanetAsset const* asset, int x, int y) {
 
 } // namespace
 
-void Universe::Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> library) {
+void Universe::ResetEmpty(uint64_t worldSeed) {
+    assert(!IsRoom());
+    size = {width, width};
+    seed = worldSeed;
+    bodies.clear();
+    giants.clear();
+    giantsByX.clear();
+    cellArena.reset();
+    chunks.clear();
+    chunks.resize(count);
+    for (auto& chunk : chunks) chunk.generated = true;
+    cargo = {};
+    explored.assign(fogBytes, 0);
+    exploredRevision = savedExploredRevision = 0;
+    shipPose = {};
+    viewState = {};
+    planetLibrary.reset();
+}
+
+void Universe::Fill(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> library, WorldFillParams const& params) {
     assert(!IsRoom());
     seed = worldSeed;
-    planetLibrary = library ? std::move(library) : PlanetLibrary::BuiltIn();
+    WorldFillParams safe = params;
+    safe.density = std::clamp(safe.density, 0.f, 2.f);
+    safe.size = std::clamp(safe.size, .25f, 2.f);
+    for (auto& ratio : safe.tierRatio) ratio = std::clamp(ratio, 0.f, 1.f);
+    auto source = library ? std::move(library) : PlanetLibrary::BuiltIn();
+    auto filtered = std::make_shared<PlanetLibrary>(source->Filtered(seed, safe.tierRatio));
+    planetLibrary = filtered;
     cellArena.reset();
     bodies.clear();
-    Layout layout(seed, bodies);
+    std::array<bool, 5> available{};
+    for (int tier = 0; tier < int(available.size()); ++tier)
+        available[tier] = planetLibrary->HasTier(tier);
+    Layout layout(seed, bodies, safe, available);
     layout.Plan();
     for (uint32_t i = 0; i < bodies.size(); ++i)
         bodies[i].seed = planetLibrary->Choose(seed, i, bodies[i].radius, bodies[i].type);
@@ -357,89 +428,6 @@ void Universe::Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> lib
     GenerateAll();
 }
 
-bool Universe::EnsureChunk(int id) {
-    if (IsRoom() || id < 0 || id >= count) return false;
-    auto& chunk = chunks[id];
-    if (chunk.generated) return false;
-    int ox = id % cols * S, oy = id / cols * S;
-    Cells scratch;
-    scratch.fill(vacuum);
-    uint32_t occupied{};
-    for (int n = 0; n < int(bodies.size()); ++n) {
-        auto& b = bodies[n];
-        int e = Extent(b.radius);
-        auto asset = planetLibrary ? planetLibrary->Find(b.seed) : nullptr;
-        int x0 = std::max(ox, b.x-e), x1 = std::min(ox+S, b.x+e+1);
-        int y0 = std::max(oy, b.y-e), y1 = std::min(oy+S, b.y+e+1);
-        if (x0 >= x1 || y0 >= y1) continue;
-        for (int y = y0; y < y1; ++y) {
-            for (int x = x0; x < x1; ++x) {
-                auto cell = LibraryCell(b, asset, x, y);
-                if (cell == vacuum) continue;
-                scratch[Index(x, y)] = cell;
-                ++occupied;
-            }
-        }
-    }
-    if (occupied) {
-        chunk.cells = std::make_unique<Cells>(scratch);
-        chunk.occupied = occupied;
-        // Generation is persisted with the explored fog state even before any
-        // cell is mined, so a saved world does not have to regenerate terrain.
-        chunk.revision = 1;
-        InvalidateTerrain(*this, ox, oy, ox+S-1, oy+S-1);
-    }
-    chunk.generated = true;
-    chunk.renderDirty = chunk.overviewDirty = true;
-    return true;
-}
-
-bool Universe::EnsureChunkAt(int x, int y) {
-    if (IsRoom() || x < 0 || y < 0 || x >= size.x || y >= size.y) return false;
-    return EnsureChunk(Id(x, y));
-}
-
-int Universe::FindClearChunk() const {
-    if (IsRoom()) return -1;
-    int home = cols / 2;
-    auto clear = [&](int cx, int cy) {
-        if (cx < 0 || cy < 0 || cx >= cols || cy >= cols) return false;
-        int ox = cx * S, oy = cy * S;
-        for (auto const& b : bodies) {
-            int e = Extent(b.radius);
-            if (b.x + e >= ox && b.x - e < ox + S && b.y + e >= oy && b.y - e < oy + S)
-                return false;
-        }
-        return true;
-    };
-    for (int radius = 0; radius < cols; ++radius) {
-        for (int cy = home - radius; cy <= home + radius; ++cy) {
-            for (int cx = home - radius; cx <= home + radius; ++cx) {
-                if (std::max(std::abs(cx - home), std::abs(cy - home)) != radius) continue;
-                if (clear(cx, cy)) return cy * cols + cx;
-            }
-        }
-    }
-    return -1;
-}
-
-bool Universe::InstallChunk(int id, Cells const& cells) {
-    if (IsRoom() || id < 0 || id >= count) return false;
-    auto& chunk = chunks[id];
-    if (chunk.cells) return false; // keep existing/custom/mined terrain
-    uint32_t occupied{};
-    for (auto cell : cells) if (cell != vacuum) ++occupied;
-    if (!occupied) return false;
-    chunk.cells = std::make_unique<Cells>(cells);
-    chunk.health.reset();
-    chunk.occupied = occupied;
-    chunk.generated = true;
-    chunk.revision = 1;
-    chunk.renderDirty = chunk.overviewDirty = true;
-    int ox = id % cols * S, oy = id / cols * S;
-    InvalidateTerrain(*this, ox, oy, ox + S - 1, oy + S - 1);
-    return true;
-}
 
 bool Universe::IsExploredBlock(int bx, int by) const {
     if (IsRoom() || explored.empty()) return true;
@@ -524,24 +512,12 @@ int Universe::RevealRect(double x0, double y0, double x1, double y1) {
     return revealed;
 }
 
-bool Universe::ClearFog() {
-    if (explored.empty()) return false;
-    bool changed = false;
-    for (auto& byte : explored) {
-        if (byte == 0xFF) continue;
-        byte = 0xFF;
-        changed = true;
-    }
-    if (changed) ++exploredRevision;
-    return changed;
-}
 
 bool Universe::GenerateAll() {
     if (IsRoom()) return false;
     // Iterate bodies and their overlapping chunk windows instead of scanning
-    // every body for every chunk. Layout reserves disjoint extents, so the
-    // resulting cells match EnsureChunk exactly while staying linear in the
-    // amount of generated terrain.
+    // every body for every chunk. Layout reserves disjoint extents, so every
+    // chunk is filled in time linear in the amount of generated terrain.
     for (auto const& b : bodies) {
         int e = Extent(b.radius);
         auto asset = planetLibrary ? planetLibrary->Find(b.seed) : nullptr;
@@ -582,6 +558,10 @@ bool Universe::GenerateAll() {
 }
 
 int Universe::PaintDisk(int cx, int cy, int radius, Cell material) {
+    return PaintDiskCells(cx, cy, radius, [material](int, int) { return material; });
+}
+
+int Universe::PaintDiskCells(int cx, int cy, int radius, std::function<Cell(int, int)> const& materialAt) {
     radius = std::max(0, radius);
     int changed = 0;
     for (int dy = -radius; dy <= radius; ++dy) {
@@ -590,6 +570,8 @@ int Universe::PaintDisk(int cx, int cy, int radius, Cell material) {
         int half = int(std::sqrt(double(radius * radius - dy * dy)));
         int x0 = std::max(0, cx - half), x1 = std::min(size.x - 1, cx + half);
         for (int x = x0; x <= x1; ++x) {
+            Cell material = materialAt(x, y);
+            if (material >= terra::materialCount) material = vacuum;
             auto& chunk = chunks[Id(x, y)];
             int idx = Index(x, y);
             if (material == vacuum) {
@@ -765,13 +747,25 @@ void Universe::Dig(DigCircle brush, DigCircle const* previous, BrokenTiles* brok
 }
 
 void PlanetDocument::Paint(DigCircle brush, uint8_t material, DigCircle const* previous) {
-    assert(material == PlanetDesign::natural || (material < terra::materialCount && material != terra::Cave));
+    assert(material == PlanetDesign::natural || material < terra::materialCount);
     auto recipe = Current().recipe;
     SweepRows(S, brush, previous, [&](int y, int x0, int x1) {
         for (int x = std::max(0,x0); x < std::min(S,x1); ++x) {
             if (!recipe.ContainsCell(x,y)) continue;
             int i = Universe::Index(x,y);
             if (Current().paint[i] != material) Edit().paint[i] = material;
+        }
+    });
+}
+
+void PlanetDocument::RestoreSaved(DigCircle brush, DigCircle const* previous) {
+    auto recipe = Current().recipe;
+    SweepRows(S, brush, previous, [&](int y, int x0, int x1) {
+        for (int x = std::max(0,x0); x < std::min(S,x1); ++x) {
+            if (!recipe.ContainsCell(x,y)) continue;
+            int i = Universe::Index(x,y);
+            auto value = saved.paint[i];
+            if (Current().paint[i] != value) Edit().paint[i] = value;
         }
     });
 }

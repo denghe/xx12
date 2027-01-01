@@ -12,6 +12,8 @@
 
 namespace terra_star {
 
+class PlanetRepository;
+
 // A blueprint is a generated base and a separate hand-painted layer. Vacuum
 // is an explicit cut, while 'natural' keeps following the generator.
 struct PlanetRecipe {
@@ -49,6 +51,12 @@ public:
     PlanetAsset const* Find(uint32_t id) const;
     uint32_t Choose(uint64_t worldSeed, uint32_t bodyIndex, int radius, int type) const;
     static int TierForRadius(int radius);
+    bool HasTier(int tier) const;
+    // Deterministically keeps a fraction of each tier's assets, preserving id order.
+    PlanetLibrary Filtered(uint64_t seed, std::array<float, tierCount> const& ratios) const;
+    // Opens the shared planets/planets.mdb and renders every stored planet as a template.
+    static std::shared_ptr<PlanetLibrary const> FromRepository(PlanetRepository& repository,
+                                                               std::filesystem::path const& worldDirectory);
     std::vector<PlanetAsset> const& Assets() const { return assets; }
 
 private:
@@ -159,6 +167,8 @@ struct PlanetDocument {
     void SaveWith(std::function<void(PlanetDesign const&)> const& writer);
     void SetRecipe(PlanetRecipe recipe);
     void Paint(DigCircle brush, uint8_t material, DigCircle const* previous = nullptr);
+    // Alt+B restore brush: writes the saved paint layer back into the current draft.
+    void RestoreSaved(DigCircle brush, DigCircle const* previous = nullptr);
     void ClearPaint(bool blank);
     void EndGesture() { editing = false; }
     void Undo();

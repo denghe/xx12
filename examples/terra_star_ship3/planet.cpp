@@ -548,8 +548,70 @@ uint32_t PlanetLibrary::Choose(uint64_t worldSeed, uint32_t bodyIndex, int radiu
     std::vector<uint32_t> candidates;
     for (auto const& asset : assets)
         if (int(asset.tier) == tier && asset.recipe.type == type) candidates.push_back(asset.id);
-    if (candidates.empty()) return assets.empty() ? 0 : assets.front().id;
+    if (candidates.empty())
+        for (auto const& asset : assets)
+            if (int(asset.tier) == tier) candidates.push_back(asset.id);
+    if (candidates.empty()) return 0;
     return candidates[hash % candidates.size()];
+}
+
+bool PlanetLibrary::HasTier(int tier) const {
+    for (auto const& asset : assets)
+        if (int(asset.tier) == tier) return true;
+    return false;
+}
+
+PlanetLibrary PlanetLibrary::Filtered(uint64_t seed, std::array<float, tierCount> const& ratios) const {
+    std::vector<bool> take(assets.size(), false);
+    auto key = [&](size_t index, int tier) {
+        uint64_t h = seed ^ (uint64_t(assets[index].id) * 0x9e3779b97f4a7c15ull)
+                   ^ (uint64_t(uint32_t(tier)) << 56);
+        h += 0x9e3779b97f4a7c15ull;
+        h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ull;
+        h = (h ^ (h >> 27)) * 0x94d049bb133111ebull;
+        return h ^ (h >> 31);
+    };
+    for (int tier = 0; tier < tierCount; ++tier) {
+        std::vector<size_t> candidates;
+        for (size_t i = 0; i < assets.size(); ++i)
+            if (int(assets[i].tier) == tier) candidates.push_back(i);
+        if (candidates.empty()) continue;
+        float ratio = std::clamp(ratios[tier], 0.f, 1.f);
+        if (ratio <= 0.f) continue;
+        size_t want = ratio >= 1.f ? candidates.size()
+            : size_t(std::clamp<long long>(std::llround(double(candidates.size()) * ratio),
+                                           1, static_cast<long long>(candidates.size())));
+        if (want < candidates.size()) {
+            std::sort(candidates.begin(), candidates.end(), [&](size_t a, size_t b) {
+                auto ha = key(a, tier), hb = key(b, tier);
+                if (ha != hb) return ha < hb;
+                return assets[a].id < assets[b].id;
+            });
+            candidates.resize(want);
+        }
+        for (auto index : candidates) take[index] = true;
+    }
+    PlanetLibrary result;
+    for (size_t i = 0; i < assets.size(); ++i)
+        if (take[i]) result.AddAsset(assets[i]);
+    return result;
+}
+
+std::shared_ptr<PlanetLibrary const> PlanetLibrary::FromRepository(PlanetRepository& repository,
+                                                                   std::filesystem::path const& worldDirectory) {
+    repository.Open(worldDirectory);
+    auto result = std::make_shared<PlanetLibrary>();
+    for (auto const& entry : repository.List()) {
+        PlanetDesign design = repository.Load(entry.id);
+        PlanetAsset asset;
+        asset.id = uint32_t(entry.id);
+        asset.tier = uint32_t(PlanetRepository::TierForRadius(design.recipe.radius));
+        asset.recipe = design.recipe;
+        design.Render(asset.cells);
+        result->AddAsset(std::move(asset));
+    }
+    if (result->Assets().empty()) return BuiltIn();
+    return result;
 }
 
 void PlanetDesign::Render(Universe::Cells& cells) const {
@@ -612,7 +674,7 @@ PlanetDesign PlanetDesign::Decode(std::span<const uint8_t> bytes) {
         throw std::runtime_error("Invalid planet blueprint");
     std::memcpy(result.paint.data(), bytes.data() + pos, result.paint.size());
     if (!std::all_of(result.paint.begin(), result.paint.end(), [](uint8_t id) {
-            return id == natural || (id < terra::materialCount && id != terra::Cave);
+            return id == natural || id < terra::materialCount;
         })) throw std::runtime_error("Invalid planet blueprint");
     return result;
 }

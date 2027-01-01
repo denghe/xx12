@@ -4,23 +4,21 @@
 
 namespace terra_star {
 
-class PlanetRepository;
-
 // Owned by Game. Leaving the mining scene never cancels or restarts a load.
 struct WorldSession {
-    PlanetRepository* repository{};
     std::filesystem::path directory;
     uint64_t seed{2026};
     Universe world;
     View view;
     LoadProgress progress;
     std::chrono::steady_clock::time_point started;
-    bool rebuilding{}, ready{};
+    bool ready{};
 
     bool Loading() const { return loader.valid(); }
-    void Start(bool rebuild);
+    void Start();
     bool Finish(bool wait);
     void Save(bool wait);
+    void SaveFull();
     void Unload();
     void Discard();
 

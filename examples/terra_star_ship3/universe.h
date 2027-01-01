@@ -1,6 +1,7 @@
 #pragma once
 #include "minerals.h"
 #include "progress.h"
+#include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -29,6 +30,13 @@ struct BrokenTiles {
 
 // The catalogue describes the original positions. Cells store the actual
 // remaining terrain, including the exposed floor of a giant planet.
+struct WorldFillParams {
+    float density = 1.f;   // 0..2: scales scatter counts, rings and debris streams
+    float size = 1.f;      // 0.5..2: scales body radii and layout spacing
+    bool homeSystem = true;
+    std::array<float, 5> tierRatio{1.f, 1.f, 1.f, 1.f, 1.f}; // 0..1 per planet tier
+};
+
 struct Body {
     int x, y, radius, type;
     // In baked worlds this records the PlanetLibrary asset id used at
@@ -121,7 +129,7 @@ struct Universe {
         std::array<uint64_t, terra::materialCount> counts{};
         uint64_t total{}, savedTotal{};
     } cargo;
-    // Packed fog bits. Plan() / storage load bake the full map, while these
+    // Packed fog bits. Fill() / storage load bake the full map, while these
     // bits begin hidden and are changed only by exploration.
     FogBits explored;
     uint64_t exploredRevision{}, savedExploredRevision{};
@@ -164,16 +172,11 @@ struct Universe {
         return chunk.health ? (*chunk.health)[Index(x, y)] : MaxHealth(Get(x, y));
     }
     bool Damage(int x, int y, uint16_t amount, BrokenTiles* broken = nullptr);
-    // Create the catalogue and bake the complete terrain map. Camera movement
-    // and vision only change the exploration bitmap after planning.
-    void Plan(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> library = {});
-    bool EnsureChunk(int id);
-    bool EnsureChunkAt(int x, int y);
-    // Find the nearest chunk to home whose cell rectangle is clear of every
-    // body's reserved extent (used to host the player's custom planet).
-    int FindClearChunk() const;
-    // Install authored chunk cells without overwriting an existing chunk.
-    bool InstallChunk(int id, Cells const& cells);
+    // Blank map: no bodies, every chunk an empty generated vacuum chunk.
+    void ResetEmpty(uint64_t worldSeed);
+    // Parameterized layout + terrain generation (map editor auto-fill).
+    void Fill(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> library = {},
+              WorldFillParams const& params = {});
     bool IsExplored(int x, int y) const;
     bool IsExploredBlock(int bx, int by) const;
     // Reveal only blocks touching the vision circle. Return newly revealed
@@ -183,9 +186,6 @@ struct Universe {
     // reveal fog blocks intersecting the cell rectangle. Returns newly
     // revealed blocks.
     int RevealRect(double x0, double y0, double x1, double y1);
-    // Mark every fog block as explored (minimap fog clear). Does not generate
-    // chunks; returns true when any block changed.
-    bool ClearFog();
     // Generate every chunk in the map up front (body-only chunks and vacuum
     // chunks alike), preserving already generated/edited chunks. Returns true
     // when at least one chunk was newly generated.
@@ -196,6 +196,9 @@ struct Universe {
     // Map editor brush: paint/erase a disk directly, maintaining chunk occupancy,
     // health, revisions and render/overview dirty flags.
     int PaintDisk(int cx, int cy, int radius, Cell material);
+    // Same brush, but each target cell asks the callback for its new material
+    // (used by the map editor's restore-to-saved brush).
+    int PaintDiskCells(int cx, int cy, int radius, std::function<Cell(int, int)> const& materialAt);
     void ClearLaunchArea();
     uint16_t TileIndex(int x, int y) const;
     std::shared_ptr<PlanetLibrary const> planetLibrary;

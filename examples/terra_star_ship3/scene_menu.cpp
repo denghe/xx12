@@ -10,7 +10,7 @@ void SceneMenu::Init() {
         game.EnsureActiveMapSession();
         if (!game.session.ready && !game.session.Loading()
             && std::filesystem::exists(game.session.directory / "data.mdb"))
-            game.session.Start(false);
+            game.session.Start();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
     }

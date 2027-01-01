@@ -40,7 +40,7 @@ private:
     xx::XY origin{}, extent{}, lastMouse{};
     float pitch{}, scale{};
     int activeButton = -1, shownMaterial = -1, shownCell = -2;
-    bool refresh = true, showBrush{}, panelVisible{}, erasing{}, shownErasing{}, draggingView{}, resizingBrush{};
+    bool refresh = true, showBrush{}, panelVisible{}, erasing{}, shownErasing{}, draggingView{}, resizingBrush{}, restoringBrush{};
     float brushResizeStartRadius{}, brushResizeStartX{};
     std::optional<DigCircle> lastPoint;
     std::vector<std::array<float,4>> limitEdges;

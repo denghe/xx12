@@ -7,9 +7,9 @@
 
 namespace terra_star {
 
-// Explorer-like overview of the planet repository. Planets are stored as
-// independent files, grouped by size tier, with a context menu on selection
-// and a modal panel for creating a new planet before entering the editor.
+// Explorer-like overview of the planet repository (planets/planets.mdb),
+// grouped by size tier, with a context menu on selection and a modal panel
+// for creating a new planet before entering the editor.
 struct ScenePlanetRepository final : GameScene {
     void Init();
     void OnEscape() override;

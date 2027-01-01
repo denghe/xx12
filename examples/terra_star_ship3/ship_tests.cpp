@@ -2005,7 +2005,7 @@ void FogOfWar() {
     Check(legacy.IsExplored(128,128) && legacy.IsExplored(Universe::width-1,Universe::width-1),
           "hand-built worlds remain fully explored");
     Universe world;
-    world.Plan(2026);
+    world.Fill(2026);
     Check(!world.bodies.empty() && !world.giants.empty(), "plan keeps the star catalogue");
     int generated = 0;
     for (auto& chunk : world.chunks) generated += chunk.generated;
@@ -2023,7 +2023,7 @@ void FogOfWar() {
 
     // The same seed produces identical baked chunks.
     Universe other;
-    other.Plan(2026);
+    other.Fill(2026);
     other.RevealCircle(c + .5, c, Ship::initialVisionRadius);
     Check(world.bodies.size() == other.bodies.size()
           && *world.chunks[Universe::Id(c,c)].cells == *other.chunks[Universe::Id(c,c)].cells,
@@ -2051,7 +2051,7 @@ void FogOfWar() {
 
     // The reveal circle spans 60 tiles around the ship centre.
     Universe probe;
-    probe.Plan(2026);
+    probe.Fill(2026);
     constexpr int px = 202, py = 202;
     probe.RevealCircle(px, py, Ship::initialVisionRadius);
     Check(probe.IsExplored(px+60, py) && !probe.IsExplored(px+64, py),
@@ -2064,67 +2064,24 @@ void FogOfWar() {
           && std::abs(Ship::visualHeight * minZoom / 720.f - Ship::minScreenFraction) < 1e-5f,
           "camera zoom limits match ship screen-size fractions");
 
-    Universe allFog;
-    allFog.Plan(2026);
-    allFog.RevealCircle(c + .5, c, 4);
-    auto beforeClear = allFog.exploredRevision;
-    Check(!allFog.IsExplored(c + 1000, c) && allFog.ClearFog() && allFog.IsExplored(c + 1000, c)
-          && allFog.IsExplored(Universe::width - 1, Universe::width - 1)
-          && allFog.exploredRevision == beforeClear + 1,
-          "clear fog marks the whole map explored");
-    Check(!allFog.ClearFog() && allFog.exploredRevision == beforeClear + 1,
-          "clearing already explored fog is a no-op");
-
-    Universe bulk, single;
+    Universe bulk;
     Body probeBody{12345, 23456, 180, 2, 12345};
-    for (auto* w : {&bulk, &single}) {
-        w->chunks.clear();
-        w->chunks.resize(Universe::count);
-        w->bodies = {probeBody};
-        w->IndexGiants();
-    }
+    bulk.chunks.clear();
+    bulk.chunks.resize(Universe::count);
+    bulk.bodies = {probeBody};
+    bulk.IndexGiants();
     Check(bulk.GenerateAll(), "generate all fills missing chunks");
     bool allGenerated = true;
     for (auto const& chunk : bulk.chunks) allGenerated &= chunk.generated;
     Check(allGenerated && !bulk.chunks[0].cells && bulk.chunks[0].occupied == 0,
           "generate all marks every chunk generated including empty space");
-    bool sameChunks = true;
-    for (int cy = (probeBody.y - 220) / Universe::side; cy <= (probeBody.y + 220) / Universe::side; ++cy)
-        for (int cx = (probeBody.x - 220) / Universe::side; cx <= (probeBody.x + 220) / Universe::side; ++cx) {
-            int id = cy * Universe::cols + cx;
-            single.EnsureChunk(id);
-            auto& a = bulk.chunks[id];
-            auto& b = single.chunks[id];
-            sameChunks &= a.generated == b.generated && a.occupied == b.occupied
-                       && bool(a.cells) == bool(b.cells) && a.revision == b.revision
-                       && (!a.cells || *a.cells == *b.cells);
-        }
-    Check(sameChunks, "generate all matches on-demand chunk generation");
-    Check(!bulk.GenerateAll() && !bulk.EnsureChunk(0) && !bulk.EnsureChunk(Universe::count - 1),
-          "generate all and EnsureChunk are no-ops once the map is generated");
-
-    Universe host;
-    host.Plan(2026);
-    int hostChunk = host.FindClearChunk();
-    Check(hostChunk >= 0 && host.chunks[hostChunk].generated && !host.chunks[hostChunk].cells
-          && hostChunk == host.FindClearChunk(),
-          "custom planet host chunk is deterministic and clear");
-    Universe::Cells stamp;
-    stamp.fill(vacuum);
-    stamp[Universe::Index(1, 1)] = terra::Gold;
-    Check(host.InstallChunk(hostChunk, stamp) && host.chunks[hostChunk].cells
-          && host.chunks[hostChunk].generated && host.chunks[hostChunk].revision == 1
-          && host.Get(hostChunk % Universe::cols * Universe::side + 1,
-                      hostChunk / Universe::cols * Universe::side + 1) == terra::Gold,
-          "custom planet chunk is installed into the current world");
-    Check(!host.InstallChunk(hostChunk, stamp) && !host.EnsureChunk(hostChunk),
-          "installed custom planet chunk is not overwritten or regenerated");
-    std::puts("PASS fog: baked planning, ship vision radius, minimap-only fog, open mining, clear fog, custom host chunk, determinism and zoom bounds");
+    Check(!bulk.GenerateAll(), "generate all is a no-op once the map is generated");
+    std::puts("PASS fog: baked planning, ship vision radius, minimap-only fog, open mining, determinism and zoom bounds");
 }
 
 void ViewportReveal() {
     Universe world;
-    world.Plan(2026);
+    world.Fill(2026);
     int revealed = world.RevealRect(200, 300, 208, 304);
     Check(revealed == 2, "rect reveal touches every intersected fog block");
     Check(world.IsExplored(200, 300) && world.IsExplored(207, 303)
@@ -2145,7 +2102,7 @@ void ViewportReveal() {
 
     // 100x viewport rectangle around the spawn at default near view.
     Universe wide;
-    wide.Plan(2026);
+    wide.Fill(2026);
     double c = Universe::width * .5;
     double halfW = 26.6667 * 50.0, halfH = 15.0 * 50.0;
     int huge = wide.RevealRect(c - halfW, c - halfH, c + halfW, c + halfH);
@@ -2156,7 +2113,7 @@ void ViewportReveal() {
     Check(wide.RevealRect(c - halfW, c - halfH, c + halfW, c + halfH) == 0
           && wide.exploredRevision == wideRevision,
           "repeating the 100x viewport reveal is a no-op");
-    std::puts("PASS viewport reveal: block intersection, on-demand chunks, idempotence, bounds and 100x rect");
+    std::puts("PASS viewport reveal: block intersection, idempotence, bounds and 100x rect");
 }
 
 void MinimapZoom() {
@@ -2237,7 +2194,7 @@ void MinimapDrag() {
 void FlightIntoFog() {
     constexpr int c = Universe::width/2, edge = c + Universe::side, y = c+64;
     Universe world;
-    world.Plan(2026);
+    world.Fill(2026);
     auto& next = world.chunks[Universe::Id(edge,y)];
     Ship s;
     s.Spawn(world, Ship::Pose{{edge-100.,double(y)},0});
@@ -2279,11 +2236,7 @@ void FlightIntoFog() {
           "new terrain uses the original reveal radius after ghost flight");
 
     Universe seam;
-    seam.Plan(2026);
-    auto& across = seam.chunks[Universe::Id(c,c-1)];
-    across.renderDirty = false;
-    seam.EnsureChunkAt(c-1,c);
-    Check(!across.renderDirty, "baked terrain does not regenerate on fog reveal");
+    seam.Fill(2026);
     auto& left = seam.chunks[Universe::Id(c-1,c)];
     left.renderDirty = false;
     auto old = seam.TileIndex(c-1,c);
@@ -2398,6 +2351,33 @@ void PlanetEditing() {
         try { loaded.LoadDesign(PlanetDesign::Decode(bad)); } catch (std::exception const&) { rejected = true; }
         Check(rejected && loaded.Current() == doc.Current(), "corrupt blueprint rejected without losing current work");
     }
+    {
+        PlanetDocument restoreDoc;
+        restoreDoc.SetRecipe({0, 60, 7, 100, 100});
+        restoreDoc.Paint({c, c, 2}, terra::Gold);
+        restoreDoc.EndGesture();
+        restoreDoc.SaveWith([](PlanetDesign const&) {});
+        restoreDoc.Paint({c, c, 2}, vacuum);
+        restoreDoc.EndGesture();
+        Check(restoreDoc.Dirty() && restoreDoc.Current().paint[Universe::Index(c,c)] == vacuum,
+              "alt+B test starts from a dirty draft");
+        restoreDoc.RestoreSaved({c, c, 2});
+        Check(restoreDoc.Current().paint[Universe::Index(c,c)] == terra::Gold && !restoreDoc.Dirty(),
+              "alt+B restore brush returns planet cells to the saved paint layer");
+    }
+    {
+        PlanetDocument caveDoc;
+        caveDoc.SetRecipe({0, 60, 7, 100, 100});
+        caveDoc.Paint({c, c, 1}, terra::Cave);
+        caveDoc.EndGesture();
+        caveDoc.Current().Render(cells);
+        auto caveBytes = caveDoc.Current().Encode();
+        auto caveDecoded = PlanetDesign::Decode(caveBytes);
+        Check(caveDoc.Current().paint[Universe::Index(c,c)] == terra::Cave
+              && cells[Universe::Index(c,c)] == terra::Cave && cells[Universe::Index(c+1,c)] == terra::Cave
+              && caveDecoded.paint[Universe::Index(c,c)] == terra::Cave,
+              "cave (id 1) can be hand-painted on planets and survives blueprint encode/decode");
+    }
     for (int i = 0; i < 45; ++i) {
         doc.Paint({c-20+i,c+10,0},terra::Silver);
         doc.EndGesture();
@@ -2421,30 +2401,29 @@ void MapRepositoryStore() {
         maps.Open(root);
         auto list = maps.List();
         Check(list.size() == 1 && list[0].id == 1 && list[0].folder == "world-65536-v4"
-              && list[0].seed == 2026 && list[0].generated && maps.ActiveId() == 1
+              && list[0].seed == 2026 && maps.ActiveId() == 1
               && maps.Active().id == 1 && fs::exists(root / "maps.txt"),
               "map repository imports the existing default world as the first map");
         Check(MapRepository::Name(2) == "地图 #002", "map names derive from ids");
         auto created = maps.Create(4242);
         Check(created.id == 2 && created.folder == "map-2" && created.seed == 4242
-              && created.name == "地图 #002" && !created.generated
-              && maps.ActiveId() == 2 && maps.List().size() == 2,
+              && created.name == "地图 #002" && maps.ActiveId() == 2 && maps.List().size() == 2,
               "creating a map registers and focuses a new map");
         Check(maps.Rename(2, "  矿区 B  ") && maps.Find(2)->name == "矿区 B",
               "maps can be renamed with trimmed names");
         Check(maps.Rename(2, "   ") && maps.Find(2)->name == "地图 #002",
               "blank map rename restores its default name");
         maps.Rename(2, "持久地图");
-        Check(maps.SetActive(1) && maps.ActiveId() == 1 && maps.Active().generated,
+        Check(maps.SetActive(1) && maps.ActiveId() == 1,
               "clicking a map updates the active default");
         Check(!maps.SetActive(99) && !maps.Find(99), "missing maps are rejected");
         maps.Open(root);
         auto reloaded = maps.List();
-        Check(reloaded.size() == 2 && reloaded[0].id == 1 && reloaded[0].generated
+        Check(reloaded.size() == 2 && reloaded[0].id == 1
               && reloaded[0].name == "地图 #001"
               && reloaded[1].id == 2 && reloaded[1].folder == "map-2"
               && reloaded[1].seed == 4242 && reloaded[1].name == "持久地图"
-              && !reloaded[1].generated && maps.ActiveId() == 1,
+              && maps.ActiveId() == 1,
               "map registry persists maps, names, seeds and the focused default across reopen");
         Check(maps.SetActive(2) && maps.Remove(2) && maps.List().size() == 1
               && maps.ActiveId() == 1 && maps.Active().id == 1,
@@ -2457,8 +2436,8 @@ void MapRepositoryStore() {
         MapRepository maps;
         maps.Open(freshRoot);
         Check(maps.List().size() == 1 && maps.ActiveId() == 1
-              && maps.Active().folder == "world-65536-v4" && !maps.Active().generated,
-              "an empty data root starts with one ungenerated default map");
+              && maps.Active().folder == "world-65536-v4",
+              "an empty data root starts with one blank default map");
     }
     {
         Universe room({26, 12});
@@ -2475,9 +2454,22 @@ void MapRepositoryStore() {
               && room.chunks[0].occupied == before - uint32_t(erased)
               && room.GetHealth(13, 6) == 0,
               "map editing brush erases back to vacuum");
+        int cavePainted = room.PaintDisk(13, 6, 2, terra::Cave);
+        Check(cavePainted == painted && room.Get(13, 6) == terra::Cave
+              && room.Get(15, 6) == terra::Cave && room.GetHealth(13, 6) == 0
+              && room.chunks[0].occupied == before,
+              "map brush can paint cave (id 1) as a passable occupied cell");
         Check(room.PaintDisk(25, 11, 2, terra::Gold) > 0 && room.Get(25, 11) == terra::Gold
               && room.Get(26, 11) == vacuum && room.Get(25, 12) == vacuum,
               "map brush clips at room edges without touching outside cells");
+        room.PaintDisk(13, 6, 2, terra::Dirt);
+        auto saved = *room.chunks[0].cells;
+        room.PaintDisk(13, 6, 2, terra::Silver);
+        Check(room.Get(13, 6) == terra::Silver, "map brush paints a second material");
+        int restored = room.PaintDiskCells(13, 6, 2, [&](int x, int y) { return saved[Universe::Index(x, y)]; });
+        Check(restored > 0 && room.Get(13, 6) == terra::Dirt && room.Get(12, 6) == terra::Dirt
+              && room.Get(14, 6) == terra::Dirt,
+              "map Alt+B restore brush writes the saved cells back");
     }
     fs::remove_all(root);
     fs::remove_all(freshRoot);
@@ -2499,11 +2491,23 @@ void Persistence() {
         LoadProgress progress;
         Storage storage;
         storage.Open(dir, world, 2026, progress);
+        Check(world.seed == 2026 && world.bodies.empty() && world.giants.empty()
+              && world.explored.size() == Universe::fogBytes,
+              "fresh save opens as a blank map without auto-generating");
+        bool blankVoid = true;
+        for (auto const& chunk : world.chunks)
+            if (!chunk.generated || chunk.cells || chunk.occupied) blankVoid = false;
+        Check(blankVoid && world.Get(c, c) == vacuum && world.chunks[Universe::Id(c, c)].generated,
+              "fresh map stores only generated vacuum chunks");
+        // Populate the blank map explicitly (like the editor auto-fill) to
+        // obtain a baked world for the persistence round trip.
+        world.Fill(2026, PlanetLibrary::BuiltIn(), {});
+        storage.WriteWorld(world, progress);
         bodiesBefore = world.bodies.size();
-        Check(world.seed == 2026 && bodiesBefore > 0, "fresh save creates the star catalogue");
+        Check(world.seed == 2026 && bodiesBefore > 0, "explicit fill creates the star catalogue");
         int generated = 0;
         for (auto& chunk : world.chunks) generated += chunk.generated;
-        Check(generated == Universe::count, "fresh save stores a completely baked map");
+        Check(generated == Universe::count, "explicit fill stores a completely baked map");
         world.RevealCircle(c + .5, c, Ship::initialVisionRadius);
         world.Dig({c, c, 0});
         storage.Save(world, false);
@@ -2548,8 +2552,8 @@ void Persistence() {
         Check(loaded.cargo.counts==mined.counts && loaded.cargo.total==mined.total && loaded.cargo.savedTotal==mined.total,
               "cargo and terrain survive the same save snapshot");
         Check(loaded.exploredRevision == 0 && loaded.savedExploredRevision == 0, "reload starts clean for saving");
-        Check(loaded.chunks[Universe::Id(c-1,c-1)].generated && !loaded.EnsureChunkAt(c-1,c-1)
-              && loaded.Get(c-1,c-1)==vacuum, "prefetch after reload cannot regrow an exhausted planet chunk");
+        Check(loaded.chunks[Universe::Id(c-1,c-1)].generated && loaded.Get(c-1,c-1)==vacuum,
+              "reload keeps an exhausted planet chunk empty");
         auto& center = loaded.chunks[Universe::Id(c, c)];
         Check(center.generated && center.cells && *center.cells == *cellsBefore,
               "reload restores generated terrain and edits");
@@ -2565,31 +2569,34 @@ void Persistence() {
         Check(loaded.IsExplored(c + 300, c) && !loaded.IsExplored(c + 1000, c),
               "reload keeps explored and hidden regions distinct");
         auto& distant = loaded.chunks[Universe::Id(c + 1000, c)];
-        Check(distant.generated && !loaded.EnsureChunkAt(c + 1000, c), "reload keeps the complete baked map hidden by fog");
+        Check(distant.generated, "reload keeps the complete baked map hidden by fog");
         storage.Save(loaded, true);
         Check(loaded.savedExploredRevision == loaded.exploredRevision, "unchanged reload saves as a no-op");
 
-        storage.Rebuild(loaded, 777, progress);
-        Check(loaded.seed == 777 && !loaded.bodies.empty(), "rebuild creates a new catalogue");
+        Universe fresh;
+        fresh.Fill(777, PlanetLibrary::BuiltIn(), {});
+        storage.WriteWorld(fresh, progress);
+        loaded = std::move(fresh);
+        Check(loaded.seed == 777 && !loaded.bodies.empty(), "replacement fill creates a new catalogue");
         int generated = 0;
         for (auto& chunk : loaded.chunks) generated += chunk.generated;
         bool fogEmpty = loaded.explored.size() == Universe::fogBytes;
         for (auto byte : loaded.explored) if (byte) fogEmpty = false;
         Check(generated == Universe::count && fogEmpty && !loaded.shipPose.valid && !loaded.viewState.valid,
-              "rebuild leaves terrain baked, fog hidden and ship pose/zoom reset");
+              "replacement fill leaves terrain baked, fog hidden and ship pose/zoom reset");
     }
     {
         Universe reloaded;
         LoadProgress progress;
         Storage storage;
         storage.Open(dir, reloaded, 1, progress);
-        Check(reloaded.seed == 777, "rebuilt world persists");
+        Check(reloaded.seed == 777, "replacement world persists");
         Check(!reloaded.cargo.total, "catalogue without a cargo record opens with an empty hold");
         int generated = 0;
         for (auto& chunk : reloaded.chunks) generated += chunk.generated;
         Check(generated == Universe::count && reloaded.chunks[Universe::Id(c, c)].cells != nullptr
               && !reloaded.shipPose.valid && !reloaded.viewState.valid,
-              "rebuilt save stores baked terrain without old pose/zoom");
+              "replacement save stores baked terrain without old pose/zoom");
     }
     {
         // Loaded worlds are self-contained: opening one never reads, validates
@@ -2603,14 +2610,21 @@ void Persistence() {
         {
             Universe world; LoadProgress progress; Storage storage;
             storage.Open(worldDir, world, 2026, progress);
-            Check(fs::exists(root / "planets" / "planets.mdb") && !fs::exists(root / "planet-library.ts2l"),
-                  "new world reads planets.mdb instead of building planet-library.ts2l");
+            Check(!fs::exists(root / "planets" / "planets.mdb") && !fs::exists(root / "planet-library.ts2l")
+                  && world.bodies.empty() && fs::exists(worldDir / "data.mdb"),
+                  "fresh map opens blank without reading or creating planets.mdb");
+            PlanetRepository repository;
+            auto source = PlanetLibrary::FromRepository(repository, worldDir);
+            world.Fill(2026, source, {});
+            storage.WriteWorld(world, progress);
+            Check(fs::exists(root / "planets" / "planets.mdb") && world.bodies.size() > 0,
+                  "auto-fill reads planets.mdb instead of building planet-library.ts2l");
             savedSeed = world.seed;
             savedBodies = world.bodies.size();
             int sampleChunk = -1;
             for (uint32_t i = 0; i < Universe::count; ++i)
                 if (world.chunks[i].cells) { sampleChunk = int(i); break; }
-            Check(sampleChunk >= 0, "new world bakes terrain");
+            Check(sampleChunk >= 0, "auto-fill bakes terrain");
             sample = *world.chunks[sampleChunk].cells;
             storage.Save(world, true);
         }
@@ -2632,7 +2646,7 @@ void Persistence() {
         fs::remove_all(root);
     }
     fs::remove_all(dir);
-    std::puts("PASS persistence: baked fresh save, fog + terrain round trip, no-op save and baked rebuild");
+    std::puts("PASS persistence: blank fresh save, fog + terrain round trip, no-op save and full replacement");
 }
 }
 
@@ -2686,7 +2700,7 @@ void ShipScaling() {
 
     constexpr int sc = Universe::width / 2;
     Universe scaledFog;
-    scaledFog.Plan(2026);
+    scaledFog.Fill(2026);
     Ship bigSight;
     bigSight.Spawn(scaledFog, Ship::Pose{{sc + .5, double(sc)}, 0, 2.5});
     Check(bigSight.scale == 2.5 && bigSight.VisionRadius() == 150.
@@ -2694,7 +2708,7 @@ void ShipScaling() {
           "spawned 2.5x ship reveals fog at its 150-tile sight instead of the base 60");
 
     Universe growFog;
-    growFog.Plan(2026);
+    growFog.Fill(2026);
     Ship growSight;
     growSight.Spawn(growFog, Ship::Pose{{sc + .5, double(sc)}, 0});
     Check(!growFog.IsExplored(sc + 148, sc), "base sight leaves fog beyond 60 tiles");
@@ -2705,7 +2719,7 @@ void ShipScaling() {
           "scaling the ship up expands its revealed circle on the next logic tick");
 
     Universe ghostFog;
-    ghostFog.Plan(2026);
+    ghostFog.Fill(2026);
     Ship ghostOff;
     ghostOff.Spawn(ghostFog, Ship::Pose{{sc + .5, double(sc)}, 0, 2.5});
     ghostOff.Tick(ghostFog, {}, false, true, nullptr, true);
@@ -2997,18 +3011,20 @@ void PlanetRepositoryStore() {
         LoadProgress progress;
         {
             Storage storage;
-            storage.Open(repoWorldDir, world, 2026, progress, &repo);
-            Check(!fs::exists(worldRoot / "planet-library.ts2l"),
-                  "world creation no longer writes planet-library.ts2l");
-            Check(world.planetLibrary && world.planetLibrary->Assets().size() == 239
-                  && !world.planetLibrary->Find(1) && world.planetLibrary->Find(2)
-                  && world.planetLibrary->Find(240),
-                  "world generation builds its library from planets.mdb entries");
+            storage.Open(repoWorldDir, world, 2026, progress);
+            Check(!fs::exists(worldRoot / "planet-library.ts2l") && world.bodies.empty()
+                  && world.planetLibrary == nullptr,
+                  "new maps start blank without touching the planet repository");
             storage.Save(world, true);
-            storage.Rebuild(world, 777, progress, &repo);
+            auto source = PlanetLibrary::FromRepository(repo, repoWorldDir);
+            Check(source && source->Assets().size() == 239
+                  && !source->Find(1) && source->Find(2) && source->Find(240),
+                  "auto-fill library is built from planets.mdb entries");
+            world.Fill(777, source, {});
+            storage.WriteWorld(world, progress);
             Check(world.seed == 777 && world.planetLibrary
                   && world.planetLibrary->Assets().size() == 239,
-                  "world rebuild also reads planets.mdb entries");
+                  "auto-fill uses the planets.mdb library and persists");
             storage.Save(world, true);
         }
         repo.Close();
@@ -3016,6 +3032,177 @@ void PlanetRepositoryStore() {
     fs::remove_all(worldRoot);
     std::puts("PASS planet repository: LMDB storage, zstd values, tier grouping, removal, names and world generation");
 }
+void WorldFill() {
+    namespace fs = std::filesystem;
+    constexpr int c = Universe::width / 2;
+    auto library = PlanetLibrary::BuiltIn();
+
+    std::array<float, 5> ratios{0.f, .5f, 1.f, 0.f, 1.f};
+    auto filtered = library->Filtered(4242, ratios);
+    std::array<int, 5> counts{};
+    for (auto const& asset : filtered.Assets()) ++counts[asset.tier];
+    Check(counts == std::array<int, 5>{0, 24, 48, 0, 48}
+          && !filtered.HasTier(0) && !filtered.HasTier(3) && filtered.HasTier(1)
+          && filtered.HasTier(2) && filtered.HasTier(4),
+          "tier inclusion ratios keep the requested share of each planet tier");
+    auto filteredAgain = library->Filtered(4242, ratios);
+    bool sameFilter = filtered.Assets().size() == filteredAgain.Assets().size();
+    for (size_t i = 0; i < filtered.Assets().size() && sameFilter; ++i)
+        sameFilter = filtered.Assets()[i].id == filteredAgain.Assets()[i].id;
+    Check(sameFilter, "tier filtering is deterministic for a map seed");
+
+    Universe base;
+    base.Fill(2026, library, {});
+    Universe repeat;
+    repeat.Fill(2026, library, {});
+    Check(!base.bodies.empty() && !base.giants.empty() && base.bodies.size() == repeat.bodies.size()
+          && base.bodies.front().x == repeat.bodies.front().x
+          && base.bodies.front().y == repeat.bodies.front().y
+          && base.bodies.front().radius == repeat.bodies.front().radius
+          && base.bodies.front().seed == repeat.bodies.front().seed,
+          "auto-fill creates a deterministic body catalogue");
+    int sampleChunk = -1;
+    for (int id = 0; id < Universe::count && sampleChunk < 0; ++id)
+        if (base.chunks[id].cells) sampleChunk = id;
+    Check(sampleChunk >= 0 && repeat.chunks[sampleChunk].cells
+          && *base.chunks[sampleChunk].cells == *repeat.chunks[sampleChunk].cells,
+          "auto-fill bakes deterministic terrain chunks");
+
+    Universe planned;
+    planned.Fill(2026, library);
+    Check(planned.bodies.size() == base.bodies.size()
+          && planned.bodies.front().x == base.bodies.front().x
+          && planned.bodies.front().seed == base.bodies.front().seed,
+          "Plan remains the default full-layout entry point");
+
+    WorldFillParams noGiants;
+    noGiants.tierRatio = {1.f, 1.f, 1.f, 1.f, 0.f};
+    Universe smallWorld;
+    smallWorld.Fill(2026, library, noGiants);
+    bool tiersOk = !smallWorld.bodies.empty();
+    for (auto const& b : smallWorld.bodies) {
+        auto* asset = smallWorld.planetLibrary->Find(b.seed);
+        int tier = PlanetLibrary::TierForRadius(b.radius);
+        if (!asset || int(asset->tier) != tier || tier == 4) tiersOk = false;
+    }
+    Check(tiersOk && smallWorld.giants.empty() && smallWorld.bodies.size() < base.bodies.size(),
+          "a 0% tier ratio removes that tier from auto-fill and selections stay in-tier");
+
+    WorldFillParams large;
+    large.size = 2.f;
+    Universe scaled;
+    scaled.Fill(2026, library, large);
+    Check(!scaled.bodies.empty() && scaled.bodies.front().x == c && scaled.bodies.front().y == c
+          && scaled.bodies.front().radius == 348,
+          "total size multiplier scales body radii and home spacing");
+
+    WorldFillParams sparse;
+    sparse.density = .5f;
+    Universe halfDense;
+    halfDense.Fill(2026, library, sparse);
+    Check(!halfDense.bodies.empty() && halfDense.bodies.size() < base.bodies.size(),
+          "density multiplier scales generated body counts");
+
+    WorldFillParams noHome;
+    noHome.homeSystem = false;
+    Universe wild;
+    wild.Fill(2026, library, noHome);
+    bool noCenter = !wild.bodies.empty();
+    for (auto const& b : wild.bodies)
+        if (b.x == c && b.y == c) noCenter = false;
+    Check(noCenter, "home system toggle removes the fixed starting cluster");
+
+    WorldFillParams none;
+    none.tierRatio = {0.f, 0.f, 0.f, 0.f, 0.f};
+    Universe empty;
+    empty.Fill(2026, library, none);
+    Check(empty.bodies.empty() && empty.giants.empty(), "0% across every tier generates no bodies");
+}
+
+void BlankMap() {
+    namespace fs = std::filesystem;
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto root = fs::temp_directory_path() / ("terra_star_ship3_blank_" + std::to_string(stamp));
+    auto dir = root / "map-2";
+    fs::remove_all(root);
+    constexpr int c = Universe::width / 2;
+    {
+        Universe world;
+        LoadProgress progress;
+        Storage storage;
+        storage.Open(dir, world, 777, progress);
+        Check(fs::exists(dir / "data.mdb") && !fs::exists(root / "planets" / "planets.mdb"),
+              "opening a new map creates a blank save without reading planets.mdb");
+        bool allVacuum = world.seed == 777 && world.bodies.empty() && world.giants.empty()
+                         && world.explored.size() == Universe::fogBytes;
+        for (auto const& chunk : world.chunks)
+            if (!chunk.generated || chunk.cells || chunk.occupied) allVacuum = false;
+        Check(allVacuum && world.Get(c, c) == vacuum,
+              "new map is an empty generated vacuum world with hidden fog");
+        storage.Save(world, true);
+    }
+    {
+        Universe loaded;
+        LoadProgress progress;
+        Storage storage;
+        storage.Open(dir, loaded, 999, progress);
+        Check(loaded.seed == 777 && loaded.bodies.empty() && loaded.Get(c, c) == vacuum
+              && loaded.chunks[Universe::Id(c, c)].generated && !loaded.chunks[Universe::Id(c, c)].cells
+              && loaded.explored.size() == Universe::fogBytes,
+              "blank map round trips without auto-generating");
+    }
+    std::vector<Body> savedBodies;
+    Universe::Cells sample{};
+    uint32_t sampleChunk{};
+    {
+        Universe world;
+        LoadProgress progress;
+        Storage storage;
+        storage.Open(dir, world, 999, progress);
+        WorldFillParams params;
+        params.density = .5f;
+        params.size = 1.f;
+        params.homeSystem = true;
+        params.tierRatio = {1.f, 1.f, 1.f, 0.f, 1.f};
+        Universe filled;
+        filled.Fill(777, PlanetLibrary::BuiltIn(), params);
+        bool tierOk = !filled.bodies.empty();
+        for (auto const& b : filled.bodies)
+            if (PlanetLibrary::TierForRadius(b.radius) == 3) tierOk = false;
+        int chunkId = -1;
+        for (int id = 0; id < Universe::count && chunkId < 0; ++id)
+            if (filled.chunks[id].cells) chunkId = id;
+        Check(tierOk && !filled.giants.empty() && chunkId >= 0,
+              "auto-fill builds a populated world from the chosen tiers");
+        sampleChunk = uint32_t(chunkId);
+        sample = *filled.chunks[chunkId].cells;
+        savedBodies = filled.bodies;
+        for (auto& chunk : filled.chunks) { chunk.revision = 1; chunk.savedRevision = 0; }
+        storage.WriteWorld(filled, progress);
+        Check(filled.seed == 777 && filled.savedExploredRevision == filled.exploredRevision
+              && filled.shipPose.revision == filled.shipPose.savedRevision,
+              "full save commits the replacement world metadata");
+    }
+    {
+        Universe reloaded;
+        LoadProgress progress;
+        Storage storage;
+        storage.Open(dir, reloaded, 123, progress);
+        bool sameBodies = reloaded.seed == 777 && reloaded.bodies.size() == savedBodies.size();
+        for (size_t i = 0; i < savedBodies.size() && sameBodies; ++i) {
+            auto const& a = reloaded.bodies[i];
+            auto const& b = savedBodies[i];
+            sameBodies = a.x == b.x && a.y == b.y && a.radius == b.radius
+                      && a.type == b.type && a.seed == b.seed;
+        }
+        Check(sameBodies && reloaded.chunks[sampleChunk].cells
+              && *reloaded.chunks[sampleChunk].cells == sample,
+              "filled world and terrain survive a full save round trip");
+    }
+    fs::remove_all(root);
+    std::puts("PASS world fill: tier ratios, density, size, home toggle and blank map auto-fill save round trip");
+}
+
 int main() {
     Universe world;
     Steering(world);
@@ -3062,6 +3249,8 @@ int main() {
     PlanetEditing();
     PlanetRepositoryStore();
     MapRepositoryStore();
+    WorldFill();
+    BlankMap();
     Persistence();
     std::puts("PASS steering, speed, rotation, damage, contact, sliding, spawn and terrain health");
 }

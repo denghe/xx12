@@ -8,7 +8,7 @@
 namespace terra_star {
 
 struct LoadProgress {
-    enum Stage { Opening, Waiting, Reading, Generating, Compressing, Writing, Committing, Overview, Complete };
+    enum Stage { Opening, Reading, Compressing, Writing, Committing, Complete };
     struct Status {
         Stage stage;
         int percent;
@@ -71,11 +71,9 @@ private:
     Range RangeFor(Stage stage) const {
         switch (stage) {
         case Reading:     return {1, 48};
-        case Generating:  return {1, 60};
-        case Compressing: return {60, 76};
+        case Compressing: return {48, 76};
         case Writing:     return {76, 78};
         case Committing:  return {78, 78};
-        case Overview:    return {Get().stage == Reading ? 48 : 82, 99};
         case Complete:    return {100, 100};
         default:          return {0, 0};
         }

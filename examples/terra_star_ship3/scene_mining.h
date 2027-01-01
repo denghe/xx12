@@ -11,8 +11,7 @@
 namespace terra_star {
 
 struct LoadingBar {
-    static constexpr std::string_view steps[]{"打开存档", "等待保存", "读取区块", "生成地形",
-                                              "压缩区块", "写入区块", "提交存档", "绘制星图", "完成"};
+    static constexpr std::string_view steps[]{"打开存档", "读取区块", "压缩区块", "写入区块", "提交存档", "完成"};
     static_assert(std::size(steps) == LoadProgress::Complete + 1);
     xx::BMText heading, percentage, step, elapsed;
     xx::XY center, track, left, fill, tip, skyScale;
@@ -101,23 +100,20 @@ private:
     bool fly{}, usePointer{}, drill{}, ghost{}, tracking{}, minimapDrag{};
     bool viewLocked{}, viewportRevealed{}, showCollisionBoxes{}, fracturePanelOpen{};
     float revealedRect[4]{};
-    int resizeBrush{}, displayedRadius{}, nextGiant{}, hoveredGiant = -1;
+    int resizeBrush{}, displayedRadius{}, hoveredGiant = -1;
     Cell hovered = vacuum;
     uint16_t hoveredHealth{};
 
-    void Load(bool rebuild);
+    void Load();
     bool Ready() const { return room || session.ready; }
     bool Loading() const { return !room && session.Loading(); }
     void StartFlight();
     bool Save(bool wait);
     void UpdateLabel();
     float LimitZoom(float zoom) const;
-    float ChartZoom() const;
     void ApplyView(xx::XY center, float zoom, bool follow);
     void SetView(xx::XY center, float zoom, bool follow = false);
-    void ShowMap();
     void Home();
-    void Giant();
     void SyncShipPose();
     void SyncViewState();
     void BuildFracturePanel();

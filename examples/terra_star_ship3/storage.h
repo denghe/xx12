@@ -6,8 +6,6 @@
 
 namespace terra_star {
 
-class PlanetRepository;
-
 class Storage {
     struct Snapshot {
         uint32_t id;
@@ -17,7 +15,6 @@ class Storage {
     };
     std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env{nullptr, mdb_env_close};
     std::filesystem::path directory;
-    std::shared_ptr<PlanetLibrary const> library;
     std::vector<Snapshot> pending;
     Universe::FogBits fogSnapshot;
     uint64_t fogRevision{};
@@ -32,13 +29,12 @@ class Storage {
     bool hasCargo{};
     std::future<void> writer;
     void Finish(Universe& world);
-    void EnsureLibrary(PlanetRepository* repository);
 
 public:
-    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress,
-              PlanetRepository* repository = nullptr);
+    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress);
     void Save(Universe& world, bool wait);
-    void Rebuild(Universe& world, uint64_t seed, LoadProgress& progress, PlanetRepository* repository = nullptr);
+    // Replace the whole save (header, terrain, fog state) in one transaction.
+    void WriteWorld(Universe& world, LoadProgress& progress);
     void Close();
 };
 

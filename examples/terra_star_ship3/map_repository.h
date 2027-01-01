@@ -14,7 +14,6 @@ struct MapEntry {
     std::string folder;
     uint64_t seed{};
     std::filesystem::path directory;
-    bool generated{}; // data.mdb exists
     std::string name;
     bool operator==(MapEntry const&) const = default;
 };
@@ -31,7 +30,6 @@ public:
 
     void Open(std::filesystem::path const& dataRoot);
     bool Ready() const { return ready; }
-    std::filesystem::path const& Root() const { return root; }
     std::vector<MapEntry> List() const;
     std::optional<MapEntry> Find(int id) const;
     MapEntry Active() const;

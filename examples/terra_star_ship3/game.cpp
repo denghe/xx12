@@ -30,7 +30,6 @@ void Game::GfxInit() {
     theme.Init(*this);
     crtFb.Init();
     InitDefaultCursors();
-    session.repository = &planetRepository;
     try {
         if (dataRoot.empty()) {
             dataRoot = session.directory.empty() ? std::filesystem::current_path()
@@ -47,7 +46,7 @@ void Game::GfxInit() {
         }
         // Warm an existing baked world in the background while assets load,
         // so entering mining from the menu is immediate.
-        if (std::filesystem::exists(session.directory / "data.mdb")) session.Start(false);
+        if (std::filesystem::exists(session.directory / "data.mdb")) session.Start();
         session.view.LoadAssets();
         shipAtlas = Ship::LoadAtlas();
         settingsPath = dataRoot / "exhaust-settings.txt";

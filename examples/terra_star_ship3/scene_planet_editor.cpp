@@ -28,8 +28,8 @@ xx::RGBA8 Color(Cell cell, float light = 1) {
 }
 
 std::string Describe(uint8_t material) {
-    if (material == natural) return "还原地形";
-    if (material == vacuum) return "真空橡皮";
+    if (material < terra::materialCount && terra::Empty(Cell(material)))
+        return terra::materials[material].name;
     return std::format("{}   {} HP", terra::materials[material].name, Universe::MaxHealth(Cell(material)));
 }
 
@@ -113,8 +113,6 @@ struct ScenePlanetEditor::Swatch final : xx::ButtonBase {
         if (selected || focused)
             q.DrawRoundRect(center, worldSize, 5*s, {}, 2*s, selected ? Theme::gold : Theme::text);
         q.DrawRoundRect(center, chip, 3*s, tint);
-        if (material == vacuum) q.DrawRoundRect(center, {15*s,2*s}, s, Theme::text, 0, {}, .5f, -.785f);
-        if (material == natural) q.DrawRing(center, 6*s, .7f, Theme::cyan, 0, 4, .75f);
     }
 };
 
@@ -305,15 +303,14 @@ void ScenePlanetEditor::BuildPanel() {
     Theme::Label(form, {0,378}, "手绘材质", 19, Theme::gold);
     brushLabel = Theme::Label(form, {396,378}, "", 16, Theme::text, {1,.5f});
     static_assert(terra::materialCount == 64);
-    for (int i = 0; i < palette.size(); ++i) {
+    for (int id = terra::Cave; id < terra::materialCount; ++id) {
         auto& swatch = *form.Make<Swatch>();
-        // Cave is a giant-planet floor. Its slot restores the generated layer.
-        uint8_t id = i == terra::Cave ? natural : uint8_t(i);
-        swatch.material = id;
-        swatch.tint = i < terra::Surface ? xx::RGBA8{37,62,85,255} : Color(Cell(i));
+        int i = id - terra::Cave;
+        swatch.material = uint8_t(id);
+        swatch.tint = Color(Cell(id));
         swatch.Init(4, {10.5f+25*(i%16),414.f+25*(i/16)}, .5f, {25,25});
-        swatch.onClicked = [this,id] { erasing = false; SelectMaterial(id); };
-        palette[i] = &swatch;
+        swatch.onClicked = [this,id] { erasing = false; SelectMaterial(uint8_t(id)); };
+        palette[id] = &swatch;
     }
     rows[4].Init(form, 530, "画笔半径", State().brushRadius, {0,20,1}, theme.drill, {}, " 格");
     undo = &theme.Button(form, {41,570}, {82,36}, "撤销", false, 16);
@@ -329,7 +326,7 @@ void ScenePlanetEditor::BuildPanel() {
         Sync();
     };
     info = Theme::Label(form, {198,606}, "", 15, Theme::cyan, {.5f,.5f});
-    Theme::Label(form, {198,630}, "B 绘制  E 擦除  Alt+左键取样  滚轮缩放  右键 / 空格+左键 拖拽",
+    Theme::Label(form, {198,630}, "B 绘制  E 擦除  Alt+B 恢复存档  滚轮缩放  右键 / 空格+左键 拖拽",
                  13, Theme::muted, {.5f,.5f});
     theme.Button(form, {62,664}, {124,44}, "保存图纸", true).onClicked = [this] { Save(); };
     theme.Button(form, {198,664}, {124,44}, "进入试采").onClicked = [this] {
@@ -363,7 +360,7 @@ void ScenePlanetEditor::BuildOptionsBar() {
     };
     optionsRadiusLabel = Theme::Label(*optionsBar, {324, 14}, "3 格", 14, Theme::text);
     optionsStateLabel = Theme::Label(*optionsBar, {374, 14}, "", 13, Theme::cyan);
-    optionsHint = Theme::Label(*optionsBar, {700, 14}, "Alt+右键拖拽  +/-  [ ]", 12, Theme::muted, {1, .5f});
+    optionsHint = Theme::Label(*optionsBar, {700, 14}, "Alt+B 恢复  Alt+右键拖拽  +/-  [ ]", 12, Theme::muted, {1, .5f});
     optionsShownMode = -1;
     optionsShownMaterial = -1;
     optionsShownRadius = -1.f;
@@ -406,8 +403,10 @@ void ScenePlanetEditor::AdjustBrushRadius(int delta) {
 }
 
 void ScenePlanetEditor::SelectMaterial(uint8_t id) {
+    if (id == natural || id < terra::Cave || id >= terra::materialCount) id = terra::Dirt;
     State().material = id;
-    for (auto swatch : palette) swatch->selected = swatch->material == id;
+    for (auto swatch : palette)
+        if (swatch) swatch->selected = swatch->material == id;
     shownMaterial = -1;
 }
 
@@ -703,20 +702,13 @@ void ScenePlanetEditor::Press(int button) {
     if (pan) {
         if (!canvas->MousePosInArea()) return;
     } else {
-        if (button == GLFW_MOUSE_BUTTON_LEFT && PickKey(game)) {
-            int i = CellAt(game.mousePos);
-            if (i < 0) return;
-            if (refresh) Rebuild();
-            erasing = false;
-            SelectMaterial(cells[i]);
-            return;
-        }
         if (CellAt(game.mousePos) < 0) return;
     }
     Document().EndGesture();
     activeButton = button;
     draggingView = pan;
     resizingBrush = false;
+    restoringBrush = button == GLFW_MOUSE_BUTTON_LEFT && !pan && !erasing && PickKey(game);
     lastPoint.reset();
     lastMouse = game.mousePos;
     canvas->SetToUIHandler(true);
@@ -746,8 +738,11 @@ void ScenePlanetEditor::Move() {
     if (i < 0) return lastPoint.reset();
     DigCircle point{i%side,i/side,int(State().brushRadius)};
     if (lastPoint && point.x == lastPoint->x && point.y == lastPoint->y) return;
-    auto id = erasing ? uint8_t(vacuum) : State().material;
-    Document().Paint(point, id, lastPoint ? &*lastPoint : nullptr);
+    if (restoringBrush) Document().RestoreSaved(point, lastPoint ? &*lastPoint : nullptr);
+    else {
+        auto id = erasing ? uint8_t(vacuum) : State().material;
+        Document().Paint(point, id, lastPoint ? &*lastPoint : nullptr);
+    }
     lastPoint = point;
     refresh = true;
 }
@@ -757,6 +752,7 @@ void ScenePlanetEditor::Release() {
     activeButton = -1;
     draggingView = false;
     resizingBrush = false;
+    restoringBrush = false;
     lastPoint.reset();
     Document().EndGesture();
 }
@@ -795,7 +791,7 @@ void ScenePlanetEditor::PrepareFrame(double) {
     if (rulerDirty) UpdateRulerLabels();
     SyncOptionsBar();
     int material = State().material;
-    if (panelVisible) for (auto swatch : palette) if (swatch->MousePosInArea()) {
+    if (panelVisible) for (auto swatch : palette) if (swatch && swatch->MousePosInArea()) {
         material = swatch->material;
         break;
     }
@@ -914,7 +910,7 @@ void ScenePlanetEditor::DrawContent() {
             uint8_t mat = State().material;
             xx::RGBA8 tint{91, 222, 250, 100};
             if (mat == vacuum) tint = {215, 232, 248, 90};
-            else if (mat < terra::materialCount && mat != terra::Cave) {
+            else if (mat < terra::materialCount) {
                 tint = Color(Cell(mat), 1.15f);
                 tint.a = 125;
             }

@@ -3,6 +3,7 @@
 #include "scene_mining.h"
 #include "ui_slider_row.h"
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace terra_star {
@@ -21,36 +22,59 @@ struct SceneMapEditor final : GameScene {
     void PrepareFrame(double fraction) override;
     void DrawContent() override;
     void DrawOverlay() override;
+    void DrawFillHomeTip(xx::Shader_Quad& q);
     bool BeginFrame() override;
 
 private:
     struct Canvas;
     struct Swatch;
 
+    struct SavedChunk {
+        bool existed{};
+        std::unique_ptr<Universe::Cells> cells;
+    };
+
     WorldSession editSession;
     Universe& world = editSession.world;
     LoadingBar loadingBar;
     MapEntry mapEntry;
+    std::unordered_map<int, SavedChunk> savedChunks;
 
     // 2D map view: center cell coordinate and screen pixels per cell.
     double viewX{}, viewY{};
     float cellPixels = 2.f;
     xx::Texture canvasTexture;
     std::vector<xx::RGBA8> canvasPixels;
+    std::vector<int> canvasSampleX;
     int canvasTexW{}, canvasTexH{};
     xx::XY canvasOrigin{};
     float canvasScale = 1.f;
+    double canvasViewX{}, canvasViewY{};
+    float canvasCellPixels{};
+    int canvasMarginPx{};
     bool canvasDirty = true;
 
     xx::Node* optionsBar{};
     xx::Node* panel{};
     xx::Node* minimapPanel{};
-    xx::Shared<xx::Label> nameLabel, statusLabel, seedLabel, brushLabel, infoLabel;
+    xx::Shared<xx::Label> nameLabel, statusLabel, brushLabel, infoLabel;
     xx::Shared<xx::Label> optionsRadiusLabel, optionsStateLabel, optionsHint;
+    xx::Shared<xx::Label> fillInfoLabel;
+    std::array<xx::Shared<xx::Label>, 5> tierReadouts;
+    std::array<xx::Slider*, 5> tierSliders{};
+    xx::LabelButton* fillHomeButton{};
     std::array<xx::LabelButton*, 2> optionsModeButtons{};
     xx::Slider* optionsSlider{};
     std::array<Swatch*, terra::materialCount> palette{};
-    SliderRow brushRow;
+    SliderRow brushRow, fillDensityRow, fillSizeRow;
+    float fillDensity = 100.f, fillSize = 100.f;
+    std::array<float, 5> fillTierRatio{100.f, 100.f, 100.f, 100.f, 100.f};
+    bool fillHome = true;
+    bool topologyDirty{};
+    bool fillHomeTip{};
+    bool fillHomeTipDirty{true};
+    double fillHomeHoverSince{-1.0};
+    std::array<xx::BMText, 9> fillHomeTipDisplay;
     Canvas* canvas{};
     xx::Texture minimapTexture;
     std::vector<xx::RGBA8> minimapPixels;
@@ -61,7 +85,7 @@ private:
     float brushRadius = 3;
     uint8_t material = terra::Dirt;
     bool erasing{}, panelVisible = true, mapReady{}, loadFailed{}, dirty{};
-    bool draggingMap{}, draggingMinimap{}, painting{};
+    bool draggingMap{}, draggingMinimap{}, painting{}, restoringBrush{};
     int activeButton = -1;
     xx::XY lastMouse{};
     std::optional<std::pair<int,int>> lastPaintCell;
@@ -76,6 +100,12 @@ private:
     void BuildPanel();
     void SyncOptionsBar();
     void UpdateStatus();
+    void UpdateFillInfo();
+    void SyncFillReadouts();
+    void SyncHomeButton();
+    bool WorldHasContent() const;
+    void RequestAutoFill();
+    void PerformAutoFill();
     void SelectMaterial(uint8_t id);
     void AdjustBrushRadius(int delta);
     void TogglePanel();
@@ -88,6 +118,10 @@ private:
     void CellUnderMouse(int& cx, int& cy, bool& valid) const;
     bool OverUI() const;
     void RebuildCanvas();
+    void CanvasViewChanged();
+    int PreviewDownscale() const;
+    void SnapshotChunks(int cx, int cy, int radius);
+    Cell SavedCellAt(int x, int y) const;
     void PaintAt(int cx, int cy);
     void PaintLine(int x0, int y0, int x1, int y1);
     void RebuildMinimap();
