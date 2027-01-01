@@ -44,7 +44,7 @@ private:
     bool needsRefresh{};
     std::string renameText;
     xx::TextInput* renameInput{};
-    xx::XY menuAnchorMin{}, menuAnchorMax{};
+    xx::XY menuMouse{};
     float scale{1}, pageW{}, pageH{};
     // New-planet panel state.
     int newType{}, newTier{};

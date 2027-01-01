@@ -3,6 +3,7 @@
 #include <array>
 #include <cassert>
 #include <charconv>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <stdexcept>
@@ -203,7 +204,7 @@ void PlanetRepository::CloseImpl() {
         mdb_env_close(env);
         env = nullptr;
     }
-    metaDb = planetsDb = namesDb = 0;
+    metaDb = planetsDb = namesDb = stateDb = 0;
     root.clear();
 }
 
@@ -219,6 +220,14 @@ void PlanetRepository::PutPlanet(MDB_txn* txn, int id, PlanetDesign const& desig
     MDB_val key{keyBytes.size(), keyBytes.data()};
     MDB_val value{compressed.size(), compressed.data()};
     Check(mdb_put(txn, planetsDb, &key, &value, 0));
+}
+
+void PlanetRepository::PutEditorMemo(MDB_txn* txn, int id, PlanetEditorMemo const& memo) const {
+    auto bytes = memo.Encode();
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()};
+    MDB_val value{bytes.size(), bytes.data()};
+    Check(mdb_put(txn, stateDb, &key, &value, 0));
 }
 
 PlanetDesign PlanetRepository::GetPlanet(MDB_txn* txn, int id) const {
@@ -252,7 +261,7 @@ void PlanetRepository::Open(std::filesystem::path const& worldDirectory) {
     MDB_env* handle{};
     Check(mdb_env_create(&handle));
     try {
-        Check(mdb_env_set_maxdbs(handle, 3));
+        Check(mdb_env_set_maxdbs(handle, 4));
         Check(mdb_env_set_mapsize(handle, repositoryMapSize));
         auto path = MdbPath(normalized).u8string();
         Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), MDB_NOSUBDIR, 0664));
@@ -267,6 +276,7 @@ void PlanetRepository::Open(std::filesystem::path const& worldDirectory) {
         Check(mdb_dbi_open(tx.txn, "meta", MDB_CREATE, &metaDb));
         Check(mdb_dbi_open(tx.txn, "planets", MDB_CREATE, &planetsDb));
         Check(mdb_dbi_open(tx.txn, "names", MDB_CREATE, &namesDb));
+        Check(mdb_dbi_open(tx.txn, "state", MDB_CREATE, &stateDb));
         MDB_val schema{};
         if (!MetaGet(tx.txn, metaDb, "schema", schema)) {
             int next = 1;
@@ -376,6 +386,44 @@ void PlanetRepository::Save(int id, PlanetDesign const& design) const {
     tx.Commit();
 }
 
+void PlanetRepository::Save(int id, PlanetDesign const& design, PlanetEditorMemo const& memo) const {
+    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (id <= 0) throw std::runtime_error("Invalid planet id");
+    Transaction tx(env, 0);
+    PutPlanet(tx.txn, id, design);
+    PutEditorMemo(tx.txn, id, memo);
+    tx.Commit();
+}
+
+bool PlanetRepository::LoadEditorMemo(int id, PlanetEditorMemo& memo) const {
+    if (!env || id <= 0 || !stateDb) return false;
+    Transaction tx(env, MDB_RDONLY);
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
+    int rc = mdb_get(tx.txn, stateDb, &key, &value);
+    if (rc == MDB_NOTFOUND) return false;
+    Check(rc);
+    try {
+        memo = PlanetEditorMemo::Decode({static_cast<uint8_t const*>(value.mv_data), value.mv_size});
+        return true;
+    } catch (std::exception const&) {
+        return false;
+    }
+}
+
+void PlanetRepository::SaveEditorMemo(int id, PlanetEditorMemo const& memo) const {
+    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (id <= 0) throw std::runtime_error("Invalid planet id");
+    Transaction tx(env, 0);
+    auto keyBytes = KeyBytes(id);
+    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
+    int rc = mdb_get(tx.txn, planetsDb, &key, &value);
+    if (rc == MDB_NOTFOUND) throw std::runtime_error("Planet not found");
+    Check(rc);
+    PutEditorMemo(tx.txn, id, memo);
+    tx.Commit();
+}
+
 bool PlanetRepository::Remove(int id) {
     if (!env || id <= 0) return false;
     Transaction tx(env, 0);
@@ -384,8 +432,48 @@ bool PlanetRepository::Remove(int id) {
     int rc = mdb_del(tx.txn, planetsDb, &key, nullptr);
     if (rc == MDB_NOTFOUND) return false;
     Check(rc);
+    rc = mdb_del(tx.txn, stateDb, &key, nullptr);
+    if (rc != MDB_NOTFOUND) Check(rc);
     tx.Commit();
     return true;
+}
+
+std::array<uint8_t, 24> PlanetEditorMemo::Encode() const {
+    std::array<uint8_t, 24> bytes{};
+    bytes[0] = 'P'; bytes[1] = 'M'; bytes[2] = 'E'; bytes[3] = 'M';
+    auto put = [&](size_t offset, auto const& value) {
+        std::memcpy(bytes.data() + offset, &value, sizeof(value));
+    };
+    put(4, zoom);
+    put(8, centerX);
+    put(12, centerY);
+    put(16, brushRadius);
+    bytes[20] = material;
+    bytes[21] = erasing ? 1 : 0;
+    return bytes;
+}
+
+PlanetEditorMemo PlanetEditorMemo::Decode(std::span<uint8_t const> bytes) {
+    if (bytes.size() != 24 || bytes[0] != 'P' || bytes[1] != 'M' || bytes[2] != 'E' || bytes[3] != 'M')
+        throw std::runtime_error("Invalid editor state");
+    PlanetEditorMemo memo;
+    auto get = [&](size_t offset, auto& value) {
+        std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    };
+    get(4, memo.zoom);
+    get(8, memo.centerX);
+    get(12, memo.centerY);
+    get(16, memo.brushRadius);
+    memo.material = bytes[20];
+    memo.erasing = bytes[21] != 0;
+    if (!std::isfinite(memo.zoom) || memo.zoom < 1.f || memo.zoom > 24.f
+        || !std::isfinite(memo.centerX) || memo.centerX < 0.f || memo.centerX > float(PlanetDesign::side)
+        || !std::isfinite(memo.centerY) || memo.centerY < 0.f || memo.centerY > float(PlanetDesign::side)
+        || !std::isfinite(memo.brushRadius) || memo.brushRadius < 0.f || memo.brushRadius > 20.f
+        || !(memo.material == PlanetDesign::natural || memo.material < terra::materialCount)
+        || bytes[21] > 1 || bytes[22] != 0 || bytes[23] != 0)
+        throw std::runtime_error("Invalid editor state");
+    return memo;
 }
 
 bool PlanetRecipe::Valid() const {
@@ -458,20 +546,13 @@ uint32_t PlanetLibrary::Choose(uint64_t worldSeed, uint32_t bodyIndex, int radiu
     return candidates[hash % candidates.size()];
 }
 
-void PlanetDesign::RenderTemplate(Universe::Cells& cells) const {
+void PlanetDesign::Render(Universe::Cells& cells) const {
     recipe.Generate(cells);
     for (int y = 0; y < side; ++y)
         for (int x = 0; x < side; ++x) {
             int i = Universe::Index(x, y);
             if (paint[i] != natural && recipe.ContainsCell(x, y)) cells[i] = Cell(paint[i]);
         }
-}
-
-void PlanetDesign::Render(Universe::Cells& cells) const {
-    RenderTemplate(cells);
-    // Ship::Spawn reserves this same 4x4 launch area. Show it in the editor too.
-    for (int y = side/2-2; y < side/2+2; ++y)
-        std::fill_n(cells.begin() + Universe::Index(side/2-2, y), 4, vacuum);
 }
 
 void PlanetDesign::Fill(Universe& room) const {

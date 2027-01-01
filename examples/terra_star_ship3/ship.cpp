@@ -437,15 +437,59 @@ void Ship::Reset() {
     PrepareRotation(0);
 }
 
+namespace {
+
+bool FindNearestEmptyCell(Universe const& world, double entryX, double entryY, double maxDistance,
+                          int& outX, int& outY) {
+    int minX = std::max(0, int(std::floor(entryX - maxDistance)));
+    int maxX = std::min(world.size.x - 1, int(std::floor(entryX + maxDistance)));
+    int minY = std::max(0, int(std::floor(entryY - maxDistance)));
+    int maxY = std::min(world.size.y - 1, int(std::floor(entryY + maxDistance)));
+    double limit2 = maxDistance * maxDistance;
+    double best2 = limit2 + 1.;
+    bool found = false;
+    int bestX = 0, bestY = 0;
+    for (int y = minY; y <= maxY; ++y) {
+        double dy = (y + .5) - entryY;
+        for (int x = minX; x <= maxX; ++x) {
+            double dx = (x + .5) - entryX;
+            double d2 = dx * dx + dy * dy;
+            if (d2 > limit2 || (found && d2 >= best2)) continue;
+            if (!terra::Empty(world.Get(x, y))) continue;
+            found = true;
+            best2 = d2;
+            bestX = x;
+            bestY = y;
+        }
+    }
+    if (!found) return false;
+    outX = bestX;
+    outY = bestY;
+    return true;
+}
+
+} // namespace
+
 void Ship::Spawn(Universe& world, std::optional<Pose> pose) {
     Reset();
     int cx = world.size.x / 2, cy = world.size.y / 2;
+    bool digLaunch{};
     if (pose) {
         scale = std::clamp(pose->scale, minScale, maxScale);
         position = pose->position;
         heading = std::remainder(pose->heading, 2*pi);
     } else {
         position = {cx + 2. - tipReach, double(cy)};
+        int cellX{}, cellY{};
+        if (world.IsRoom()) {
+            // Center the hull in the room's cleared launch area.
+            position = {cx - (tipReach - sternReach) * .5, double(cy)};
+            digLaunch = true;
+        } else if (FindNearestEmptyCell(world, position.x, position.y, spawnSearchRadius, cellX, cellY)) {
+            position = {cellX + .5, cellY + .5};
+        } else {
+            digLaunch = true;
+        }
     }
     previous = {position, heading};
     revealedRadius = VisionRadius();
@@ -456,8 +500,9 @@ void Ship::Spawn(Universe& world, std::optional<Pose> pose) {
         escapingTerrain = true;
         return;
     }
-    // Leave pivot room and place the tip flush against the right wall.
-    world.ClearLaunchArea();
+    // Rooms and worlds with no nearby gap leave pivot room and place the tip
+    // flush against the right wall of the carved 4x4 launch area.
+    if (digLaunch) world.ClearLaunchArea();
 }
 
 void Ship::SetScale(double value, Universe const& world) {

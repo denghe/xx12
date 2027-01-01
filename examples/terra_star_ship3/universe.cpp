@@ -708,7 +708,6 @@ void PlanetDocument::Paint(DigCircle brush, uint8_t material, DigCircle const* p
     SweepRows(S, brush, previous, [&](int y, int x0, int x1) {
         for (int x = std::max(0,x0); x < std::min(S,x1); ++x) {
             if (!recipe.ContainsCell(x,y)) continue;
-            if (x >= S/2-2 && x < S/2+2 && y >= S/2-2 && y < S/2+2) continue;
             int i = Universe::Index(x,y);
             if (Current().paint[i] != material) Edit().paint[i] = material;
         }

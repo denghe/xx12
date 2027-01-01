@@ -367,7 +367,7 @@ void Storage::EnsureLibrary(PlanetRepository* repository) {
         asset.id = uint32_t(entry.id);
         asset.tier = uint32_t(PlanetRepository::TierForRadius(design.recipe.radius));
         asset.recipe = design.recipe;
-        design.RenderTemplate(asset.cells);
+        design.Render(asset.cells);
         result->AddAsset(std::move(asset));
     }
     if (result->Assets().empty())

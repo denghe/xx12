@@ -61,6 +61,7 @@ struct Ship {
     // The drill rim is wider than the wings. Use the same design units as the hull.
     static constexpr float visualHeight = float(2 * drillRadius * lengthInCells / designLength) * Universe::tile;
     static constexpr double initialVisionRadius = 60.; // tiles at 1x scale; grows linearly with runtime scale
+    static constexpr double spawnSearchRadius = 500.; // cells; beyond this spawn digs the launch area
     // Logic-scale camera bounds that keep the visible hull between 1/50 and
     // 1/4 of the logical viewport height. Larger ships may zoom farther out.
     static constexpr float minScreenFraction = 1.f / 50.f, maxScreenFraction = 1.f / 4.f;
@@ -98,8 +99,10 @@ struct Ship {
 
     static xx::Shared<xx::Texture> LoadAtlas();
     void Reset();
-    // With no pose, spawns at the launch bay and cuts the 4x4 launch area.
-    // With a saved pose, restores position/heading/scale without cutting terrain.
+    // With no pose, lands in the nearest empty cell within spawnSearchRadius of
+    // the entry point; only when none is close enough does it dig the 4x4 launch
+    // area. Rooms always dig and center the hull in the cleared launch area. With
+    // a saved pose, restores position/heading/scale without touching terrain.
     void Spawn(Universe& world, std::optional<Pose> pose = {});
     void SetScale(double value, Universe const& world);
     void ScaleByWheel(double steps, Universe const& world);

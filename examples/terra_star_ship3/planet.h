@@ -1,5 +1,6 @@
 #pragma once
 #include "universe.h"
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <lmdb.h>
@@ -61,9 +62,7 @@ struct PlanetDesign {
     PlanetRecipe recipe;
     std::vector<uint8_t> paint = std::vector<uint8_t>(side * side, natural);
     bool operator==(PlanetDesign const&) const = default;
-    // Recipe plus hand-painted layer, without clearing the 4x4 launch area.
-    void RenderTemplate(Universe::Cells& cells) const;
-    // Full render used by the editor preview and planet trial.
+    // Recipe plus hand-painted layer, used unchanged by the editor, previews and worlds.
     void Render(Universe::Cells& cells) const;
     void Fill(Universe& room) const;
     // Canonical TS2PLANET 1 bytes: header line + 256x256 paint layer.
@@ -78,6 +77,19 @@ struct PlanetEntry {
     int id{};
     PlanetRecipe recipe{};
     std::string name{};
+};
+
+// Editor view/tool state remembered per edited planet in planets/planets.mdb.
+struct PlanetEditorMemo {
+    float zoom{1.f};
+    float centerX{Universe::side * .5f};
+    float centerY{Universe::side * .5f};
+    float brushRadius{3.f};
+    uint8_t material{terra::Gold};
+    bool erasing{};
+    bool operator==(PlanetEditorMemo const&) const = default;
+    std::array<uint8_t, 24> Encode() const;
+    static PlanetEditorMemo Decode(std::span<uint8_t const> bytes);
 };
 
 class PlanetRepository {
@@ -115,16 +127,20 @@ public:
     int NextId() const;
     int Create(PlanetDesign const& design);
     void Save(int id, PlanetDesign const& design) const;
+    void Save(int id, PlanetDesign const& design, PlanetEditorMemo const& memo) const;
+    bool LoadEditorMemo(int id, PlanetEditorMemo& memo) const;
+    void SaveEditorMemo(int id, PlanetEditorMemo const& memo) const;
     bool Remove(int id);
 
 private:
     std::mutex mutex;
     std::filesystem::path root;
     MDB_env* env{};
-    MDB_dbi metaDb{}, planetsDb{}, namesDb{};
+    MDB_dbi metaDb{}, planetsDb{}, namesDb{}, stateDb{};
 
     void CloseImpl();
     void PutPlanet(MDB_txn* txn, int id, PlanetDesign const& design) const;
+    void PutEditorMemo(MDB_txn* txn, int id, PlanetEditorMemo const& memo) const;
     PlanetDesign GetPlanet(MDB_txn* txn, int id) const;
     int MaxId(MDB_txn* txn) const;
 };

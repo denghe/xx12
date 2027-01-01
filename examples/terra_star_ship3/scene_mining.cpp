@@ -219,7 +219,7 @@ void SceneMining::StartFlight() {
         ship.Spawn(world);
     } else if (world.shipPose.valid) {
         // Resume at the pose saved when the scene last exited / autosaved.
-        // The launch area was already cut on the first spawn, so only ensure
+        // The spawn area was already settled on the first spawn, so only ensure
         // the restored location has its fog and chunk generated.
         Ship::Pose saved{{world.shipPose.x, world.shipPose.y}, world.shipPose.heading, world.shipPose.scale};
         ship.Spawn(world, saved);

@@ -180,6 +180,21 @@ void Put(Universe& world, int x, int y, terra::Cell kind) {
     ++c.occupied;
 }
 
+void FillSolidChunks(Universe& world, int cx, int cy, int margin, terra::Cell kind = terra::Dirt) {
+    int x0 = std::max(0, (cx - margin) / Universe::side);
+    int x1 = std::min(Universe::cols - 1, (cx + margin) / Universe::side);
+    int y0 = std::max(0, (cy - margin) / Universe::side);
+    int y1 = std::min(Universe::cols - 1, (cy + margin) / Universe::side);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            auto& chunk = world.chunks[y * Universe::cols + x];
+            chunk.cells = std::make_unique<Universe::Cells>();
+            chunk.cells->fill(kind);
+            chunk.occupied = Universe::side * Universe::side;
+            chunk.generated = true;
+        }
+}
+
 void PointerControls() {
     Universe world;
     xx::GameBase game;
@@ -942,7 +957,7 @@ void Breakthrough() {
         for (int i=0; i<fps*3; ++i) s.Advance(room,{1,0},false,1./fps);
         Check(std::abs(s.position.x-start-36)<1e-6 && s.forwardSpeed==Ship::speed && s.exhaust.power==1,
               "two seconds to cruise, then full speed through consecutive one-hit tiles");
-        for (int x=66; x<102; ++x) {
+        for (int x=66; x<101; ++x) {
             Check(room.Get(x,15)==vacuum && room.Get(x,16)==vacuum && room.GetHealth(x,14)==10 && room.GetHealth(x,17)==10,
                   "the tip opens both sides of the seam and leaves neighboring rows alone");
         }
@@ -1178,6 +1193,7 @@ void Debris() {
     room.FillRoom(Cell(48));
     Ship s;
     s.Spawn(room);
+    s.position = {15. - Ship::tipReach, 6};
     s.tuning.drill = {50,10,10};
     BrokenTiles broken;
     auto sprite = room.TileIndex(15,5);
@@ -1723,7 +1739,7 @@ void Health() {
 void Spawn() {
     Universe world;
     constexpr int c = Universe::width/2;
-    for (int y=c-3; y<=c+3; ++y) for (int x=c-3; x<=c+3; ++x) Put(world,x,y);
+    FillSolidChunks(world, c, c, 520);
     TestShip s;
     s.Spawn(world);
     const double spawnX = c + 2. - Ship::tipReach;
@@ -1746,6 +1762,40 @@ void Spawn() {
           && std::abs(restored.Interpolate(0).heading - 1.25) < 1e-12,
           "saved pose spawn restores position, heading and first rendered pose");
     Check(savedWorld.Get(128, 128) == terra::Dirt, "saved pose spawn does not cut a launch area");
+
+    {
+        Universe landing;
+        FillSolidChunks(landing, c, c, 520);
+        auto carve = [&](int x, int y) {
+            auto& chunk = landing.chunks[Universe::Id(x, y)];
+            (*chunk.cells)[Universe::Index(x, y)] = vacuum;
+            --chunk.occupied;
+        };
+        carve(c + 4, c + 2); // 3.9 cells from the entry point
+        carve(c + 1, c - 4); // 3.5 cells: nearest
+        TestShip s2;
+        s2.Spawn(landing);
+        Check(s2.position == xx::XYd{c + 1.5, c - 3.5} && !s2.heading
+              && landing.Get(c, c) == terra::Dirt && landing.Get(c + 4, c + 2) == vacuum
+              && landing.Get(c - 2, c - 2) == terra::Dirt,
+              "spawn lands in the nearest empty cell without digging");
+    }
+    {
+        Universe distant;
+        FillSolidChunks(distant, c, c, 520);
+        auto carve = [&](int x, int y) {
+            auto& chunk = distant.chunks[Universe::Id(x, y)];
+            (*chunk.cells)[Universe::Index(x, y)] = vacuum;
+            --chunk.occupied;
+        };
+        carve(c + 502, c); // 501 cells away: beyond the search radius
+        TestShip s3;
+        s3.Spawn(distant);
+        Check(s3.position == xx::XYd{c + 2. - Ship::tipReach, double(c)}
+              && distant.Get(c, c) == vacuum && distant.Get(c - 2, c - 2) == vacuum
+              && distant.Get(c + 2, c) == terra::Dirt && distant.Get(c + 502, c) == vacuum,
+              "spawn digs the launch area when the nearest gap is beyond 500 cells");
+    }
 }
 
 void RoomTerrain() {
@@ -1782,13 +1832,15 @@ void RoomTerrain() {
         auto kind = Cell(id);
         room.FillRoom(kind);
         s.Spawn(room);
-        Check(s.position==xx::XYd{13 + 2. - Ship::tipReach,6} && s.Interpolate(0).position==s.position && !s.heading,
-              "room spawn and first rendered pose agree");
+        Check(s.position==xx::XYd{13 - (Ship::tipReach - Ship::sternReach) * .5, 6}
+              && s.Interpolate(0).position==s.position && !s.heading,
+              "room spawn centers the hull and first rendered pose agrees");
         for (int y=0; y<room.size.y; ++y) for (int x=0; x<room.size.x; ++x) {
             Cell expected = x>=11 && x<15 && y>=4 && y<8 ? vacuum : kind;
             Check(room.Get(x,y)==expected && room.GetHealth(x,y)==Universe::MaxHealth(expected),
                   "refill restores every tile at full health except the launch area");
         }
+        s.position = {15. - Ship::tipReach, 6};
         for (int i=0; i<12; ++i) s.Tick(room,{},true);
         Check(room.GetHealth(15,6)==Universe::MaxHealth(kind)-1, "room uses regular drill damage");
         room.Dig({0,0,2});
@@ -2245,9 +2297,11 @@ void PlanetEditing() {
     PlanetDocument doc;
     Universe room({s,s});
     Universe::Cells original, cells;
+    Universe::Cells generated;
+    doc.Current().recipe.Generate(generated);
     doc.Current().Render(original);
-    Check(original[0] == vacuum && original[Universe::Index(c,c)] == vacuum
-          && !terra::Empty(original[Universe::Index(c+3,c)]), "planet has space and a clear launch pad");
+    Check(original[0] == vacuum && original[Universe::Index(c,c)] == generated[Universe::Index(c,c)]
+          && !terra::Empty(original[Universe::Index(c+3,c)]), "planet render keeps the center intact");
     for (int type = 0; type < std::size(Body::names); ++type) {
         PlanetRecipe recipe{type, type % 2 ? PlanetRecipe::minRadius : PlanetRecipe::maxRadius,
                             7 + type, type * 40, 200 - type * 40};
@@ -2281,8 +2335,8 @@ void PlanetEditing() {
         if (kind == terra::Gold) ++goldCount;
         if (!baseRecipe.ContainsCell(x,row) && kind != vacuum) outsideClean = false;
     }
-    Check(goldCount == insideCount && outsideClean && cells[Universe::Index(c,c)] == vacuum && !doc.CanRedo(),
-          "continuous paint clips to the sphere and keeps the protected spawn clear");
+    Check(goldCount == insideCount && outsideClean && cells[Universe::Index(c,c)] == terra::Gold && !doc.CanRedo(),
+          "continuous paint clips to the sphere and paints the center");
     doc.Undo();
     Check(!doc.Dirty(), "a blocked stroke does not create history");
     doc.Redo();
@@ -2771,6 +2825,13 @@ void PlanetRepositoryStore() {
     sample.recipe = {1, 88, 321, 120, 60};
     sample.paint[100] = terra::Gold;
     Check(PlanetDesign::Decode(sample.Encode()) == sample, "TS2PLANET byte encoding round trips");
+    PlanetEditorMemo sampleMemo{2.5f, 140.25f, 111.5f, 7.f, terra::Silver, true};
+    Check(PlanetEditorMemo::Decode(sampleMemo.Encode()) == sampleMemo, "editor memo encoding round trips");
+    bool badMemoRejected{};
+    auto badMemoBytes = sampleMemo.Encode();
+    badMemoBytes[0] = 'X';
+    try { PlanetEditorMemo::Decode(badMemoBytes); } catch (std::exception const&) { badMemoRejected = true; }
+    Check(badMemoRejected, "corrupt editor memo is rejected");
     {
         PlanetRepository repo;
         Check(!repo.Ready(), "repository starts closed");
@@ -2798,6 +2859,8 @@ void PlanetRepositoryStore() {
         auto design = repo.Load(1);
         Check(design.recipe == assets.front().recipe && design.paint == PlanetDesign{}.paint,
               "placeholders start as generated recipes with the natural paint layer");
+        PlanetEditorMemo loadedMemo;
+        Check(!repo.LoadEditorMemo(1, loadedMemo), "unedited planets have no editor state");
         Check(repo.NextId() == 241, "next id follows the largest stored planet");
         Check(PlanetRepository::Name({0, 60, 1, 100, 100}, 7) == "冰晶星  #007"
               && PlanetRepository::TierTitle(0).find("尺寸等级 1") != std::string::npos,
@@ -2810,20 +2873,30 @@ void PlanetRepositoryStore() {
         Check(repo.DisplayName(1, assets.front().recipe) == PlanetRepository::Name(assets.front().recipe, 1),
               "blank rename restores the derived name");
         repo.Rename(2, "持久名称");
+        PlanetEditorMemo removedMemo{1.5f, 130.25f, 126.75f, 4.f, terra::Iron, true};
+        repo.SaveEditorMemo(1, removedMemo);
+        Check(repo.LoadEditorMemo(1, loadedMemo) && loadedMemo == removedMemo,
+              "edited planets keep their editor state");
         Check(repo.Remove(1) && !repo.Contains(1) && repo.List().size() == assets.size() - 1,
               "removing a planet deletes its LMDB entry");
+        Check(!repo.LoadEditorMemo(1, loadedMemo), "removing a planet drops its editor state");
         Check(!repo.Remove(1), "removing a missing planet returns false");
         int id = repo.Create(sample);
         Check(id == 241 && repo.Contains(id) && repo.Load(id) == sample, "new planets join the LMDB repository");
         sample.recipe.seed = 777;
         repo.Save(2, sample);
         Check(repo.Load(2) == sample, "saving updates the compressed value");
+        PlanetEditorMemo savedMemo{2.5f, 140.25f, 111.5f, 7.f, terra::Silver, true};
+        repo.Save(2, sample, savedMemo);
+        Check(repo.Load(2) == sample && repo.LoadEditorMemo(2, loadedMemo) && loadedMemo == savedMemo,
+              "saving an edited planet stores its editor state");
         repo.Close();
         Check(!repo.Ready(), "closing releases the LMDB environment");
         repo.Open(worldDir);
         Check(!repo.Contains(1) && repo.Contains(241) && repo.Load(2) == sample
+              && repo.LoadEditorMemo(2, loadedMemo) && loadedMemo == savedMemo
               && repo.DisplayName(2, sample.recipe) == "持久名称",
-              "reopening keeps edits, custom names and does not reseed deleted placeholders");
+              "reopening keeps edits, editor state, custom names and does not reseed deleted placeholders");
         Check(repo.List().size() == assets.size(), "reopened repository keeps the same entry count");
         Check(!repo.Remove(9999), "removing a missing planet fails cleanly");
         repo.Close();

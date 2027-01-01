@@ -33,8 +33,6 @@ xx::Shared<xx::Texture> RenderThumbnail(PlanetDesign const& design) {
         for (int x = 0; x < thumbSize; ++x) {
             int sx = x * stride + stride / 2;
             int sy = y * stride + stride / 2;
-            // Skip the protected launch pad so it does not become a transparent hole.
-            if (sx >= side / 2 - 2 && sx < side / 2 + 2 && sy >= side / 2 - 2 && sy < side / 2 + 2) sx += stride;
             auto cell = cells[Universe::Index(std::min(sx, side - 1), sy)];
             if (cell == vacuum) {
                 pixels[y * thumbSize + x] = {};
@@ -241,11 +239,7 @@ void ScenePlanetRepository::SelectTile(int id) {
     selectedId = id;
     for (auto& [tileId, node] : tiles)
         if (node) node->selected = tileId == id;
-    auto it = tiles.find(id);
-    if (it != tiles.end() && it->second) {
-        menuAnchorMin = it->second->worldMinXY;
-        menuAnchorMax = it->second->worldMaxXY;
-    }
+    menuMouse = game.mousePos;
     pendingMenuId = id;
 }
 
@@ -285,12 +279,19 @@ void ScenePlanetRepository::OpenTileMenu(int id) {
     backdrop.onClicked = [this] {
         if (!overlayPanel || !overlayPanel->PosInArea(game.mousePos)) pendingCloseOverlay = true;
     };
-    constexpr float menuW = 176, menuH = 164;
+    constexpr float menuW = 176, menuH = 164, margin = 8.f, gap = 6.f;
     auto centerPx = game.windowSize * .5f;
     auto toLocal = [&](xx::XY p) { return (p - centerPx) / scale; };
-    auto minL = toLocal(menuAnchorMin), maxL = toLocal(menuAnchorMax);
-    float left = std::clamp(maxL.x - 28.f, -pageW * .5f + 8.f, pageW * .5f - 8.f - menuW);
-    float top = std::clamp(maxL.y + 4.f, -pageH * .5f + 8.f, pageH * .5f - 8.f - menuH);
+    auto mouse = toLocal(menuMouse);
+    float minLeft = -pageW * .5f + margin, maxLeft = pageW * .5f - margin - menuW;
+    float minTop = -pageH * .5f + margin, maxTop = pageH * .5f - margin - menuH;
+    // Keep one menu corner next to the cursor, flipping near the window edges.
+    float left = mouse.x + gap;
+    if (left > maxLeft) left = mouse.x - gap - menuW;
+    float top = mouse.y + gap;
+    if (top > maxTop) top = mouse.y - gap - menuH;
+    left = std::clamp(left, minLeft, maxLeft);
+    top = std::clamp(top, minTop, maxTop);
     auto& panel = game.theme.Panel(*overlay, {left + menuW * .5f, top + menuH * .5f}, {menuW, menuH});
     overlayPanel = &panel;
     AddText(panel, 3, {16, 24}, it->name, 15, Theme::muted);
