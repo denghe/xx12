@@ -36,14 +36,14 @@ add_custom_command(OUTPUT "${star_assets}" "${star_compressed}"
     DEPENDS terra_star_ship3_atlas ${mineral_sheets} "${XX12_TEXCONV_EXECUTABLE}"
     COMMENT "Baking BC7 top-down terrain, treasure and overview colors" VERBATIM)
 add_custom_target(terra_star_ship3_package DEPENDS "${star_assets}" "${star_compressed}")
-set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/miner07-blender.png")
+set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/miner07-blender.png;${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/terra_star_ship3.ico")
 add_executable(terra_star_ship3 WIN32
     main.cpp game.h game.cpp simulation_clock.h
     scene_menu.h scene_menu.cpp scene_ship_lab.h scene_ship_lab.cpp scene_mining.h scene_mining.cpp scene_test_room.cpp
     planet.h planet.cpp scene_planet_editor.h scene_planet_editor.cpp
     scene_planet_repository.h scene_planet_repository.cpp
-    map_repository.h map_repository.cpp scene_map_manager.h scene_map_manager.cpp
-    scene_map_editor.h scene_map_editor.cpp
+    map_repository.h map_repository.cpp map_thumbnail.h map_thumbnail.cpp
+    scene_map_manager.h scene_map_manager.cpp scene_map_editor.h scene_map_editor.cpp
     mining_shake.h mining_pointer.h mining_camera.h tile_debris.h tile_debris.cpp
     tile_fracture.h tile_fracture.cpp
     ui_theme.h ui_theme.cpp ui_slider_row.h ui_dialog.h ui_dialog.cpp settings.h settings.cpp
@@ -55,7 +55,7 @@ add_dependencies(terra_star_ship3 terra_star_ship3_package)
 target_compile_features(terra_star_ship3 PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship3 PRIVATE /utf-8)
 
-add_executable(terra_star_ship3_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp minimap.cpp universe.cpp planet.cpp settings.cpp tile_debris.cpp tile_fracture.cpp storage.cpp map_repository.cpp)
+add_executable(terra_star_ship3_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp minimap.cpp universe.cpp planet.cpp settings.cpp tile_debris.cpp tile_fracture.cpp storage.cpp map_repository.cpp map_thumbnail.cpp)
 target_link_libraries(terra_star_ship3_tests PRIVATE xx12::xx12)
 target_compile_features(terra_star_ship3_tests PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship3_tests PRIVATE /utf-8)

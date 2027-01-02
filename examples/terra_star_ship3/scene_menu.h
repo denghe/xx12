@@ -14,6 +14,7 @@ struct SceneMenu final : GameScene {
 private:
     Ship ship;
     xx::XY shipCenter{}, previewArea{};
+    xx::Shared<xx::Label> exitHint;
 };
 
 } // namespace terra_star

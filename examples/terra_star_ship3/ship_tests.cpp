@@ -6,6 +6,7 @@
 #include "tile_debris.h"
 #include "tile_fracture.h"
 #include "map_repository.h"
+#include "map_thumbnail.h"
 #include "storage.h"
 #include <chrono>
 #include <cmath>
@@ -3203,6 +3204,60 @@ void BlankMap() {
     std::puts("PASS world fill: tier ratios, density, size, home toggle and blank map auto-fill save round trip");
 }
 
+void MapThumbnailLoad() {
+    namespace fs = std::filesystem;
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto root = fs::temp_directory_path() / ("terra_star_ship3_thumb_" + std::to_string(stamp));
+    fs::remove_all(root);
+
+    auto missingDir = root / "missing";
+    auto missing = LoadMapThumbnail(missingDir);
+    Check(missing.size == mapThumbnailSize && missing.pixels.empty() && !missing.hasContent,
+          "maps without data.mdb yield an empty thumbnail");
+
+    Universe blank;
+    LoadProgress progress;
+    {
+        Storage storage;
+        storage.Open(missingDir, blank, 2026, progress);
+    }
+    auto blankThumb = LoadMapThumbnail(missingDir);
+    Check(blankThumb.size == mapThumbnailSize && blankThumb.pixels.empty() && !blankThumb.hasContent,
+          "blank map saves yield an empty thumbnail");
+
+    auto filledDir = root / "filled";
+    Universe world;
+    {
+        LoadProgress p;
+        Storage storage;
+        storage.Open(filledDir, world, 2026, p);
+        world.Fill(2026, PlanetLibrary::BuiltIn(), {});
+        storage.WriteWorld(world, p);
+    }
+    auto thumb = LoadMapThumbnail(filledDir);
+    Check(thumb.hasContent && thumb.size == mapThumbnailSize
+          && thumb.pixels.size() == size_t(mapThumbnailSize) * mapThumbnailSize * 4,
+          "filled maps yield a full RGBA thumbnail");
+    int sampleChunk = -1;
+    for (int id = 0; id < Universe::count; ++id) {
+        int cx = id % Universe::cols, cy = id / Universe::cols;
+        if (world.Get(cx * Universe::side + Universe::side / 2,
+                      cy * Universe::side + Universe::side / 2) != vacuum) {
+            sampleChunk = id;
+            break;
+        }
+    }
+    bool pixelSet{};
+    if (sampleChunk >= 0) {
+        auto* p = &thumb.pixels[size_t(sampleChunk) * 4];
+        pixelSet = p[3] == 255 && !(p[0] == 5 && p[1] == 14 && p[2] == 29);
+    }
+    Check(sampleChunk >= 0 && pixelSet,
+          "thumbnail pixels sample the real chunk-center terrain of the saved map");
+    fs::remove_all(root);
+    std::puts("PASS map thumbnail: missing/blank saves are empty and filled maps sample real terrain");
+}
+
 int main() {
     Universe world;
     Steering(world);
@@ -3251,6 +3306,7 @@ int main() {
     MapRepositoryStore();
     WorldFill();
     BlankMap();
+    MapThumbnailLoad();
     Persistence();
     std::puts("PASS steering, speed, rotation, damage, contact, sliding, spawn and terrain health");
 }

@@ -2,6 +2,8 @@
 #include "game.h"
 #include "xx_ui_scrollview.h"
 #include "xx_ui_textinput.h"
+#include <cstdint>
+#include <memory>
 #include <unordered_map>
 
 namespace terra_star {
@@ -13,6 +15,7 @@ struct SceneMapManager final : GameScene {
     void Init();
     void OnEscape() override;
     void OnMouseWheel(double, double steps) override;
+    void PrepareFrame(double fraction) override;
     void Layout() override;
     void DrawContent() override;
     void DrawOverlay() override;
@@ -20,6 +23,7 @@ struct SceneMapManager final : GameScene {
 
 private:
     struct Tile;
+    struct ThumbnailLoader;
 
     std::vector<MapEntry> entries;
     std::unordered_map<int, Tile*> tiles;
@@ -41,8 +45,12 @@ private:
     xx::XY menuMouse{};
     float scale{1}, pageW{}, pageH{};
     float contentH{}, viewH{};
+    std::shared_ptr<ThumbnailLoader> thumbnailLoader;
+    uint64_t thumbnailGeneration{};
 
     void BuildPage();
+    void RequestThumbnails();
+    void PollThumbnails();
     void ReloadEntries();
     void SelectTile(int id);
     void OpenTileMenu(int id);

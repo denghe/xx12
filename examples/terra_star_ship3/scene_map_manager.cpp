@@ -1,11 +1,17 @@
 #include "scene_map_manager.h"
 
+#include "map_thumbnail.h"
 #include "scene_map_editor.h"
 #include "scene_menu.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
+#include <deque>
 #include <format>
+#include <mutex>
+#include <thread>
 
 namespace terra_star {
 namespace {
@@ -15,6 +21,16 @@ xx::Shared<xx::Label> AddText(xx::Node& parent, int64_t z, xx::XY pos, std::stri
     auto label = parent.Make<xx::Label>();
     label->Init(z, pos, anchor, size, color, 1.55f).SetText(text);
     return label;
+}
+
+constexpr float contentPad = 16.f;
+constexpr float scrollGap = 28.f;
+constexpr float cardGapX = 16.f, cardGapY = 18.f;
+constexpr float cardLabelH = 62.f;
+constexpr float minCardW = 260.f;
+
+float CardHeight(float tileW) {
+    return tileW + cardLabelH;
 }
 
 } // namespace
@@ -30,40 +46,149 @@ struct RenameInput final : xx::TextInput {
     }
 };
 
+struct SceneMapManager::ThumbnailLoader {
+    struct Job {
+        int id{};
+        uint64_t generation{};
+        std::filesystem::path directory;
+    };
+    struct Result {
+        int id{};
+        uint64_t generation{};
+        int size{};
+        std::vector<uint8_t> pixels;
+        bool hasContent{};
+    };
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<Job> jobs;
+    std::deque<Result> results;
+    std::thread worker;
+    std::atomic<bool> cancel{};
+    bool stop{};
+
+    ThumbnailLoader() : worker([this] { Run(); }) {}
+    ~ThumbnailLoader() { Stop(); }
+
+    void Stop() {
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+            cancel = true;
+            jobs.clear();
+        }
+        cv.notify_all();
+        if (worker.joinable()) worker.join();
+    }
+
+    void Reset(std::vector<Job> next) {
+        {
+            std::lock_guard lock(mutex);
+            jobs.assign(std::make_move_iterator(next.begin()), std::make_move_iterator(next.end()));
+            results.clear();
+        }
+        cv.notify_all();
+    }
+
+    std::deque<Result> TakeResults() {
+        std::lock_guard lock(mutex);
+        return std::move(results);
+    }
+
+    void Run() {
+        for (;;) {
+            Job job;
+            {
+                std::unique_lock lock(mutex);
+                cv.wait(lock, [this] { return stop || !jobs.empty(); });
+                if (stop) return;
+                job = std::move(jobs.front());
+                jobs.pop_front();
+            }
+            Result result;
+            result.id = job.id;
+            result.generation = job.generation;
+            try {
+                auto thumb = LoadMapThumbnail(job.directory, &cancel);
+                result.size = thumb.size;
+                result.hasContent = thumb.hasContent;
+                result.pixels = std::move(thumb.pixels);
+            } catch (...) {
+                result.size = 0;
+                result.hasContent = false;
+            }
+            {
+                std::lock_guard lock(mutex);
+                if (!stop) results.push_back(std::move(result));
+            }
+        }
+    }
+};
+
 struct SceneMapManager::Tile final : xx::ButtonBase {
     int id{};
     uint64_t seed{};
     bool active{};
+    bool thumbnailLoaded{};
     xx::Shared<xx::Label> statusLabel;
+    xx::Shared<xx::Texture> thumbnail;
 
     void Draw() override {
         auto& q = xx::GameBase::instance->Quad();
         float s = worldScale.x;
-        if (selected)
-            q.DrawRoundRect(worldMinXY, worldSize, 8 * s, {17, 58, 92, 235}, 2 * s, Theme::gold, 0);
-        else if (active)
-            q.DrawRoundRect(worldMinXY, worldSize, 8 * s, {12, 40, 68, 200}, 1.8f * s, {91, 222, 250, 180}, 0);
-        else if (focused)
-            q.DrawRoundRect(worldMinXY, worldSize, 8 * s, {10, 34, 58, 190}, 1.5f * s, {79, 140, 178, 190}, 0);
-        else
-            q.DrawRoundRect(worldMinXY, worldSize, 8 * s, {9, 26, 46, 170}, 1.5f * s, {43, 76, 102, 175}, 0);
-        auto center = worldMinXY + xx::XY{worldSize.x * .5f, 46 * s};
-        q.DrawRoundRect(center, {142 * s, 70 * s}, 6 * s, {5, 14, 29, 235}, 1 * s, {45, 78, 106, 170});
-        uint32_t h = uint32_t(seed) ^ uint32_t(seed >> 32) ^ uint32_t(id * 2654435761u);
-        for (int i = 0; i < 12; ++i) {
-            h = h * 1664525u + 1013904223u;
-            float x = float(h & 0xFFFFu) / 65535.f;
-            float y = float((h >> 16) & 0xFFFFu) / 65535.f;
-            if (std::abs(x - .5f) < .24f && std::abs(y - .5f) < .24f) continue;
-            auto p = center + xx::XY{(x - .5f) * 122 * s, (y - .5f) * 50 * s};
-            q.DrawRoundRect(p, {1.6f * s, 1.6f * s}, 0, {175, 205, 235, uint8_t(110 + (h & 63u))});
+        float tileW = worldSize.x / s;
+        auto previewMin = worldMinXY;
+        xx::XY previewSize{tileW * s, tileW * s};
+        xx::RGBA8 border{};
+        float borderPx{};
+        if (selected) {
+            border = Theme::gold;
+            borderPx = 2.4f * s;
+        } else if (active) {
+            border = {91, 222, 250, 205};
+            borderPx = 2.2f * s;
+        } else if (focused) {
+            border = {79, 140, 178, 195};
+            borderPx = 1.5f * s;
         }
-        h = h * 1664525u + 1013904223u;
-        xx::RGBA8 planet{uint8_t(60 + (h & 95u)), uint8_t(120 + ((h >> 8) & 95u)),
-                         uint8_t(160 + ((h >> 16) & 80u)), 255};
-        float radius = 16 * s;
-        q.DrawRoundRect(center, {radius * 2, radius * 2}, radius, planet, 1.5f * s, {220, 236, 248, 180});
-        q.DrawRoundRect(center, {radius * 1.25f, radius * .32f}, radius * .16f, {18, 38, 62, 180}, 0, {}, 0);
+        q.DrawRoundRect(previewMin, previewSize, 0, {5, 14, 29, 255}, 0, {}, {0, 0});
+        if (thumbnailLoaded) {
+            if (thumbnail && thumbnail->texture) {
+                auto* tex = thumbnail.pointer;
+                auto center = previewMin + previewSize * .5f;
+                q.Draw(tex, tex->Rect(), center, .5f, previewSize.x / float(tex->size.x));
+            }
+        } else {
+            uint32_t h = uint32_t(seed) ^ uint32_t(seed >> 32) ^ uint32_t(id * 2654435761u);
+            for (int i = 0; i < 40; ++i) {
+                h = h * 1664525u + 1013904223u;
+                float x = float(h & 0xFFFFu) / 65535.f;
+                float y = float((h >> 16) & 0xFFFFu) / 65535.f;
+                auto p = previewMin + xx::XY{(x * .94f + .03f) * previewSize.x, (y * .9f + .05f) * previewSize.y};
+                float dot = (i % 5 == 0 ? 2.0f : 1.4f) * s;
+                q.DrawRoundRect(p, {dot, dot}, 0, {175, 205, 235, uint8_t(90 + (h & 93u))});
+            }
+            for (int i = 0; i < 6; ++i) {
+                h = h * 1664525u + 1013904223u;
+                float fx = float((h >> 8) & 0xFFFFu) / 65535.f;
+                float fy = float((h >> 24) & 0xFFu) / 255.f;
+                float fr = float(h & 0xFFFFu) / 65535.f;
+                float radius = (i == 0 ? .18f : .05f + .075f * fr) * previewSize.y;
+                float margin = (i == 0 ? radius * 1.45f : radius) + 8.f * s;
+                auto center = previewMin + xx::XY{
+                    margin + fx * std::max(0.f, previewSize.x - margin * 2.f),
+                    margin + fy * std::max(0.f, previewSize.y - margin * 2.f)};
+                xx::RGBA8 planet{uint8_t(60 + (h & 95u)), uint8_t(120 + ((h >> 8) & 95u)),
+                                 uint8_t(160 + ((h >> 16) & 80u)), 255};
+                q.DrawRoundRect(center, {radius * 2, radius * 2}, radius, planet, 1.5f * s, {220, 236, 248, 185});
+                q.DrawRoundRect(center, {radius * 1.25f, radius * .32f}, radius * .16f, {18, 38, 62, 160}, 0, {}, 0);
+                if (i == 0)
+                    q.DrawRing(center, radius * 1.34f, .86f, {190, 226, 246, 150}, 0, 0, .5f);
+            }
+        }
+        if (borderPx > 0.f)
+            q.DrawRoundRect(previewMin, previewSize, 0, {}, borderPx, border, {0, 0});
     }
 };
 
@@ -131,10 +256,14 @@ void SceneMapManager::BuildPage() {
     float scrollTop = barTop + barH + 14;
     float viewW = pageW - margin * 2;
     viewH = pageH - scrollTop - margin - 26;
-    constexpr float tileW = 190, tileH = 148, gapX = 14, gapY = 14;
-    int columns = std::max(1, int((viewW - 32 + gapX) / (tileW + gapX)));
+    float usableW = std::max(1.f, viewW - contentPad * 2 - scrollGap);
+    int columns = std::max(1, int((usableW + cardGapX) / (minCardW + cardGapX)));
+    float tileW = (usableW - (columns - 1) * cardGapX) / columns;
+    float tileH = CardHeight(tileW);
+    float previewH = tileW;
     int rows = entries.empty() ? 0 : (int(entries.size()) + columns - 1) / columns;
-    contentH = std::max(viewH, 12.f + rows * (tileH + gapY));
+    contentH = std::max(viewH, contentPad + rows * tileH
+                               + std::max(0, rows - 1) * cardGapY + contentPad);
 
     auto& sv = *root.Make<xx::ScrollView>();
     scroll = &sv;
@@ -148,14 +277,12 @@ void SceneMapManager::BuildPage() {
     if (entries.empty()) {
         AddText(content, 12, {viewW * .5f, 72}, "暂无地图，点击右上角「新建」", 18, Theme::muted, {.5f, .5f});
     } else {
-        float rowWidth = columns * tileW + (columns - 1) * gapX;
-        float startX = (viewW - rowWidth) * .5f;
         int activeId = game.mapRepository.ActiveId();
         for (size_t i = 0; i < entries.size(); ++i) {
             int col = int(i) % columns;
             int row = int(i) / columns;
-            float left = startX + col * (tileW + gapX);
-            float top = 12.f + row * (tileH + gapY);
+            float left = contentPad + col * (tileW + cardGapX);
+            float top = contentPad + row * (tileH + cardGapY);
             auto const& entry = entries[i];
             auto& tile = *content.Make<Tile>();
             tile.id = entry.id;
@@ -165,17 +292,70 @@ void SceneMapManager::BuildPage() {
             tile.Init(13, {left + tileW * .5f, top + tileH * .5f}, .5f, {tileW, tileH});
             tile.onClicked = [this, id = entry.id] { SelectTile(id); };
             tiles[entry.id] = &tile;
-            tile.Make<xx::Label>()->Init(14, {tileW * .5f, 101}, {.5f, .5f}, 16, Theme::text, 1.45f)
+            tile.Make<xx::Label>()->Init(14, {tileW * .5f, previewH + 22}, {.5f, .5f}, 17, Theme::text, 1.45f)
                 .SetText(entry.name);
             auto status = tile.Make<xx::Label>();
             auto text = tile.active ? std::string("默认地图") : std::string();
-            status->Init(14, {tileW * .5f, 124}, {.5f, .5f}, 13, tile.active ? Theme::gold : Theme::muted, 1.4f)
+            status->Init(14, {tileW * .5f, previewH + 46}, {.5f, .5f}, 13, tile.active ? Theme::gold : Theme::muted, 1.4f)
                 .SetText(text);
             tile.statusLabel = status;
         }
     }
+    if (!entries.empty() && scroll && !scroll->children.Empty()) {
+        auto it = std::find_if(entries.begin(), entries.end(),
+                               [this](MapEntry const& entry) { return entry.id == selectedId; });
+        if (it != entries.end()) {
+            int row = int(it - entries.begin()) / columns;
+            float bottom = contentPad + row * (tileH + cardGapY) + tileH;
+            float y = bottom > viewH ? -(bottom - viewH + contentPad) : 0.f;
+            y = std::clamp(y, -std::max(0.f, contentH - viewH), 0.f);
+            if (y < 0.f) scroll->UpdateContentPosition({0, y});
+        }
+    }
+    RequestThumbnails();
     UpdateCount();
     AddText(root, 12, {pageW * .5f, pageH - 18}, "单击地图打开操作菜单    Esc 返回", 14, Theme::muted, {.5f, .5f});
+}
+
+void SceneMapManager::RequestThumbnails() {
+    if (!thumbnailLoader) thumbnailLoader = std::make_shared<ThumbnailLoader>();
+    ++thumbnailGeneration;
+    std::vector<ThumbnailLoader::Job> jobs;
+    if (!entries.empty()) {
+        int activeId = game.mapRepository.ActiveId();
+        auto add = [&](MapEntry const& entry) {
+            jobs.push_back({entry.id, thumbnailGeneration, entry.directory});
+        };
+        for (auto const& entry : entries)
+            if (entry.id == activeId) add(entry);
+        for (auto const& entry : entries)
+            if (entry.id != activeId) add(entry);
+    }
+    thumbnailLoader->Reset(std::move(jobs));
+}
+
+void SceneMapManager::PollThumbnails() {
+    if (!thumbnailLoader) return;
+    auto results = thumbnailLoader->TakeResults();
+    for (auto& result : results) {
+        if (result.generation != thumbnailGeneration) continue;
+        auto it = tiles.find(result.id);
+        if (it == tiles.end() || !it->second) continue;
+        auto& tile = *it->second;
+        tile.thumbnailLoaded = true;
+        tile.thumbnail.Reset();
+        if (result.hasContent && result.size > 0
+            && result.pixels.size() == size_t(result.size) * result.size * 4) {
+            auto texture = xx::MakeShared<xx::Texture>();
+            *texture = xx::LoadTexture(result.pixels.data(), result.size, result.size, xx::TextureFormat::RGBA8);
+            texture->SetParm(xx::TextureFilter::Linear, xx::TextureWrap::Clamp);
+            tile.thumbnail = std::move(texture);
+        }
+    }
+}
+
+void SceneMapManager::PrepareFrame(double) {
+    PollThumbnails();
 }
 
 void SceneMapManager::RefreshTiles() {
@@ -226,14 +406,14 @@ void SceneMapManager::OpenTileMenu(int id) {
     auto& panel = game.theme.Panel(*overlay, {left + menuW * .5f, top + menuH * .5f}, {menuW, menuH});
     overlayPanel = &panel;
     AddText(panel, 3, {16, 22}, entry->name, 15, Theme::muted);
-    game.theme.Button(panel, {menuW * .5f, 60}, {144, 34}, "设为默认", true, 17).onClicked = [this, id] {
-        pendingDefaultId = id;
-    };
-    game.theme.Button(panel, {menuW * .5f, 98}, {144, 34}, "修改", false, 17).onClicked = [this, id] {
+    game.theme.Button(panel, {menuW * .5f, 60}, {144, 34}, "修改", false, 17).onClicked = [this, id] {
         pendingEditId = id;
     };
-    game.theme.Button(panel, {menuW * .5f, 136}, {144, 34}, "改名", false, 17).onClicked = [this, id] {
+    game.theme.Button(panel, {menuW * .5f, 98}, {144, 34}, "改名", false, 17).onClicked = [this, id] {
         pendingRenameId = id;
+    };
+    game.theme.Button(panel, {menuW * .5f, 136}, {144, 34}, "设为默认", true, 17).onClicked = [this, id] {
+        pendingDefaultId = id;
     };
     game.theme.Button(panel, {menuW * .5f, 174}, {144, 34}, "删除", false, 17).onClicked = [this, id] {
         pendingDeleteId = id;
