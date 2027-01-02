@@ -96,21 +96,6 @@ struct SceneMapEditor::Canvas final : xx::MouseEventHandlerNode {
     }
 };
 
-SceneMapEditor::~SceneMapEditor() {
-    try {
-        if (editSession.ready) {
-            if (dirty) {
-                if (topologyDirty) editSession.SaveFull();
-                else editSession.Save(true);
-            }
-            editSession.Discard();
-        } else if (editSession.Loading()) {
-            editSession.Discard();
-        }
-    } catch (...) {
-    }
-}
-
 void SceneMapEditor::Init() {
     auto entry = game.mapRepository.Find(game.mapId);
     if (!entry) entry = game.mapRepository.Find(game.mapRepository.ActiveId());
@@ -136,7 +121,7 @@ void SceneMapEditor::Init() {
         return;
     }
     ui.Emplace()->InitRoot();
-    loadingBar.Layout(game);
+    loadingBar.Layout(game, editSession);
     ResetClock();
 }
 
@@ -202,8 +187,6 @@ void SceneMapEditor::OnMapReady() {
     fillHomeHoverSince = -1.0;
     fillHomeTip = false;
     fillHomeTipDirty = true;
-    hoverX = hoverY = -1;
-    hoverValid = false;
     UpdateFillInfo();
 }
 
@@ -386,7 +369,6 @@ void SceneMapEditor::PerformAutoFill() {
             chunk.revision = 1;
             chunk.savedRevision = 0;
         }
-        savedChunks.clear();
         topologyDirty = true;
         dirty = true;
         UpdateStatus();
@@ -456,6 +438,10 @@ void SceneMapEditor::TogglePanel() {
 }
 
 void SceneMapEditor::Layout() {
+    if (!mapReady) {
+        if (!loadFailed) loadingBar.Layout(game, editSession);
+        return;
+    }
     scale = Theme::Scale(game.windowSize);
     pageW = game.windowSize.x / scale;
     pageH = game.windowSize.y / scale;
@@ -588,39 +574,19 @@ void SceneMapEditor::CanvasViewChanged() {
     if (std::abs(shiftX) > limit || std::abs(shiftY) > limit) canvasDirty = true;
 }
 
-void SceneMapEditor::SnapshotChunks(int cx, int cy, int radius) {
-    int bx0 = std::max(0, cx - radius), bx1 = std::min(world.size.x - 1, cx + radius);
-    int by0 = std::max(0, cy - radius), by1 = std::min(world.size.y - 1, cy + radius);
-    if (bx0 > bx1 || by0 > by1) return;
-    for (int cyi = by0 / Universe::side; cyi <= by1 / Universe::side; ++cyi)
-        for (int cxi = bx0 / Universe::side; cxi <= bx1 / Universe::side; ++cxi) {
-            int id = cyi * Universe::cols + cxi;
-            if (savedChunks.contains(id)) continue;
-            auto& chunk = world.chunks[id];
-            SavedChunk saved;
-            if (chunk.cells) {
-                saved.existed = true;
-                saved.cells = std::make_unique<Universe::Cells>(*chunk.cells);
-            }
-            savedChunks.emplace(id, std::move(saved));
-        }
-}
-
-Cell SceneMapEditor::SavedCellAt(int x, int y) const {
-    int id = Universe::Id(x, y);
-    auto it = savedChunks.find(id);
-    if (it == savedChunks.end()) return world.Get(x, y);
-    if (!it->second.existed) return vacuum;
-    return (*it->second.cells)[Universe::Index(x, y)];
-}
-
 void SceneMapEditor::PaintAt(int cx, int cy) {
     int radius = int(std::lround(brushRadius));
     int changed = 0;
     if (restoringBrush) {
-        changed = world.PaintDiskCells(cx, cy, radius, [this](int x, int y) { return SavedCellAt(x, y); });
+        try {
+            changed = editSession.RestoreDisk(cx, cy, radius);
+        } catch (std::exception const& e) {
+            game.CoutN(e.what());
+            Release();
+            dialog.Show(game.theme, "还原失败", "无法读取上次保存的区块，已停止本次笔刷操作。");
+            return;
+        }
     } else {
-        SnapshotChunks(cx, cy, radius);
         Cell target = erasing ? vacuum : Cell(material);
         changed = world.PaintDisk(cx, cy, radius, target);
     }
@@ -638,7 +604,7 @@ void SceneMapEditor::PaintLine(int x0, int y0, int x1, int y1) {
         PaintAt(x1, y1);
         return;
     }
-    for (int i = 1; i <= steps; ++i)
+    for (int i = 1; painting && i <= steps; ++i)
         PaintAt(int(std::lround(x0 + double(x1 - x0) * i / steps)),
                 int(std::lround(y0 + double(y1 - y0) * i / steps)));
 }
@@ -717,6 +683,7 @@ void SceneMapEditor::Press(int button) {
         lastPaintCell.reset();
         if (valid) {
             PaintAt(cx, cy);
+            if (!painting) return;
             lastPaintCell = {cx, cy};
         }
         canvas->SetToUIHandler(true);
@@ -838,6 +805,7 @@ void SceneMapEditor::PrepareFrame(double) {
             fillHomeTipDirty = true;
         }
     }
+    if (fillHomeTip && fillHomeTipDirty) PrepareFillHomeTip();
     bool panHeld = game.keyboard[GLFW_KEY_SPACE];
     if (panHeld || draggingMap || draggingMinimap) game.uiCursor = game.uiCursor_hand;
     if (minimapDirty && game.time - minimapBuilt >= .15) RebuildMinimap();
@@ -845,20 +813,49 @@ void SceneMapEditor::PrepareFrame(double) {
     SyncOptionsBar();
     int cx = -1, cy = -1; bool valid = false;
     CellUnderMouse(cx, cy, valid);
-    hoverValid = valid && !OverUI() && !draggingMap && !draggingMinimap;
-    if (hoverValid) {
-        hoverX = cx;
-        hoverY = cy;
+    if (valid && !OverUI() && !draggingMap && !draggingMinimap) {
+        PrepareBrush(cx, cy);
         Cell cell = world.Get(cx, cy);
         infoLabel->SetText(std::format("X {}   Y {}    ·    {}", cx, cy, Describe(cell)));
     } else {
+        brushKey.reset();
+        brushQuads.clear();
         infoLabel->SetText(std::format("居中 X {:.0f}   Y {:.0f}", viewX, viewY));
+    }
+}
+
+void SceneMapEditor::PrepareBrush(int cx, int cy) {
+    int r = std::clamp(int(std::lround(brushRadius)), 0, int(maxBrushRadius));
+    auto origin = ScreenOfCell(float(cx), float(cy));
+    BrushKey key{cx, cy, r, material, erasing, cellPixels, scale, origin.x, origin.y};
+    if (brushKey == key) return;
+    brushKey = key;
+    brushQuads.clear();
+    auto tint = MaterialColor(Cell(material), 1.1f);
+    tint.a = 110;
+    auto border = erasing ? Theme::gold : Theme::text;
+    border.a = 210;
+    float th = std::max(1.f, 1.25f * scale), size = std::max(1.f, cellPixels * .92f);
+    xx::XY horizontal{cellPixels + th, th}, vertical{th, cellPixels + th};
+    float half = cellPixels * .5f;
+    auto inside = [&](int x, int y) {
+        return x >= 0 && y >= 0 && x < world.size.x && y < world.size.y
+            && (x-cx)*(x-cx) + (y-cy)*(y-cy) <= r*r;
+    };
+    for (int y = cy-r; y <= cy+r; ++y) for (int x = cx-r; x <= cx+r; ++x) {
+        if (!inside(x, y)) continue;
+        auto center = ScreenOfCell(x + .5f, y + .5f);
+        if (!erasing) brushQuads.push_back({center, {size, size}, tint});
+        if (!inside(x, y-1)) brushQuads.push_back({center.AddY(-half), horizontal, border});
+        if (!inside(x+1, y)) brushQuads.push_back({center.AddX(half), vertical, border});
+        if (!inside(x, y+1)) brushQuads.push_back({center.AddY(half), horizontal, border});
+        if (!inside(x-1, y)) brushQuads.push_back({center.AddX(-half), vertical, border});
     }
 }
 
 void SceneMapEditor::DrawContent() {
     if (!mapReady) {
-        if (game.session.view.stars.texture) loadingBar.Draw(game.Quad(), game.session.view.stars);
+        if (!loadFailed && game.session.view.stars.texture) loadingBar.Draw(game.Quad(), game.session.view.stars);
         return;
     }
     game.session.view.DrawBackdrop();
@@ -886,55 +883,7 @@ void SceneMapEditor::DrawContent() {
             q.DrawRoundRect({game.windowSize.x * .5f, p.y}, {game.windowSize.x, line}, 0, grid);
         }
     }
-    if (hoverValid && hoverX >= 0 && hoverY >= 0) {
-        int r = std::clamp(int(std::lround(brushRadius)), 0, 20);
-        xx::RGBA8 tint = erasing ? xx::RGBA8{255, 199, 100, 65} : MaterialColor(Cell(material), 1.1f);
-        if (!erasing) tint.a = 110;
-        int w = 2 * r + 1;
-        std::vector<uint8_t> mask(size_t(w) * w, 0);
-        std::vector<std::array<int, 2>> cells;
-        for (int dy = -r; dy <= r; ++dy) {
-            int y = hoverY + dy;
-            if (y < 0 || y >= world.size.y) continue;
-            int half = int(std::sqrt(double(r * r - dy * dy)));
-            for (int dx = -half; dx <= half; ++dx) {
-                int x = hoverX + dx;
-                if (x < 0 || x >= world.size.x) continue;
-                mask[size_t(dy + r) * w + dx + r] = 1;
-                cells.push_back({x, y});
-            }
-        }
-        auto inside = [&](int dx, int dy) {
-            int mx = dx + r, my = dy + r;
-            return mx >= 0 && my >= 0 && mx < w && my < w && mask[size_t(my) * w + mx];
-        };
-        float shown = std::max(1.f, cellPixels);
-        auto border = erasing ? Theme::gold : Theme::text;
-        border.a = 210;
-        float th = std::max(1.f, 1.25f * scale);
-        auto edge = [&](float ax, float ay, float bx, float by) {
-            auto sa = ScreenOfCell(ax, ay);
-            auto sb = ScreenOfCell(bx, by);
-            auto mid = (sa + sb) * .5f;
-            bool horizontal = std::abs(sb.y - sa.y) < .001f;
-            if (horizontal) q.DrawRoundRect(mid, {std::abs(sb.x - sa.x) + th, th}, 0, border);
-            else q.DrawRoundRect(mid, {th, std::abs(sb.y - sa.y) + th}, 0, border);
-        };
-        for (auto const& c : cells) {
-            auto topLeft = ScreenOfCell(float(c[0]), float(c[1]));
-            if (!erasing)
-                q.DrawRoundRect(topLeft + xx::XY{cellPixels * .5f, cellPixels * .5f},
-                                {std::max(1.f, cellPixels - .08f * cellPixels), std::max(1.f, cellPixels - .08f * cellPixels)},
-                                0, tint);
-            int lx = c[0] - hoverX, ly = c[1] - hoverY;
-            float x0 = float(c[0]), y0 = float(c[1]), x1 = x0 + 1.f, y1 = y0 + 1.f;
-            if (!inside(lx, ly - 1)) edge(x0, y0, x1, y0);
-            if (!inside(lx + 1, ly)) edge(x1, y0, x1, y1);
-            if (!inside(lx, ly + 1)) edge(x0, y1, x1, y1);
-            if (!inside(lx - 1, ly)) edge(x0, y0, x0, y1);
-        }
-        (void)shown;
-    }
+    for (auto const& quad : brushQuads) q.DrawRoundRect(quad.center, quad.size, 0, quad.color);
     if (optionsBar) {
         auto min = optionsBar->worldMinXY;
         auto size = optionsBar->worldSize;
@@ -969,11 +918,13 @@ void SceneMapEditor::DrawOverlay() {
         boxMin.y = std::max(origin.y, boxMin.y);
         q.DrawRoundRect(boxMin + boxSize * .5f, boxSize, 0, {}, 1.5f * s, Theme::cyan);
     }
-    if (fillHomeTip && !dialog && panelVisible && panel && fillHomeButton)
-        DrawFillHomeTip(q);
+    if (fillHomeTip && !dialog && panelVisible && panel && fillHomeButton) {
+        q.DrawRoundRect(tipMin, tipSize, 8.f * tipScale, {7, 16, 30, 246}, 1.5f * tipScale, {86, 150, 190, 230}, {0, 0});
+        for (auto const& line : fillHomeTipDisplay) line.DrawCached();
+    }
 }
 
-void SceneMapEditor::DrawFillHomeTip(xx::Shader_Quad& q) {
+void SceneMapEditor::PrepareFillHomeTip() {
     float s = fillHomeButton->worldScale.x;
     constexpr float pad = 14.f, width = 430.f, gap = 4.f;
     constexpr float titleSize = 16.f, titleLine = 24.f;
@@ -985,19 +936,18 @@ void SceneMapEditor::DrawFillHomeTip(xx::Shader_Quad& q) {
     xx::XY boxMin{panelRight + 12.f * s, fillHomeButton->worldMinXY.y};
     boxMin.x = std::clamp(boxMin.x, 8.f * s, std::max(8.f * s, game.windowSize.x - 8.f * s - boxW));
     boxMin.y = std::clamp(boxMin.y, 8.f * s, std::max(8.f * s, game.windowSize.y - 8.f * s - boxH));
-    q.DrawRoundRect(boxMin, {boxW, boxH}, 8.f * s, {7, 16, 30, 246}, 1.5f * s, {86, 150, 190, 230}, {0, 0});
-    if (fillHomeTipDirty) {
-        fillHomeTipDirty = false;
-        float x = boxMin.x + pad * s;
-        fillHomeTipDisplay[0].SetEx(game.uiDefaults.font, fillHomeTipText[0],
-                                    {x, boxMin.y + (pad + titleLine * .5f) * s},
-                                    titleSize * s, Theme::gold, {0, .5f});
-        float y = boxMin.y + (pad + titleLine + gap + bodyLine * .5f) * s;
-        for (int i = 1; i < int(fillHomeTipDisplay.size()); ++i, y += bodyLine * s)
-            fillHomeTipDisplay[i].SetEx(game.uiDefaults.font, fillHomeTipText[i],
-                                        {x, y}, bodySize * s, Theme::text, {0, .5f});
-    }
-    for (auto const& line : fillHomeTipDisplay) line.DrawCached();
+    tipMin = boxMin;
+    tipSize = {boxW, boxH};
+    tipScale = s;
+    fillHomeTipDirty = false;
+    float x = boxMin.x + pad * s;
+    fillHomeTipDisplay[0].SetEx(game.uiDefaults.font, fillHomeTipText[0],
+                                {x, boxMin.y + (pad + titleLine * .5f) * s},
+                                titleSize * s, Theme::gold, {0, .5f});
+    float y = boxMin.y + (pad + titleLine + gap + bodyLine * .5f) * s;
+    for (int i = 1; i < int(fillHomeTipDisplay.size()); ++i, y += bodyLine * s)
+        fillHomeTipDisplay[i].SetEx(game.uiDefaults.font, fillHomeTipText[i],
+                                    {x, y}, bodySize * s, Theme::text, {0, .5f});
 }
 
 bool SceneMapEditor::SaveMap() {
@@ -1005,7 +955,6 @@ bool SceneMapEditor::SaveMap() {
     try {
         if (topologyDirty) editSession.SaveFull();
         else editSession.Save(true);
-        savedChunks.clear();
         topologyDirty = false;
         dirty = false;
         UpdateStatus();
@@ -1017,12 +966,18 @@ bool SceneMapEditor::SaveMap() {
     }
 }
 
-void SceneMapEditor::OnEscape() {
+void SceneMapEditor::OnEscape() { Leave(false); }
+void SceneMapEditor::RequestClose() { Leave(true); }
+
+void SceneMapEditor::Leave(bool close) {
     if (!mapReady) {
-        if (loadFailed) SwitchTo<SceneMapManager>();
+        if (close) GameScene::RequestClose();
+        else if (loadFailed) SwitchTo<SceneMapManager>();
         return;
     }
-    auto leave = [this] {
+    Release();
+    auto leave = [this, close] {
+        if (close) return GameScene::RequestClose();
         try { editSession.Discard(); } catch (std::exception const& e) { game.CoutN(e.what()); }
         dirty = false;
         SwitchTo<SceneMapManager>();

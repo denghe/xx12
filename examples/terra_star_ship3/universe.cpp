@@ -3,6 +3,7 @@
 #include "xx_rnd.h"
 #include <bit>
 #include <cassert>
+#include <cstring>
 
 namespace terra_star {
 namespace {
@@ -392,6 +393,7 @@ void Universe::ResetEmpty(uint64_t worldSeed) {
     for (auto& chunk : chunks) chunk.generated = true;
     cargo = {};
     explored.assign(fogBytes, 0);
+    ResetFogCache();
     exploredRevision = savedExploredRevision = 0;
     shipPose = {};
     viewState = {};
@@ -421,6 +423,7 @@ void Universe::Fill(uint64_t worldSeed, std::shared_ptr<PlanetLibrary const> lib
     chunks.clear();
     chunks.resize(count);
     explored.assign(fogBytes, 0);
+    ResetFogCache();
     exploredRevision = savedExploredRevision = 0;
     shipPose = {};
     viewState = {};
@@ -441,17 +444,64 @@ bool Universe::IsExplored(int x, int y) const {
     return IsExploredBlock(x / fogBlock, y / fogBlock);
 }
 
+void Universe::ResetFogCache() {
+    allExplored = false;
+    fogSpans.assign(fogSide, {});
+}
+
+int Universe::RevealAll() {
+    int revealed = fogSide * fogSide;
+    static_assert(fogBytes % sizeof(uint64_t) == 0);
+    for (size_t i = 0; i < fogBytes; i += sizeof(uint64_t)) {
+        uint64_t word;
+        std::memcpy(&word, explored.data() + i, sizeof(word));
+        revealed -= std::popcount(word);
+    }
+    if (revealed) {
+        std::fill(explored.begin(), explored.end(), uint8_t(0xff));
+        ++exploredRevision;
+    }
+    allExplored = true;
+    return revealed;
+}
+
+int Universe::RevealSpan(int by, int lo, int end) {
+    auto& known = fogSpans[by];
+    if (lo >= known.lo && end <= known.end) return 0;
+    auto row = explored.data() + size_t(by) * fogPackedWidth;
+    int revealed{};
+    auto fill = [&](int first, int stop) {
+        for (int b = first; b < stop;) {
+            int n = std::min(stop - b, 8 - (b & 7));
+            uint8_t mask = uint8_t(((1u << n) - 1) << (b & 7));
+            auto& byte = row[b >> 3];
+            revealed += std::popcount(uint8_t(mask & ~byte));
+            byte |= mask;
+            b += n;
+        }
+    };
+    if (end < known.lo || lo > known.end) {
+        fill(lo, end);
+        known = {lo, end};
+    } else {
+        fill(lo, known.lo);
+        fill(known.end, end);
+        known = {std::min(lo, known.lo), std::max(end, known.end)};
+    }
+    return revealed;
+}
+
 int Universe::RevealCircle(double cx, double cy, double radius) {
-    if (explored.empty() || radius <= 0) return 0;
+    if (explored.empty() || allExplored || radius <= 0) return 0;
+    double farX = std::max(cx, width - cx), farY = std::max(cy, width - cy);
+    if (radius * radius >= farX * farX + farY * farY) return RevealAll();
     int bx0 = std::clamp(int(std::floor((cx - radius) / fogBlock)), 0, fogSide - 1);
     int by0 = std::clamp(int(std::floor((cy - radius) / fogBlock)), 0, fogSide - 1);
     int bx1 = std::clamp(int(std::floor((cx + radius) / fogBlock)), 0, fogSide - 1);
     int by1 = std::clamp(int(std::floor((cy + radius) / fogBlock)), 0, fogSide - 1);
     double limit = radius * radius;
     int revealed{};
-    // Work byte-wise per fog row and skip already-full bytes. Large scaled
-    // ships have big reveal circles; most of the interior is already set, so
-    // only the boundary bytes need per-block distance checks.
+    // Each row intersects a contiguous range. Retain the exact edge test for tangencies.
     for (int by = by0; by <= by1; ++by) {
         double ny = std::clamp(cy, double(by * fogBlock), double((by + 1) * fogBlock));
         double dy = ny - cy;
@@ -460,32 +510,20 @@ int Universe::RevealCircle(double cx, double cy, double radius) {
         double dxr = std::sqrt(rem);
         int lo = std::max(bx0, int(std::floor((cx - dxr) / fogBlock)) - 1);
         int hi = std::min(bx1, int(std::floor((cx + dxr) / fogBlock)) + 1);
-        if (lo > hi) continue;
-        int firstByte = lo >> 3, lastByte = hi >> 3;
-        for (int byteIndex = firstByte; byteIndex <= lastByte; ++byteIndex) {
-            auto& byte = explored[size_t(by) * fogPackedWidth + byteIndex];
-            int firstBit = byteIndex == firstByte ? (lo & 7) : 0;
-            int lastBit = byteIndex == lastByte ? (hi & 7) : 7;
-            uint8_t mask = uint8_t((0xFFu >> (7 - (lastBit - firstBit))) << firstBit);
-            if ((byte & mask) == mask) continue;
-            for (int bit = firstBit; bit <= lastBit; ++bit) {
-                uint8_t m = uint8_t(1u << bit);
-                if (byte & m) continue;
-                int bx = (byteIndex << 3) | bit;
-                double nx = std::clamp(cx, double(bx * fogBlock), double((bx + 1) * fogBlock));
-                double dx = nx - cx;
-                if (dx*dx + dy*dy > limit) continue;
-                byte |= m;
-                ++revealed;
-            }
-        }
+        auto outside = [&](int bx) {
+            double dx = std::clamp(cx, double(bx * fogBlock), double((bx + 1) * fogBlock)) - cx;
+            return dx*dx + dy*dy > limit;
+        };
+        while (lo <= hi && outside(lo)) ++lo;
+        while (lo <= hi && outside(hi)) --hi;
+        if (lo <= hi) revealed += RevealSpan(by, lo, hi + 1);
     }
     if (revealed) ++exploredRevision;
     return revealed;
 }
 
 int Universe::RevealRect(double x0, double y0, double x1, double y1) {
-    if (explored.empty()) return 0;
+    if (explored.empty() || allExplored) return 0;
     if (x0 > x1) std::swap(x0, x1);
     if (y0 > y1) std::swap(y0, y1);
     if (x1 <= 0 || y1 <= 0 || x0 >= width || y0 >= width) return 0;
@@ -495,19 +533,8 @@ int Universe::RevealRect(double x0, double y0, double x1, double y1) {
     int by1 = std::clamp(int(std::ceil(y1 / fogBlock)) - 1, 0, fogSide - 1);
     if (bx0 > bx1 || by0 > by1) return 0;
     int revealed{};
-    int firstByte = bx0 >> 3, lastByte = bx1 >> 3;
-    for (int by = by0; by <= by1; ++by) {
-        auto row = explored.data() + size_t(by) * fogPackedWidth;
-        for (int byteIndex = firstByte; byteIndex <= lastByte; ++byteIndex) {
-            int lo = byteIndex == firstByte ? bx0 & 7 : 0;
-            int hi = byteIndex == lastByte ? bx1 & 7 : 7;
-            uint8_t mask = uint8_t((0xFFu >> (7 - (hi - lo))) << lo);
-            uint8_t added = uint8_t(mask & ~row[byteIndex]);
-            if (!added) continue;
-            row[byteIndex] |= mask;
-            revealed += std::popcount(added);
-        }
-    }
+    if (!bx0 && !by0 && bx1 == fogSide - 1 && by1 == fogSide - 1) return RevealAll();
+    for (int by = by0; by <= by1; ++by) revealed += RevealSpan(by, bx0, bx1 + 1);
     if (revealed) ++exploredRevision;
     return revealed;
 }
@@ -561,7 +588,8 @@ int Universe::PaintDisk(int cx, int cy, int radius, Cell material) {
     return PaintDiskCells(cx, cy, radius, [material](int, int) { return material; });
 }
 
-int Universe::PaintDiskCells(int cx, int cy, int radius, std::function<Cell(int, int)> const& materialAt) {
+int Universe::PaintDiskCells(int cx, int cy, int radius, std::function<Cell(int, int)> const& materialAt,
+                             std::function<uint16_t(int, int)> const& healthAt) {
     radius = std::max(0, radius);
     int changed = 0;
     for (int dy = -radius; dy <= radius; ++dy) {
@@ -592,10 +620,12 @@ int Universe::PaintDiskCells(int cx, int cy, int radius, std::function<Cell(int,
                     chunk.renderDirty = chunk.overviewDirty = true;
                 }
                 Cell old = (*chunk.cells)[idx];
-                if (old == material) continue;
+                auto hp = healthAt ? healthAt(x, y) : MaxHealth(material);
+                if (old == material && (!healthAt || hp == GetHealth(x, y))) continue;
+                if (hp != MaxHealth(material)) chunk.EnsureHealth();
                 (*chunk.cells)[idx] = material;
                 if (old == vacuum) ++chunk.occupied;
-                if (chunk.health) (*chunk.health)[idx] = MaxHealth(material);
+                if (chunk.health) (*chunk.health)[idx] = hp;
                 ++chunk.revision;
                 ++changed;
             }
@@ -681,6 +711,12 @@ void Universe::DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect) 
     cut(end, vacuum);
 }
 
+void Universe::Chunk::EnsureHealth() {
+    if (health) return;
+    health = std::make_unique_for_overwrite<Health>();
+    for (size_t i = 0; i < cells->size(); ++i) (*health)[i] = MaxHealth((*cells)[i]);
+}
+
 bool Universe::Damage(int x, int y, uint16_t amount, BrokenTiles* broken) {
     if (x < 0 || x >= size.x || y < 0 || y >= size.y || !amount) return false;
     auto health = GetHealth(x, y);
@@ -691,11 +727,7 @@ bool Universe::Damage(int x, int y, uint16_t amount, BrokenTiles* broken) {
         return true;
     }
     auto& c = chunks[Id(x, y)];
-    if (!c.health) {
-        c.health = std::make_unique<Health>();
-        for (size_t i = 0; i < c.cells->size(); ++i)
-            (*c.health)[i] = MaxHealth((*c.cells)[i]);
-    }
+    c.EnsureHealth();
     (*c.health)[Index(x, y)] = uint16_t(health - amount);
     ++c.revision;
     return false;

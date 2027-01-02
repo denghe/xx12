@@ -19,6 +19,34 @@ void Check(int result) {
     if (result != MDB_SUCCESS) throw std::runtime_error(xx::LMDBError(result));
 }
 
+// Both full loads and the editor's restore brush validate the same two chunk formats.
+void DecodeChunk(std::string_view data, Cells& cells, Universe::Chunk& chunk) {
+    std::unique_ptr<Health> health;
+    if (ZSTD_getFrameContentSize(data.data(), data.size()) == sizeof(Cells)) {
+        if (ZSTD_decompress(cells.data(), sizeof(Cells), data.data(), data.size()) != sizeof(Cells))
+            throw std::runtime_error("Invalid star terrain chunk size");
+    } else {
+        ChunkData decoded;
+        auto n = ZSTD_decompress(&decoded, sizeof(decoded), data.data(), data.size());
+        if (n == sizeof(ChunkData)) health = std::make_unique<Health>(decoded.health);
+        else if (n != sizeof(Cells)) throw std::runtime_error("Invalid star terrain chunk size");
+        cells = decoded.cells;
+    }
+    // MSVC vectorizes these scans for bytes, but not for Cell enums.
+    auto first = reinterpret_cast<unsigned char const*>(cells.data());
+    auto last = first + cells.size();
+    if (*std::max_element(first, last) >= terra::materialCount)
+        throw std::runtime_error("Invalid star terrain chunk");
+    chunk.occupied = uint32_t(cells.size() - std::count(first, last, static_cast<unsigned char>(vacuum)));
+    if (health) {
+        for (size_t j = 0; j < cells.size(); ++j) {
+            auto hp = (*health)[j], full = Universe::MaxHealth(cells[j]);
+            if (hp > full || (!hp && full)) throw std::runtime_error("Invalid terrain health");
+        }
+        chunk.health = std::move(health);
+    }
+}
+
 struct Transaction {
     xx::LMDBTxn txn;
     MDB_dbi db{};
@@ -175,6 +203,7 @@ struct Transaction {
             std::string_view fogData;
             Check(txn.Get(db, fogKey, fogData));
             world.explored.assign(Universe::fogBytes, 0);
+            world.ResetFogCache();
             auto n = ZSTD_decompress(world.explored.data(), Universe::fogBytes,
                                      fogData.data(), fogData.size());
             if (n != int(Universe::fogBytes))
@@ -195,13 +224,15 @@ struct Transaction {
             xx::LMDBCursor cursor;
             Check(txn.OpenCursor(db, cursor));
             std::string_view key, value;
-            for (int rc = cursor.First(key, value); rc == MDB_SUCCESS; rc = cursor.Next(key, value)) {
+            int rc = cursor.First(key, value);
+            for (; rc == MDB_SUCCESS; rc = cursor.Next(key, value)) {
                 if (key.size() != sizeof(uint32_t)) continue;
                 uint32_t id{};
                 std::memcpy(&id, key.data(), sizeof(id));
                 if (id >= Universe::count) throw std::runtime_error("Invalid chunk key");
                 input.push_back({id, value});
             }
+            if (rc != MDB_NOTFOUND) Check(rc);
         }
         // One contiguous arena keeps the parallel decode free of per-chunk
         // heap locks and page-zeroing: each worker decompresses straight into
@@ -212,44 +243,8 @@ struct Transaction {
             auto const& in = input[i];
             auto& chunk = world.chunks[in.id];
             Cells* dst = &world.cellArena[i];
-            std::unique_ptr<Health> health;
-            // Untouched chunks store cells only. Combined cell+health frames
-            // keep the scratch path and reuse its cell half.
-            auto contentSize = ZSTD_getFrameContentSize(in.data.data(), in.data.size());
-            if (contentSize == sizeof(Cells)) {
-                auto n = ZSTD_decompress(dst->data(), sizeof(Cells), in.data.data(), in.data.size());
-                if (n != sizeof(Cells))
-                    throw std::runtime_error("Invalid star terrain chunk size");
-            } else {
-                ChunkData decoded;
-                auto n = ZSTD_decompress(&decoded, sizeof(decoded), in.data.data(), in.data.size());
-                if (n == sizeof(Cells)) *dst = decoded.cells;
-                else if (n == sizeof(ChunkData)) {
-                    *dst = decoded.cells;
-                    auto savedHealth = std::make_unique_for_overwrite<Health>();
-                    *savedHealth = decoded.health;
-                    health = std::move(savedHealth);
-                } else {
-                    throw std::runtime_error("Invalid star terrain chunk size");
-                }
-            }
-            auto& cells = *dst;
-            // MSVC's STL vectorizes these scans for bytes, but not for Cell enums.
-            auto first = reinterpret_cast<unsigned char const*>(cells.data());
-            auto last = first + cells.size();
-            if (*std::max_element(first, last) >= terra::materialCount)
-                throw std::runtime_error("Invalid star terrain chunk");
-            uint32_t occupied = uint32_t(cells.size() - std::count(first, last, static_cast<unsigned char>(vacuum)));
-            if (!occupied) return;
-            if (health) {
-                for (size_t j = 0; j < cells.size(); ++j) {
-                    auto hp = (*health)[j], full = Universe::MaxHealth(cells[j]);
-                    if (hp > full || (!hp && full)) throw std::runtime_error("Invalid terrain health");
-                }
-                chunk.health = std::move(health);
-            }
-            chunk.occupied = occupied;
-            chunk.cells = Universe::CellsPtr::Borrow(dst);
+            DecodeChunk(in.data, *dst, chunk);
+            if (chunk.occupied) chunk.cells = Universe::CellsPtr::Borrow(dst);
             chunk.generated = true;
         });
         // A complete baked map is stored. Empty chunks are represented by the
@@ -335,6 +330,7 @@ struct Transaction {
 
 
 void Storage::Open(fs::path const& mapPath, Universe& world, uint64_t initialSeed, LoadProgress& progress) {
+    restoreChunks.clear();
     auto path = fs::absolute(mapPath).lexically_normal();
     if (!path.has_filename()) throw std::runtime_error("Invalid map file path");
     auto parent = path.parent_path();
@@ -354,9 +350,49 @@ void Storage::Open(fs::path const& mapPath, Universe& world, uint64_t initialSee
     }
 }
 
+int Storage::RestoreDisk(Universe& world, int cx, int cy, int radius) {
+    Finish(world);
+    // Preload the entire footprint before painting: a read failure cannot leave a partial stamp.
+    constexpr int side = Universe::side;
+    if (radius < 0 || radius >= side / 2 || cx < 0 || cy < 0 || cx >= world.size.x || cy >= world.size.y)
+        throw std::invalid_argument("Invalid restore brush");
+    if (restoreChunks.size() > 12) restoreChunks.clear(); // at most four new chunks per stamp
+    xx::LMDBTxn tx;
+    MDB_dbi db{};
+    bool reading = false;
+    for (int y = std::max(0, cy - radius) / side; y <= std::min(world.size.y - 1, cy + radius) / side; ++y)
+        for (int x = std::max(0, cx - radius) / side; x <= std::min(world.size.x - 1, cx + radius) / side; ++x) {
+            uint32_t id = y * Universe::cols + x;
+            if (restoreChunks.contains(id)) continue;
+            if (!reading) {
+                Check(tx.BeginReadOnly(lmdb));
+                Check(tx.OpenDbi(db));
+                reading = true;
+            }
+            Universe::Chunk chunk;
+            std::string_view data;
+            int rc = tx.Get(db, xx::LMDBView(id), data);
+            if (rc != MDB_NOTFOUND) {
+                Check(rc);
+                chunk.cells = std::make_unique_for_overwrite<Cells>();
+                DecodeChunk(data, *chunk.cells, chunk);
+            }
+            restoreChunks.emplace(id, std::move(chunk));
+        }
+    auto material = [&](int x, int y) {
+        auto& chunk = restoreChunks.at(Universe::Id(x, y));
+        return chunk.cells ? (*chunk.cells)[Universe::Index(x, y)] : vacuum;
+    };
+    return world.PaintDiskCells(cx, cy, radius, material, [&](int x, int y) {
+        auto& chunk = restoreChunks.at(Universe::Id(x, y));
+        return chunk.health ? (*chunk.health)[Universe::Index(x, y)] : Universe::MaxHealth(material(x, y));
+    });
+}
+
 void Storage::Finish(Universe& world) {
     if (!writer.valid()) return;
     writer.get();
+    restoreChunks.clear();
     for (auto& s : pending) world.chunks[s.id].savedRevision = s.revision;
     if (hasFog) world.savedExploredRevision = fogRevision;
     if (hasPose) world.shipPose.savedRevision = poseRevision;
@@ -366,6 +402,7 @@ void Storage::Finish(Universe& world) {
     hasFog = false;
     hasPose = false;
     hasView = false;
+    hasCargo = false;
 }
 
 void Storage::WriteWorld(Universe& world, LoadProgress& progress) {
@@ -375,6 +412,7 @@ void Storage::WriteWorld(Universe& world, LoadProgress& progress) {
     Transaction tx(lmdb);
     Check(tx.txn.Drop(tx.db));
     tx.CommitWorld(world, progress);
+    restoreChunks.clear();
     for (auto& chunk : world.chunks) chunk.savedRevision = chunk.revision;
     world.exploredRevision = world.savedExploredRevision = 0;
     world.shipPose = {};
@@ -433,6 +471,7 @@ void Storage::Save(Universe& world, bool wait) {
 }
 
 void Storage::Close() {
+    restoreChunks.clear();
     if (writer.valid()) {
         try { writer.get(); }
         catch (...) {

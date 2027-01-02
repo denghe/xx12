@@ -34,6 +34,7 @@ struct Game final : xx::GameBaseEx {
     float runSeconds{};
     bool failed{};
     bool trackingMouseLeave{};
+    bool closeRequested{};
     bool shipLabReturnToMining{};
     bool ghostExpandsVision = false; // HUD switch (default off), kept for the session
     bool minimapIndependentZoom = false; // HUD switch (default off = linked to main view)
@@ -69,6 +70,7 @@ struct GameScene : xx::SceneBase {
     void OnResize(bool modeChanged) final;
     void ResetClock();
     virtual void OnEscape() = 0;
+    virtual void RequestClose();
     virtual bool BeginFrame() { return true; }
     virtual void Tick() {}
     virtual void PrepareFrame(double fraction) {}

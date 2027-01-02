@@ -359,6 +359,7 @@ namespace xx {
             }
             switch (msg) {
             case WM_CLOSE:
+                if (hookResult) return 0; // Allow a save prompt to defer the close request.
                 close = true; // Renderer shutdown owns final HWND destruction.
                 return 0;
             case WM_DESTROY:

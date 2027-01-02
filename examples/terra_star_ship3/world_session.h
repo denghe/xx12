@@ -19,6 +19,7 @@ struct WorldSession {
     bool Finish(bool wait);
     void Save(bool wait);
     void SaveFull();
+    int RestoreDisk(int x, int y, int radius) { return ready ? storage.RestoreDisk(world, x, y, radius) : 0; }
     void Unload();
     void Discard();
 

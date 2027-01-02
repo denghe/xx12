@@ -19,6 +19,12 @@ void Game::GfxInit() {
     // Without capture the last move can be right on the edge, which would
     // otherwise keep steering the ship after the cursor leaves the window.
     wnd->SetNativeMessageHook([this](void* handle, unsigned msg, uintptr_t, intptr_t) -> intptr_t {
+        if (msg == WM_CLOSE && scene && running) {
+            closeRequested = true;
+            // A minimized window gets no Update() calls to dispatch a pending prompt.
+            if (wnd->Minimized()) PostMessageW(static_cast<HWND>(handle), WM_SYSCOMMAND, SC_RESTORE, 0);
+            return 1;
+        }
         if (msg == WM_MOUSEMOVE && !trackingMouseLeave) {
             TRACKMOUSEEVENT event{sizeof(event), TME_LEAVE, static_cast<HWND>(handle)};
             trackingMouseLeave = TrackMouseEvent(&event) != FALSE;
@@ -63,19 +69,20 @@ void Game::GfxInit() {
     else MakeScene<SceneMenu>()->Init();
 }
 
-void Game::Update() { scene->Update(); }
+void Game::Update() {
+    scene->Update();
+    if (!crtEnabled) return;
+    xx::XY size{ float(std::max(1, int(windowSize.x + .5f))), float(std::max(1, int(windowSize.y + .5f))) };
+    if (!crtSurface || crtSurface->size.x != size.x || crtSurface->size.y != size.y) {
+        crtSurface = xx::MakeShared<xx::Texture>();
+        crtSurface->Make(size, false);
+    }
+}
 void Game::Draw() {
     if (!scene) return;
     if (!crtEnabled) {
         scene->Draw();
         return;
-    }
-    // Mirror hello's CRT in-game pipeline: draw the full frame (world, HUD and UI)
-    // into a window-sized surface, then present it through Shader_CRT.
-    xx::XY size{ float(std::max(1, int(windowSize.x + .5f))), float(std::max(1, int(windowSize.y + .5f))) };
-    if (!crtSurface || crtSurface->size.x != size.x || crtSurface->size.y != size.y) {
-        crtSurface = xx::MakeShared<xx::Texture>();
-        crtSurface->Make(size, false);
     }
     crtFb.DrawTo(crtSurface, clearColor, [this] { scene->Draw(); });
     CRT().Draw(crtSurface.pointer);
@@ -112,9 +119,26 @@ void GameScene::ResetClock() {
     lastUpdate = xx::PlatformTime();
 }
 
+void GameScene::RequestClose() {
+    try {
+        if (game.session.ready) game.session.Save(true);
+        game.running = false;
+    } catch (std::exception const& e) {
+        game.CoutN(e.what());
+        dialog.ShowChoices(game.theme, "保存失败", "无法保存采矿进度，请检查磁盘和目录权限。",
+                           "重试", [this] { GameScene::RequestClose(); },
+                           "放弃并退出", [this] { game.session.Discard(); game.running = false; }, "取消");
+    }
+}
+
 void GameScene::Update() {
     const bool escape = game.keyboard[GLFW_KEY_ESCAPE].Once();
     if (leaving) return;
+    if (std::exchange(game.closeRequested, false)) {
+        if (dialog) dialog.Update(true);
+        RequestClose();
+        return;
+    }
     if (dialog) {
         dialog.Update(escape);
         lastUpdate = xx::PlatformTime();

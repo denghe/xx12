@@ -38,7 +38,7 @@ add_custom_command(OUTPUT "${star_assets}" "${star_compressed}"
 add_custom_target(terra_star_ship3_package DEPENDS "${star_assets}" "${star_compressed}")
 set_source_files_properties(resources.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/miner07-blender.png;${CMAKE_CURRENT_SOURCE_DIR}/tools/renders/terra_star_ship3.ico")
 add_executable(terra_star_ship3 WIN32
-    main.cpp game.h game.cpp simulation_clock.h
+    main.cpp game.h game.cpp simulation_clock.h data_lock.h
     scene_menu.h scene_menu.cpp scene_ship_lab.h scene_ship_lab.cpp scene_mining.h scene_mining.cpp scene_test_room.cpp
     planet.h planet.cpp scene_planet_editor.h scene_planet_editor.cpp
     scene_planet_repository.h scene_planet_repository.cpp
@@ -55,16 +55,10 @@ add_dependencies(terra_star_ship3 terra_star_ship3_package)
 target_compile_features(terra_star_ship3 PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship3 PRIVATE /utf-8)
 
-add_executable(terra_star_ship3_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp minimap.cpp universe.cpp planet.cpp settings.cpp tile_debris.cpp tile_fracture.cpp storage.cpp map_repository.cpp map_thumbnail.cpp legacy_migration.cpp)
+add_executable(terra_star_ship3_tests EXCLUDE_FROM_ALL ship_tests.cpp ship.cpp minimap.cpp universe.cpp planet.cpp settings.cpp tile_debris.cpp tile_fracture.cpp storage.cpp map_repository.cpp map_thumbnail.cpp)
 target_link_libraries(terra_star_ship3_tests PRIVATE xx12::xx12)
 target_compile_features(terra_star_ship3_tests PRIVATE cxx_std_23)
 target_compile_options(terra_star_ship3_tests PRIVATE /utf-8)
-
-add_executable(terra_star_ship3_migrate migrate_main.cpp legacy_migration.h legacy_migration.cpp data_paths.h map_repository.h map_repository.cpp settings.h settings.cpp)
-target_link_libraries(terra_star_ship3_migrate PRIVATE xx12::xx12)
-target_compile_features(terra_star_ship3_migrate PRIVATE cxx_std_23)
-target_compile_options(terra_star_ship3_migrate PRIVATE /utf-8)
-target_include_directories(terra_star_ship3_migrate PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Embed the local vertex and pixel shaders in the executable.
 set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")

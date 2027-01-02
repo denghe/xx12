@@ -3,7 +3,6 @@
 #include "scene_mining.h"
 #include "ui_slider_row.h"
 #include <optional>
-#include <unordered_map>
 #include <vector>
 
 namespace terra_star {
@@ -13,32 +12,25 @@ namespace terra_star {
 // whole-map minimap, and direct chunk saving back to the map's map_??.mdb.
 struct SceneMapEditor final : GameScene {
     SceneMapEditor() = default;
-    ~SceneMapEditor();
     void Init();
     void OnEscape() override;
+    void RequestClose() override;
     void OnFocus(bool focused) override;
     void OnMouseWheel(double, double steps) override;
     void Layout() override;
     void PrepareFrame(double fraction) override;
     void DrawContent() override;
     void DrawOverlay() override;
-    void DrawFillHomeTip(xx::Shader_Quad& q);
     bool BeginFrame() override;
 
 private:
     struct Canvas;
     struct Swatch;
 
-    struct SavedChunk {
-        bool existed{};
-        std::unique_ptr<Universe::Cells> cells;
-    };
-
     WorldSession editSession;
     Universe& world = editSession.world;
     LoadingBar loadingBar;
     MapEntry mapEntry;
-    std::unordered_map<int, SavedChunk> savedChunks;
 
     // 2D map view: center cell coordinate and screen pixels per cell.
     double viewX{}, viewY{};
@@ -75,6 +67,8 @@ private:
     bool fillHomeTipDirty{true};
     double fillHomeHoverSince{-1.0};
     std::array<xx::BMText, 9> fillHomeTipDisplay;
+    xx::XY tipMin{}, tipSize{};
+    float tipScale{};
     Canvas* canvas{};
     xx::Texture minimapTexture;
     std::vector<xx::RGBA8> minimapPixels;
@@ -89,8 +83,15 @@ private:
     int activeButton = -1;
     xx::XY lastMouse{};
     std::optional<std::pair<int,int>> lastPaintCell;
-    int hoverX = -1, hoverY = -1;
-    bool hoverValid{};
+    struct BrushQuad { xx::XY center, size; xx::RGBA8 color; };
+    std::vector<BrushQuad> brushQuads;
+    struct BrushKey {
+        int x, y, radius, material;
+        bool erasing;
+        float pitch, scale, originX, originY;
+        bool operator==(BrushKey const&) const = default;
+    };
+    std::optional<BrushKey> brushKey;
     int optionsShownMode = -1, optionsShownMaterial = -1;
     float optionsShownRadius = -1.f;
 
@@ -120,8 +121,9 @@ private:
     void RebuildCanvas();
     void CanvasViewChanged();
     int PreviewDownscale() const;
-    void SnapshotChunks(int cx, int cy, int radius);
-    Cell SavedCellAt(int x, int y) const;
+    void PrepareBrush(int cx, int cy);
+    void PrepareFillHomeTip();
+    void Leave(bool close);
     void PaintAt(int cx, int cy);
     void PaintLine(int x0, int y0, int x1, int y1);
     void RebuildMinimap();

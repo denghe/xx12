@@ -48,10 +48,10 @@ struct HudToggle final : xx::ButtonBase {
 };
 }
 
-void LoadingBar::Layout(Game& game) {
+void LoadingBar::Layout(Game& game, WorldSession const& session) {
     auto window = game.windowSize;
     center = window * .5f;
-    skyScale = window / game.session.view.stars.size;
+    skyScale = window / session.view.stars.size;
     unit = std::min({window.x / 720.f, window.y / 240.f, std::max(1.f, window.y / 720.f)});
     track = xx::XY{600, 24} * unit;
     left = center - xx::XY{296 * unit, 0};
@@ -60,7 +60,7 @@ void LoadingBar::Layout(Game& game) {
                   center - xx::XY{300, 50} * unit, 34 * unit, Theme::text, {0,.5f});
     seconds = -1;
     shown.percent = -1;
-    Update(game.session);
+    Update(session);
 }
 
 void LoadingBar::Update(WorldSession const& session) {
@@ -332,6 +332,13 @@ void SceneMining::ToggleFracturePanel() {
     }
 }
 
+void ScenePlanetTrial::RequestClose() {
+    if (!game.planetEditor->document.Dirty()) return GameScene::RequestClose();
+    // Return to the owner of the document and let it present the same save choices.
+    game.closeRequested = true;
+    SwitchTo<ScenePlanetEditor>();
+}
+
 void SceneMining::OnEscape() {
     if (fracturePanelOpen) {
         ToggleFracturePanel();
@@ -357,7 +364,7 @@ void SceneMining::OnEscape() {
 void SceneMining::Layout() {
     ui->visible = !Loading();
     if (Loading()) {
-        loadingBar.Layout(game);
+        loadingBar.Layout(game, session);
         return;
     }
     if (Ready()) {

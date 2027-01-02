@@ -1,6 +1,5 @@
 #include "scene_map_manager.h"
 
-#include "data_paths.h"
 #include "map_thumbnail.h"
 #include "scene_map_editor.h"
 #include "scene_menu.h"
@@ -65,9 +64,9 @@ struct SceneMapManager::ThumbnailLoader {
     std::condition_variable cv;
     std::deque<Job> jobs;
     std::deque<Result> results;
-    std::thread worker;
     std::atomic<bool> cancel{};
     bool stop{};
+    std::thread worker;
 
     ThumbnailLoader() : worker([this] { Run(); }) {}
     ~ThumbnailLoader() { Stop(); }
@@ -217,6 +216,7 @@ void SceneMapManager::OnEscape() {
         CloseOverlay();
         return;
     }
+    thumbnailLoader.reset();
     SwitchTo<SceneMenu>();
 }
 
@@ -321,10 +321,15 @@ void SceneMapManager::BuildPage() {
 void SceneMapManager::RequestThumbnails() {
     if (!thumbnailLoader) thumbnailLoader = std::make_shared<ThumbnailLoader>();
     ++thumbnailGeneration;
+    sessionThumbnailId = 0;
     std::vector<ThumbnailLoader::Job> jobs;
     if (!entries.empty()) {
         int activeId = game.mapRepository.ActiveId();
         auto add = [&](MapEntry const& entry) {
+            if (entry.path == game.session.mapPath && (game.session.ready || game.session.Loading())) {
+                sessionThumbnailId = entry.id;
+                return;
+            }
             jobs.push_back({entry.id, thumbnailGeneration, entry.path});
         };
         for (auto const& entry : entries)
@@ -338,6 +343,19 @@ void SceneMapManager::RequestThumbnails() {
 void SceneMapManager::PollThumbnails() {
     if (!thumbnailLoader) return;
     auto results = thumbnailLoader->TakeResults();
+    if (sessionThumbnailId) {
+        try {
+            if (game.session.Finish(false)) {
+                auto thumb = MakeMapThumbnail(game.session.world);
+                results.push_back({sessionThumbnailId, thumbnailGeneration, thumb.size,
+                                   std::move(thumb.pixels), thumb.hasContent});
+                sessionThumbnailId = 0;
+            }
+        } catch (std::exception const& e) {
+            game.CoutN(e.what());
+            results.push_back({std::exchange(sessionThumbnailId, 0), thumbnailGeneration});
+        }
+    }
     for (auto& result : results) {
         if (result.generation != thumbnailGeneration) continue;
         auto it = tiles.find(result.id);
@@ -471,7 +489,7 @@ void SceneMapManager::CreateNewMap() {
             scroll->UpdateContentPosition({0, -std::max(0.f, contentH - viewH)});
     } catch (std::exception const& e) {
         game.CoutN(e.what());
-        dialog.Show(game.theme, "新建失败", "无法写入地图配置，请检查磁盘和目录权限");
+        dialog.Show(game.theme, "新建失败", "无法写入地图索引，请检查磁盘和目录权限");
     }
 }
 
@@ -485,30 +503,18 @@ void SceneMapManager::DeleteMap(int id) {
         dialog.Show(game.theme, "无法删除", "至少需要保留一张地图。");
         return;
     }
-    if (thumbnailLoader) thumbnailLoader.reset();
+    thumbnailLoader.reset();
     try {
         if (game.session.mapPath == entry->path) game.session.Unload();
-    } catch (std::exception const& e) {
-        game.CoutN(e.what());
-        dialog.Show(game.theme, "删除失败", "无法关闭该地图存档，请稍后重试");
-        return;
-    }
-    std::error_code ec;
-    std::filesystem::remove(entry->path, ec);
-    if (!ec) std::filesystem::remove(LockPath(entry->path), ec);
-    if (ec) {
-        game.CoutN(ec.message());
-        dialog.Show(game.theme, "删除失败", "无法删除地图存档文件，请检查磁盘和目录权限");
-        return;
-    }
-    try {
         if (!game.mapRepository.Remove(id)) {
+            RequestThumbnails();
             dialog.Show(game.theme, "删除失败", "无法更新地图列表。");
             return;
         }
     } catch (std::exception const& e) {
         game.CoutN(e.what());
-        dialog.Show(game.theme, "删除失败", "无法写入地图配置，请检查磁盘和目录权限");
+        RequestThumbnails();
+        dialog.Show(game.theme, "删除失败", "请检查存档是否被占用、磁盘空间和目录权限。");
         return;
     }
     ReloadEntries();
@@ -543,7 +549,7 @@ bool SceneMapManager::BeginFrame() {
         } catch (std::exception const& e) {
             game.CoutN(e.what());
             CloseOverlay();
-            dialog.Show(game.theme, "切换失败", "无法写入地图配置，请检查磁盘和目录权限");
+            dialog.Show(game.theme, "切换失败", "无法写入地图索引，请检查磁盘和目录权限");
         }
     }
     if (pendingEditId) {
@@ -551,6 +557,7 @@ bool SceneMapManager::BeginFrame() {
         pendingEditId = 0;
         CloseOverlay();
         game.mapId = id;
+        thumbnailLoader.reset();
         SwitchTo<SceneMapEditor>();
         return false;
     }
@@ -586,7 +593,7 @@ bool SceneMapManager::BeginFrame() {
             BuildPage();
         } catch (std::exception const& e) {
             game.CoutN(e.what());
-            dialog.Show(game.theme, "改名失败", "无法写入地图配置，请检查磁盘和目录权限");
+            dialog.Show(game.theme, "改名失败", "无法写入地图索引，请检查磁盘和目录权限");
         }
     }
     return true;

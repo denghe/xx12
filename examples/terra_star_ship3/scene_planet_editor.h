@@ -8,6 +8,7 @@ namespace terra_star {
 struct ScenePlanetEditor final : GameScene {
     void Init();
     void OnEscape() override;
+    void RequestClose() override;
     void OnFocus(bool focused) override;
     void OnMouseWheel(double, double steps) override;
     bool BeginFrame() override;
@@ -54,6 +55,7 @@ private:
     PlanetDocument& Document() { return State().document; }
     void Open(int id);
     bool Save();
+    void Leave(bool close);
     PlanetEditorMemo CurrentMemo() const;
     void RememberEditorMemo();
     void BuildPanel();

@@ -1,8 +1,11 @@
 #include "game.h"
+#include "data_lock.h"
 
 static int RunApp(int argc, char** argv) {
     xx::LogInit();
     auto logShutdown = xx::MakeScopeGuard(xx::LogShutdown);
+    // Outlive Game, including scene destructors, asynchronous jobs and LMDB handles.
+    terra_star::DataDirectoryLock dataLock;
     terra_star::Game game;
     wchar_t* local{};
     size_t length{};
@@ -21,6 +24,17 @@ static int RunApp(int argc, char** argv) {
             game.overrideMapPath = std::filesystem::absolute(world).lexically_normal();
             game.dataRoot = game.overrideMapPath.parent_path();
         } else return 1;
+    }
+    game.dataRoot = std::filesystem::absolute(game.dataRoot).lexically_normal();
+    if (auto ec = dataLock.Acquire(game.dataRoot)) {
+        bool busy = ec.value() == ERROR_SHARING_VIOLATION || ec.value() == ERROR_LOCK_VIOLATION;
+        if (game.runSeconds <= 0) {
+            std::wstring message = busy ? L"该数据目录已被占用，请先关闭正在使用它的游戏实例。"
+                                        : L"无法锁定数据目录，请检查路径和写入权限。";
+            message += L"\n\n" + game.dataRoot.wstring() + L"\n错误码：" + std::to_wstring(ec.value());
+            MessageBoxW(nullptr, message.c_str(), L"Terra Star Ship 3", MB_OK | MB_ICONWARNING);
+        }
+        return busy ? 2 : 3;
     }
     auto result = game.Run();
     return result ? result : int(game.failed);

@@ -46,6 +46,7 @@ private:
     float scale{1}, pageW{}, pageH{};
     float contentH{}, viewH{};
     std::shared_ptr<ThumbnailLoader> thumbnailLoader;
+    int sessionThumbnailId{};
     uint64_t thumbnailGeneration{};
 
     void BuildPage();

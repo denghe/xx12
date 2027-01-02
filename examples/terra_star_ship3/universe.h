@@ -107,6 +107,7 @@ struct Universe {
         uint64_t revision{}, savedRevision{};
         bool renderDirty{true}, overviewDirty{true};
         bool generated{}; // cells may still be null when the generated chunk is all vacuum
+        void EnsureHealth();
     };
 
     // The saved universe uses the full grid. A temporary test room fits in
@@ -132,6 +133,7 @@ struct Universe {
     // Packed fog bits. Fill() / storage load bake the full map, while these
     // bits begin hidden and are changed only by exploration.
     FogBits explored;
+    void ResetFogCache();
     uint64_t exploredRevision{}, savedExploredRevision{};
     // Last saved ship position, heading and runtime scale (map-cell
     // coordinates). Valid after the ship spawns or a world with a stored ship
@@ -198,11 +200,18 @@ struct Universe {
     int PaintDisk(int cx, int cy, int radius, Cell material);
     // Same brush, but each target cell asks the callback for its new material
     // (used by the map editor's restore-to-saved brush).
-    int PaintDiskCells(int cx, int cy, int radius, std::function<Cell(int, int)> const& materialAt);
+    int PaintDiskCells(int cx, int cy, int radius, std::function<Cell(int, int)> const& materialAt,
+                       std::function<uint16_t(int, int)> const& healthAt = {});
     void ClearLaunchArea();
     uint16_t TileIndex(int x, int y) const;
     std::shared_ptr<PlanetLibrary const> planetLibrary;
 private:
+    // One known fully revealed interval per row. Fog only grows between resets.
+    struct FogSpan { int lo{}, end{}; };
+    std::vector<FogSpan> fogSpans;
+    bool allExplored{};
+    int RevealSpan(int by, int lo, int end);
+    int RevealAll();
     std::vector<int> giantsByX;
     void DigRow(int y, int x0, int x1, BrokenTiles* broken, bool collect = true);
 };

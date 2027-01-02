@@ -20,7 +20,7 @@ struct LoadingBar {
     float unit{};
     int seconds{};
 
-    void Layout(Game& game);
+    void Layout(Game& game, WorldSession const& session);
     void Update(WorldSession const& session);
     void Draw(xx::Shader_Quad& q, xx::Texture& stars) const;
 };
@@ -129,6 +129,7 @@ struct SceneTestRoom final : SceneMining {
 
 struct ScenePlanetTrial final : SceneMining {
     ScenePlanetTrial() : SceneMining(PlanetTrial{}) {}
+    void RequestClose() override;
 };
 
 } // namespace terra_star

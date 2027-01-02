@@ -339,6 +339,10 @@ int PlanetRepository::Create(PlanetDesign const& design) {
     xx::LMDBTxn tx;
     Check(tx.Begin(lmdb, 0));
     int id = MaxId(tx) + 1;
+    // Older saves may have an orphaned name for a previously deleted highest id.
+    auto keyBytes = KeyBytes(id);
+    int rc = tx.Del(namesDb, xx::LMDBView(keyBytes));
+    if (rc != MDB_NOTFOUND) Check(rc);
     PutPlanet(tx, id, design);
     Check(tx.Commit());
     return id;
@@ -404,6 +408,8 @@ bool PlanetRepository::Remove(int id) {
     if (rc == MDB_NOTFOUND) return false;
     Check(rc);
     rc = tx.Del(stateDb, key);
+    if (rc != MDB_NOTFOUND) Check(rc);
+    rc = tx.Del(namesDb, key);
     if (rc != MDB_NOTFOUND) Check(rc);
     Check(tx.Commit());
     return true;

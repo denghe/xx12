@@ -30,10 +30,6 @@ public:
     static std::string FileName(int id);
     static std::filesystem::path FilePath(std::filesystem::path const& dataRoot, int id);
     static std::string CleanName(std::string_view input);
-    // Writes a fresh maps.mdb index (also used by the legacy migration tool).
-    static void WriteRegistry(std::filesystem::path const& dataRoot,
-                              std::vector<MapEntry> const& entries, int activeId);
-
     void Open(std::filesystem::path const& dataRoot);
     bool Ready() const { return ready; }
     std::vector<MapEntry> List() const;
@@ -43,6 +39,7 @@ public:
     bool SetActive(int id);
     MapEntry Create(uint64_t seed = 0);
     bool Rename(int id, std::string_view name);
+    // Caller must first release the map's session and thumbnail readers.
     bool Remove(int id);
 
 private:
@@ -54,7 +51,7 @@ private:
     MDB_dbi metaDb{}, mapsDb{};
 
     void LoadOrCreate();
-    void Save();
+    void RecoverDeletes();
     MapEntry Resolve(MapEntry entry) const;
 };
 

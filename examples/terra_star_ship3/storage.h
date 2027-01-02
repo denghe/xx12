@@ -2,6 +2,7 @@
 #include "universe.h"
 #include <filesystem>
 #include <future>
+#include <unordered_map>
 #include "xx_lmdb.h"
 
 namespace terra_star {
@@ -14,6 +15,7 @@ class Storage {
         std::unique_ptr<Universe::Health> health;
     };
     xx::LMDB lmdb;
+    std::unordered_map<int, Universe::Chunk> restoreChunks;
     std::vector<Snapshot> pending;
     Universe::FogBits fogSnapshot;
     uint64_t fogRevision{};
@@ -32,6 +34,7 @@ class Storage {
 public:
     void Open(std::filesystem::path const& mapPath, Universe& world, uint64_t initialSeed, LoadProgress& progress);
     void Save(Universe& world, bool wait);
+    int RestoreDisk(Universe& world, int cx, int cy, int radius);
     // Replace the whole save (header, terrain, fog state) in one transaction.
     void WriteWorld(Universe& world, LoadProgress& progress);
     void Close();

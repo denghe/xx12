@@ -233,12 +233,15 @@ bool ScenePlanetEditor::Save() {
     }
 }
 
-void ScenePlanetEditor::OnEscape() {
+void ScenePlanetEditor::OnEscape() { Leave(false); }
+void ScenePlanetEditor::RequestClose() { Leave(true); }
+
+void ScenePlanetEditor::Leave(bool close) {
     Release();
-    auto back = [this] {
+    auto back = [this, close] {
         RememberEditorMemo();
-        SwitchTo<ScenePlanetRepository>();
-        game.planetEditor.reset();
+        if (close) GameScene::RequestClose();
+        else SwitchTo<ScenePlanetRepository>();
     };
     if (!Document().Dirty()) {
         back();

@@ -55,6 +55,7 @@ namespace xx {
     // HWND, UINT, WPARAM, LPARAM -> LRESULT, without including Windows headers.
     // Invoked before translation. Nonzero suppresses default processing only;
     // window bookkeeping and engine input still run (as with the old ImGui backend).
+    // For WM_CLOSE a nonzero result defers closing; use SetShouldClose after confirmation.
     // Attach only after the receiving backend is initialized; detach before shutdown.
     using NativeMessageHook = std::function<std::intptr_t(
         void*, unsigned, std::uintptr_t, std::intptr_t)>;

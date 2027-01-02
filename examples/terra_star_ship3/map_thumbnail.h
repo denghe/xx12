@@ -6,6 +6,8 @@
 
 namespace terra_star {
 
+struct Universe;
+
 inline constexpr int mapThumbnailSize = 256;
 
 struct MapThumbnail {
@@ -18,5 +20,6 @@ struct MapThumbnail {
 // Missing or blank saves return an empty thumbnail.
 MapThumbnail LoadMapThumbnail(std::filesystem::path const& mapFile,
                               std::atomic<bool> const* cancel = nullptr);
+MapThumbnail MakeMapThumbnail(Universe const& world);
 
 } // namespace terra_star

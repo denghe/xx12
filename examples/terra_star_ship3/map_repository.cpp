@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstring>
 #include <format>
@@ -38,19 +39,19 @@ void DecodeRecord(std::string_view value, uint64_t& seed, std::string& name) {
     name.assign(value.substr(sizeof(seed)));
 }
 
-void WriteAll(xx::LMDBTxn& tx, MDB_dbi metaDb, MDB_dbi mapsDb,
-              std::vector<MapEntry> const& entries, int activeId) {
-    Check(tx.Drop(mapsDb));
-    uint32_t version = MapRepository::formatVersion;
-    Check(tx.Put(metaDb, "version", xx::LMDBView(version)));
+void WriteActive(xx::LMDBTxn& tx, MDB_dbi metaDb, int activeId) {
     int32_t active = int32_t(activeId);
     Check(tx.Put(metaDb, "active", xx::LMDBView(active)));
-    for (auto const& entry : entries) {
-        auto keyBytes = KeyBytes(entry.id);
-        auto name = entry.name.empty() ? MapRepository::Name(entry.id) : entry.name;
-        auto value = EncodeRecord(entry.seed, name);
-        Check(tx.Put(mapsDb, xx::LMDBView(keyBytes), value));
-    }
+}
+
+void WriteEntry(xx::LMDBTxn& tx, MDB_dbi mapsDb, MapEntry const& entry, unsigned flags = 0) {
+    auto key = KeyBytes(entry.id);
+    Check(tx.Put(mapsDb, xx::LMDBView(key), EncodeRecord(entry.seed, entry.name), flags));
+}
+
+auto PendingDelete(std::filesystem::path path) {
+    path += ".ts3-deleting";
+    return path;
 }
 
 xx::LMDBOptions IndexOptions() {
@@ -73,7 +74,7 @@ std::string MapRepository::FileName(int id) {
 }
 
 std::filesystem::path MapRepository::FilePath(std::filesystem::path const& dataRoot, int id) {
-    return MapPath(dataRoot, id);
+    return dataRoot / FileName(id);
 }
 
 std::string MapRepository::CleanName(std::string_view input) {
@@ -101,21 +102,6 @@ std::string MapRepository::CleanName(std::string_view input) {
     return out;
 }
 
-void MapRepository::WriteRegistry(std::filesystem::path const& dataRoot,
-                                  std::vector<MapEntry> const& entries, int activeId) {
-    auto root = std::filesystem::absolute(dataRoot).lexically_normal();
-    std::filesystem::create_directories(root);
-    xx::LMDB db;
-    Check(db.Init(MapsPath(root), IndexOptions()));
-    xx::LMDBTxn tx;
-    Check(tx.Begin(db, 0));
-    MDB_dbi meta{}, maps{};
-    Check(tx.OpenDbi(meta, "meta", MDB_CREATE));
-    Check(tx.OpenDbi(maps, "maps", MDB_CREATE));
-    WriteAll(tx, meta, maps, entries, activeId);
-    Check(tx.Commit());
-}
-
 void MapRepository::Open(std::filesystem::path const& dataRoot) {
     root = std::filesystem::absolute(dataRoot).lexically_normal();
     entries.clear();
@@ -123,11 +109,10 @@ void MapRepository::Open(std::filesystem::path const& dataRoot) {
     ready = false;
     metaDb = mapsDb = 0;
     std::filesystem::create_directories(root);
-    if (!std::filesystem::exists(MapsPath(root)) && HasLegacyLayout(root))
-        throw std::runtime_error("Legacy data layout detected; run terra_star_ship3_migrate first");
     Check(lmdb.Init(MapsPath(root), IndexOptions()));
     try {
         LoadOrCreate();
+        RecoverDeletes();
     } catch (...) {
         lmdb.Close();
         metaDb = mapsDb = 0;
@@ -150,7 +135,9 @@ void MapRepository::LoadOrCreate() {
         if (stat.ms_entries) throw std::runtime_error("Invalid maps.mdb");
         entries.push_back(MapEntry{1, defaultSeed, Name(1), {}});
         activeId = 1;
-        WriteAll(tx, meta, maps, entries, activeId);
+        Check(tx.Put(meta, "version", xx::LMDBView(formatVersion)));
+        WriteActive(tx, meta, activeId);
+        WriteEntry(tx, maps, entries.front());
         Check(tx.Commit());
         metaDb = meta;
         mapsDb = maps;
@@ -225,18 +212,22 @@ bool MapRepository::SetActive(int id) {
     if (!std::any_of(entries.begin(), entries.end(), [id](MapEntry const& e) { return e.id == id; }))
         return false;
     if (activeId == id) return true;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    WriteActive(tx, metaDb, id);
+    Check(tx.Commit());
     activeId = id;
-    Save();
     return true;
 }
 
 MapEntry MapRepository::Create(uint64_t seed) {
-    int nextId = 1;
-    for (auto const& entry : entries) nextId = std::max(nextId, entry.id + 1);
+    int nextId = entries.empty() ? 0 : entries.back().id;
     for (;;) {
-        auto file = FilePath(root, nextId);
-        if (!std::filesystem::exists(file) && !std::filesystem::exists(LockPath(file))) break;
+        if (nextId == INT_MAX) throw std::runtime_error("Map ids exhausted");
         ++nextId;
+        auto file = FilePath(root, nextId);
+        if (!std::filesystem::exists(file) && !std::filesystem::exists(LockPath(file))
+            && !std::filesystem::exists(PendingDelete(file))) break;
     }
     if (seed == 0) {
         auto now = std::chrono::high_resolution_clock::now().time_since_epoch().count();
@@ -244,40 +235,80 @@ MapEntry MapRepository::Create(uint64_t seed) {
         if (seed == 0) seed = 1;
     }
     MapEntry entry{nextId, seed, Name(nextId), {}};
-    entries.push_back(entry);
-    std::sort(entries.begin(), entries.end(), [](MapEntry const& a, MapEntry const& b) { return a.id < b.id; });
+    auto result = Resolve(entry);
+    entries.reserve(entries.size() + 1);
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    WriteEntry(tx, mapsDb, entry, MDB_NOOVERWRITE);
+    WriteActive(tx, metaDb, nextId);
+    Check(tx.Commit());
+    entries.push_back(std::move(entry));
     activeId = nextId;
-    Save();
-    return Resolve(entry);
+    return result;
 }
 
 bool MapRepository::Rename(int id, std::string_view name) {
     auto it = std::find_if(entries.begin(), entries.end(), [id](MapEntry const& e) { return e.id == id; });
     if (it == entries.end()) return false;
     auto cleaned = CleanName(name);
-    it->name = cleaned.empty() ? Name(id) : std::move(cleaned);
-    Save();
+    MapEntry renamed{id, it->seed, cleaned.empty() ? Name(id) : std::move(cleaned), {}};
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    WriteEntry(tx, mapsDb, renamed);
+    Check(tx.Commit());
+    it->name.swap(renamed.name);
     return true;
 }
 
 bool MapRepository::Remove(int id) {
     auto it = std::find_if(entries.begin(), entries.end(), [id](MapEntry const& e) { return e.id == id; });
     if (it == entries.end() || entries.size() <= 1) return false;
-    bool wasActive = id == activeId;
+    auto file = FilePath(root, id);
+    auto staged = PendingDelete(file);
+    if (std::filesystem::exists(staged)) throw std::runtime_error("Pending map deletion needs recovery");
+    int next = activeId == id ? entries[it == entries.begin() ? 1 : 0].id : activeId;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    Check(tx.Del(mapsDb, xx::LMDBView(KeyBytes(id))));
+    WriteActive(tx, metaDb, next);
+    // The lock file is disposable. If another reader holds it, fail before touching the save.
+    std::filesystem::remove(LockPath(file));
+    bool hasFile = std::filesystem::exists(file);
+    if (hasFile) {
+        if (!std::filesystem::is_regular_file(file)) throw std::runtime_error("Invalid map file");
+        std::filesystem::rename(file, staged);
+    }
+    try {
+        Check(tx.Commit());
+    } catch (...) {
+        if (hasFile) std::filesystem::rename(staged, file);
+        throw;
+    }
     entries.erase(it);
-    if (wasActive || !std::any_of(entries.begin(), entries.end(),
-            [this](MapEntry const& e) { return e.id == activeId; }))
-        activeId = entries.front().id;
-    Save();
+    activeId = next;
+    std::error_code ec;
+    if (hasFile) std::filesystem::remove(staged, ec); // Retry cleanup on the next open.
     return true;
 }
 
-void MapRepository::Save() {
-    if (!lmdb.Ready()) throw std::runtime_error("Map repository is not open");
-    xx::LMDBTxn tx;
-    Check(tx.Begin(lmdb, 0));
-    WriteAll(tx, metaDb, mapsDb, entries, activeId);
-    Check(tx.Commit());
+void MapRepository::RecoverDeletes() {
+    // The committed index decides which side of the rename survived a crash.
+    for (auto const& item : std::filesystem::directory_iterator(root)) {
+        auto name = item.path().filename().u8string();
+        if (!name.starts_with(u8"map_") || !name.ends_with(u8".mdb.ts3-deleting")) continue;
+        int id{};
+        auto begin = reinterpret_cast<char const*>(name.data());
+        if (std::from_chars(begin + 4, begin + name.size(), id).ec != std::errc{} || id <= 0) continue;
+        auto file = FilePath(root, id);
+        if (PendingDelete(file) != item.path() || !item.is_regular_file()) continue;
+        if (Find(id)) {
+            if (std::filesystem::exists(file)) throw std::runtime_error("Conflicting staged map save");
+            std::filesystem::rename(item.path(), file);
+        } else {
+            std::error_code ec;
+            std::filesystem::remove(item.path(), ec);
+        }
+    }
 }
 
 } // namespace terra_star

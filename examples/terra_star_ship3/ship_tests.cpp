@@ -6,10 +6,11 @@
 #include "tile_debris.h"
 #include "tile_fracture.h"
 #include "data_paths.h"
-#include "legacy_migration.h"
 #include "map_repository.h"
 #include "map_thumbnail.h"
 #include "storage.h"
+#include "data_lock.h"
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -2410,6 +2411,113 @@ void PlanetEditing() {
     Check(steps == PlanetDocument::historyLimit, "planet history remains bounded");
     std::puts("PASS planet editor: generation, sphere-clipped paint, undo/redo, blueprint validation and isolated mining");
 }
+void SaveSafety() {
+    namespace fs = std::filesystem;
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto root = fs::temp_directory_path() / ("ts3_safety_" + std::to_string(stamp));
+    {
+        DataDirectoryLock first, other, duplicate;
+        Check(!first.Acquire(root) && !other.Acquire(root / "other"), "lock independent roots");
+        Check(duplicate.Acquire(root / ".").value() == ERROR_SHARING_VIOLATION,
+              "alternate spelling cannot reopen a locked directory");
+    }
+    {
+        DataDirectoryLock again;
+        Check(!again.Acquire(root), "a leftover lock file is reusable");
+        MapRepository maps;
+        maps.Open(root);
+        auto entry = maps.Create(123);
+        auto staged = entry.path;
+        staged += ".ts3-deleting";
+        Universe w;
+        Storage db;
+        LoadProgress progress;
+        db.Open(entry.path, w, entry.seed, progress);
+        w.PaintDisk(255, 255, 0, terra::Gold);
+        w.Damage(255, 255, 3);
+        auto hp = w.GetHealth(255, 255);
+        w.PaintDisk(256, 255, 0, terra::Silver);
+        db.Save(w, true);
+        w.PaintDisk(255, 255, 2, vacuum);
+        Check(db.RestoreDisk(w, 255, 255, 2) == 2 && w.GetHealth(255, 255) == hp
+              && w.Get(256, 255) == terra::Silver && w.chunks[0].occupied == 1,
+              "restore material and partial HP across chunk boundaries");
+        w.ResetEmpty(321); // Replace the unsaved world just like auto-fill.
+        w.PaintDisk(255, 255, 2, terra::Gold);
+        Check(db.RestoreDisk(w, 255, 255, 2) > 0 && w.GetHealth(255, 255) == hp
+              && w.Get(255, 256) == vacuum && w.Get(256, 255) == terra::Silver
+              && db.RestoreDisk(w, 255, 255, 2) == 0, "replacement restores HP-only edits and absent chunks");
+        w.PaintDisk(256, 255, 0, terra::Iron);
+        db.WriteWorld(w, progress);
+        w.PaintDisk(256, 255, 0, vacuum);
+        Check(db.RestoreDisk(w, 256, 255, 0) == 1 && w.Get(256, 255) == terra::Iron,
+              "full commit changes restore baseline");
+        w.PaintDisk(256, 255, 0, terra::Dirt);
+        db.Save(w, true);
+        w.PaintDisk(256, 255, 0, vacuum);
+        Check(db.RestoreDisk(w, 256, 255, 0) == 1 && w.Get(256, 255) == terra::Dirt,
+              "incremental commit changes restore baseline");
+        db.Close();
+        HANDLE held = CreateFileW(LockPath(entry.path).c_str(), GENERIC_READ, 0, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Check(held != INVALID_HANDLE_VALUE, "hold LMDB lock file");
+        bool failed = false;
+        try { maps.Remove(entry.id); } catch (fs::filesystem_error const&) { failed = true; }
+        CloseHandle(held);
+        Check(failed && maps.ActiveId() == entry.id && maps.Find(entry.id) == entry && fs::exists(entry.path),
+              "failed deletion preserves file, active id and cached index");
+        fs::rename(entry.path, staged);
+        maps.Open(root);
+        Check(maps.Active() == entry && fs::exists(entry.path) && !fs::exists(staged),
+              "restart restores a staged file before index commit");
+        db.Open(entry.path, w, entry.seed, progress);
+        Check(w.GetHealth(255, 255) == hp && w.Get(256, 255) == terra::Dirt,
+              "recovered save contains restored health and edited cells");
+        db.Close();
+        Check(maps.Remove(entry.id) && !fs::exists(entry.path) && !fs::exists(LockPath(entry.path)),
+              "successful deletion removes files");
+        std::ofstream(staged) << "pending cleanup";
+        maps.Open(root);
+        Check(!maps.Find(entry.id) && !fs::exists(staged), "restart completes cleanup after index commit");
+    }
+    fs::remove_all(root);
+    std::puts("PASS save safety: directory lock, brush baselines, failed deletion and crash recovery");
+}
+
+void FogCache() {
+    Universe world;
+    world.ResetEmpty(11);
+    constexpr int side = Universe::fogSide, block = Universe::fogBlock;
+    Universe::FogBits expected(Universe::fogBytes);
+    int total{};
+    for (int i = 0; i < 100; ++i) {
+        double cx = (i * 47) % 211 + (i % 2) * .5, cy = (i * 11) % 106;
+        double radius = (i * 19) % 96 + 1;
+        int delta{};
+        for (int y = std::max(0, int((cy-radius)/block)); y <= int((cy+radius)/block); ++y)
+            for (int x = std::max(0, int((cx-radius)/block)); x <= int((cx+radius)/block); ++x) {
+                double dx = cx - std::clamp(cx, double(x*block), double((x+1)*block));
+                double dy = cy - std::clamp(cy, double(y*block), double((y+1)*block));
+                if (dx*dx + dy*dy > radius*radius) continue;
+                auto& byte = expected[(y*side+x)/8];
+                uint8_t bit = uint8_t(1u << (x & 7));
+                if (!(byte & bit)) ++delta;
+                byte |= bit;
+            }
+        Check(world.RevealCircle(cx, cy, radius) == delta, "cached reveal agrees with block intersection count");
+        total += delta;
+    }
+    Check(world.explored == expected, "cached fog matches reference bits");
+    Check(world.RevealCircle(0, 0, 1200000) == side*side-total, "whole-map reveal counts only new blocks");
+    auto revision = world.exploredRevision;
+    Check(!world.RevealCircle(50, 80, 1200000) && !world.RevealRect(0, 0, 100, 100)
+          && world.exploredRevision == revision, "full reveal is idempotent");
+    world.ResetEmpty(12);
+    Check(world.RevealRect(0, 0, 4, 4) == 1 && world.RevealCircle(2, 2, 1) == 0,
+          "replacing a world resets the fog cache");
+    std::puts("PASS fog cache: exact circle coverage, full map and reset");
+}
+
 void MapRepositoryStore() {
     namespace fs = std::filesystem;
     auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -2496,76 +2604,6 @@ void MapRepositoryStore() {
     fs::remove_all(root);
     fs::remove_all(freshRoot);
     std::puts("PASS map repository: registry, names/rename, remove fallback, create, focus/default, seeds and reopen");
-}
-
-void LegacyMigrationTest() {
-    namespace fs = std::filesystem;
-    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    auto root = fs::temp_directory_path() / ("terra_star_ship3_migration_" + std::to_string(stamp));
-    fs::remove_all(root);
-    fs::create_directories(root / "world-65536-v4");
-    fs::create_directories(root / "map-2");
-    fs::create_directories(root / "planets");
-    auto writeFile = [](fs::path const& path, std::string_view bytes) {
-        std::ofstream out(path, std::ios::binary);
-        out.write(bytes.data(), std::streamsize(bytes.size()));
-    };
-    auto readFile = [](fs::path const& path) {
-        std::ifstream in(path, std::ios::binary);
-        std::ostringstream out;
-        out << in.rdbuf();
-        return out.str();
-    };
-    writeFile(root / "world-65536-v4" / "data.mdb", "legacy-one");
-    writeFile(root / "map-2" / "data.mdb", "legacy-two");
-    writeFile(root / "map-2" / "lock.mdb", "old-lock");
-    writeFile(root / "planets" / "planets.mdb", "planet-db");
-    writeFile(root / "planets" / "planets.mdb-lock", "planet-lock");
-    writeFile(root / "exhaust-settings.txt", "length 1.5\ndrill_damage 3\n");
-    writeFile(root / "fracture-settings.txt", "crack_cells 8\ndebris_life 0.8\n");
-    {
-        std::ofstream out(root / "maps.txt");
-        out << "version=1\nactive=2\nmap=1|world-65536-v4|2026|旧默认\nmap=2|map-2|4242|矿区 B\n";
-    }
-
-    auto result = MigrateLegacyData(root);
-    Check(result.settings && result.planets && result.maps && result.mapCount == 2,
-          "legacy migration reports migrated parts");
-    Check(fs::exists(root / "settings.mdb") && fs::exists(root / "planets.mdb")
-          && fs::exists(root / "maps.mdb") && fs::exists(root / "map_001.mdb")
-          && fs::exists(root / "map_002.mdb"),
-          "legacy migration creates the flat database layout");
-    Check(!fs::exists(root / "maps.txt") && !fs::exists(root / "exhaust-settings.txt")
-          && !fs::exists(root / "fracture-settings.txt") && !fs::exists(root / "planets")
-          && !fs::exists(root / "world-65536-v4") && !fs::exists(root / "map-2"),
-          "legacy migration removes the old files and folders");
-    Check(readFile(root / "map_001.mdb") == "legacy-one"
-          && readFile(root / "map_002.mdb") == "legacy-two"
-          && readFile(root / "planets.mdb") == "planet-db",
-          "legacy migration moves existing database files intact");
-    {
-        MapRepository maps;
-        maps.Open(root);
-        auto list = maps.List();
-        Check(list.size() == 2 && list[0].id == 1 && list[0].seed == 2026 && list[0].name == "旧默认"
-              && list[0].path == root / "map_001.mdb"
-              && list[1].id == 2 && list[1].seed == 4242 && list[1].name == "矿区 B"
-              && list[1].path == root / "map_002.mdb" && maps.ActiveId() == 2,
-              "migrated maps.mdb keeps ids, names, seeds, paths and active map");
-    }
-    {
-        SettingsStore settings;
-        settings.Open(SettingsPath(root));
-        auto ship = settings.LoadShip();
-        auto fracture = settings.LoadFracture();
-        Check(ship.exhaust.length == 1.5f && ship.drill.damage == 3.f
-              && fracture.crackCells == 8.f && std::abs(fracture.debrisLife - .8f) < 1e-6f,
-              "migrated settings.mdb imports legacy text files");
-    }
-    auto again = MigrateLegacyData(root);
-    Check(!again.Migrated(), "legacy migration is a no-op on a migrated data root");
-    fs::remove_all(root);
-    std::puts("PASS legacy migration: flat layout, preserved bytes, index, settings and cleanup");
 }
 
 void Persistence() {
@@ -3074,6 +3112,10 @@ void PlanetRepositoryStore() {
         Check(!repo.Remove(1), "removing a missing planet returns false");
         int id = repo.Create(sample);
         Check(id == 241 && repo.Contains(id) && repo.Load(id) == sample, "new planets join the LMDB repository");
+        repo.Rename(id, "旧名称");
+        Check(repo.Remove(id) && repo.Create(sample) == id
+              && repo.DisplayName(id, sample.recipe) == PlanetRepository::Name(sample.recipe, id),
+              "reused highest planet id does not inherit a name");
         sample.recipe.seed = 777;
         repo.Save(2, sample);
         Check(repo.Load(2) == sample, "saving updates the compressed value");
@@ -3331,6 +3373,7 @@ void MapThumbnailLoad() {
     fs::permissions(filledFile, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
                     fs::perm_options::remove);
     auto thumb = LoadMapThumbnail(filledFile);
+    Check(thumb.pixels == MakeMapThumbnail(world).pixels, "session and disk thumbnail samples agree");
     fs::permissions(filledFile, fs::perms::owner_write, fs::perm_options::add);
     Check(thumb.hasContent && thumb.size == mapThumbnailSize
           && thumb.pixels.size() == size_t(mapThumbnailSize) * mapThumbnailSize * 4,
@@ -3356,6 +3399,8 @@ void MapThumbnailLoad() {
 }
 
 int main() {
+    SaveSafety();
+    FogCache();
     Universe world;
     Steering(world);
     Acceleration(world);
@@ -3401,7 +3446,6 @@ int main() {
     PlanetEditing();
     PlanetRepositoryStore();
     MapRepositoryStore();
-    LegacyMigrationTest();
     WorldFill();
     BlankMap();
     MapThumbnailLoad();

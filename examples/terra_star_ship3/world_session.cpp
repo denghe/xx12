@@ -25,7 +25,12 @@ void WorldSession::Start() {
 bool WorldSession::Finish(bool wait) {
     if (!Loading()) return ready;
     if (!wait && loader.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    loader.get();
+    try {
+        loader.get();
+    } catch (...) {
+        storage.Close();
+        throw;
+    }
     ready = true;
     return true;
 }
