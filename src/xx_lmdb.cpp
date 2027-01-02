@@ -1,54 +1,190 @@
 ﻿#pragma once
 #include "xx_lmdb.h"
+#include <cerrno>
 
 namespace xx {
+namespace {
+
+    inline std::string_view ValueView(MDB_val const& v) {
+        return v.mv_size ? std::string_view(static_cast<char const*>(v.mv_data), v.mv_size) : std::string_view{};
+    }
+
+}
 
     LMDB::~LMDB() {
-        mdb_env_close(env);
-        //if (r != MDB_SUCCESS) xx::CoutN("mdb error: ", mdb_strerror(r));
+        Close();
+    }
+
+    void LMDB::Close() {
+        if (env) {
+            mdb_env_close(env);
+            env = nullptr;
+        }
     }
 
     // Return 0 on success.
     int32_t LMDB::Init(std::filesystem::path const& dir_) {
-        auto u8s = dir_.u8string();
+        return Init(dir_, LMDBOptions{});
+    }
+
+    int32_t LMDB::Init(std::filesystem::path const& path_, LMDBOptions const& opt_) {
+        Close();
+        auto u8s = path_.u8string();
         auto path = (const char*)u8s.c_str();
-        if (r = mdb_env_create(&env); r != MDB_SUCCESS) return __LINE__;
-        if (r = mdb_env_set_mapsize(env, 1024 * 1024 * 8); r != MDB_SUCCESS) return __LINE__;
-        if (r = mdb_env_set_maxreaders(env, 1); r != MDB_SUCCESS) return __LINE__;
-        if (r = mdb_env_set_maxdbs(env, 1); r != MDB_SUCCESS) return __LINE__;
-        if (r = mdb_env_open(env, path, 0, 0664); r != MDB_SUCCESS) return __LINE__;
-        return 0;
+        if (r = mdb_env_create(&env); r != MDB_SUCCESS) return r;
+        if (r = mdb_env_set_mapsize(env, opt_.mapSize); r != MDB_SUCCESS) { Close(); return r; }
+        if (r = mdb_env_set_maxreaders(env, opt_.maxReaders); r != MDB_SUCCESS) { Close(); return r; }
+        if (r = mdb_env_set_maxdbs(env, opt_.maxDbs); r != MDB_SUCCESS) { Close(); return r; }
+        if (r = mdb_env_open(env, path, opt_.flags, opt_.mode); r != MDB_SUCCESS) { Close(); return r; }
+        return r = MDB_SUCCESS;
     }
 
     // Return an empty view on error; check r == MDB_NOTFOUND to distinguish a missing key.
     std::string_view LMDB::Load(std::string_view k_) {
-        if (r = mdb_txn_begin(env, nullptr, 0, &txn); r != MDB_SUCCESS) return {};
-        auto sg_txn = xx::MakeScopeGuard([&] {
-            mdb_txn_abort(txn);
-            });
-        if (r = mdb_dbi_open(txn, nullptr, 0, &dbi); r != MDB_SUCCESS) return {};
-        key.mv_size = k_.size();
-        key.mv_data = (void*)k_.data();
-        if (r = mdb_get(txn, dbi, &key, &value); r != MDB_SUCCESS) return {};
-        return { (char const*)value.mv_data, value.mv_size };
+        LMDBTxn tx;
+        if (tx.Begin(*this, MDB_RDONLY) != MDB_SUCCESS) { r = tx.r; return {}; }
+        MDB_dbi dbi{};
+        if (tx.OpenDbi(dbi) != MDB_SUCCESS) { r = tx.r; return {}; }
+        std::string_view value;
+        if (tx.Get(dbi, k_, value) != MDB_SUCCESS) { r = tx.r; return {}; }
+        r = MDB_SUCCESS;
+        return value;
     }
 
     // Return 0 on success.
     int32_t LMDB::Save(std::string_view k_, std::string_view v_) {
-        if (r = mdb_txn_begin(env, nullptr, 0, &txn); r != MDB_SUCCESS) return __LINE__;
-        auto sg_txn = xx::MakeScopeGuard([&] {
-            mdb_txn_abort(txn);
-            });
-        if (r = mdb_dbi_open(txn, nullptr, 0, &dbi); r != MDB_SUCCESS) return __LINE__;
-        key.mv_size = k_.size();
-        key.mv_data = (void*)k_.data();
-        value.mv_size = v_.size();
-        value.mv_data = (void*)v_.data();
-        if (r = mdb_put(txn, dbi, &key, &value, 0); r != MDB_SUCCESS) return __LINE__;
-        if (r = mdb_txn_commit(txn); r != MDB_SUCCESS) return __LINE__;
-        sg_txn.Cancel();
-        return 0;
+        LMDBTxn tx;
+        if (tx.Begin(*this) != MDB_SUCCESS) return r = tx.r;
+        MDB_dbi dbi{};
+        if (tx.OpenDbi(dbi) != MDB_SUCCESS) return r = tx.r;
+        if (tx.Put(dbi, k_, v_) != MDB_SUCCESS) return r = tx.r;
+        return r = tx.Commit();
     }
-        
-    // ...
+
+    LMDBTxn::~LMDBTxn() {
+        Abort();
+    }
+
+    int32_t LMDBTxn::Begin(LMDB const& db, unsigned flags) {
+        Abort();
+        if (!db.env) return r = EINVAL;
+        if (r = mdb_txn_begin(db.env, nullptr, flags, &txn); r != MDB_SUCCESS) txn = nullptr;
+        return r;
+    }
+
+    int32_t LMDBTxn::Commit() {
+        if (!txn) return r = EINVAL;
+        auto t = txn;
+        txn = nullptr;
+        return r = mdb_txn_commit(t);
+    }
+
+    void LMDBTxn::Abort() {
+        if (txn) {
+            mdb_txn_abort(txn);
+            txn = nullptr;
+        }
+    }
+
+    uint64_t LMDBTxn::Id() const {
+        return txn ? mdb_txn_id(txn) : 0;
+    }
+
+    int32_t LMDBTxn::OpenDbi(MDB_dbi& dbi, char const* name, unsigned flags) {
+        if (!txn) return r = EINVAL;
+        return r = mdb_dbi_open(txn, name, flags, &dbi);
+    }
+
+    int32_t LMDBTxn::Get(MDB_dbi dbi, std::string_view key, std::string_view& out) {
+        if (!txn) {
+            out = {};
+            return r = EINVAL;
+        }
+        MDB_val k{ key.size(), const_cast<char*>(key.data()) }, v{};
+        r = mdb_get(txn, dbi, &k, &v);
+        out = r == MDB_SUCCESS ? ValueView(v) : std::string_view{};
+        return r;
+    }
+
+    int32_t LMDBTxn::Put(MDB_dbi dbi, std::string_view key, std::string_view value, unsigned flags) {
+        if (!txn) return r = EINVAL;
+        MDB_val k{ key.size(), const_cast<char*>(key.data()) };
+        MDB_val v{ value.size(), const_cast<char*>(value.data()) };
+        return r = mdb_put(txn, dbi, &k, &v, flags);
+    }
+
+    int32_t LMDBTxn::Del(MDB_dbi dbi, std::string_view key) {
+        if (!txn) return r = EINVAL;
+        MDB_val k{ key.size(), const_cast<char*>(key.data()) };
+        return r = mdb_del(txn, dbi, &k, nullptr);
+    }
+
+    int32_t LMDBTxn::Stat(MDB_dbi dbi, MDB_stat& stat) {
+        if (!txn) return r = EINVAL;
+        return r = mdb_stat(txn, dbi, &stat);
+    }
+
+    int32_t LMDBTxn::Drop(MDB_dbi dbi, bool deleteDb) {
+        if (!txn) return r = EINVAL;
+        return r = mdb_drop(txn, dbi, deleteDb ? 1 : 0);
+    }
+
+    int32_t LMDBTxn::OpenCursor(MDB_dbi dbi, LMDBCursor& cursor) {
+        if (!txn) {
+            cursor.Close();
+            cursor.r = r = EINVAL;
+            return r;
+        }
+        cursor.Close();
+        r = mdb_cursor_open(txn, dbi, &cursor.cursor);
+        cursor.r = r;
+        return r;
+    }
+
+    LMDBCursor::~LMDBCursor() {
+        Close();
+    }
+
+    void LMDBCursor::Close() {
+        if (cursor) {
+            mdb_cursor_close(cursor);
+            cursor = nullptr;
+        }
+    }
+
+    int32_t LMDBCursor::First(std::string_view& key, std::string_view& value) {
+        key = {};
+        value = {};
+        return Get(MDB_FIRST, key, value);
+    }
+
+    int32_t LMDBCursor::Next(std::string_view& key, std::string_view& value) {
+        return Get(MDB_NEXT, key, value);
+    }
+
+    int32_t LMDBCursor::Last(std::string_view& key, std::string_view& value) {
+        key = {};
+        value = {};
+        return Get(MDB_LAST, key, value);
+    }
+
+    int32_t LMDBCursor::Get(MDB_cursor_op op, std::string_view& key, std::string_view& value) {
+        if (!cursor) {
+            key = {};
+            value = {};
+            return r = EINVAL;
+        }
+        MDB_val k{ key.size(), const_cast<char*>(key.data()) };
+        MDB_val v{ value.size(), const_cast<char*>(value.data()) };
+        r = mdb_cursor_get(cursor, &k, &v, op);
+        if (r == MDB_SUCCESS) {
+            key = ValueView(k);
+            value = ValueView(v);
+        } else {
+            key = {};
+            value = {};
+        }
+        return r;
+    }
+
 }

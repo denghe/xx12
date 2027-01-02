@@ -280,7 +280,7 @@ void SceneMapEditor::BuildPanel() {
         tierReadouts[i] = Theme::Label(form, {left + colW, 276}, "", 13, Theme::cyan, {1, .5f});
         auto& tierSlider = *form.Make<xx::Slider>();
         tierSliders[i] = &tierSlider;
-        tierSlider.BeginInit(3, {left + colW * .5f, 304}, {0, .5f}, {colW, 18},
+        tierSlider.BeginInit(3, {left, 304}, {0, .5f}, {colW, 18},
                              double(fillTierRatio[i]) / 100.0).SetDefaults(slider);
         tierSlider.insetLeft = tierSlider.insetRight = 6;
         tierSlider.RefThumb().size = {10, 14};

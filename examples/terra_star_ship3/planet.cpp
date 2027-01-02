@@ -26,52 +26,26 @@ constexpr size_t planetBytesMax = 128 * 1024;
 constexpr size_t repositoryMapSize = size_t(256) << 20;
 
 void Check(int result) {
-    if (result != MDB_SUCCESS) throw std::runtime_error(mdb_strerror(result));
+    if (result != MDB_SUCCESS) throw std::runtime_error(xx::LMDBError(result));
 }
-
-struct Transaction {
-    MDB_txn* txn{};
-    explicit Transaction(MDB_env* env, unsigned flags = 0) {
-        Check(mdb_txn_begin(env, nullptr, flags, &txn));
-    }
-    ~Transaction() {
-        if (txn) mdb_txn_abort(txn);
-    }
-    Transaction(Transaction const&) = delete;
-    Transaction& operator=(Transaction const&) = delete;
-    void Commit() {
-        Check(mdb_txn_commit(txn));
-        txn = nullptr;
-    }
-};
-
-struct Cursor {
-    MDB_cursor* cursor{};
-    Cursor(MDB_txn* txn, MDB_dbi db) { Check(mdb_cursor_open(txn, db, &cursor)); }
-    ~Cursor() {
-        if (cursor) mdb_cursor_close(cursor);
-    }
-    Cursor(Cursor const&) = delete;
-    Cursor& operator=(Cursor const&) = delete;
-};
 
 std::array<uint8_t, 4> KeyBytes(int id) {
     uint32_t value = uint32_t(id);
     return {uint8_t(value >> 24), uint8_t(value >> 16), uint8_t(value >> 8), uint8_t(value)};
 }
 
-int KeyId(MDB_val const& key) {
-    if (key.mv_size != 4) return 0;
-    auto p = static_cast<uint8_t const*>(key.mv_data);
+int KeyId(std::string_view key) {
+    if (key.size() != 4) return 0;
+    auto p = static_cast<uint8_t const*>(static_cast<void const*>(key.data()));
     return int((uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3]);
 }
 
-std::string StoredName(MDB_txn* txn, MDB_dbi namesDb, int id, PlanetRecipe const& recipe) {
+std::string StoredName(xx::LMDBTxn& tx, MDB_dbi namesDb, int id, PlanetRecipe const& recipe) {
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
-    int rc = mdb_get(txn, namesDb, &key, &value);
-    if (rc == MDB_SUCCESS && value.mv_size > 0)
-        return std::string(static_cast<char const*>(value.mv_data), value.mv_size);
+    std::string_view value;
+    int rc = tx.Get(namesDb, xx::LMDBView(keyBytes), value);
+    if (rc == MDB_SUCCESS && !value.empty())
+        return std::string(value);
     if (rc != MDB_NOTFOUND) Check(rc);
     return PlanetRepository::Name(recipe, id);
 }
@@ -101,18 +75,15 @@ std::string CleanName(std::string_view input) {
     return out;
 }
 
-bool MetaGet(MDB_txn* txn, MDB_dbi db, std::string_view name, MDB_val& out) {
-    MDB_val key{name.size(), const_cast<char*>(name.data())};
-    int rc = mdb_get(txn, db, &key, &out);
+bool MetaGet(xx::LMDBTxn& tx, MDB_dbi db, std::string_view name, std::string_view& out) {
+    int rc = tx.Get(db, name, out);
     if (rc == MDB_NOTFOUND) return false;
     Check(rc);
     return true;
 }
 
-void MetaPut(MDB_txn* txn, MDB_dbi db, std::string_view name, void const* data, size_t size) {
-    MDB_val key{name.size(), const_cast<char*>(name.data())};
-    MDB_val value{size, const_cast<void*>(data)};
-    Check(mdb_put(txn, db, &key, &value, 0));
+void MetaPut(xx::LMDBTxn& tx, MDB_dbi db, std::string_view name, void const* data, size_t size) {
+    Check(tx.Put(db, name, {static_cast<char const*>(data), size}));
 }
 
 std::vector<uint8_t> Compress(std::span<uint8_t const> input) {
@@ -123,13 +94,13 @@ std::vector<uint8_t> Compress(std::span<uint8_t const> input) {
     return output;
 }
 
-std::vector<uint8_t> Decompress(MDB_val const& value) {
-    auto size = ZSTD_getFrameContentSize(value.mv_data, value.mv_size);
+std::vector<uint8_t> Decompress(std::string_view value) {
+    auto size = ZSTD_getFrameContentSize(value.data(), value.size());
     if (size == ZSTD_CONTENTSIZE_ERROR || size == ZSTD_CONTENTSIZE_UNKNOWN
         || size == 0 || size > planetBytesMax)
         throw std::runtime_error("Invalid compressed planet");
     std::vector<uint8_t> output(static_cast<size_t>(size));
-    auto n = ZSTD_decompress(output.data(), output.size(), value.mv_data, value.mv_size);
+    auto n = ZSTD_decompress(output.data(), output.size(), value.data(), value.size());
     if (ZSTD_isError(n) || n != output.size()) throw std::runtime_error("Invalid compressed planet");
     return output;
 }
@@ -200,10 +171,7 @@ PlanetRepository::~PlanetRepository() {
 }
 
 void PlanetRepository::CloseImpl() {
-    if (env) {
-        mdb_env_close(env);
-        env = nullptr;
-    }
+    lmdb.Close();
     metaDb = planetsDb = namesDb = stateDb = 0;
     root.clear();
 }
@@ -213,37 +181,36 @@ void PlanetRepository::Close() {
     CloseImpl();
 }
 
-void PlanetRepository::PutPlanet(MDB_txn* txn, int id, PlanetDesign const& design) const {
+void PlanetRepository::PutPlanet(xx::LMDBTxn& tx, int id, PlanetDesign const& design) const {
     auto bytes = design.Encode();
     auto compressed = Compress(bytes);
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()};
-    MDB_val value{compressed.size(), compressed.data()};
-    Check(mdb_put(txn, planetsDb, &key, &value, 0));
+    Check(tx.Put(planetsDb, xx::LMDBView(keyBytes),
+                 {reinterpret_cast<char const*>(compressed.data()), compressed.size()}));
 }
 
-void PlanetRepository::PutEditorMemo(MDB_txn* txn, int id, PlanetEditorMemo const& memo) const {
+void PlanetRepository::PutEditorMemo(xx::LMDBTxn& tx, int id, PlanetEditorMemo const& memo) const {
     auto bytes = memo.Encode();
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()};
-    MDB_val value{bytes.size(), bytes.data()};
-    Check(mdb_put(txn, stateDb, &key, &value, 0));
+    Check(tx.Put(stateDb, xx::LMDBView(keyBytes),
+                 {reinterpret_cast<char const*>(bytes.data()), bytes.size()}));
 }
 
-PlanetDesign PlanetRepository::GetPlanet(MDB_txn* txn, int id) const {
+PlanetDesign PlanetRepository::GetPlanet(xx::LMDBTxn& tx, int id) const {
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
-    int rc = mdb_get(txn, planetsDb, &key, &value);
+    std::string_view value;
+    int rc = tx.Get(planetsDb, xx::LMDBView(keyBytes), value);
     if (rc == MDB_NOTFOUND) throw std::runtime_error("Planet not found");
     Check(rc);
     auto bytes = Decompress(value);
     return PlanetDesign::Decode(bytes);
 }
 
-int PlanetRepository::MaxId(MDB_txn* txn) const {
-    Cursor cursor(txn, planetsDb);
-    MDB_val key{}, value{};
-    int rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_LAST);
+int PlanetRepository::MaxId(xx::LMDBTxn& tx) const {
+    xx::LMDBCursor cursor;
+    Check(tx.OpenCursor(planetsDb, cursor));
+    std::string_view key, value;
+    int rc = cursor.Last(key, value);
     if (rc == MDB_NOTFOUND) return 0;
     Check(rc);
     int id = KeyId(key);
@@ -254,41 +221,36 @@ int PlanetRepository::MaxId(MDB_txn* txn) const {
 void PlanetRepository::Open(std::filesystem::path const& worldDirectory) {
     std::lock_guard lock(mutex);
     auto normalized = std::filesystem::absolute(worldDirectory).lexically_normal();
-    if (env && normalized == root) return;
+    if (lmdb.Ready() && normalized == root) return;
     CloseImpl();
     auto dir = Directory(normalized);
     std::filesystem::create_directories(dir);
-    MDB_env* handle{};
-    Check(mdb_env_create(&handle));
-    try {
-        Check(mdb_env_set_maxdbs(handle, 4));
-        Check(mdb_env_set_mapsize(handle, repositoryMapSize));
-        auto path = MdbPath(normalized).u8string();
-        Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), MDB_NOSUBDIR, 0664));
-    } catch (...) {
-        mdb_env_close(handle);
-        throw;
-    }
-    env = handle;
+    xx::LMDBOptions options;
+    options.flags = MDB_NOSUBDIR;
+    options.mapSize = repositoryMapSize;
+    options.maxReaders = 126;
+    options.maxDbs = 4;
+    Check(lmdb.Init(MdbPath(normalized), options));
     root = normalized;
     try {
-        Transaction tx(env, 0);
-        Check(mdb_dbi_open(tx.txn, "meta", MDB_CREATE, &metaDb));
-        Check(mdb_dbi_open(tx.txn, "planets", MDB_CREATE, &planetsDb));
-        Check(mdb_dbi_open(tx.txn, "names", MDB_CREATE, &namesDb));
-        Check(mdb_dbi_open(tx.txn, "state", MDB_CREATE, &stateDb));
-        MDB_val schema{};
-        if (!MetaGet(tx.txn, metaDb, "schema", schema)) {
+        xx::LMDBTxn tx;
+        Check(tx.Begin(lmdb, 0));
+        Check(tx.OpenDbi(metaDb, "meta", MDB_CREATE));
+        Check(tx.OpenDbi(planetsDb, "planets", MDB_CREATE));
+        Check(tx.OpenDbi(namesDb, "names", MDB_CREATE));
+        Check(tx.OpenDbi(stateDb, "state", MDB_CREATE));
+        std::string_view schema;
+        if (!MetaGet(tx, metaDb, "schema", schema)) {
             int next = 1;
             for (auto const& asset : PlanetLibrary::BuiltIn()->Assets()) {
                 PlanetDesign design;
                 design.recipe = asset.recipe;
-                PutPlanet(tx.txn, next++, design);
+                PutPlanet(tx, next++, design);
             }
             uint32_t version = 1;
-            MetaPut(tx.txn, metaDb, "schema", &version, sizeof(version));
+            MetaPut(tx, metaDb, "schema", &version, sizeof(version));
         }
-        tx.Commit();
+        Check(tx.Commit());
     } catch (...) {
         CloseImpl();
         throw;
@@ -297,114 +259,125 @@ void PlanetRepository::Open(std::filesystem::path const& worldDirectory) {
 
 std::vector<PlanetEntry> PlanetRepository::List() const {
     std::vector<PlanetEntry> result;
-    if (!env) return result;
-    Transaction tx(env, MDB_RDONLY);
-    Cursor cursor(tx.txn, planetsDb);
-    MDB_val key{}, value{};
-    int rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_FIRST);
+    if (!lmdb.Ready()) return result;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, MDB_RDONLY));
+    xx::LMDBCursor cursor;
+    Check(tx.OpenCursor(planetsDb, cursor));
+    std::string_view key, value;
+    int rc = cursor.First(key, value);
     while (rc == MDB_SUCCESS) {
         int id = KeyId(key);
         if (id > 0) {
             try {
                 auto bytes = Decompress(value);
                 auto design = PlanetDesign::Decode(bytes);
-                result.push_back({id, design.recipe, StoredName(tx.txn, namesDb, id, design.recipe)});
+                result.push_back({id, design.recipe, StoredName(tx, namesDb, id, design.recipe)});
             } catch (std::exception const&) {
                 // Skip malformed entries, matching the old corrupt-file behavior.
             }
         }
-        rc = mdb_cursor_get(cursor.cursor, &key, &value, MDB_NEXT);
+        rc = cursor.Next(key, value);
     }
     if (rc != MDB_NOTFOUND) Check(rc);
     return result;
 }
 
 bool PlanetRepository::Contains(int id) const {
-    if (!env || id <= 0) return false;
-    Transaction tx(env, MDB_RDONLY);
+    if (!lmdb.Ready() || id <= 0) return false;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, MDB_RDONLY));
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
-    int rc = mdb_get(tx.txn, planetsDb, &key, &value);
+    std::string_view value;
+    int rc = tx.Get(planetsDb, xx::LMDBView(keyBytes), value);
     if (rc == MDB_NOTFOUND) return false;
     Check(rc);
     return true;
 }
 
 PlanetDesign PlanetRepository::Load(int id) const {
-    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (!lmdb.Ready()) throw std::runtime_error("Planet repository is not open");
     if (id <= 0) throw std::runtime_error("Invalid planet id");
-    Transaction tx(env, MDB_RDONLY);
-    return GetPlanet(tx.txn, id);
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, MDB_RDONLY));
+    return GetPlanet(tx, id);
 }
 
 std::string PlanetRepository::DisplayName(int id, PlanetRecipe const& recipe) const {
-    if (!env || id <= 0) return Name(recipe, id);
-    Transaction tx(env, MDB_RDONLY);
-    return StoredName(tx.txn, namesDb, id, recipe);
+    if (!lmdb.Ready() || id <= 0) return Name(recipe, id);
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, MDB_RDONLY));
+    return StoredName(tx, namesDb, id, recipe);
 }
 
 void PlanetRepository::Rename(int id, std::string_view name) const {
-    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (!lmdb.Ready()) throw std::runtime_error("Planet repository is not open");
     if (id <= 0) throw std::runtime_error("Invalid planet id");
     auto cleaned = CleanName(name);
-    Transaction tx(env, 0);
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
-    int rc = mdb_get(tx.txn, planetsDb, &key, &value);
+    auto key = xx::LMDBView(keyBytes);
+    std::string_view value;
+    int rc = tx.Get(planetsDb, key, value);
     if (rc == MDB_NOTFOUND) throw std::runtime_error("Planet not found");
     Check(rc);
     if (cleaned.empty()) {
-        rc = mdb_del(tx.txn, namesDb, &key, nullptr);
+        rc = tx.Del(namesDb, key);
         if (rc != MDB_NOTFOUND) Check(rc);
     } else {
-        MDB_val val{cleaned.size(), cleaned.data()};
-        Check(mdb_put(tx.txn, namesDb, &key, &val, 0));
+        Check(tx.Put(namesDb, key, cleaned));
     }
-    tx.Commit();
+    Check(tx.Commit());
 }
 
 int PlanetRepository::NextId() const {
-    if (!env) return 1;
-    Transaction tx(env, MDB_RDONLY);
-    return MaxId(tx.txn) + 1;
+    if (!lmdb.Ready()) return 1;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, MDB_RDONLY));
+    return MaxId(tx) + 1;
 }
 
 int PlanetRepository::Create(PlanetDesign const& design) {
-    if (!env) throw std::runtime_error("Planet repository is not open");
-    Transaction tx(env, 0);
-    int id = MaxId(tx.txn) + 1;
-    PutPlanet(tx.txn, id, design);
-    tx.Commit();
+    if (!lmdb.Ready()) throw std::runtime_error("Planet repository is not open");
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    int id = MaxId(tx) + 1;
+    PutPlanet(tx, id, design);
+    Check(tx.Commit());
     return id;
 }
 
 void PlanetRepository::Save(int id, PlanetDesign const& design) const {
-    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (!lmdb.Ready()) throw std::runtime_error("Planet repository is not open");
     if (id <= 0) throw std::runtime_error("Invalid planet id");
-    Transaction tx(env, 0);
-    PutPlanet(tx.txn, id, design);
-    tx.Commit();
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    PutPlanet(tx, id, design);
+    Check(tx.Commit());
 }
 
 void PlanetRepository::Save(int id, PlanetDesign const& design, PlanetEditorMemo const& memo) const {
-    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (!lmdb.Ready()) throw std::runtime_error("Planet repository is not open");
     if (id <= 0) throw std::runtime_error("Invalid planet id");
-    Transaction tx(env, 0);
-    PutPlanet(tx.txn, id, design);
-    PutEditorMemo(tx.txn, id, memo);
-    tx.Commit();
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    PutPlanet(tx, id, design);
+    PutEditorMemo(tx, id, memo);
+    Check(tx.Commit());
 }
 
 bool PlanetRepository::LoadEditorMemo(int id, PlanetEditorMemo& memo) const {
-    if (!env || id <= 0 || !stateDb) return false;
-    Transaction tx(env, MDB_RDONLY);
+    if (!lmdb.Ready() || id <= 0 || !stateDb) return false;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, MDB_RDONLY));
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
-    int rc = mdb_get(tx.txn, stateDb, &key, &value);
+    std::string_view value;
+    int rc = tx.Get(stateDb, xx::LMDBView(keyBytes), value);
     if (rc == MDB_NOTFOUND) return false;
     Check(rc);
     try {
-        memo = PlanetEditorMemo::Decode({static_cast<uint8_t const*>(value.mv_data), value.mv_size});
+        memo = PlanetEditorMemo::Decode({static_cast<uint8_t const*>(static_cast<void const*>(value.data())), value.size()});
         return true;
     } catch (std::exception const&) {
         return false;
@@ -412,29 +385,31 @@ bool PlanetRepository::LoadEditorMemo(int id, PlanetEditorMemo& memo) const {
 }
 
 void PlanetRepository::SaveEditorMemo(int id, PlanetEditorMemo const& memo) const {
-    if (!env) throw std::runtime_error("Planet repository is not open");
+    if (!lmdb.Ready()) throw std::runtime_error("Planet repository is not open");
     if (id <= 0) throw std::runtime_error("Invalid planet id");
-    Transaction tx(env, 0);
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()}, value{};
-    int rc = mdb_get(tx.txn, planetsDb, &key, &value);
+    std::string_view value;
+    int rc = tx.Get(planetsDb, xx::LMDBView(keyBytes), value);
     if (rc == MDB_NOTFOUND) throw std::runtime_error("Planet not found");
     Check(rc);
-    PutEditorMemo(tx.txn, id, memo);
-    tx.Commit();
+    PutEditorMemo(tx, id, memo);
+    Check(tx.Commit());
 }
 
 bool PlanetRepository::Remove(int id) {
-    if (!env || id <= 0) return false;
-    Transaction tx(env, 0);
+    if (!lmdb.Ready() || id <= 0) return false;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
     auto keyBytes = KeyBytes(id);
-    MDB_val key{keyBytes.size(), keyBytes.data()};
-    int rc = mdb_del(tx.txn, planetsDb, &key, nullptr);
+    auto key = xx::LMDBView(keyBytes);
+    int rc = tx.Del(planetsDb, key);
     if (rc == MDB_NOTFOUND) return false;
     Check(rc);
-    rc = mdb_del(tx.txn, stateDb, &key, nullptr);
+    rc = tx.Del(stateDb, key);
     if (rc != MDB_NOTFOUND) Check(rc);
-    tx.Commit();
+    Check(tx.Commit());
     return true;
 }
 

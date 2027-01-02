@@ -3,7 +3,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
-#include <lmdb.h>
+#include "xx_lmdb.h"
 #include <memory>
 #include <mutex>
 #include <span>
@@ -127,7 +127,7 @@ public:
     // built-in placeholder planets.
     void Open(std::filesystem::path const& worldDirectory);
     void Close();
-    bool Ready() const { return env != nullptr; }
+    bool Ready() const { return lmdb.Ready(); }
     std::vector<PlanetEntry> List() const;
     bool Contains(int id) const;
     PlanetDesign Load(int id) const;
@@ -144,14 +144,14 @@ public:
 private:
     std::mutex mutex;
     std::filesystem::path root;
-    MDB_env* env{};
+    xx::LMDB lmdb;
     MDB_dbi metaDb{}, planetsDb{}, namesDb{}, stateDb{};
 
     void CloseImpl();
-    void PutPlanet(MDB_txn* txn, int id, PlanetDesign const& design) const;
-    void PutEditorMemo(MDB_txn* txn, int id, PlanetEditorMemo const& memo) const;
-    PlanetDesign GetPlanet(MDB_txn* txn, int id) const;
-    int MaxId(MDB_txn* txn) const;
+    void PutPlanet(xx::LMDBTxn& tx, int id, PlanetDesign const& design) const;
+    void PutEditorMemo(xx::LMDBTxn& tx, int id, PlanetEditorMemo const& memo) const;
+    PlanetDesign GetPlanet(xx::LMDBTxn& tx, int id) const;
+    int MaxId(xx::LMDBTxn& tx) const;
 };
 
 // One history entry per drag, including slider drags. Keep the document
