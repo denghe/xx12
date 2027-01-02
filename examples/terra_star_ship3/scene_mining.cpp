@@ -294,7 +294,7 @@ void SceneMining::BuildFracturePanel() {
     auto& theme = game.theme;
     theme.Button(form, {54,590}, {96,42}, "保存", true).onClicked = [this] {
         try {
-            game.fracture.Save(game.fractureSettingsPath);
+            game.settingsDb.SaveFracture(game.fracture);
             SyncFracturePanel("已保存");
         } catch (std::exception const& e) {
             game.CoutN(e.what());

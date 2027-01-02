@@ -146,44 +146,41 @@ bool Decode(void const* data, size_t size, Record& r, Board& b) {
 
 void Check(int code) { if (code) throw code; }
 
-using Environment = std::unique_ptr<MDB_env,decltype(&mdb_env_close)>;
-Environment Connect(std::filesystem::path const& file, bool readOnly) {
-    MDB_env* raw{};
-    Check(mdb_env_create(&raw));
-    Environment env(raw,mdb_env_close);
-    Check(mdb_env_set_mapsize(raw,32u<<20));
-    auto name = file.u8string();
-    Check(mdb_env_open(raw,reinterpret_cast<char const*>(name.c_str()),MDB_NOSUBDIR | (readOnly ? MDB_RDONLY : 0),0600));
+xx::LMDB Connect(std::filesystem::path const& file, bool readOnly) {
+    xx::LMDBOptions options;
+    options.flags = MDB_NOSUBDIR;
+    options.mapSize = 32u << 20;
+    options.maxReaders = 126;
+    options.mode = 0600;
+    xx::LMDB env;
+    Check(readOnly ? env.InitReadOnlyFile(file, xx::LMDBReadLock::LockFile, options) : env.Init(file, options));
     return env;
 }
 
 struct Transaction {
-    std::unique_ptr<MDB_txn,decltype(&mdb_txn_abort)> txn{nullptr,mdb_txn_abort};
+    xx::LMDBTxn txn;
     MDB_dbi db{};
-    explicit Transaction(MDB_env* env, bool readOnly) {
-        MDB_txn* raw{};
-        Check(mdb_txn_begin(env,nullptr,readOnly ? MDB_RDONLY : 0,&raw));
-        txn.reset(raw);
-        Check(mdb_dbi_open(raw,nullptr,0,&db));
+    explicit Transaction(xx::LMDB const& env, bool readOnly) {
+        Check(readOnly ? txn.BeginReadOnly(env) : txn.Begin(env));
+        Check(txn.OpenDbi(db));
     }
     bool Read(Word slot, Record& r, Board& b) {
-        MDB_val key{sizeof(slot),&slot}, data{};
-        int result = mdb_get(txn.get(),db,&key,&data);
+        std::string_view data;
+        int result = txn.Get(db, xx::LMDBView(slot), data);
         if (result == MDB_NOTFOUND) return false;
         Check(result);
-        return Decode(data.mv_data,data.mv_size,r,b);
+        return Decode(data.data(), data.size(), r, b);
     }
     void Put(Word slot, Record& r) {
-        r.checksum = Digest(&r,offsetof(Record,checksum));
-        MDB_val key{sizeof(slot),&slot}, data{sizeof(r),&r};
-        Check(mdb_put(txn.get(),db,&key,&data,0));
+        r.checksum = Digest(&r, offsetof(Record,checksum));
+        Check(txn.Put(db, xx::LMDBView(slot), xx::LMDBView(r)));
     }
 };
 } // namespace
 
 void Progress::Fail(int code) {
     failed = true;
-    std::fprintf(stderr,"Snake progress: %s (%d)\n",code < 0 ? mdb_strerror(code) : "file error",code);
+    std::fprintf(stderr,"Snake progress: %s (%d)\n",code < 0 ? xx::LMDBError(code) : "file error",code);
 }
 
 void Progress::Open(std::filesystem::path const& file, Simulation& sim,
@@ -224,11 +221,11 @@ void Progress::Open(std::filesystem::path const& file, Simulation& sim,
         }
         throw int(MDB_CORRUPTED);
     };
-    auto load = [&](MDB_env* db, bool imported) {
+    auto load = [&](xx::LMDB const& db, bool imported) {
         Transaction t(db,true);
-        if (!imported) revision = mdb_txn_id(t.txn.get());
+        if (!imported) revision = t.txn.Id();
         MDB_stat stats{};
-        Check(mdb_stat(t.txn.get(),t.db,&stats));
+        Check(t.txn.Stat(t.db, stats));
         if (!stats.ms_entries) return false;
         recover([&](Word slot, Record& r, Board& b) { return t.Read(slot,r,b); },imported);
         return true;
@@ -238,12 +235,12 @@ void Progress::Open(std::filesystem::path const& file, Simulation& sim,
         if (!readOnly && !file.parent_path().empty()) std::filesystem::create_directories(file.parent_path());
         if (!readOnly || std::filesystem::exists(file)) {
             env = Connect(file,readOnly);
-            if (load(env.get(),false)) {
-                if (readOnly) env.reset();
+            if (load(env,false)) {
+                if (readOnly) env.Close();
                 return;
             }
         }
-        if (readOnly) env.reset();
+        if (readOnly) env.Close();
         sim.savedSteps = 0;
         if (!original.empty()) {
             auto source = std::filesystem::is_directory(original) ? original/"data.mdb" : original;
@@ -252,7 +249,7 @@ void Progress::Open(std::filesystem::path const& file, Simulation& sim,
             bool found = false;
             if (std::filesystem::exists(source) && (!std::filesystem::exists(file) || !std::filesystem::equivalent(source,file))) {
                 auto sourceEnv = Connect(source,true);
-                found = load(sourceEnv.get(),true);
+                found = load(sourceEnv,true);
             }
             if (!found && std::filesystem::exists(legacy)) {
                 std::ifstream input(legacy,std::ios::binary);
@@ -265,8 +262,8 @@ void Progress::Open(std::filesystem::path const& file, Simulation& sim,
             }
         }
         if (!readOnly) Save(sim);
-    } catch (int code) { env.reset(); Fail(code); }
-      catch (std::filesystem::filesystem_error const& e) { env.reset(); Fail(e.code().value()); }
+    } catch (int code) { env.Close(); Fail(code); }
+      catch (std::filesystem::filesystem_error const& e) { env.Close(); Fail(e.code().value()); }
 }
 
 void Progress::Remember(Simulation const& sim) {
@@ -277,13 +274,13 @@ void Progress::Remember(Simulation const& sim) {
 }
 
 void Progress::Save(Simulation& sim) {
-    if (!env || failed) return;
+    if (!env.Ready() || failed) return;
     int n = sim.StepsLeft();
     if (sim.savedSteps == n && steps == n && sim.mode == mode && sim.safety == safety && sim.board.seed == seed) return;
     try {
-        Transaction t(env.get(),false);
+        Transaction t(env,false);
         // Refuse to overwrite a branch another running instance has advanced.
-        if (mdb_txn_id(t.txn.get()) != revision+1) throw int(MDB_BAD_TXN);
+        if (t.txn.Id() != revision+1) throw int(MDB_BAD_TXN);
         for (int i = sim.savedSteps; i < n; ++i) {
             auto past = Encode(sim.history[i],Mode::Playing,sim.best,sim.safety);
             t.Put(2+(sim.firstSlot+i)%capacity,past);
@@ -293,7 +290,7 @@ void Progress::Save(Simulation& sim) {
         root.count = n;
         root.serial = serial+1;
         t.Put(root.serial%2,root);
-        Check(mdb_txn_commit(t.txn.release()));
+        Check(t.txn.Commit());
         ++revision;
         ++serial;
         sim.savedSteps = n;

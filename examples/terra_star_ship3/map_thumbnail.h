@@ -14,9 +14,9 @@ struct MapThumbnail {
     bool hasContent{};
 };
 
-// Reads a map's data.mdb read-only and samples one cell per 256x256 chunk.
+// Reads a map_??.mdb file read-only and samples one cell per 256x256 chunk.
 // Missing or blank saves return an empty thumbnail.
-MapThumbnail LoadMapThumbnail(std::filesystem::path const& directory,
+MapThumbnail LoadMapThumbnail(std::filesystem::path const& mapFile,
                               std::atomic<bool> const* cancel = nullptr);
 
 } // namespace terra_star

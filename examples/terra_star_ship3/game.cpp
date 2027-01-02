@@ -1,4 +1,5 @@
 #include "game.h"
+#include "data_paths.h"
 #include "scene_menu.h"
 #include "scene_mining.h"
 
@@ -32,27 +33,28 @@ void Game::GfxInit() {
     InitDefaultCursors();
     try {
         if (dataRoot.empty()) {
-            dataRoot = session.directory.empty() ? std::filesystem::current_path()
-                                                 : session.directory.parent_path();
+            dataRoot = session.mapPath.empty() ? std::filesystem::current_path()
+                                               : session.mapPath.parent_path();
         }
         mapRepository.Open(dataRoot);
-        if (!overrideWorldDirectory.empty()) {
-            session.directory = overrideWorldDirectory;
+        if (!overrideMapPath.empty()) {
+            if (std::filesystem::is_directory(overrideMapPath))
+                throw std::runtime_error("--world must be a map .mdb file path");
+            session.mapPath = overrideMapPath;
             session.seed = 2026;
         } else {
             auto map = mapRepository.Active();
-            session.directory = map.directory;
+            session.mapPath = map.path;
             session.seed = map.seed;
         }
         // Warm an existing baked world in the background while assets load,
         // so entering mining from the menu is immediate.
-        if (std::filesystem::exists(session.directory / "data.mdb")) session.Start();
+        if (std::filesystem::exists(session.mapPath)) session.Start();
         session.view.LoadAssets();
         shipAtlas = Ship::LoadAtlas();
-        settingsPath = dataRoot / "exhaust-settings.txt";
-        saved = ShipSettings::Load(settingsPath);
-        fractureSettingsPath = dataRoot / "fracture-settings.txt";
-        fracture = FractureSettings::Load(fractureSettingsPath);
+        settingsDb.Open(SettingsPath(dataRoot));
+        saved = settingsDb.LoadShip();
+        fracture = settingsDb.LoadFracture();
     } catch (std::exception const& e) {
         CoutN(e.what());
         failed = true;
@@ -82,11 +84,11 @@ void Game::OnFocus(bool focused) { if (scene) scene->OnFocus(focused); }
 void Game::OnMouseWheel(double x, double y) { if (scene) scene->OnMouseWheel(x,y); }
 
 bool Game::EnsureActiveMapSession() {
-    if (!mapRepository.Ready() || !overrideWorldDirectory.empty()) return false;
+    if (!mapRepository.Ready() || !overrideMapPath.empty()) return false;
     auto map = mapRepository.Active();
-    if (session.directory == map.directory && session.seed == map.seed) return false;
+    if (session.mapPath == map.path && session.seed == map.seed) return false;
     session.Unload();
-    session.directory = map.directory;
+    session.mapPath = map.path;
     session.seed = map.seed;
     return true;
 }

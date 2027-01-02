@@ -1,0 +1,40 @@
+# Keep the engine and standalone tools on the same LMDB implementation.
+if(TARGET xx12::lmdb)
+    return()
+endif()
+
+set(_lmdb_root "${CMAKE_CURRENT_LIST_DIR}/../lmdb")
+add_subdirectory("${_lmdb_root}" "${CMAKE_CURRENT_BINARY_DIR}/lmdb" EXCLUDE_FROM_ALL)
+
+if(WIN32)
+    # The pinned submodule opens a GENERIC_WRITE handle for async flushes even
+    # for MDB_RDONLY. There is no public flag to disable this. Patch the build
+    # copy until the submodule fixes it; preserve normal writer and lock handles.
+    get_filename_component(_mdb_c "${_lmdb_root}/libraries/liblmdb/mdb.c" ABSOLUTE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_mdb_c}")
+    file(READ "${_mdb_c}" _source)
+    set(_init "e->me_mfd = INVALID_HANDLE_VALUE;")
+    set(_open "rc = mdb_fopen(env, &fname, MDB_O_OVERLAPPED, mode, &env->me_ovfd);")
+    string(FIND "${_source}" "${_init}" _init_pos)
+    string(FIND "${_source}" "${_open}" _open_pos)
+    if(_init_pos EQUAL -1 OR _open_pos EQUAL -1)
+        message(FATAL_ERROR "Review the Windows read-only fix in src/xx_lmdb.cmake after updating LMDB.")
+    endif()
+    string(REPLACE "${_init}" "${_init}\n\te->me_ovfd = INVALID_HANDLE_VALUE;" _source "${_source}")
+    string(REPLACE "${_open}" "if (!(flags & MDB_RDONLY))\n\t\t${_open}" _source "${_source}")
+    set(_patched "${CMAKE_CURRENT_BINARY_DIR}/lmdb/mdb.c")
+    file(CONFIGURE OUTPUT "${_patched}" CONTENT "${_source}" @ONLY)
+    get_target_property(_sources lmdb SOURCES)
+    list(REMOVE_ITEM _sources "${_mdb_c}")
+    set_property(TARGET lmdb PROPERTY SOURCES ${_sources} "${_patched}")
+    unset(_source)
+endif()
+
+add_library(xx_lmdb STATIC "${CMAKE_CURRENT_LIST_DIR}/xx_lmdb.cpp")
+add_library(xx12::lmdb ALIAS xx_lmdb)
+target_include_directories(xx_lmdb PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_compile_features(xx_lmdb PUBLIC cxx_std_23)
+target_link_libraries(xx_lmdb PUBLIC lmdb)
+if(MSVC)
+    target_compile_options(xx_lmdb PRIVATE /utf-8 /EHsc /permissive- /Zc:preprocessor)
+endif()

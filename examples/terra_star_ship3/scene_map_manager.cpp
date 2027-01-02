@@ -1,5 +1,6 @@
 #include "scene_map_manager.h"
 
+#include "data_paths.h"
 #include "map_thumbnail.h"
 #include "scene_map_editor.h"
 #include "scene_menu.h"
@@ -50,7 +51,7 @@ struct SceneMapManager::ThumbnailLoader {
     struct Job {
         int id{};
         uint64_t generation{};
-        std::filesystem::path directory;
+        std::filesystem::path path;
     };
     struct Result {
         int id{};
@@ -110,7 +111,7 @@ struct SceneMapManager::ThumbnailLoader {
             result.id = job.id;
             result.generation = job.generation;
             try {
-                auto thumb = LoadMapThumbnail(job.directory, &cancel);
+                auto thumb = LoadMapThumbnail(job.path, &cancel);
                 result.size = thumb.size;
                 result.hasContent = thumb.hasContent;
                 result.pixels = std::move(thumb.pixels);
@@ -324,7 +325,7 @@ void SceneMapManager::RequestThumbnails() {
     if (!entries.empty()) {
         int activeId = game.mapRepository.ActiveId();
         auto add = [&](MapEntry const& entry) {
-            jobs.push_back({entry.id, thumbnailGeneration, entry.directory});
+            jobs.push_back({entry.id, thumbnailGeneration, entry.path});
         };
         for (auto const& entry : entries)
             if (entry.id == activeId) add(entry);
@@ -484,15 +485,17 @@ void SceneMapManager::DeleteMap(int id) {
         dialog.Show(game.theme, "无法删除", "至少需要保留一张地图。");
         return;
     }
+    if (thumbnailLoader) thumbnailLoader.reset();
     try {
-        if (game.session.directory == entry->directory) game.session.Unload();
+        if (game.session.mapPath == entry->path) game.session.Unload();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
         dialog.Show(game.theme, "删除失败", "无法关闭该地图存档，请稍后重试");
         return;
     }
     std::error_code ec;
-    std::filesystem::remove_all(entry->directory, ec);
+    std::filesystem::remove(entry->path, ec);
+    if (!ec) std::filesystem::remove(LockPath(entry->path), ec);
     if (ec) {
         game.CoutN(ec.message());
         dialog.Show(game.theme, "删除失败", "无法删除地图存档文件，请检查磁盘和目录权限");

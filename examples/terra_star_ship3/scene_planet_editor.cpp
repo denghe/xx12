@@ -127,7 +127,7 @@ void ScenePlanetEditor::Init() {
     Layout();
     if (first) {
         try {
-            game.planetRepository.Open(game.session.directory);
+            game.planetRepository.Open(game.dataRoot);
         } catch (std::exception const& e) {
             game.CoutN(e.what());
         }

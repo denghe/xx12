@@ -15,7 +15,7 @@ void WorldSession::Start() {
     started = std::chrono::steady_clock::now();
     uint64_t initialSeed = seed;
     loader = std::async(std::launch::async, [this, initialSeed] {
-        storage.Open(directory, world, initialSeed, progress);
+        storage.Open(mapPath, world, initialSeed, progress);
         // Star-chart pages are refreshed lazily when the chart is opened; the
         // map starts empty, so there is nothing to prebuild during loading.
         progress.Begin(LoadProgress::Complete);

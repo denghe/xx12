@@ -1,27 +1,82 @@
 #include "map_repository.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstring>
 #include <format>
-#include <fstream>
 #include <stdexcept>
 
 namespace terra_star {
 namespace {
 
-bool ValidFolder(std::string const& folder) {
-    if (folder.empty() || folder == "." || folder == "..") return false;
-    for (char c : folder)
-        if (c == '/' || c == '\\' || c == ':') return false;
-    return true;
+void Check(int result) {
+    if (result != MDB_SUCCESS) throw std::runtime_error(xx::LMDBError(result));
 }
 
-std::string Trim(std::string line) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    return line;
+std::array<uint8_t, 4> KeyBytes(int id) {
+    uint32_t value = uint32_t(id);
+    return {uint8_t(value >> 24), uint8_t(value >> 16), uint8_t(value >> 8), uint8_t(value)};
 }
 
-std::string CleanMapName(std::string_view input) {
+int KeyId(std::string_view key) {
+    if (key.size() != 4) return 0;
+    auto p = static_cast<uint8_t const*>(static_cast<void const*>(key.data()));
+    return int((uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3]);
+}
+
+std::string EncodeRecord(uint64_t seed, std::string_view name) {
+    std::string value(sizeof(seed) + name.size(), '\0');
+    std::memcpy(value.data(), &seed, sizeof(seed));
+    if (!name.empty()) std::memcpy(value.data() + sizeof(seed), name.data(), name.size());
+    return value;
+}
+
+void DecodeRecord(std::string_view value, uint64_t& seed, std::string& name) {
+    if (value.size() < sizeof(seed)) throw std::runtime_error("Invalid maps.mdb");
+    std::memcpy(&seed, value.data(), sizeof(seed));
+    name.assign(value.substr(sizeof(seed)));
+}
+
+void WriteAll(xx::LMDBTxn& tx, MDB_dbi metaDb, MDB_dbi mapsDb,
+              std::vector<MapEntry> const& entries, int activeId) {
+    Check(tx.Drop(mapsDb));
+    uint32_t version = MapRepository::formatVersion;
+    Check(tx.Put(metaDb, "version", xx::LMDBView(version)));
+    int32_t active = int32_t(activeId);
+    Check(tx.Put(metaDb, "active", xx::LMDBView(active)));
+    for (auto const& entry : entries) {
+        auto keyBytes = KeyBytes(entry.id);
+        auto name = entry.name.empty() ? MapRepository::Name(entry.id) : entry.name;
+        auto value = EncodeRecord(entry.seed, name);
+        Check(tx.Put(mapsDb, xx::LMDBView(keyBytes), value));
+    }
+}
+
+xx::LMDBOptions IndexOptions() {
+    xx::LMDBOptions options;
+    options.flags = MDB_NOSUBDIR;
+    options.mapSize = 16u << 20;
+    options.maxReaders = 126;
+    options.maxDbs = 2;
+    return options;
+}
+
+} // namespace
+
+std::string MapRepository::Name(int id) {
+    return std::format("地图 #{:03d}", id);
+}
+
+std::string MapRepository::FileName(int id) {
+    return MapFileName(id);
+}
+
+std::filesystem::path MapRepository::FilePath(std::filesystem::path const& dataRoot, int id) {
+    return MapPath(dataRoot, id);
+}
+
+std::string MapRepository::CleanName(std::string_view input) {
     auto isSpace = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
     size_t begin = 0, end = input.size();
     while (begin < end && isSpace(uint8_t(input[begin]))) ++begin;
@@ -46,10 +101,19 @@ std::string CleanMapName(std::string_view input) {
     return out;
 }
 
-} // namespace
-
-std::string MapRepository::Name(int id) {
-    return std::format("地图 #{:03d}", id);
+void MapRepository::WriteRegistry(std::filesystem::path const& dataRoot,
+                                  std::vector<MapEntry> const& entries, int activeId) {
+    auto root = std::filesystem::absolute(dataRoot).lexically_normal();
+    std::filesystem::create_directories(root);
+    xx::LMDB db;
+    Check(db.Init(MapsPath(root), IndexOptions()));
+    xx::LMDBTxn tx;
+    Check(tx.Begin(db, 0));
+    MDB_dbi meta{}, maps{};
+    Check(tx.OpenDbi(meta, "meta", MDB_CREATE));
+    Check(tx.OpenDbi(maps, "maps", MDB_CREATE));
+    WriteAll(tx, meta, maps, entries, activeId);
+    Check(tx.Commit());
 }
 
 void MapRepository::Open(std::filesystem::path const& dataRoot) {
@@ -57,59 +121,82 @@ void MapRepository::Open(std::filesystem::path const& dataRoot) {
     entries.clear();
     activeId = 0;
     ready = false;
-    LoadOrCreate();
+    metaDb = mapsDb = 0;
+    std::filesystem::create_directories(root);
+    if (!std::filesystem::exists(MapsPath(root)) && HasLegacyLayout(root))
+        throw std::runtime_error("Legacy data layout detected; run terra_star_ship3_migrate first");
+    Check(lmdb.Init(MapsPath(root), IndexOptions()));
+    try {
+        LoadOrCreate();
+    } catch (...) {
+        lmdb.Close();
+        metaDb = mapsDb = 0;
+        throw;
+    }
     ready = true;
 }
 
 void MapRepository::LoadOrCreate() {
-    auto path = root / registryName;
-    std::ifstream in(path);
-    if (in) {
-        std::string line;
-        int version{};
-        bool haveVersion{};
-        while (std::getline(in, line)) {
-            line = Trim(std::move(line));
-            if (line.empty()) continue;
-            if (line.rfind("version=", 0) == 0) {
-                version = std::stoi(line.substr(8));
-                haveVersion = true;
-            } else if (line.rfind("active=", 0) == 0) {
-                activeId = std::stoi(line.substr(7));
-            } else if (line.rfind("map=", 0) == 0) {
-                auto body = line.substr(4);
-                auto p1 = body.find('|');
-                if (p1 == std::string::npos) throw std::runtime_error("Invalid maps.txt");
-                auto p2 = body.find('|', p1 + 1);
-                if (p2 == std::string::npos) throw std::runtime_error("Invalid maps.txt");
-                int id = std::stoi(body.substr(0, p1));
-                std::string folder = body.substr(p1 + 1, p2 - p1 - 1);
-                auto p3 = body.find('|', p2 + 1);
-                uint64_t seed = std::stoull(body.substr(p2 + 1, p3 == std::string::npos ? std::string::npos : p3 - p2 - 1));
-                std::string name = p3 == std::string::npos ? std::string{} : CleanMapName(body.substr(p3 + 1));
-                if (id <= 0 || !ValidFolder(folder)) throw std::runtime_error("Invalid maps.txt");
-                if (std::any_of(entries.begin(), entries.end(), [id](MapEntry const& e) { return e.id == id; }))
-                    throw std::runtime_error("Invalid maps.txt");
-                if (name.empty()) name = Name(id);
-                entries.push_back(MapEntry{id, folder, seed, root / folder, std::move(name)});
-            } else {
-                throw std::runtime_error("Invalid maps.txt");
-            }
-        }
-        if (!haveVersion || version != 1 || entries.empty())
-            throw std::runtime_error("Invalid maps.txt");
-        std::sort(entries.begin(), entries.end(), [](MapEntry const& a, MapEntry const& b) { return a.id < b.id; });
-        if (!Find(activeId)) activeId = entries.front().id;
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    MDB_dbi meta{}, maps{};
+    Check(tx.OpenDbi(meta, "meta", MDB_CREATE));
+    Check(tx.OpenDbi(maps, "maps", MDB_CREATE));
+    std::string_view versionData;
+    int versionRc = tx.Get(meta, "version", versionData);
+    if (versionRc == MDB_NOTFOUND) {
+        MDB_stat stat{};
+        Check(tx.Stat(maps, stat));
+        if (stat.ms_entries) throw std::runtime_error("Invalid maps.mdb");
+        entries.push_back(MapEntry{1, defaultSeed, Name(1), {}});
+        activeId = 1;
+        WriteAll(tx, meta, maps, entries, activeId);
+        Check(tx.Commit());
+        metaDb = meta;
+        mapsDb = maps;
         return;
     }
-    entries.push_back(MapEntry{1, defaultFolder, defaultSeed, root / defaultFolder, Name(1)});
-    activeId = 1;
-    std::filesystem::create_directories(root);
-    Save();
+    Check(versionRc);
+    if (versionData.size() != sizeof(uint32_t)) throw std::runtime_error("Invalid maps.mdb");
+    uint32_t version{};
+    std::memcpy(&version, versionData.data(), sizeof(version));
+    if (version != formatVersion) throw std::runtime_error("Incompatible maps.mdb");
+    std::string_view activeData;
+    Check(tx.Get(meta, "active", activeData));
+    if (activeData.size() != sizeof(int32_t)) throw std::runtime_error("Invalid maps.mdb");
+    int32_t savedActive{};
+    std::memcpy(&savedActive, activeData.data(), sizeof(savedActive));
+    {
+        xx::LMDBCursor cursor;
+        Check(tx.OpenCursor(maps, cursor));
+        std::string_view key, value;
+        int rc = cursor.First(key, value);
+        while (rc == MDB_SUCCESS) {
+            int id = KeyId(key);
+            if (id <= 0) throw std::runtime_error("Invalid map id");
+            uint64_t seed{};
+            std::string name;
+            DecodeRecord(value, seed, name);
+            if (name.empty()) name = Name(id);
+            entries.push_back(MapEntry{id, seed, std::move(name), {}});
+            rc = cursor.Next(key, value);
+        }
+        if (rc != MDB_NOTFOUND) Check(rc);
+    }
+    if (entries.empty()) throw std::runtime_error("Invalid maps.mdb");
+    std::sort(entries.begin(), entries.end(), [](MapEntry const& a, MapEntry const& b) { return a.id < b.id; });
+    for (size_t i = 1; i < entries.size(); ++i)
+        if (entries[i - 1].id == entries[i].id) throw std::runtime_error("Invalid maps.mdb");
+    activeId = savedActive;
+    if (!std::any_of(entries.begin(), entries.end(), [this](MapEntry const& e) { return e.id == activeId; }))
+        activeId = entries.front().id;
+    Check(tx.Commit());
+    metaDb = meta;
+    mapsDb = maps;
 }
 
 MapEntry MapRepository::Resolve(MapEntry entry) const {
-    entry.directory = root / entry.folder;
+    entry.path = FilePath(root, entry.id);
     if (entry.name.empty()) entry.name = Name(entry.id);
     return entry;
 }
@@ -146,12 +233,9 @@ bool MapRepository::SetActive(int id) {
 MapEntry MapRepository::Create(uint64_t seed) {
     int nextId = 1;
     for (auto const& entry : entries) nextId = std::max(nextId, entry.id + 1);
-    std::string folder;
     for (;;) {
-        folder = std::format("map-{}", nextId);
-        bool used = std::any_of(entries.begin(), entries.end(),
-            [&](MapEntry const& entry) { return entry.folder == folder; });
-        if (!used && !std::filesystem::exists(root / folder)) break;
+        auto file = FilePath(root, nextId);
+        if (!std::filesystem::exists(file) && !std::filesystem::exists(LockPath(file))) break;
         ++nextId;
     }
     if (seed == 0) {
@@ -159,7 +243,7 @@ MapEntry MapRepository::Create(uint64_t seed) {
         seed = uint64_t(now) ^ (uint64_t(nextId) * 0x9e3779b97f4a7c15ull);
         if (seed == 0) seed = 1;
     }
-    MapEntry entry{nextId, folder, seed, root / folder, Name(nextId)};
+    MapEntry entry{nextId, seed, Name(nextId), {}};
     entries.push_back(entry);
     std::sort(entries.begin(), entries.end(), [](MapEntry const& a, MapEntry const& b) { return a.id < b.id; });
     activeId = nextId;
@@ -170,7 +254,7 @@ MapEntry MapRepository::Create(uint64_t seed) {
 bool MapRepository::Rename(int id, std::string_view name) {
     auto it = std::find_if(entries.begin(), entries.end(), [id](MapEntry const& e) { return e.id == id; });
     if (it == entries.end()) return false;
-    auto cleaned = CleanMapName(name);
+    auto cleaned = CleanName(name);
     it->name = cleaned.empty() ? Name(id) : std::move(cleaned);
     Save();
     return true;
@@ -188,16 +272,12 @@ bool MapRepository::Remove(int id) {
     return true;
 }
 
-void MapRepository::Save() const {
-    std::filesystem::create_directories(root);
-    std::ofstream out(root / registryName, std::ios::binary | std::ios::trunc);
-    if (!out) throw std::runtime_error("Cannot write maps.txt");
-    out << "version=1\n";
-    out << "active=" << activeId << "\n";
-    for (auto const& entry : entries)
-        out << "map=" << entry.id << '|' << entry.folder << '|' << entry.seed << '|' << Resolve(entry).name << '\n';
-    out.flush();
-    if (!out) throw std::runtime_error("Cannot write maps.txt");
+void MapRepository::Save() {
+    if (!lmdb.Ready()) throw std::runtime_error("Map repository is not open");
+    xx::LMDBTxn tx;
+    Check(tx.Begin(lmdb, 0));
+    WriteAll(tx, metaDb, mapsDb, entries, activeId);
+    Check(tx.Commit());
 }
 
 } // namespace terra_star

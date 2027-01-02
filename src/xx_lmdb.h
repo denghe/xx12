@@ -5,16 +5,20 @@
 namespace xx {
 
     struct LMDBOptions {
-        unsigned flags{};               // mdb_env_open flags: MDB_NOSUBDIR / MDB_RDONLY / MDB_NOLOCK ...
+        unsigned flags{};               // MDB_NOSUBDIR / MDB_RDONLY / MDB_NOLOCK ...
         size_t mapSize{ 1024 * 1024 * 8 };
         unsigned maxReaders{ 1 };
         unsigned maxDbs{ 1 };
         unsigned mode{ 0664 };
     };
 
-    inline char const* LMDBError(int code) {
-        return mdb_strerror(code);
-    }
+    enum class LMDBReadLock {
+        LockFile,       // Normal LMDB reader coordination; the lock file must be writable.
+        CallerManaged,  // No lock file. Caller must prevent concurrent changes.
+        DenyWriters     // Windows: no lock file; deny writes until Close().
+    };
+
+    char const* LMDBError(int code);
 
     template<class T>
     inline std::string_view LMDBView(T const& v) {
@@ -24,13 +28,28 @@ namespace xx {
     struct LMDBCursor;
 
     struct LMDB {
+    private:
+        friend struct LMDBTxn;
         MDB_env* env{};
+        void* readGuard{};
+    public:
         int r{ MDB_SUCCESS };
         operator int() const{ return r; }
 
         LMDB() = default;
         LMDB(LMDB const&) = delete;
         LMDB& operator=(LMDB const&) = delete;
+        LMDB(LMDB&& o) noexcept : env(std::exchange(o.env, nullptr)),
+            readGuard(std::exchange(o.readGuard, nullptr)), r(o.r) {}
+        LMDB& operator=(LMDB&& o) noexcept {
+            if (this != &o) {
+                Close();
+                env = std::exchange(o.env, nullptr);
+                readGuard = std::exchange(o.readGuard, nullptr);
+                r = o.r;
+            }
+            return *this;
+        }
 
         ~LMDB();
 
@@ -41,6 +60,11 @@ namespace xx {
         int32_t Init(std::filesystem::path const& dir_);
         // path_ is a directory by default, or the database file itself with MDB_NOSUBDIR.
         int32_t Init(std::filesystem::path const& path_, LMDBOptions const& opt_);
+        // The lock policy controls MDB_NOLOCK. For a directory environment use Init with MDB_RDONLY.
+        int32_t InitReadOnlyFile(std::filesystem::path const& file,
+            LMDBReadLock lock = LMDBReadLock::LockFile, LMDBOptions options = {});
+        int32_t Info(MDB_envinfo& info);
+        int32_t Stat(MDB_stat& stat);
 
         XX_INLINE bool NotFound() const {
             return r == MDB_NOTFOUND;
@@ -54,7 +78,9 @@ namespace xx {
     };
 
     struct LMDBTxn {
+    private:
         MDB_txn* txn{};
+    public:
         int r{ MDB_SUCCESS };
         operator int() const{ return r; }
 
@@ -73,11 +99,13 @@ namespace xx {
         ~LMDBTxn();
 
         int32_t Begin(LMDB const& db, unsigned flags = 0);
+        int32_t BeginReadOnly(LMDB const& db) { return Begin(db, MDB_RDONLY); }
         int32_t Commit();
         void Abort();
         uint64_t Id() const;
 
         int32_t OpenDbi(MDB_dbi& dbi, char const* name = nullptr, unsigned flags = 0);
+        int32_t DbiFlags(MDB_dbi dbi, unsigned& flags);
         int32_t Get(MDB_dbi dbi, std::string_view key, std::string_view& out);
         int32_t Put(MDB_dbi dbi, std::string_view key, std::string_view value, unsigned flags = 0);
         int32_t Del(MDB_dbi dbi, std::string_view key);
@@ -87,7 +115,10 @@ namespace xx {
     };
 
     struct LMDBCursor {
+    private:
+        friend struct LMDBTxn;
         MDB_cursor* cursor{};
+    public:
         int r{ MDB_SUCCESS };
         operator int() const{ return r; }
 

@@ -5,6 +5,8 @@
 #include "minimap.h"
 #include "tile_debris.h"
 #include "tile_fracture.h"
+#include "data_paths.h"
+#include "legacy_migration.h"
 #include "map_repository.h"
 #include "map_thumbnail.h"
 #include "storage.h"
@@ -1934,13 +1936,33 @@ void Settings() {
     auto fractureLoaded = FractureSettings::Read(fractureData);
     for (auto& def : fractureSettings)
         Check(def.get(fractal) == def.get(fractureLoaded), "all fracture fields round-trip");
-    auto path = std::filesystem::temp_directory_path() / "terra_star_ship3_fracture_settings_test.txt";
-    std::filesystem::remove(path);
-    fractal.Save(path);
-    auto fromDisk = FractureSettings::Load(path);
-    for (auto& def : fractureSettings)
-        Check(def.get(fractal) == def.get(fromDisk), "fracture settings persist to disk");
-    std::filesystem::remove(path);
+    auto root = std::filesystem::temp_directory_path()
+              / ("terra_star_ship3_settings_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::remove_all(root);
+    {
+        SettingsStore store;
+        store.Open(SettingsPath(root));
+        Check(store.LoadShip().drill.rotationFramesPerSecond == 50, "missed settings use defaults");
+        store.SaveShip(s);
+        store.SaveFracture(fractal);
+        auto shipFromDisk = store.LoadShip();
+        for (auto& def : settings)
+            Check(def.get(s) == def.get(shipFromDisk), "ship settings persist in settings.mdb");
+        auto fractureFromDisk = store.LoadFracture();
+        for (auto& def : fractureSettings)
+            Check(def.get(fractal) == def.get(fractureFromDisk), "fracture settings persist in settings.mdb");
+    }
+    {
+        SettingsStore reopened;
+        reopened.Open(SettingsPath(root));
+        auto shipFromDisk = reopened.LoadShip();
+        auto fractureFromDisk = reopened.LoadFracture();
+        for (auto& def : settings)
+            Check(def.get(s) == def.get(shipFromDisk), "ship settings reopen from settings.mdb");
+        for (auto& def : fractureSettings)
+            Check(def.get(fractal) == def.get(fractureFromDisk), "fracture settings reopen from settings.mdb");
+    }
+    std::filesystem::remove_all(root);
     std::puts("PASS settings: legacy files, slider ranges, fade constraints, fracture settings and round-trip");
 }
 
@@ -2393,23 +2415,20 @@ void MapRepositoryStore() {
     auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     auto root = fs::temp_directory_path() / ("terra_star_ship3_maps_" + std::to_string(stamp));
     fs::remove_all(root);
-    fs::create_directories(root / "world-65536-v4");
-    {
-        std::ofstream(root / "world-65536-v4" / "data.mdb") << "existing";
-    }
     {
         MapRepository maps;
         maps.Open(root);
         auto list = maps.List();
-        Check(list.size() == 1 && list[0].id == 1 && list[0].folder == "world-65536-v4"
+        Check(list.size() == 1 && list[0].id == 1 && list[0].path == root / "map_001.mdb"
               && list[0].seed == 2026 && maps.ActiveId() == 1
-              && maps.Active().id == 1 && fs::exists(root / "maps.txt"),
-              "map repository imports the existing default world as the first map");
+              && maps.Active().id == 1 && fs::exists(root / "maps.mdb"),
+              "map repository creates maps.mdb with default map_001.mdb");
         Check(MapRepository::Name(2) == "地图 #002", "map names derive from ids");
         auto created = maps.Create(4242);
-        Check(created.id == 2 && created.folder == "map-2" && created.seed == 4242
-              && created.name == "地图 #002" && maps.ActiveId() == 2 && maps.List().size() == 2,
-              "creating a map registers and focuses a new map");
+        Check(created.id == 2 && created.path == root / "map_002.mdb" && created.seed == 4242
+              && created.name == "地图 #002" && maps.ActiveId() == 2 && maps.List().size() == 2
+              && !fs::exists(created.path),
+              "creating a map registers and focuses a new map without creating its save file");
         Check(maps.Rename(2, "  矿区 B  ") && maps.Find(2)->name == "矿区 B",
               "maps can be renamed with trimmed names");
         Check(maps.Rename(2, "   ") && maps.Find(2)->name == "地图 #002",
@@ -2422,7 +2441,8 @@ void MapRepositoryStore() {
         auto reloaded = maps.List();
         Check(reloaded.size() == 2 && reloaded[0].id == 1
               && reloaded[0].name == "地图 #001"
-              && reloaded[1].id == 2 && reloaded[1].folder == "map-2"
+              && reloaded[0].path == root / "map_001.mdb"
+              && reloaded[1].id == 2 && reloaded[1].path == root / "map_002.mdb"
               && reloaded[1].seed == 4242 && reloaded[1].name == "持久地图"
               && maps.ActiveId() == 1,
               "map registry persists maps, names, seeds and the focused default across reopen");
@@ -2437,7 +2457,8 @@ void MapRepositoryStore() {
         MapRepository maps;
         maps.Open(freshRoot);
         Check(maps.List().size() == 1 && maps.ActiveId() == 1
-              && maps.Active().folder == "world-65536-v4",
+              && maps.Active().path == freshRoot / "map_001.mdb"
+              && fs::exists(freshRoot / "maps.mdb"),
               "an empty data root starts with one blank default map");
     }
     {
@@ -2477,12 +2498,83 @@ void MapRepositoryStore() {
     std::puts("PASS map repository: registry, names/rename, remove fallback, create, focus/default, seeds and reopen");
 }
 
+void LegacyMigrationTest() {
+    namespace fs = std::filesystem;
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto root = fs::temp_directory_path() / ("terra_star_ship3_migration_" + std::to_string(stamp));
+    fs::remove_all(root);
+    fs::create_directories(root / "world-65536-v4");
+    fs::create_directories(root / "map-2");
+    fs::create_directories(root / "planets");
+    auto writeFile = [](fs::path const& path, std::string_view bytes) {
+        std::ofstream out(path, std::ios::binary);
+        out.write(bytes.data(), std::streamsize(bytes.size()));
+    };
+    auto readFile = [](fs::path const& path) {
+        std::ifstream in(path, std::ios::binary);
+        std::ostringstream out;
+        out << in.rdbuf();
+        return out.str();
+    };
+    writeFile(root / "world-65536-v4" / "data.mdb", "legacy-one");
+    writeFile(root / "map-2" / "data.mdb", "legacy-two");
+    writeFile(root / "map-2" / "lock.mdb", "old-lock");
+    writeFile(root / "planets" / "planets.mdb", "planet-db");
+    writeFile(root / "planets" / "planets.mdb-lock", "planet-lock");
+    writeFile(root / "exhaust-settings.txt", "length 1.5\ndrill_damage 3\n");
+    writeFile(root / "fracture-settings.txt", "crack_cells 8\ndebris_life 0.8\n");
+    {
+        std::ofstream out(root / "maps.txt");
+        out << "version=1\nactive=2\nmap=1|world-65536-v4|2026|旧默认\nmap=2|map-2|4242|矿区 B\n";
+    }
+
+    auto result = MigrateLegacyData(root);
+    Check(result.settings && result.planets && result.maps && result.mapCount == 2,
+          "legacy migration reports migrated parts");
+    Check(fs::exists(root / "settings.mdb") && fs::exists(root / "planets.mdb")
+          && fs::exists(root / "maps.mdb") && fs::exists(root / "map_001.mdb")
+          && fs::exists(root / "map_002.mdb"),
+          "legacy migration creates the flat database layout");
+    Check(!fs::exists(root / "maps.txt") && !fs::exists(root / "exhaust-settings.txt")
+          && !fs::exists(root / "fracture-settings.txt") && !fs::exists(root / "planets")
+          && !fs::exists(root / "world-65536-v4") && !fs::exists(root / "map-2"),
+          "legacy migration removes the old files and folders");
+    Check(readFile(root / "map_001.mdb") == "legacy-one"
+          && readFile(root / "map_002.mdb") == "legacy-two"
+          && readFile(root / "planets.mdb") == "planet-db",
+          "legacy migration moves existing database files intact");
+    {
+        MapRepository maps;
+        maps.Open(root);
+        auto list = maps.List();
+        Check(list.size() == 2 && list[0].id == 1 && list[0].seed == 2026 && list[0].name == "旧默认"
+              && list[0].path == root / "map_001.mdb"
+              && list[1].id == 2 && list[1].seed == 4242 && list[1].name == "矿区 B"
+              && list[1].path == root / "map_002.mdb" && maps.ActiveId() == 2,
+              "migrated maps.mdb keeps ids, names, seeds, paths and active map");
+    }
+    {
+        SettingsStore settings;
+        settings.Open(SettingsPath(root));
+        auto ship = settings.LoadShip();
+        auto fracture = settings.LoadFracture();
+        Check(ship.exhaust.length == 1.5f && ship.drill.damage == 3.f
+              && fracture.crackCells == 8.f && std::abs(fracture.debrisLife - .8f) < 1e-6f,
+              "migrated settings.mdb imports legacy text files");
+    }
+    auto again = MigrateLegacyData(root);
+    Check(!again.Migrated(), "legacy migration is a no-op on a migrated data root");
+    fs::remove_all(root);
+    std::puts("PASS legacy migration: flat layout, preserved bytes, index, settings and cleanup");
+}
+
 void Persistence() {
     namespace fs = std::filesystem;
     constexpr int c = Universe::width / 2;
     auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    auto dir = fs::temp_directory_path() / ("terra_star_ship3_test_" + std::to_string(stamp));
-    fs::remove_all(dir);
+    auto root = fs::temp_directory_path() / ("terra_star_ship3_test_" + std::to_string(stamp));
+    auto dir = root / "map_001.mdb";
+    fs::remove_all(root);
     Universe::FogBits fogBefore;
     std::unique_ptr<Universe::Cells> cellsBefore;
     size_t bodiesBefore{};
@@ -2603,7 +2695,7 @@ void Persistence() {
         // Loaded worlds are self-contained: opening one never reads, validates
         // or recreates the planet library.
         auto root = fs::temp_directory_path() / ("terra_star_ship3_library_free_" + std::to_string(stamp));
-        auto worldDir = root / "world";
+        auto worldDir = root / "map_001.mdb";
         fs::remove_all(root);
         Universe::Cells sample{};
         uint64_t savedSeed{};
@@ -2611,14 +2703,14 @@ void Persistence() {
         {
             Universe world; LoadProgress progress; Storage storage;
             storage.Open(worldDir, world, 2026, progress);
-            Check(!fs::exists(root / "planets" / "planets.mdb") && !fs::exists(root / "planet-library.ts2l")
-                  && world.bodies.empty() && fs::exists(worldDir / "data.mdb"),
+            Check(!fs::exists(root / "planets.mdb") && !fs::exists(root / "planet-library.ts2l")
+                  && world.bodies.empty() && fs::exists(worldDir),
                   "fresh map opens blank without reading or creating planets.mdb");
             PlanetRepository repository;
-            auto source = PlanetLibrary::FromRepository(repository, worldDir);
+            auto source = PlanetLibrary::FromRepository(repository, root);
             world.Fill(2026, source, {});
             storage.WriteWorld(world, progress);
-            Check(fs::exists(root / "planets" / "planets.mdb") && world.bodies.size() > 0,
+            Check(fs::exists(root / "planets.mdb") && world.bodies.size() > 0,
                   "auto-fill reads planets.mdb instead of building planet-library.ts2l");
             savedSeed = world.seed;
             savedBodies = world.bodies.size();
@@ -2629,14 +2721,15 @@ void Persistence() {
             sample = *world.chunks[sampleChunk].cells;
             storage.Save(world, true);
         }
-        fs::remove_all(root / "planets");
+        fs::remove_all(root / "planets.mdb");
+        fs::remove_all(LockPath(root / "planets.mdb"));
         {
             Universe world; LoadProgress progress; Storage storage;
             storage.Open(worldDir, world, 999, progress);
             Check(world.seed == savedSeed && world.bodies.size() == savedBodies,
                   "existing save loads without the planet library");
             Check(world.planetLibrary == nullptr, "loaded world keeps no runtime planet library");
-            Check(!fs::exists(root / "planets" / "planets.mdb"),
+            Check(!fs::exists(root / "planets.mdb"),
                   "loading does not recreate a deleted planet repository");
             int sampleChunk = -1;
             for (uint32_t i = 0; i < Universe::count; ++i)
@@ -2646,7 +2739,7 @@ void Persistence() {
         }
         fs::remove_all(root);
     }
-    fs::remove_all(dir);
+    fs::remove_all(root);
     std::puts("PASS persistence: blank fresh save, fog + terrain round trip, no-op save and full replacement");
 }
 }
@@ -2896,7 +2989,7 @@ void PlanetRepositoryStore() {
     namespace fs = std::filesystem;
     auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     auto root = fs::temp_directory_path() / ("terra_star_ship3_repo_" + std::to_string(stamp));
-    auto worldDir = root / "world";
+    auto worldDir = root;
     fs::remove_all(root);
     fs::create_directories(worldDir);
     auto const& assets = PlanetLibrary::BuiltIn()->Assets();
@@ -2935,7 +3028,7 @@ void PlanetRepositoryStore() {
         Check(!repo.Ready(), "repository starts closed");
         repo.Open(worldDir);
         Check(repo.Ready() && fs::exists(PlanetRepository::MdbPath(worldDir)),
-              "repository creates planets/planets.mdb");
+              "repository creates planets.mdb");
         auto entries = repo.List();
         std::array<int, PlanetRepository::tierCount> counts{};
         for (auto const& entry : entries) ++counts[PlanetRepository::TierForRadius(entry.recipe.radius)];
@@ -2948,7 +3041,7 @@ void PlanetRepositoryStore() {
               "entries default to their derived catalogue name");
         bool loose{};
         std::error_code ec;
-        for (std::filesystem::directory_iterator it(PlanetRepository::Directory(worldDir), ec), end;
+        for (std::filesystem::directory_iterator it(worldDir, ec), end;
              !ec && it != end; it.increment(ec))
             if (it->path().filename().string().starts_with("planet-")) loose = true;
         Check(!loose, "repository stores planets only in planets.mdb");
@@ -3002,7 +3095,8 @@ void PlanetRepositoryStore() {
     fs::remove_all(root);
 
     auto worldRoot = fs::temp_directory_path() / ("terra_star_ship3_world_repo_" + std::to_string(stamp));
-    auto repoWorldDir = worldRoot / "world";
+    auto repoWorldDir = worldRoot;
+    auto repoWorldMap = repoWorldDir / "map_001.mdb";
     fs::remove_all(worldRoot);
     {
         PlanetRepository repo;
@@ -3012,7 +3106,7 @@ void PlanetRepositoryStore() {
         LoadProgress progress;
         {
             Storage storage;
-            storage.Open(repoWorldDir, world, 2026, progress);
+            storage.Open(repoWorldMap, world, 2026, progress);
             Check(!fs::exists(worldRoot / "planet-library.ts2l") && world.bodies.empty()
                   && world.planetLibrary == nullptr,
                   "new maps start blank without touching the planet repository");
@@ -3124,7 +3218,7 @@ void BlankMap() {
     namespace fs = std::filesystem;
     auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     auto root = fs::temp_directory_path() / ("terra_star_ship3_blank_" + std::to_string(stamp));
-    auto dir = root / "map-2";
+    auto dir = root / "map_001.mdb";
     fs::remove_all(root);
     constexpr int c = Universe::width / 2;
     {
@@ -3132,7 +3226,7 @@ void BlankMap() {
         LoadProgress progress;
         Storage storage;
         storage.Open(dir, world, 777, progress);
-        Check(fs::exists(dir / "data.mdb") && !fs::exists(root / "planets" / "planets.mdb"),
+        Check(fs::exists(dir) && !fs::exists(root / "planets.mdb"),
               "opening a new map creates a blank save without reading planets.mdb");
         bool allVacuum = world.seed == 777 && world.bodies.empty() && world.giants.empty()
                          && world.explored.size() == Universe::fogBytes;
@@ -3210,34 +3304,37 @@ void MapThumbnailLoad() {
     auto root = fs::temp_directory_path() / ("terra_star_ship3_thumb_" + std::to_string(stamp));
     fs::remove_all(root);
 
-    auto missingDir = root / "missing";
-    auto missing = LoadMapThumbnail(missingDir);
+    auto missingFile = root / "missing" / "map_001.mdb";
+    auto missing = LoadMapThumbnail(missingFile);
     Check(missing.size == mapThumbnailSize && missing.pixels.empty() && !missing.hasContent,
-          "maps without data.mdb yield an empty thumbnail");
+          "missing map files yield an empty thumbnail");
 
     Universe blank;
     LoadProgress progress;
     {
         Storage storage;
-        storage.Open(missingDir, blank, 2026, progress);
+        storage.Open(missingFile, blank, 2026, progress);
     }
-    auto blankThumb = LoadMapThumbnail(missingDir);
+    auto blankThumb = LoadMapThumbnail(missingFile);
     Check(blankThumb.size == mapThumbnailSize && blankThumb.pixels.empty() && !blankThumb.hasContent,
           "blank map saves yield an empty thumbnail");
 
-    auto filledDir = root / "filled";
+    auto filledFile = root / "filled" / "map_001.mdb";
     Universe world;
     {
         LoadProgress p;
         Storage storage;
-        storage.Open(filledDir, world, 2026, p);
+        storage.Open(filledFile, world, 2026, p);
         world.Fill(2026, PlanetLibrary::BuiltIn(), {});
         storage.WriteWorld(world, p);
     }
-    auto thumb = LoadMapThumbnail(filledDir);
+    fs::permissions(filledFile, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                    fs::perm_options::remove);
+    auto thumb = LoadMapThumbnail(filledFile);
+    fs::permissions(filledFile, fs::perms::owner_write, fs::perm_options::add);
     Check(thumb.hasContent && thumb.size == mapThumbnailSize
           && thumb.pixels.size() == size_t(mapThumbnailSize) * mapThumbnailSize * 4,
-          "filled maps yield a full RGBA thumbnail");
+          "read-only filled maps yield a full RGBA thumbnail");
     int sampleChunk = -1;
     for (int id = 0; id < Universe::count; ++id) {
         int cx = id % Universe::cols, cy = id / Universe::cols;
@@ -3304,6 +3401,7 @@ int main() {
     PlanetEditing();
     PlanetRepositoryStore();
     MapRepositoryStore();
+    LegacyMigrationTest();
     WorldFill();
     BlankMap();
     MapThumbnailLoad();

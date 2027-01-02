@@ -14,7 +14,6 @@ class Storage {
         std::unique_ptr<Universe::Health> health;
     };
     xx::LMDB lmdb;
-    std::filesystem::path directory;
     std::vector<Snapshot> pending;
     Universe::FogBits fogSnapshot;
     uint64_t fogRevision{};
@@ -31,7 +30,7 @@ class Storage {
     void Finish(Universe& world);
 
 public:
-    void Open(std::filesystem::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress);
+    void Open(std::filesystem::path const& mapPath, Universe& world, uint64_t initialSeed, LoadProgress& progress);
     void Save(Universe& world, bool wait);
     // Replace the whole save (header, terrain, fog state) in one transaction.
     void WriteWorld(Universe& world, LoadProgress& progress);

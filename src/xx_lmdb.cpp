@@ -1,6 +1,8 @@
-﻿#pragma once
-#include "xx_lmdb.h"
+﻿#include "xx_lmdb.h"
 #include <cerrno>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace xx {
 namespace {
@@ -11,6 +13,10 @@ namespace {
 
 }
 
+    char const* LMDBError(int code) {
+        return mdb_strerror(code);
+    }
+
     LMDB::~LMDB() {
         Close();
     }
@@ -20,6 +26,9 @@ namespace {
             mdb_env_close(env);
             env = nullptr;
         }
+#ifdef _WIN32
+        if (readGuard) CloseHandle(std::exchange(readGuard, nullptr));
+#endif
     }
 
     // Return 0 on success.
@@ -39,10 +48,52 @@ namespace {
         return r = MDB_SUCCESS;
     }
 
+    int32_t LMDB::InitReadOnlyFile(std::filesystem::path const& file, LMDBReadLock lock, LMDBOptions options) {
+        options.flags |= MDB_NOSUBDIR | MDB_RDONLY;
+        options.flags &= ~MDB_NOLOCK;
+        if (lock == LMDBReadLock::LockFile) return Init(file, options);
+        options.flags |= MDB_NOLOCK;
+        if (lock == LMDBReadLock::CallerManaged) return Init(file, options);
+
+        Close();
+#ifdef _WIN32
+        // Acquire the share restriction before LMDB reads either metadata page.
+        HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) return r = GetLastError();
+        auto release = MakeScopeGuard([&] { CloseHandle(handle); });
+        LARGE_INTEGER length{};
+        if (!GetFileSizeEx(handle, &length)) return r = GetLastError();
+        if (length.QuadPart < 1024) return r = ERROR_HANDLE_EOF;
+        if (Init(file, options)) return r;
+        // Reject a truncated snapshot before any cursor can follow a missing page.
+        MDB_envinfo info{};
+        MDB_stat stat{};
+        if (Info(info) || Stat(stat)) { Close(); return r; }
+        if (!stat.ms_psize || info.me_last_pgno >= uint64_t(length.QuadPart) / stat.ms_psize) {
+            Close();
+            return r = ERROR_HANDLE_EOF;
+        }
+        readGuard = handle;
+        release.Cancel();
+        return r = MDB_SUCCESS;
+#else
+        return r = ENOTSUP;
+#endif
+    }
+
+    int32_t LMDB::Info(MDB_envinfo& info) {
+        return r = env ? mdb_env_info(env, &info) : EINVAL;
+    }
+
+    int32_t LMDB::Stat(MDB_stat& stat) {
+        return r = env ? mdb_env_stat(env, &stat) : EINVAL;
+    }
+
     // Return an empty view on error; check r == MDB_NOTFOUND to distinguish a missing key.
     std::string_view LMDB::Load(std::string_view k_) {
         LMDBTxn tx;
-        if (tx.Begin(*this, MDB_RDONLY) != MDB_SUCCESS) { r = tx.r; return {}; }
+        if (tx.BeginReadOnly(*this) != MDB_SUCCESS) { r = tx.r; return {}; }
         MDB_dbi dbi{};
         if (tx.OpenDbi(dbi) != MDB_SUCCESS) { r = tx.r; return {}; }
         std::string_view value;
@@ -93,6 +144,10 @@ namespace {
     int32_t LMDBTxn::OpenDbi(MDB_dbi& dbi, char const* name, unsigned flags) {
         if (!txn) return r = EINVAL;
         return r = mdb_dbi_open(txn, name, flags, &dbi);
+    }
+
+    int32_t LMDBTxn::DbiFlags(MDB_dbi dbi, unsigned& flags) {
+        return r = txn ? mdb_dbi_flags(txn, dbi, &flags) : EINVAL;
     }
 
     int32_t LMDBTxn::Get(MDB_dbi dbi, std::string_view key, std::string_view& out) {

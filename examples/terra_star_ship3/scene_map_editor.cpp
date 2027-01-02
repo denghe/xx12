@@ -121,12 +121,12 @@ void SceneMapEditor::Init() {
         return;
     }
     mapEntry = *entry;
-    editSession.directory = mapEntry.directory;
+    editSession.mapPath = mapEntry.path;
     editSession.seed = mapEntry.seed;
     try {
         // The main session may already have this map open; release its LMDB
         // environment before the editor opens its own.
-        if (game.session.directory == editSession.directory) game.session.Unload();
+        if (game.session.mapPath == editSession.mapPath) game.session.Unload();
         editSession.Start();
     } catch (std::exception const& e) {
         game.CoutN(e.what());
@@ -368,7 +368,7 @@ void SceneMapEditor::RequestAutoFill() {
 void SceneMapEditor::PerformAutoFill() {
     if (!mapReady || !editSession.ready) return;
     try {
-        auto source = PlanetLibrary::FromRepository(game.planetRepository, mapEntry.directory);
+        auto source = PlanetLibrary::FromRepository(game.planetRepository, game.dataRoot);
         WorldFillParams params;
         params.density = std::clamp(fillDensity, 0.f, 200.f) / 100.f;
         params.size = std::clamp(fillSize, 50.f, 200.f) / 100.f;

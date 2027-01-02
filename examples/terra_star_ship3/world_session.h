@@ -6,7 +6,7 @@ namespace terra_star {
 
 // Owned by Game. Leaving the mining scene never cancels or restarts a load.
 struct WorldSession {
-    std::filesystem::path directory;
+    std::filesystem::path mapPath;
     uint64_t seed{2026};
     Universe world;
     View view;

@@ -10,7 +10,7 @@ namespace terra_star {
 
 // Cell-colored editor over one saved world map. The canvas is a zoomable
 // material raster (like the planet editor), with brush editing, a persistent
-// whole-map minimap, and direct chunk saving back to the map's data.mdb.
+// whole-map minimap, and direct chunk saving back to the map's map_??.mdb.
 struct SceneMapEditor final : GameScene {
     SceneMapEditor() = default;
     ~SceneMapEditor();

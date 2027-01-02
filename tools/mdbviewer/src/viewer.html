@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>MDB Viewer</title>
+<style>
+  :root { color-scheme:dark; --line:#29313e; --muted:#99a7ba; --blue:#78b5ff; --panel:#13171e }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  body { margin:0; color:#e5ebf4; background:#0e1014; font:14px/1.55 'Segoe UI','Microsoft YaHei UI',sans-serif }
+  button { cursor:pointer; color:inherit; font:inherit; border:1px solid #364154; background:#1c2430; border-radius:5px; padding:5px 13px }
+  button:hover:enabled { background:#273449; border-color:#587294 }
+  button:disabled { opacity:.38; cursor:default }
+  button:focus-visible, summary:focus-visible { outline:2px solid var(--blue); outline-offset:1px }
+  #start { height:100vh; padding:24px; display:grid; place-items:center; text-align:center }
+  #dropzone { width:min(540px,100%); padding:clamp(20px,7vh,52px) 22px; background:var(--panel); border:1px dashed #3d506a; border-radius:14px }
+  svg { color:var(--blue); width:52px; height:52px; stroke-width:1.5; stroke:currentColor; fill:none }
+  h1 { font-size:21px; font-weight:600; margin:14px 0 6px }
+  p { color:var(--muted); margin:0 0 22px }
+  .drag::after { content:'松开以打开 .mdb 文件'; position:fixed; inset:8px; border-radius:12px; background:#121d2def; border:2px dashed var(--blue); z-index:3; display:grid; place-items:center; font-size:20px; pointer-events:none }
+  #viewer { display:grid; grid-template-rows:auto 1fr auto; height:100vh; min-width:0 }
+  header,footer { display:flex; align-items:center; gap:12px; padding:11px 18px; background:var(--panel); color:var(--muted); font-size:13px }
+  header { border-block:1px solid var(--line) }
+  footer { border-top:1px solid var(--line); font-variant-numeric:tabular-nums }
+  strong { font-size:15px; color:#edf3fc; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+  header > :not(strong), footer > * { flex-shrink:0 }
+  .push { margin-left:auto }
+  #db, .link { font-size:14px; color:var(--blue); border:0; padding:2px 0; background:transparent; text-align:left; overflow-wrap:anywhere }
+  .tag { color:#8cdac2; background:#16332f; padding:2px 8px; border-radius:4px; font-size:12px }
+  #list { min-height:0; overflow:auto; scrollbar-color:#344259 #13171e }
+  table { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; text-align:left }
+  th { position:sticky; top:0; z-index:1; background:#1a202a; color:#acb9cc; font-size:13px; font-weight:500 }
+  td,th { padding:10px 16px; border-bottom:1px solid #232b37; vertical-align:top }
+  td { font:13px/1.6 Consolas,'Microsoft YaHei UI',monospace; overflow-wrap:anywhere; white-space:pre-wrap }
+  tr:hover { background:#151c26 }
+  td:first-child { color:#acccf2 }
+  th:last-child,td:last-child { text-align:right; color:var(--muted) }
+  summary { cursor:pointer; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+  summary::marker { color:#738399 }
+  details[open] summary { color:var(--blue); margin-bottom:6px }
+  pre { margin:6px 0; white-space:pre-wrap; font:inherit; color:#bac9dd; user-select:text }
+  small { color:var(--muted); font:12px 'Microsoft YaHei UI' }
+  #empty { text-align:center; margin-top:15vh }
+  @media(max-width:700px) { #txn { display:none } header label { margin-left:auto } td,th { padding:9px } header,footer { gap:8px; padding:9px 12px } }
+</style>
+<section id="start">
+  <div id="dropzone">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <ellipse cx="24" cy="10" rx="16" ry="6"/>
+      <path d="M8 10v26c0 8 32 8 32 0V10M8 23c0 8 32 8 32 0"/>
+    </svg>
+    <h1 id="heading">将 .mdb 文件拖到这里</h1>
+    <p id="hint">只读查看 LMDB 数据，也可以在地址栏输入路径后按回车。</p>
+    <button id="choose">选择文件</button>
+  </div>
+</section>
+<section id="viewer" hidden>
+  <header>
+    <button id="db" hidden>主库 ›</button><strong id="name"></strong><span class="tag">只读</span>
+    <span id="txn" class="push"></span><label><input type="checkbox" id="hex"> 十六进制</label>
+  </header>
+  <div id="list">
+    <table>
+      <colgroup><col style="width:31%"><col><col style="width:126px"></colgroup>
+      <thead><tr><th>键 · Key</th><th>值 · Value</th><th>字节数</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" hidden>当前数据库没有记录</p>
+  </div>
+  <footer>
+    <span id="range"></span><button id="prev" class="push">上一页</button><button id="next">下一页</button>
+  </footer>
+</section>
+<script>
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const bridge = window.chrome.webview;
+  const send = message => bridge.postMessage(message);
+  const number = n => n.toLocaleString('zh-CN');
+  const hex = s => s.replace(/(..)(?=.)/g, '$1 ');
+  let page;
+
+  function asText(s, truncated = false) {
+    const bytes = new Uint8Array(s.length / 2);
+    for (let i = 0; i < bytes.length; ++i) bytes[i] = parseInt(s.slice(2*i, 2*i+2), 16);
+    try {
+      const text = new TextDecoder('utf-8', {fatal:true}).decode(bytes, {stream:truncated});
+      if (!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return text;
+    } catch { /* Binary data */ }
+    return null;
+  }
+
+  function valueCell(cell, row) {
+    if (!row.size) { cell.textContent = '（空值）'; return; }
+    const shown = row.value.length / 2;
+    const truncated = row.size > shown;
+    const text = $('hex').checked ? null : asText(row.value, truncated);
+    const preview = text ?? hex(row.value.slice(0, 128));
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = preview.slice(0, 180).replace(/[\r\n\t]/g, ' ') +
+      (truncated || preview.length > 180 || (text === null && shown > 64) ? '…' : '');
+    details.append(summary);
+    details.ontoggle = () => {
+      if (!details.open || details.childElementCount > 1) return;
+      const info = document.createElement('small');
+      info.textContent = (text === null ? 'HEX' : 'UTF-8') + (truncated ? ` · 仅显示前 ${number(shown)} 字节` : '');
+      const body = document.createElement('pre');
+      body.textContent = text ?? row.value.match(/.{1,32}/g).map(hex).join('\n');
+      details.append(info, body);
+    };
+    cell.append(details);
+  }
+
+  function render() {
+    $('start').hidden = true;
+    $('viewer').hidden = false;
+    $('db').hidden = !page.db;
+    $('name').textContent = page.db ? (asText(page.db) ?? hex(page.db)) : '主库';
+    $('txn').textContent = '事务 #' + page.txn;
+    $('rows').replaceChildren();
+    page.rows.forEach((row, index) => {
+      const tr = $('rows').insertRow();
+      const key = tr.insertCell(), value = tr.insertCell(), size = tr.insertCell();
+      key.textContent = $('hex').checked ? hex(row.key) : (asText(row.key) ?? hex(row.key));
+      if (row.sub) {
+        const button = document.createElement('button');
+        button.className = 'link';
+        button.textContent = '打开子库 →';
+        button.onclick = () => send('sub:' + index);
+        value.append(button);
+        size.textContent = '—';
+      } else {
+        valueCell(value, row);
+        size.textContent = number(row.size);
+      }
+    });
+    const end = page.offset + page.rows.length;
+    $('empty').hidden = page.total !== 0;
+    $('range').textContent = (page.total ? `${number(page.offset+1)}–${number(end)} / ` : '') + `共 ${number(page.total)} 条`;
+    $('prev').disabled = !page.offset;
+    $('next').disabled = end >= page.total;
+  }
+
+  function error(message) {
+    $('viewer').hidden = true;
+    $('start').hidden = false;
+    $('heading').textContent = '无法打开数据库';
+    $('hint').textContent = message;
+  }
+
+  bridge.addEventListener('message', ({data}) => {
+    if (typeof data === 'string') { error(data); return; }
+    page = data;
+    render();
+    $('list').scrollTop = 0;
+  });
+  $('choose').onclick = () => send('open');
+  $('db').onclick = () => send('main');
+  $('prev').onclick = () => send('prev');
+  $('next').onclick = () => send('next');
+  $('hex').onchange = render;
+  window.addEventListener('keydown', event => {
+    const action = event.key === 'F5' ? 'refresh' : event.ctrlKey && ({o:'open',l:'address',r:'refresh'})[event.key];
+    if (action) { event.preventDefault(); send(action); }
+  });
+  window.addEventListener('dragover', event => {
+    event.preventDefault();
+    if (event.dataTransfer.types.includes('Files')) {
+      event.dataTransfer.dropEffect = 'copy';
+      document.body.classList.add('drag');
+    }
+  });
+  window.addEventListener('dragleave', event => {
+    if (!event.relatedTarget) document.body.classList.remove('drag');
+  });
+  window.addEventListener('drop', event => {
+    event.preventDefault();
+    document.body.classList.remove('drag');
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    if (!bridge.postMessageWithAdditionalObjects) { error('请更新 WebView2 Runtime，或使用上方的“打开”按钮。'); return; }
+    bridge.postMessageWithAdditionalObjects('drop', [file]);
+  });
+  send('ready');
+</script>
+</html>

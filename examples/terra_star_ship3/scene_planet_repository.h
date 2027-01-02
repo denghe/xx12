@@ -7,7 +7,7 @@
 
 namespace terra_star {
 
-// Explorer-like overview of the planet repository (planets/planets.mdb),
+// Explorer-like overview of the planet repository (planets.mdb),
 // grouped by size tier, with a context menu on selection and a modal panel
 // for creating a new planet before entering the editor.
 struct ScenePlanetRepository final : GameScene {

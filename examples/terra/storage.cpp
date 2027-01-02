@@ -7,7 +7,7 @@ namespace terra {
 namespace {
 
 void Check(int result) {
-    if (result != MDB_SUCCESS) throw std::runtime_error(mdb_strerror(result));
+    if (result != MDB_SUCCESS) throw std::runtime_error(xx::LMDBError(result));
 }
 
 // Keep the original six-word on-disk layout. The seed belongs to the saved world.
@@ -18,30 +18,26 @@ struct WorldInfo {
 static_assert(sizeof(WorldInfo) == 6 * sizeof(uint64_t));
 
 struct Transaction {
-    std::unique_ptr<MDB_txn, decltype(&mdb_txn_abort)> txn{nullptr, mdb_txn_abort};
+    xx::LMDBTxn txn;
     MDB_dbi db{};
-    char name[6] = "world";
-    MDB_val worldKey{sizeof(name) - 1, name};
+    static constexpr std::string_view worldKey = "world";
 
-    explicit Transaction(MDB_env* env) {
-        MDB_txn* t{};
-        Check(mdb_txn_begin(env, nullptr, 0, &t));
-        txn.reset(t);
-        Check(mdb_dbi_open(t, nullptr, 0, &db));
+    explicit Transaction(xx::LMDB const& lmdb) {
+        Check(txn.Begin(lmdb, 0));
+        Check(txn.OpenDbi(db));
     }
-    void Commit() { Check(mdb_txn_commit(txn.release())); }
+    void Commit() { Check(txn.Commit()); }
 
     void WriteCompressed(uint32_t id, std::vector<uint8_t> const& bytes) {
-        MDB_val key{sizeof(id), &id}, data{bytes.size(), const_cast<uint8_t*>(bytes.data())};
-        Check(mdb_put(txn.get(), db, &key, &data, 0));
+        Check(txn.Put(db, xx::LMDBView(id),
+                      {reinterpret_cast<char const*>(bytes.data()), bytes.size()}));
     }
 
     void WriteWorldInfo(Terrain const& world) {
         WorldInfo info;
         info.seed = world.seed;
         info.spawnY = uint64_t(world.start.y / Terrain::tile);
-        MDB_val data{sizeof(info), &info};
-        Check(mdb_put(txn.get(), db, &worldKey, &data, 0));
+        Check(txn.Put(db, worldKey, xx::LMDBView(info)));
     }
 
     void Write(uint32_t id, Terrain::Cells const& cells) {
@@ -53,9 +49,9 @@ struct Transaction {
     }
 
     void Read(uint32_t id, Terrain::Cells& cells) {
-        MDB_val key{sizeof(id), &id}, data{};
-        Check(mdb_get(txn.get(), db, &key, &data));
-        auto n = ZSTD_decompress(cells.data(), cells.size(), data.mv_data, data.mv_size);
+        std::string_view data;
+        Check(txn.Get(db, xx::LMDBView(id), data));
+        auto n = ZSTD_decompress(cells.data(), cells.size(), data.data(), data.size());
         if (n != cells.size())
             throw std::runtime_error("Terra: invalid chunk " + std::to_string(id));
     }
@@ -105,31 +101,24 @@ std::vector<CompressedChunk> CompressChunks(size_t count, GetChunk&& getChunk) {
     return result;
 }
 
-MDB_env* CreateEnvironment(std::filesystem::path const& dir) {
-    std::filesystem::create_directories(dir);
-    MDB_env* handle{};
-    Check(mdb_env_create(&handle));
-    try {
-        Check(mdb_env_set_mapsize(handle, size_t(2) << 30));
-        auto path = dir.u8string();
-        Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), 0, 0664));
-    } catch (...) {
-        mdb_env_close(handle);
-        throw;
-    }
-    return handle;
+xx::LMDBOptions Options() {
+    xx::LMDBOptions options;
+    options.mapSize = size_t(2) << 30;
+    options.maxReaders = 126;
+    return options;
 }
 
 void Storage::Open(std::filesystem::path const& dir, Terrain& world, uint64_t initialSeed) {
     directory = dir;
-    env.reset(CreateEnvironment(dir));
+    std::filesystem::create_directories(dir);
+    Check(lmdb.Init(dir, Options()));
     world.chunks.resize(Terrain::cols * Terrain::rows);
-    Transaction tx(env.get());
-    MDB_val data{};
-    int result = mdb_get(tx.txn.get(), tx.db, &tx.worldKey, &data);
+    Transaction tx(lmdb);
+    std::string_view data;
+    int result = tx.txn.Get(tx.db, tx.worldKey, data);
     if (result == MDB_NOTFOUND) {
         MDB_stat stat{};
-        Check(mdb_stat(tx.txn.get(), tx.db, &stat));
+        Check(tx.txn.Stat(tx.db, stat));
         if (stat.ms_entries) throw std::runtime_error("Terra: missing world metadata");
         world.seed = initialSeed;
         world.Generate();
@@ -140,8 +129,8 @@ void Storage::Open(std::filesystem::path const& dir, Terrain& world, uint64_t in
     } else {
         Check(result);
         WorldInfo info;
-        if (data.mv_size != sizeof(info)) throw std::runtime_error("Terra: invalid metadata");
-        memcpy(&info, data.mv_data, sizeof(info));
+        if (data.size() != sizeof(info)) throw std::runtime_error("Terra: invalid metadata");
+        memcpy(&info, data.data(), sizeof(info));
         if (info.version != WorldInfo{}.version || info.width != Terrain::width || info.height != Terrain::height
             || info.side != Terrain::side || info.spawnY >= Terrain::height)
             throw std::runtime_error("Terra: incompatible world metadata");
@@ -168,8 +157,10 @@ void Storage::Rebuild(Terrain& world, uint64_t seed) {
     std::filesystem::remove_all(temporary, ec);
     if (ec) throw std::system_error(ec, "Terra: remove rebuild temporary directory");
     {
-        auto candidate = std::unique_ptr<MDB_env, decltype(&mdb_env_close)>(CreateEnvironment(temporary), mdb_env_close);
-        Transaction tx(candidate.get());
+        std::filesystem::create_directories(temporary);
+        xx::LMDB candidate;
+        Check(candidate.Init(temporary, Options()));
+        Transaction tx(candidate);
         tx.WriteWorldInfo(rebuilt);
         auto compressed = CompressChunks(rebuilt.chunks.size(), [&](size_t id) -> Terrain::Cells const& { return rebuilt.chunks[id].cells; });
         for (auto& chunk : compressed) tx.WriteCompressed(chunk.id, chunk.bytes);
@@ -177,7 +168,7 @@ void Storage::Rebuild(Terrain& world, uint64_t seed) {
     }
 
     // Closing LMDB before the directory rename is required on Windows.
-    env.reset();
+    lmdb.Close();
     std::filesystem::remove_all(backup, ec);
     if (ec) throw std::system_error(ec, "Terra: remove old backup");
     try {
@@ -189,10 +180,10 @@ void Storage::Rebuild(Terrain& world, uint64_t seed) {
             throw;
         }
     } catch (...) {
-        env.reset(CreateEnvironment(directory));
+        Check(lmdb.Init(directory, Options()));
         throw;
     }
-    env.reset(CreateEnvironment(directory));
+    Check(lmdb.Init(directory, Options()));
     world = std::move(rebuilt);
 }
 
@@ -214,7 +205,7 @@ void Storage::Save(Terrain& world, bool wait) {
     }
     if (pending.empty()) return;
     writer = std::async(std::launch::async, [this] {
-        Transaction tx(env.get());
+        Transaction tx(lmdb);
         auto compressed = CompressChunks(pending.size(), [&](size_t i) -> Terrain::Cells const& { return pending[i].cells; });
         for (auto& chunk : compressed) tx.WriteCompressed(pending[chunk.id].id, chunk.bytes);
         tx.Commit();

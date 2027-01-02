@@ -1,5 +1,6 @@
 #include "simulation.h"
 #include "progress.h"
+#include "xx_lmdb.h"
 #include "menu.h"
 #include "visuals.h"
 #include <algorithm>
@@ -108,6 +109,15 @@ void Persistence() {
         Check(!p.Failed() && s.board.score == 1,"write original branch");
     }
     auto meal = s.board;
+    fs::permissions(source, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                    fs::perm_options::remove);
+    {
+        Simulation preview(123);
+        Progress p;
+        p.Open(source,preview,{},true);
+        Check(!p.Failed() && preview.board == meal && preview.StepsLeft() == 5,
+              "read-only progress capture restores board and history");
+    }
     {
         Simulation imported(123);
         Progress p;
@@ -117,6 +127,7 @@ void Persistence() {
         Check(imported.Undo() && imported.board.score == 0,"undo imported meal");
         p.Save(imported);
     }
+    fs::permissions(source, fs::perms::owner_write, fs::perm_options::add);
     {
         Simulation resumed;
         Progress p;
@@ -162,20 +173,24 @@ void Persistence() {
     }
     // Damage only the newest history slot. The previous root still has four valid moves.
     {
-        MDB_env* env{};
-        auto name = source.u8string();
-        Check(!mdb_env_create(&env) && !mdb_env_open(env,reinterpret_cast<char const*>(name.c_str()),MDB_NOSUBDIR,0600),"open test fixture");
-        MDB_txn* txn{};
+        xx::LMDB env;
+        xx::LMDBOptions options;
+        options.flags = MDB_NOSUBDIR;
+        options.mapSize = 32u << 20;
+        options.maxReaders = 126;
+        options.mode = 0600;
+        Check(env.Init(source, options) == MDB_SUCCESS, "open test fixture");
+        xx::LMDBTxn txn;
         MDB_dbi db{};
         uint32_t slot = 2+4;
-        MDB_val key{sizeof(slot),&slot}, data{};
-        Check(!mdb_txn_begin(env,nullptr,0,&txn) && !mdb_dbi_open(txn,nullptr,0,&db) &&
-              !mdb_get(txn,db,&key,&data),"locate last move");
-        std::string bytes(static_cast<char const*>(data.mv_data),data.mv_size);
+        Check(txn.Begin(env, 0) == MDB_SUCCESS && txn.OpenDbi(db) == MDB_SUCCESS,
+              "open test fixture transaction");
+        std::string_view value;
+        Check(txn.Get(db, xx::LMDBView(slot), value) == MDB_SUCCESS, "locate last move");
+        std::string bytes(value);
         bytes.back() ^= 1;
-        data.mv_data = bytes.data();
-        Check(!mdb_put(txn,db,&key,&data,0) && !mdb_txn_commit(txn),"damage last checksum");
-        mdb_env_close(env);
+        Check(txn.Put(db, xx::LMDBView(slot), bytes) == MDB_SUCCESS, "damage last checksum");
+        Check(txn.Commit() == MDB_SUCCESS, "commit damaged checksum");
     }
     {
         Simulation previous;

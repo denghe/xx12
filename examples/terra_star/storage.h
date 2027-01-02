@@ -2,7 +2,7 @@
 #include "universe.h"
 #include <filesystem>
 #include <future>
-#include <lmdb.h>
+#include "xx_lmdb.h"
 
 namespace terra_star {
 
@@ -12,7 +12,7 @@ class Storage {
         uint64_t revision;
         std::unique_ptr<Universe::Cells> cells;
     };
-    std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env{nullptr, mdb_env_close};
+    xx::LMDB lmdb;
     std::filesystem::path directory;
     std::vector<Snapshot> pending;
     std::future<void> writer;

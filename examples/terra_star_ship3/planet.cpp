@@ -1,4 +1,5 @@
 #include "planet.h"
+#include "data_paths.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -109,12 +110,8 @@ std::vector<uint8_t> Decompress(std::string_view value) {
 
 constexpr int PlanetRepository::tierRadii[tierCount];
 
-std::filesystem::path PlanetRepository::Directory(std::filesystem::path const& worldDirectory) {
-    return worldDirectory.parent_path() / "planets";
-}
-
-std::filesystem::path PlanetRepository::MdbPath(std::filesystem::path const& worldDirectory) {
-    return Directory(worldDirectory) / "planets.mdb";
+std::filesystem::path PlanetRepository::MdbPath(std::filesystem::path const& dataRoot) {
+    return PlanetsPath(dataRoot);
 }
 
 int PlanetRepository::MeasuredRadius(int recipeRadius) {
@@ -218,13 +215,12 @@ int PlanetRepository::MaxId(xx::LMDBTxn& tx) const {
     return id;
 }
 
-void PlanetRepository::Open(std::filesystem::path const& worldDirectory) {
+void PlanetRepository::Open(std::filesystem::path const& dataRoot) {
     std::lock_guard lock(mutex);
-    auto normalized = std::filesystem::absolute(worldDirectory).lexically_normal();
+    auto normalized = std::filesystem::absolute(dataRoot).lexically_normal();
     if (lmdb.Ready() && normalized == root) return;
     CloseImpl();
-    auto dir = Directory(normalized);
-    std::filesystem::create_directories(dir);
+    std::filesystem::create_directories(normalized);
     xx::LMDBOptions options;
     options.flags = MDB_NOSUBDIR;
     options.mapSize = repositoryMapSize;
@@ -573,8 +569,8 @@ PlanetLibrary PlanetLibrary::Filtered(uint64_t seed, std::array<float, tierCount
 }
 
 std::shared_ptr<PlanetLibrary const> PlanetLibrary::FromRepository(PlanetRepository& repository,
-                                                                   std::filesystem::path const& worldDirectory) {
-    repository.Open(worldDirectory);
+                                                                   std::filesystem::path const& dataRoot) {
+    repository.Open(dataRoot);
     auto result = std::make_shared<PlanetLibrary>();
     for (auto const& entry : repository.List()) {
         PlanetDesign design = repository.Load(entry.id);

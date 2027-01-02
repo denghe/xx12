@@ -54,9 +54,9 @@ public:
     bool HasTier(int tier) const;
     // Deterministically keeps a fraction of each tier's assets, preserving id order.
     PlanetLibrary Filtered(uint64_t seed, std::array<float, tierCount> const& ratios) const;
-    // Opens the shared planets/planets.mdb and renders every stored planet as a template.
+    // Opens the shared planets.mdb and renders every stored planet as a template.
     static std::shared_ptr<PlanetLibrary const> FromRepository(PlanetRepository& repository,
-                                                               std::filesystem::path const& worldDirectory);
+                                                               std::filesystem::path const& dataRoot);
     std::vector<PlanetAsset> const& Assets() const { return assets; }
 
 private:
@@ -78,16 +78,15 @@ struct PlanetDesign {
     static PlanetDesign Decode(std::span<const uint8_t> bytes);
 };
 
-// Every editable planet is stored in <world parent>/planets/planets.mdb as an
-// LMDB entry. Keys are big-endian 32-bit ids; values are zstd-compressed
-// TS2PLANET 1 byte streams.
+// Every editable planet is stored in <data root>/planets.mdb as an LMDB entry.
+// Keys are big-endian 32-bit ids; values are zstd-compressed TS2PLANET 1 byte streams.
 struct PlanetEntry {
     int id{};
     PlanetRecipe recipe{};
     std::string name{};
 };
 
-// Editor view/tool state remembered per edited planet in planets/planets.mdb.
+// Editor view/tool state remembered per edited planet in planets.mdb.
 struct PlanetEditorMemo {
     float zoom{1.f};
     float centerX{Universe::side * .5f};
@@ -113,8 +112,7 @@ public:
     PlanetRepository(PlanetRepository const&) = delete;
     PlanetRepository& operator=(PlanetRepository const&) = delete;
 
-    static std::filesystem::path Directory(std::filesystem::path const& worldDirectory);
-    static std::filesystem::path MdbPath(std::filesystem::path const& worldDirectory);
+    static std::filesystem::path MdbPath(std::filesystem::path const& dataRoot);
     // Actual cell extent of the editable jagged ring for a recipe radius,
     // and the measured maximum for each tier (uses ContainsCell's mask).
     static int MeasuredRadius(int recipeRadius);
@@ -123,9 +121,9 @@ public:
     static std::string Name(PlanetRecipe const& recipe, int id);
     static std::string TierTitle(int tier);
 
-    // Opens/creates planets/planets.mdb. A fresh database is seeded with the
-    // built-in placeholder planets.
-    void Open(std::filesystem::path const& worldDirectory);
+    // Opens/creates planets.mdb at the data root. A fresh database is seeded
+    // with the built-in placeholder planets.
+    void Open(std::filesystem::path const& dataRoot);
     void Close();
     bool Ready() const { return lmdb.Ready(); }
     std::vector<PlanetEntry> List() const;

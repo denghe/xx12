@@ -22,7 +22,7 @@ struct Game final : xx::GameBaseEx {
     MapRepository mapRepository;
     PlanetRepository planetRepository;
     WorldSession session;
-    std::filesystem::path dataRoot, overrideWorldDirectory;
+    std::filesystem::path dataRoot, overrideMapPath;
     std::optional<PlanetEditorState> planetEditor;
     int planetId{}, mapId{};
     std::optional<float> planetRepositoryScroll;
@@ -30,7 +30,7 @@ struct Game final : xx::GameBaseEx {
     xx::Shared<xx::Texture> shipAtlas;
     ShipSettings saved;
     FractureSettings fracture;
-    std::filesystem::path settingsPath, fractureSettingsPath;
+    SettingsStore settingsDb;
     float runSeconds{};
     bool failed{};
     bool trackingMouseLeave{};
@@ -49,7 +49,7 @@ struct Game final : xx::GameBaseEx {
     void OnFocus(bool focused) override;
     void OnMouseWheel(double x, double y) override;
     void OnExit() override;
-    // Makes the WorldSession point at the currently focused map directory/seed.
+    // Makes the WorldSession point at the currently focused map file/seed.
     // Returns true when the session had to be unloaded for a different map.
     bool EnsureActiveMapSession();
 };

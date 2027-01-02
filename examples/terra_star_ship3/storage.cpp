@@ -334,14 +334,16 @@ struct Transaction {
 } // namespace
 
 
-void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, LoadProgress& progress) {
-    directory = fs::absolute(dir).lexically_normal();
-    if (!directory.has_filename()) directory = directory.parent_path();
-    fs::create_directories(directory);
+void Storage::Open(fs::path const& mapPath, Universe& world, uint64_t initialSeed, LoadProgress& progress) {
+    auto path = fs::absolute(mapPath).lexically_normal();
+    if (!path.has_filename()) throw std::runtime_error("Invalid map file path");
+    auto parent = path.parent_path();
+    if (!parent.empty()) fs::create_directories(parent);
     xx::LMDBOptions options;
+    options.flags = MDB_NOSUBDIR;
     options.mapSize = size_t(3) << 30;
     options.maxReaders = 126;
-    Check(lmdb.Init(directory, options));
+    Check(lmdb.Init(path, options));
     Transaction tx(lmdb);
     if (!tx.Read(world, progress)) {
         // A fresh map is blank until the editor's auto-fill creates a star
@@ -443,7 +445,6 @@ void Storage::Close() {
     lmdb.Close();
 
     pending.clear();
-    directory.clear();
 }
 
 

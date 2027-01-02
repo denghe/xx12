@@ -1,7 +1,7 @@
 #pragma once
 #include "simulation.h"
+#include "xx_lmdb.h"
 #include <filesystem>
-#include <lmdb.h>
 #include <memory>
 
 namespace snake {
@@ -15,8 +15,8 @@ public:
     bool Failed() const { return failed; }
 
 private:
-    std::unique_ptr<MDB_env,decltype(&mdb_env_close)> env{nullptr,mdb_env_close};
-    mdb_size_t revision{};
+    xx::LMDB env;
+    uint64_t revision{}; // xx::LMDBTxn::Id()
     uint32_t serial{};
     bool failed{}, safety{};
     Mode mode{};

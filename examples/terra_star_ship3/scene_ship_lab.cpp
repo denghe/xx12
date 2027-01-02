@@ -91,7 +91,7 @@ void SceneShipLab::Sync(std::string_view message) {
 
 void SceneShipLab::Save() {
     try {
-        ship.tuning.Save(game.settingsPath);
+        game.settingsDb.SaveShip(ship.tuning);
         game.saved = ship.tuning;
         status->SetText("已保存");
     } catch (std::exception const& e) {

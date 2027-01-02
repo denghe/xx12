@@ -100,7 +100,7 @@ void ScenePlanetRepository::Init() {
     game.planetEditor.reset();
     selectedId = game.planetId;
     try {
-        game.planetRepository.Open(game.session.directory);
+        game.planetRepository.Open(game.dataRoot);
         ReloadEntries();
     } catch (std::exception const& e) {
         game.CoutN(e.what());

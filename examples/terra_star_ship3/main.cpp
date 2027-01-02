@@ -18,8 +18,8 @@ static int RunApp(int argc, char** argv) {
             auto path = std::string_view(argv[++i]);
             if (path.empty()) return 1;
             std::filesystem::path world(std::u8string(path.begin(), path.end()));
-            game.overrideWorldDirectory = std::filesystem::absolute(world).lexically_normal();
-            game.dataRoot = game.overrideWorldDirectory.parent_path();
+            game.overrideMapPath = std::filesystem::absolute(world).lexically_normal();
+            game.dataRoot = game.overrideMapPath.parent_path();
         } else return 1;
     }
     auto result = game.Run();

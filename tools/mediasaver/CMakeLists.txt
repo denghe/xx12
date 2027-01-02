@@ -6,41 +6,7 @@ if(NOT WIN32)
     message(FATAL_ERROR "mediasaver is a native Win32/WebView2 application and requires Windows.")
 endif()
 
-# Microsoft.Web.WebView2 is distributed through NuGet rather than the Windows SDK.
-# Pass -DWEBVIEW2_SDK_DIR=... when it is outside the common NuGet locations.
-set(WEBVIEW2_SDK_DIR "" CACHE PATH "Root of the Microsoft.Web.WebView2 SDK package")
-
-set(_webview2_roots "")
-if(WEBVIEW2_SDK_DIR)
-    list(APPEND _webview2_roots "${WEBVIEW2_SDK_DIR}")
-endif()
-if(DEFINED ENV{WEBVIEW2_SDK_DIR})
-    list(APPEND _webview2_roots "$ENV{WEBVIEW2_SDK_DIR}")
-endif()
-if(DEFINED ENV{USERPROFILE})
-    file(GLOB _nuget_webview2_versions
-        "$ENV{USERPROFILE}/.nuget/packages/microsoft.web.webview2/*")
-    list(SORT _nuget_webview2_versions ORDER DESCENDING)
-    list(APPEND _webview2_roots ${_nuget_webview2_versions})
-endif()
-
-find_path(WEBVIEW2_INCLUDE_DIR
-    NAMES WebView2.h
-    HINTS ${_webview2_roots}
-    PATH_SUFFIXES build/native/include native/include include
-)
-
-find_library(WEBVIEW2_LOADER_LIBRARY
-    NAMES WebView2LoaderStatic WebView2Loader
-    HINTS ${_webview2_roots}
-    PATH_SUFFIXES build/native/x64 build/native/arm64 build/native/x86 native/x64 native/arm64 native/x86 lib
-)
-
-if(NOT WEBVIEW2_INCLUDE_DIR OR NOT WEBVIEW2_LOADER_LIBRARY)
-    message(FATAL_ERROR
-        "WebView2 SDK was not found. Install Microsoft.Web.WebView2 and configure with "
-        "-DWEBVIEW2_SDK_DIR=<NuGet package root>. Expected WebView2.h and a loader library.")
-endif()
+include(../WebView2.cmake)
 
 add_executable(mediasaver WIN32
     src/main.cpp

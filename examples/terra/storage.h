@@ -1,7 +1,7 @@
 #pragma once
 #include "terrain.h"
 #include <future>
-#include <lmdb.h>
+#include "xx_lmdb.h"
 
 namespace terra {
 
@@ -12,10 +12,10 @@ class Storage {
         uint64_t revision;
         Terrain::Cells cells;
     };
-    std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env{nullptr, mdb_env_close};
+    xx::LMDB lmdb;
     std::filesystem::path directory;
     std::vector<Snapshot> pending;
-    std::future<void> writer; // joined before pending and env are destroyed
+    std::future<void> writer; // joined before pending and lmdb are destroyed
     void Finish(Terrain& world);
 
 public:

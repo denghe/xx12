@@ -1,4 +1,5 @@
 #pragma once
+#include "xx_lmdb.h"
 #include <filesystem>
 #include <iosfwd>
 #include <string_view>
@@ -38,8 +39,6 @@ struct ShipSettings {
     void FixFadeRange(bool movedEnd = false);
     static ShipSettings Read(std::istream& in);
     void Write(std::ostream& out) const;
-    static ShipSettings Load(std::filesystem::path const& path);
-    void Save(std::filesystem::path const& path) const;
 };
 
 struct FractureSettings {
@@ -59,8 +58,18 @@ struct FractureSettings {
 
     static FractureSettings Read(std::istream& in);
     void Write(std::ostream& out) const;
-    static FractureSettings Load(std::filesystem::path const& path);
-    void Save(std::filesystem::path const& path) const;
+};
+
+// LMDB store for the single settings.mdb file (ship tuning + fracture effects).
+struct SettingsStore {
+    xx::LMDB lmdb;
+
+    void Open(std::filesystem::path const& path);
+    bool Ready() const { return lmdb.Ready(); }
+    ShipSettings LoadShip() const;
+    void SaveShip(ShipSettings const& value) const;
+    FractureSettings LoadFracture() const;
+    void SaveFracture(FractureSettings const& value) const;
 };
 
 struct SliderRange {

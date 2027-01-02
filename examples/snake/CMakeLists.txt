@@ -36,6 +36,6 @@ snake_shader(grass ps ps)
 snake_shader(grass ps depth)
 
 add_executable(snake_tests EXCLUDE_FROM_ALL simulation_tests.cpp simulation.h simulation.cpp progress.h progress.cpp)
-target_link_libraries(snake_tests PRIVATE lmdb)
+target_link_libraries(snake_tests PRIVATE xx12::xx12)
 target_compile_features(snake_tests PRIVATE cxx_std_23)
 target_compile_options(snake_tests PRIVATE /utf-8)

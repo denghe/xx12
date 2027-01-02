@@ -27,21 +27,18 @@ std::array<uint8_t, 4> ThumbnailColor(Cell cell) {
 
 } // namespace
 
-MapThumbnail LoadMapThumbnail(std::filesystem::path const& directory, std::atomic<bool> const* cancel) {
+MapThumbnail LoadMapThumbnail(std::filesystem::path const& mapFile, std::atomic<bool> const* cancel) {
     MapThumbnail result;
     result.size = mapThumbnailSize;
-    auto const path = directory / "data.mdb";
-    if (!std::filesystem::exists(path)) return result;
+    if (!std::filesystem::exists(mapFile)) return result;
 
     xx::LMDB db;
     xx::LMDBOptions options;
-    options.flags = MDB_RDONLY | MDB_NOLOCK;
     options.mapSize = size_t(3) << 30;
     options.maxReaders = 126;
-    options.mode = 0;
-    Check(db.Init(directory, options));
+    Check(db.InitReadOnlyFile(mapFile, xx::LMDBReadLock::CallerManaged, options));
     xx::LMDBTxn tx;
-    Check(tx.Begin(db, MDB_RDONLY));
+    Check(tx.BeginReadOnly(db));
     MDB_dbi dbi{};
     Check(tx.OpenDbi(dbi));
 

@@ -15,22 +15,19 @@ using ChunkData = Universe::ChunkData;
 static_assert(sizeof(Body) == 20 && sizeof(Cells) == Universe::side * Universe::side);
 
 void Check(int result) {
-    if (result != MDB_SUCCESS) throw std::runtime_error(mdb_strerror(result));
+    if (result != MDB_SUCCESS) throw std::runtime_error(xx::LMDBError(result));
 }
 
 struct Transaction {
-    std::unique_ptr<MDB_txn, decltype(&mdb_txn_abort)> txn{nullptr, mdb_txn_abort};
+    xx::LMDBTxn txn;
     MDB_dbi db{};
-    char name[11] = "terra_star";
-    MDB_val header{sizeof(name)-1, name};
+    static constexpr std::string_view header = "terra_star";
 
-    explicit Transaction(MDB_env* env) {
-        MDB_txn* t{};
-        Check(mdb_txn_begin(env, nullptr, 0, &t));
-        txn.reset(t);
-        Check(mdb_dbi_open(t, nullptr, 0, &db));
+    explicit Transaction(xx::LMDB const& lmdb) {
+        Check(txn.Begin(lmdb, 0));
+        Check(txn.OpenDbi(db));
     }
-    void Commit() { Check(mdb_txn_commit(txn.release())); }
+    void Commit() { Check(txn.Commit()); }
 
     struct WorldInfo {
         uint64_t version{1}, width{Universe::width}, side{Universe::side}, seed{}, bodies{};
@@ -38,24 +35,24 @@ struct Transaction {
 
     // Absence of the Terra Star header is only valid in a completely empty DB.
     bool Read(Universe& world, LoadProgress& progress) {
-        MDB_val data{};
-        int result = mdb_get(txn.get(), db, &header, &data);
+        std::string_view data;
+        int result = txn.Get(db, header, data);
         if (result == MDB_NOTFOUND) {
             MDB_stat stat{};
-            Check(mdb_stat(txn.get(), db, &stat));
+            Check(txn.Stat(db, stat));
             if (stat.ms_entries) throw std::runtime_error("Not a Terra Star world");
             return false;
         }
         Check(result);
         WorldInfo info;
-        if (data.mv_size < sizeof(info)) throw std::runtime_error("Missing star catalogue");
-        std::memcpy(&info, data.mv_data, sizeof(info));
+        if (data.size() < sizeof(info)) throw std::runtime_error("Missing star catalogue");
+        std::memcpy(&info, data.data(), sizeof(info));
         if (info.version != WorldInfo{}.version || info.width != Universe::width || info.side != Universe::side
-            || !info.bodies || info.bodies > 1000000 || data.mv_size != sizeof(info) + info.bodies * sizeof(Body))
+            || !info.bodies || info.bodies > 1000000 || data.size() != sizeof(info) + info.bodies * sizeof(Body))
             throw std::runtime_error("Incompatible Terra Star world");
         world.seed = info.seed;
         world.bodies.resize(info.bodies);
-        std::memcpy(world.bodies.data(), static_cast<char*>(data.mv_data)+sizeof(info), info.bodies*sizeof(Body));
+        std::memcpy(world.bodies.data(), data.data()+sizeof(info), info.bodies*sizeof(Body));
         for (auto& b : world.bodies) {
             if (unsigned(b.x) >= info.width || unsigned(b.y) >= info.width || b.radius < 1
                 || b.radius > Universe::width || unsigned(b.type) >= std::size(Body::names))
@@ -64,22 +61,22 @@ struct Transaction {
         world.IndexGiants();
         // Only the transaction owner calls LMDB. The mapped bytes stay valid
         // until all workers return, before this transaction is released.
-        struct CompressedChunk { uint32_t id; MDB_val data; };
+        struct CompressedChunk { uint32_t id; std::string_view data; };
         std::vector<CompressedChunk> input;
         input.reserve(Universe::count);
         for (uint32_t id = 0; id < Universe::count; ++id) {
-            MDB_val key{sizeof(id), &id};
             world.chunks[id] = {};
-            int rc = mdb_get(txn.get(), db, &key, &data);
+            std::string_view chunkData;
+            int rc = txn.Get(db, xx::LMDBView(id), chunkData);
             if (rc == MDB_NOTFOUND) continue;
             Check(rc);
-            input.push_back({id, data});
+            input.push_back({id, chunkData});
         }
         progress.RunParallel(LoadProgress::Reading, int(input.size()), [&](int i) {
             auto const& in = input[i];
             auto& chunk = world.chunks[in.id];
             ChunkData decoded;
-            auto n = ZSTD_decompress(&decoded, sizeof(decoded), in.data.mv_data, in.data.mv_size);
+            auto n = ZSTD_decompress(&decoded, sizeof(decoded), in.data.data(), in.data.size());
             if (n != sizeof(Cells) && n != sizeof(ChunkData))
                 throw std::runtime_error("Invalid star terrain chunk size");
             chunk.cells = std::make_unique<Cells>(decoded.cells);
@@ -140,13 +137,12 @@ struct Transaction {
         if (progress) progress->Begin(LoadProgress::Writing, int(input.size()));
         for (size_t i = 0; i < input.size(); ++i) {
             auto id = input[i].id;
-            MDB_val key{sizeof(id), &id};
+            auto key = xx::LMDBView(id);
             if (!input[i].cells) {
-                int rc = mdb_del(txn.get(), db, &key, nullptr);
+                int rc = txn.Del(db, key);
                 if (rc != MDB_NOTFOUND) Check(rc);
             } else {
-                MDB_val value{bytes[i].size(), bytes[i].data()};
-                Check(mdb_put(txn.get(), db, &key, &value, 0));
+                Check(txn.Put(db, key, {reinterpret_cast<char const*>(bytes[i].data()), bytes[i].size()}));
             }
             if (progress) progress->Advance();
         }
@@ -159,8 +155,7 @@ struct Transaction {
         std::vector<char> buf(sizeof(info) + info.bodies*sizeof(Body));
         std::memcpy(buf.data(), &info, sizeof(info));
         std::memcpy(buf.data()+sizeof(info), world.bodies.data(), info.bodies*sizeof(Body));
-        MDB_val data{buf.size(), buf.data()};
-        Check(mdb_put(txn.get(), db, &header, &data, 0));
+        Check(txn.Put(db, header, {buf.data(), buf.size()}));
         std::vector<Input> input;
         for (uint32_t id = 0; id < Universe::count; ++id)
             if (auto cells = world.chunks[id].cells.get()) input.push_back({id, cells, world.chunks[id].health.get()});
@@ -176,13 +171,11 @@ void Storage::Open(fs::path const& dir, Universe& world, uint64_t initialSeed, L
     directory = fs::absolute(dir).lexically_normal();
     if (!directory.has_filename()) directory = directory.parent_path();
     fs::create_directories(directory);
-    MDB_env* handle{};
-    Check(mdb_env_create(&handle));
-    env.reset(handle);
-    Check(mdb_env_set_mapsize(handle, size_t(3) << 30));
-    auto path = directory.u8string();
-    Check(mdb_env_open(handle, reinterpret_cast<char const*>(path.c_str()), 0, 0664));
-    Transaction tx(handle);
+    xx::LMDBOptions options;
+    options.mapSize = size_t(3) << 30;
+    options.maxReaders = 126;
+    Check(lmdb.Init(directory, options));
+    Transaction tx(lmdb);
     if (!tx.Read(world, progress)) {
         world.Generate(initialSeed, progress);
         tx.CommitWorld(world, progress);
@@ -209,7 +202,7 @@ void Storage::Save(Universe& world, bool wait) {
     }
     if (pending.empty()) return;
     writer = std::async(std::launch::async, [this] {
-        Transaction tx(env.get());
+        Transaction tx(lmdb);
         std::vector<Transaction::Input> input;
         for (auto& s : pending) input.push_back({s.id, s.cells.get(), s.health.get()});
         tx.Write(input);
@@ -222,8 +215,8 @@ void Storage::Rebuild(Universe& world, uint64_t seed, LoadProgress& progress) {
     Finish(world);
     Universe replacement;
     replacement.Generate(seed, progress);
-    Transaction tx(env.get());
-    Check(mdb_drop(tx.txn.get(), tx.db, 0));
+    Transaction tx(lmdb);
+    Check(tx.txn.Drop(tx.db));
     tx.CommitWorld(replacement, progress);
     world = std::move(replacement);
 }

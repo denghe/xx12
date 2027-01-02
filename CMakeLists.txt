@@ -50,8 +50,8 @@ set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
 add_subdirectory(zstd/build/cmake EXCLUDE_FROM_ALL)
 
-# lmdb
-add_subdirectory(lmdb EXCLUDE_FROM_ALL)
+# Shared with standalone database tools.
+include(src/xx_lmdb.cmake)
 
 # quill is used by selected examples for asynchronous interaction telemetry.
 # Keep all optional example code out of the base engine target.
@@ -188,6 +188,7 @@ endif()
 file(GLOB XX12_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
 )
+list(REMOVE_ITEM XX12_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/xx_lmdb.cpp")
 
 add_library(xx12 STATIC ${XX12_SOURCES} ${XX12_SHADER_HEADERS})
 add_library(xx12::xx12 ALIAS xx12)
@@ -217,7 +218,6 @@ target_include_directories(xx12 PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/stb
     ${CMAKE_CURRENT_SOURCE_DIR}/enkiTS/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/lmdb
     ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib
     ${CMAKE_CURRENT_SOURCE_DIR}/opusfile/include
 )
@@ -240,7 +240,7 @@ target_precompile_headers(xx12 PRIVATE
 target_link_libraries(xx12 PUBLIC
     DirectXMath
     libzstd_static
-    lmdb
+    xx12::lmdb
     OpusFile::opusfile
     box2d::box2d
     enkiTS
